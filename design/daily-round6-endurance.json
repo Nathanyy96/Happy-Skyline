@@ -2,25 +2,25 @@
   {
     "population": 100,
     "simulatedSeconds": 120,
-    "setupMs": 350.5575,
-    "simulationMs": 1408.6861,
-    "maxTickMs": 99.69479999999999,
-    "maxWait": 17.349999999999994,
+    "setupMs": 217.75259999999997,
+    "simulationMs": 1478.7649000000001,
+    "maxTickMs": 97.56579999999997,
+    "maxWait": 12.349999999999994,
     "maxQueue": 0,
     "maxAttending": 51,
     "saveContinuationIdentical": true,
-    "hash": "ec090cad9b91350266bc6e9186bc0d24dc4769b87ccc8f419d95fc1d359449c7"
+    "hash": "c0bc07fbbf9f5b8faa119dfcb3a0e41eaa1a09fb66a17855cf16dd421ecc98f0"
   },
   {
     "population": 500,
     "simulatedSeconds": 300,
-    "setupMs": 3537.9298000000003,
-    "simulationMs": 9550.906500000001,
-    "maxTickMs": 110.3848999999991,
-    "maxWait": 66.4,
-    "maxQueue": 4,
+    "setupMs": 1661.0526999999997,
+    "simulationMs": 8396.639399999998,
+    "maxTickMs": 65.53060000000005,
+    "maxWait": 14.400000000000006,
+    "maxQueue": 0,
     "maxAttending": 251,
     "saveContinuationIdentical": true,
-    "hash": "7e70acdacaa25a4e6ed4ebbea9c85b341a12abf4138931f653aad1b2ae60ec6d"
+    "hash": "e9738e01422a510207f0e52d25ac59fe2a3d99204d128eeb214ab8dde09f9f44"
   }
 ]

@@ -1,0 +1,140 @@
+[
+  {
+    "pop": 100,
+    "beforeSetup": 246.358,
+    "afterSetup": 141.39789999999994,
+    "beforeSim": 433.6370999999999,
+    "afterSim": 353.4380000000001,
+    "identical": true,
+    "runs": [
+      {
+        "updated": false,
+        "setup": 246.358,
+        "sim": 529.185,
+        "hash": "bb2c449007e57241a5300850562e8963b78f68df35cb4dc3a1d51a4d42077221"
+      },
+      {
+        "updated": true,
+        "setup": 198.99779999999998,
+        "sim": 424.23389999999995,
+        "hash": "bb2c449007e57241a5300850562e8963b78f68df35cb4dc3a1d51a4d42077221"
+      },
+      {
+        "updated": true,
+        "setup": 141.39789999999994,
+        "sim": 353.4380000000001,
+        "hash": "bb2c449007e57241a5300850562e8963b78f68df35cb4dc3a1d51a4d42077221"
+      },
+      {
+        "updated": false,
+        "setup": 255.90409999999997,
+        "sim": 433.6370999999999,
+        "hash": "bb2c449007e57241a5300850562e8963b78f68df35cb4dc3a1d51a4d42077221"
+      },
+      {
+        "updated": false,
+        "setup": 207.74170000000004,
+        "sim": 353.5088999999998,
+        "hash": "bb2c449007e57241a5300850562e8963b78f68df35cb4dc3a1d51a4d42077221"
+      },
+      {
+        "updated": true,
+        "setup": 139.0314000000003,
+        "sim": 344.22310000000016,
+        "hash": "bb2c449007e57241a5300850562e8963b78f68df35cb4dc3a1d51a4d42077221"
+      }
+    ]
+  },
+  {
+    "pop": 300,
+    "beforeSetup": 1073.0954999999994,
+    "afterSetup": 527.3978000000006,
+    "beforeSim": 524.5417000000007,
+    "afterSim": 477.53890000000047,
+    "identical": true,
+    "runs": [
+      {
+        "updated": false,
+        "setup": 1073.0954999999994,
+        "sim": 524.5417000000007,
+        "hash": "fb435e19a8e6af91a90e0891e6b1c3a308239bdc1f6262775a1f677043339946"
+      },
+      {
+        "updated": true,
+        "setup": 561.9079000000002,
+        "sim": 587.1739000000007,
+        "hash": "fb435e19a8e6af91a90e0891e6b1c3a308239bdc1f6262775a1f677043339946"
+      },
+      {
+        "updated": true,
+        "setup": 516.4879000000001,
+        "sim": 477.53890000000047,
+        "hash": "fb435e19a8e6af91a90e0891e6b1c3a308239bdc1f6262775a1f677043339946"
+      },
+      {
+        "updated": false,
+        "setup": 1063.5949,
+        "sim": 538.1765999999989,
+        "hash": "fb435e19a8e6af91a90e0891e6b1c3a308239bdc1f6262775a1f677043339946"
+      },
+      {
+        "updated": false,
+        "setup": 1105.1153999999988,
+        "sim": 479.0795999999991,
+        "hash": "fb435e19a8e6af91a90e0891e6b1c3a308239bdc1f6262775a1f677043339946"
+      },
+      {
+        "updated": true,
+        "setup": 527.3978000000006,
+        "sim": 439.7600000000002,
+        "hash": "fb435e19a8e6af91a90e0891e6b1c3a308239bdc1f6262775a1f677043339946"
+      }
+    ]
+  },
+  {
+    "pop": 500,
+    "beforeSetup": 2887.4416999999994,
+    "afterSetup": 1476.7063999999991,
+    "beforeSim": 771.3277999999991,
+    "afterSim": 835.8739000000023,
+    "identical": true,
+    "runs": [
+      {
+        "updated": false,
+        "setup": 2745.4398999999994,
+        "sim": 771.3277999999991,
+        "hash": "b092a4b2209c034830deefa325d1305b68fbe5c1f25587772c73e9c9bb81abd7"
+      },
+      {
+        "updated": true,
+        "setup": 1280.695200000002,
+        "sim": 784.1006000000016,
+        "hash": "b092a4b2209c034830deefa325d1305b68fbe5c1f25587772c73e9c9bb81abd7"
+      },
+      {
+        "updated": true,
+        "setup": 1476.7063999999991,
+        "sim": 869.9779000000017,
+        "hash": "b092a4b2209c034830deefa325d1305b68fbe5c1f25587772c73e9c9bb81abd7"
+      },
+      {
+        "updated": false,
+        "setup": 2887.4416999999994,
+        "sim": 732.5348000000013,
+        "hash": "b092a4b2209c034830deefa325d1305b68fbe5c1f25587772c73e9c9bb81abd7"
+      },
+      {
+        "updated": false,
+        "setup": 3104.2017000000014,
+        "sim": 1037.1219999999994,
+        "hash": "b092a4b2209c034830deefa325d1305b68fbe5c1f25587772c73e9c9bb81abd7"
+      },
+      {
+        "updated": true,
+        "setup": 1541.9579999999987,
+        "sim": 835.8739000000023,
+        "hash": "b092a4b2209c034830deefa325d1305b68fbe5c1f25587772c73e9c9bb81abd7"
+      }
+    ]
+  }
+]

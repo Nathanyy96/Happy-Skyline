@@ -1,7 +1,7 @@
 {
   "tests": 13,
   "example": {
-    "funds": 87244.44,
+    "funds": 87231.92,
     "tax": {
       "property": 0,
       "income": 0,
@@ -32,7 +32,7 @@
         "expense:小學營運": 14.4,
         "expense:臨時行政費": 8
       },
-      "funds": 87254.71,
+      "funds": 87242.19,
       "arrears": 0,
       "arrearsAdded": 0,
       "arrearsRepaid": 0,
@@ -49,45 +49,45 @@
     "history": [
       {
         "time": 60,
-        "income": 142.88,
-        "expense": 51.13,
-        "net": 91.75,
+        "income": 144.48,
+        "expense": 52.43,
+        "net": 92.05,
         "items": {
-          "expense:外部水電及污水採購": 28.73,
-          "income:住宅水電污水費": 34.88,
+          "expense:外部水電及污水採購": 30.03,
+          "income:住宅水電污水費": 36.48,
           "income:住宅房產稅": 108,
           "expense:小學營運": 14.4,
           "expense:臨時行政費": 8
         },
-        "funds": 85591.75,
+        "funds": 85592.05,
         "arrears": 0,
         "arrearsAdded": 0,
         "arrearsRepaid": 0,
-        "utilityBilled": 34.88,
+        "utilityBilled": 36.48,
         "utilityUncollected": 0,
         "propertyAssessed": 108,
         "propertyUncollected": 0,
         "unpaidPublicWages": 0,
         "wageLiabilityChange": 0,
-        "recurringIncome": 142.88,
-        "recurringExpense": 51.13,
-        "operatingNet": 91.75
+        "recurringIncome": 144.48,
+        "recurringExpense": 52.43,
+        "operatingNet": 92.05
       },
       {
         "time": 120,
-        "income": 310.28,
-        "expense": 199.06,
-        "net": 111.22,
+        "income": 310.96,
+        "expense": 207.5,
+        "net": 103.46,
         "items": {
           "expense:外部水電及污水採購": 55.2,
-          "expense:公共人員薪資": 121.46,
-          "income:薪資所得稅": 9.68,
+          "expense:公共人員薪資": 129.9,
+          "income:薪資所得稅": 10.36,
           "income:住宅水電污水費": 57.6,
           "income:住宅房產稅": 243,
           "expense:小學營運": 14.4,
           "expense:臨時行政費": 8
         },
-        "funds": 85702.97,
+        "funds": 85695.51,
         "arrears": 0,
         "arrearsAdded": 0,
         "arrearsRepaid": 0,
@@ -97,37 +97,37 @@
         "propertyUncollected": 0,
         "unpaidPublicWages": 3.33,
         "wageLiabilityChange": 3.33,
-        "recurringIncome": 310.28,
-        "recurringExpense": 202.39,
-        "operatingNet": 107.89
+        "recurringIncome": 310.96,
+        "recurringExpense": 210.83,
+        "operatingNet": 100.13
       },
       {
         "time": 180,
-        "income": 384.9,
+        "income": 371.4,
         "expense": 288.8,
-        "net": 96.1,
+        "net": 82.6,
         "items": {
           "expense:外部水電及污水採購": 56.4,
           "expense:公共人員薪資": 210,
           "income:薪資所得稅": 16.8,
           "income:住宅水電污水費": 57.6,
-          "income:住宅房產稅": 310.5,
+          "income:住宅房產稅": 297,
           "expense:小學營運": 14.4,
           "expense:臨時行政費": 8
         },
-        "funds": 85799.07,
+        "funds": 85778.11,
         "arrears": 0,
         "arrearsAdded": 0,
         "arrearsRepaid": 0,
         "utilityBilled": 57.6,
         "utilityUncollected": 0,
-        "propertyAssessed": 310.5,
+        "propertyAssessed": 297,
         "propertyUncollected": 0,
         "unpaidPublicWages": 3.33,
         "wageLiabilityChange": 0,
-        "recurringIncome": 384.9,
+        "recurringIncome": 371.4,
         "recurringExpense": 288.8,
-        "operatingNet": 96.1
+        "operatingNet": 82.6
       },
       {
         "time": 240,
@@ -143,7 +143,7 @@
           "expense:小學營運": 14.4,
           "expense:臨時行政費": 8
         },
-        "funds": 85935.67,
+        "funds": 85914.71,
         "arrears": 0,
         "arrearsAdded": 0,
         "arrearsRepaid": 0,
@@ -159,19 +159,19 @@
       },
       {
         "time": 300,
-        "income": 424.68,
-        "expense": 164.9,
-        "net": 259.78,
+        "income": 424,
+        "expense": 156.46,
+        "net": 267.54,
         "items": {
           "expense:外部水電及污水採購": 54,
-          "expense:公共人員薪資": 88.5,
-          "income:薪資所得稅": 7.08,
+          "expense:公共人員薪資": 80.06,
+          "income:薪資所得稅": 6.4,
           "income:住宅水電污水費": 57.6,
           "income:住宅房產稅": 360,
           "expense:小學營運": 14.4,
           "expense:臨時行政費": 8
         },
-        "funds": 86195.45,
+        "funds": 86182.25,
         "arrears": 0,
         "arrearsAdded": 0,
         "arrearsRepaid": 0,
@@ -181,9 +181,9 @@
         "propertyUncollected": 0,
         "unpaidPublicWages": 0,
         "wageLiabilityChange": -3.33,
-        "recurringIncome": 424.68,
-        "recurringExpense": 161.57,
-        "operatingNet": 263.11
+        "recurringIncome": 424,
+        "recurringExpense": 153.13,
+        "operatingNet": 270.87
       },
       {
         "time": 360,
@@ -197,7 +197,7 @@
           "expense:小學營運": 14.4,
           "expense:臨時行政費": 8
         },
-        "funds": 86543.25,
+        "funds": 86530.05,
         "arrears": 0,
         "arrearsAdded": 0,
         "arrearsRepaid": 0,
@@ -223,7 +223,7 @@
           "expense:小學營運": 14.4,
           "expense:臨時行政費": 8
         },
-        "funds": 86891.05,
+        "funds": 86877.85,
         "arrears": 0,
         "arrearsAdded": 0,
         "arrearsRepaid": 0,
@@ -239,19 +239,19 @@
       },
       {
         "time": 480,
-        "income": 418.14,
-        "expense": 78.02,
-        "net": 340.12,
+        "income": 418.32,
+        "expense": 80.44,
+        "net": 337.88,
         "items": {
           "expense:外部水電及污水採購": 48.9,
-          "expense:公共人員薪資": 6.72,
-          "income:薪資所得稅": 0.54,
+          "expense:公共人員薪資": 9.14,
+          "income:薪資所得稅": 0.72,
           "income:住宅水電污水費": 57.6,
           "income:住宅房產稅": 360,
           "expense:小學營運": 14.4,
           "expense:臨時行政費": 8
         },
-        "funds": 87231.17,
+        "funds": 87215.73,
         "arrears": 0,
         "arrearsAdded": 0,
         "arrearsRepaid": 0,
@@ -259,27 +259,27 @@
         "utilityUncollected": 0,
         "propertyAssessed": 360,
         "propertyUncollected": 0,
-        "unpaidPublicWages": 0.66,
-        "wageLiabilityChange": 0.66,
-        "recurringIncome": 418.14,
-        "recurringExpense": 78.68,
-        "operatingNet": 339.46
+        "unpaidPublicWages": 1.33,
+        "wageLiabilityChange": 1.33,
+        "recurringIncome": 418.32,
+        "recurringExpense": 81.77,
+        "operatingNet": 336.55
       },
       {
         "time": 540,
-        "income": 431.72,
-        "expense": 255.52,
-        "net": 176.2,
+        "income": 432.22,
+        "expense": 261.54,
+        "net": 170.68,
         "items": {
           "expense:外部水電及污水採購": 56.4,
-          "expense:公共人員薪資": 176.72,
-          "income:薪資所得稅": 14.12,
+          "expense:公共人員薪資": 182.74,
+          "income:薪資所得稅": 14.62,
           "income:住宅水電污水費": 57.6,
           "income:住宅房產稅": 360,
           "expense:小學營運": 14.4,
           "expense:臨時行政費": 8
         },
-        "funds": 87407.37,
+        "funds": 87386.41,
         "arrears": 0,
         "arrearsAdded": 0,
         "arrearsRepaid": 0,
@@ -288,10 +288,10 @@
         "propertyAssessed": 360,
         "propertyUncollected": 0,
         "unpaidPublicWages": 3.33,
-        "wageLiabilityChange": 2.67,
-        "recurringIncome": 431.72,
-        "recurringExpense": 258.19,
-        "operatingNet": 173.53
+        "wageLiabilityChange": 2,
+        "recurringIncome": 432.22,
+        "recurringExpense": 263.54,
+        "operatingNet": 168.68
       },
       {
         "time": 600,
@@ -307,7 +307,7 @@
           "expense:小學營運": 14.4,
           "expense:臨時行政費": 8
         },
-        "funds": 87552.97,
+        "funds": 87532.01,
         "arrears": 0,
         "arrearsAdded": 0,
         "arrearsRepaid": 0,
@@ -324,16 +324,16 @@
       {
         "time": 660,
         "income": 57.6,
-        "expense": 282.08,
-        "net": -224.48,
+        "expense": 279.66,
+        "net": -222.06,
         "items": {
           "expense:外部水電及污水採購": 56.4,
-          "expense:公共人員薪資": 203.28,
+          "expense:公共人員薪資": 200.86,
           "income:住宅水電污水費": 57.6,
           "expense:小學營運": 14.4,
           "expense:臨時行政費": 8
         },
-        "funds": 87328.49,
+        "funds": 87309.95,
         "arrears": 0,
         "arrearsAdded": 0,
         "arrearsRepaid": 0,
@@ -341,25 +341,25 @@
         "utilityUncollected": 0,
         "propertyAssessed": 0,
         "propertyUncollected": 0,
-        "unpaidPublicWages": 2.66,
-        "wageLiabilityChange": -0.67,
+        "unpaidPublicWages": 2,
+        "wageLiabilityChange": -1.33,
         "recurringIncome": 57.6,
-        "recurringExpense": 281.41,
-        "operatingNet": -223.81
+        "recurringExpense": 278.33,
+        "operatingNet": -220.73
       },
       {
         "time": 720,
         "income": 57.6,
-        "expense": 106.98,
-        "net": -49.38,
+        "expense": 100.96,
+        "net": -43.36,
         "items": {
           "expense:外部水電及污水採購": 51.3,
-          "expense:公共人員薪資": 33.28,
+          "expense:公共人員薪資": 27.26,
           "income:住宅水電污水費": 57.6,
           "expense:小學營運": 14.4,
           "expense:臨時行政費": 8
         },
-        "funds": 87279.11,
+        "funds": 87266.59,
         "arrears": 0,
         "arrearsAdded": 0,
         "arrearsRepaid": 0,
@@ -368,10 +368,10 @@
         "propertyAssessed": 0,
         "propertyUncollected": 0,
         "unpaidPublicWages": 0,
-        "wageLiabilityChange": -2.66,
+        "wageLiabilityChange": -2,
         "recurringIncome": 57.6,
-        "recurringExpense": 104.32,
-        "operatingNet": -46.72
+        "recurringExpense": 98.96,
+        "operatingNet": -41.36
       },
       {
         "time": 780,
@@ -384,7 +384,7 @@
           "expense:小學營運": 14.4,
           "expense:臨時行政費": 8
         },
-        "funds": 87266.91,
+        "funds": 87254.39,
         "arrears": 0,
         "arrearsAdded": 0,
         "arrearsRepaid": 0,
@@ -409,7 +409,7 @@
           "expense:小學營運": 14.4,
           "expense:臨時行政費": 8
         },
-        "funds": 87254.71,
+        "funds": 87242.19,
         "arrears": 0,
         "arrearsAdded": 0,
         "arrearsRepaid": 0,
@@ -425,8 +425,8 @@
       }
     ],
     "totals": {
-      "income": 4038.000000000099,
-      "expense": 2293.559999999874
+      "income": 4026.7800000001034,
+      "expense": 2294.8599999998733
     },
     "capitalSpent": 14500,
     "externalRoadRefund": 0,

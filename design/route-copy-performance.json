@@ -1,0 +1,50 @@
+{
+  "population": 500,
+  "burstSimulatedSeconds": 1,
+  "steadySimulatedSeconds": 69,
+  "beforeBurstMs": 244.95859999999993,
+  "afterBurstMs": 173.10200000000077,
+  "burstReduction": 0.2933418136778998,
+  "beforeSteadyMs": 1460.4916000000012,
+  "afterSteadyMs": 1446.0640999999996,
+  "steadyReduction": 0.009878523094553615,
+  "identicalState": true,
+  "runs": [
+    {
+      "updated": false,
+      "burstMs": 286.94799999999987,
+      "steadyMs": 1728.4740000000002,
+      "hash": "14378cd5502b7ccba74495109646c5e8a6c79c317be34e09d5c5600062952874"
+    },
+    {
+      "updated": true,
+      "burstMs": 190.8793000000005,
+      "steadyMs": 1555.8090000000002,
+      "hash": "14378cd5502b7ccba74495109646c5e8a6c79c317be34e09d5c5600062952874"
+    },
+    {
+      "updated": true,
+      "burstMs": 173.10200000000077,
+      "steadyMs": 1446.0640999999996,
+      "hash": "14378cd5502b7ccba74495109646c5e8a6c79c317be34e09d5c5600062952874"
+    },
+    {
+      "updated": false,
+      "burstMs": 244.95859999999993,
+      "steadyMs": 1460.4916000000012,
+      "hash": "14378cd5502b7ccba74495109646c5e8a6c79c317be34e09d5c5600062952874"
+    },
+    {
+      "updated": false,
+      "burstMs": 229.42619999999806,
+      "steadyMs": 1422.6130000000012,
+      "hash": "14378cd5502b7ccba74495109646c5e8a6c79c317be34e09d5c5600062952874"
+    },
+    {
+      "updated": true,
+      "burstMs": 165.65970000000016,
+      "steadyMs": 1413.2536,
+      "hash": "14378cd5502b7ccba74495109646c5e8a6c79c317be34e09d5c5600062952874"
+    }
+  ]
+}
