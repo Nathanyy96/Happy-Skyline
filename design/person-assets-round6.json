@@ -1,0 +1,14 @@
+{
+  "models": 500,
+  "before": {
+    "geometries": 1000,
+    "materials": 1000
+  },
+  "after": {
+    "geometries": 2,
+    "materials": 3
+  },
+  "boundsUnchanged": true,
+  "animationsIndependent": true,
+  "sharedAssetsSurviveMeshDisposal": true
+}

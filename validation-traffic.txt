@@ -1,0 +1,10 @@
+PASS lane path has continuous curved turns and stays finite
+PASS all journeys have origin/destination and follow road cells
+PASS route refresh does not teleport existing vehicles or reset trip progress
+PASS arrivals finish a journey instead of looping to the start
+PASS a following vehicle slows rather than overtaking through the leader
+PASS demolished road invalidates only affected journeys
+PASS all 15 road connection masks match the actual GLB model openings
+PASS journey inspector reflects pause, waiting and actual progress
+PASS completed journeys stay at 100 percent after arrival history is trimmed
+9 traffic checks passed.

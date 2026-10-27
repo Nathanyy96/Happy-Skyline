@@ -1,0 +1,26 @@
+PASS blank map never fabricates passengers without a destination
+PASS first resident arrives by coach without requiring a gateway building
+PASS next household can still physically immigrate with its own car
+PASS elementary education requires real travel and actual on-site teachers
+PASS closed school cannot grant qualifications
+PASS bank deposits conserve finite cash and cannot disappear through demolition
+PASS retail import physically unloads before residents buy actual goods
+PASS entertainment visits pay real admission and increase leisure
+PASS manufacturing consumes delivered raw material, produces goods and supplies a staffed shop
+PASS automotive parts arrive by truck before the same manufactured VIN is bought
+PASS renewables transmit actual supply through connected roads and houses
+PASS maintenance staff drive out, repair a worn road and return the same van
+PASS memorial staff use a hearse for an actual deceased resident and preserve identity
+PASS operations, cash, orders and true service visits survive exact save/load
+PASS render visibility does not change any operations
+PASS coastal water, sewage and fuel-powered electricity supply real connected demand
+PASS solar generation stops at night rather than playing a constant output animation
+PASS heavy turns truck-delivered inputs into its actual product
+PASS tech turns truck-delivered inputs into its actual product
+PASS foodfactory turns truck-delivered inputs into its actual product
+PASS highschool requires previous education and actual attendance
+PASS university requires previous education and actual attendance
+PASS recycling creates conserved recovered raw material from actual collected waste
+PASS untreated illness caused by actual waste produces real funeral demand
+24 operational service checks passed
+

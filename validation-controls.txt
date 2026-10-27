@@ -1,0 +1,13 @@
+PASS WASD maps to view-relative ground directions, including rotated camera
+PASS diagonal movement has equal speed and opposite keys cancel
+PASS movement is frame-rate independent, Shift accelerates and zoom scales speed
+PASS map boundary clamps target without changing the camera offset
+PASS form input ignores camera keys and blur/hidden/focus release held keys
+PASS road preview has no side effects, straight lock and alternate elbow are continuous
+PASS blocked and unaffordable routes reject the entire transaction
+PASS crossing water cannot partially charge or build the dry part
+PASS commit charges only changed tiles, then undo restores exact roads/zones/funds
+PASS existing road and protected highway tiles cost nothing
+PASS undo cannot overwrite a subsequently edited road or a new city
+PASS a preview is revalidated when simulation changes the site before release
+12 camera/construction checks passed.

@@ -1,0 +1,68 @@
+PASS new mode never auto-spawns residents or free private cars when a house is built
+PASS different frame sizes preserve private construction and arrivals exactly
+PASS zoning completes private construction without city-funded private buildings
+PASS both road immigration modes arrive physically; coach resident starts without owned car
+PASS same locally manufactured VIN is delivered, paid for and owned by former coach rider
+PASS money is conserved across construction, equity, wages, raw inputs, sale and tax
+PASS cancel zoning preserves residents and built property
+PASS four rotations change both physical footprint and entrance side
+PASS render visibility never changes the world
+PASS save/load keeps VINs, people, escrow, production and exact continuation
+PASS industrial company purchases a physical manufactured truck through dealer
+PASS truck purchase also conserves finite cash
+PASS every catalog vehicle supports manufacturing recipes and a renderable model
+13 development checks passed
+✔ development-test.cjs (1853.4283ms)
+PASS production new-city button uses the empty-world generator
+PASS new city contains exactly one external road, no buildings, zones, people or vehicles
+PASS large terrain has hills, coastline, locked parcels and deterministic elevations
+PASS locked land cannot be built on; adjacent land purchase unlocks the real footprint
+PASS roads beyond the original map use the expanded coordinate space
+PASS manual private buildings and zoning coexist on the same map
+PASS cancel zoning changes the resolved colored cells and undo restores them without destroying buildings
+PASS a manually built home on the four-lane starting road receives a real immigrant
+PASS manually built high-density housing receives multiple genuine coach residents
+PASS external road is persistent and protected from demolition
+PASS occupied city has recurring taxes and actual expenses after startup capital
+PASS taxes, contracts, wages and maintenance conserve cash across all accounts
+PASS tax policy modifies actual receipts, and zero rates cannot create tax income
+PASS closing public facility removes its next operating charge
+PASS administration and current accounts survive exact save/load continuation
+PASS a pre-integration map upgrades in place and keeps existing residents and lot identities
+PASS real parking payments debit the resident and do not create municipal cash from nothing
+PASS single canonical save takes priority and repeated load does not duplicate city assets
+18 unified city checks passed
+✔ municipal-test.cjs (3309.9795ms)
+PASS blank map never fabricates passengers without a destination
+PASS first resident arrives by coach without requiring a gateway building
+PASS next household can still physically immigrate with its own car
+PASS elementary education requires real travel and actual on-site teachers
+PASS closed school cannot grant qualifications
+PASS bank deposits conserve finite cash and cannot disappear through demolition
+PASS retail import physically unloads before residents buy actual goods
+PASS entertainment visits pay real admission and increase leisure
+PASS manufacturing consumes delivered raw material, produces goods and supplies a staffed shop
+PASS automotive parts arrive by truck before the same manufactured VIN is bought
+PASS renewables transmit actual supply through connected roads and houses
+PASS maintenance staff drive out, repair a worn road and return the same van
+PASS memorial staff use a hearse for an actual deceased resident and preserve identity
+PASS operations, cash, orders and true service visits survive exact save/load
+PASS render visibility does not change any operations
+PASS coastal water, sewage and fuel-powered electricity supply real connected demand
+PASS solar generation stops at night rather than playing a constant output animation
+PASS heavy turns truck-delivered inputs into its actual product
+PASS tech turns truck-delivered inputs into its actual product
+PASS foodfactory turns truck-delivered inputs into its actual product
+PASS highschool requires previous education and actual attendance
+PASS university requires previous education and actual attendance
+PASS recycling creates conserved recovered raw material from actual collected waste
+23 operational service checks passed
+✔ operations-test.cjs (9452.507ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9480.0957

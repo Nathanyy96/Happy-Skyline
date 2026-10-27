@@ -1,0 +1,36 @@
+PASS new mode never auto-spawns residents or free private cars when a house is built
+PASS different frame sizes preserve private construction and arrivals exactly
+PASS zoning completes private construction without city-funded private buildings
+PASS both road immigration modes arrive physically; coach resident starts without owned car
+PASS same locally manufactured VIN is delivered, paid for and owned by former coach rider
+PASS money is conserved across construction, equity, wages, raw inputs, sale and tax
+PASS cancel zoning preserves residents and built property
+PASS four rotations change both physical footprint and entrance side
+PASS render visibility never changes the world
+PASS save/load keeps VINs, people, escrow, production and exact continuation
+PASS industrial company purchases a physical manufactured truck through dealer
+PASS truck purchase also conserves finite cash
+PASS every catalog vehicle supports manufacturing recipes and a renderable model
+13 development checks passed
+✔ development-test.cjs (1766.7918ms)
+PASS empty city coaches bring their own outside driver without a station or local employee
+PASS high-density housing admits both coaches and owner-driven cars with no bus employees
+PASS unavailable coach walking transfer falls back to a real self-driving immigrant
+PASS a completed but unreachable terminal disables curb fallback and still allows self-driving
+PASS no usable road or transfer never invents residents, drivers or vehicles
+PASS a mid-immigration save preserves people, drivers, VINs and subsequent arrivals
+PASS an inaccessible first home cannot block a later connected home
+PASS completed stations remove old curb markers when loading existing saves
+PASS a closed terminal does not create a replacement curb or phantom coach staff
+PASS a reachable completed station receives the actual coach and never leaves a curb marker
+PASS narrow zones are retained but explain why a complete home cannot be built
+11 immigration checks passed
+✔ immigration-test.cjs (1200.5304ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1779.8031

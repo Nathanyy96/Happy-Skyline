@@ -1,0 +1,26 @@
+[
+  {
+    "population": 300,
+    "simulatedSeconds": 600,
+    "setupMs": 2111.4863,
+    "simulationMs": 6398.592999999999,
+    "maxTickMs": 46.08590000000004,
+    "maxWait": 0,
+    "maxQueue": 0,
+    "maxAttending": 150,
+    "saveContinuationIdentical": true,
+    "hash": "9ad666b740b9e856ff39a321ba7ef87791973820dabbb670027f127270ac6eee"
+  },
+  {
+    "population": 1000,
+    "simulatedSeconds": 60,
+    "setupMs": 58926.143500000006,
+    "simulationMs": 4793.4519,
+    "maxTickMs": 335.02240000000165,
+    "maxWait": 0,
+    "maxQueue": 0,
+    "maxAttending": 501,
+    "saveContinuationIdentical": true,
+    "hash": "049b677ff2d15b8fc4b2689acad38e0b3a24ae19eb3517941eac41c3f03c33fd"
+  }
+]

@@ -1,0 +1,224 @@
+[
+  {
+    "scene": "neighbor-city",
+    "simulatedSeconds": 60,
+    "beforeMs": 2151.6825000000003,
+    "afterMs": 1465.5806499999994,
+    "reduction": 0.318867607093519,
+    "identicalState": true,
+    "runs": [
+      {
+        "mode": "baseline",
+        "loadMs": 323.4088,
+        "ms": 2006.1287000000002,
+        "hash": "d094de035e3e053f62d6c857ec112595fc68547b47187a3af15f8398e290fa0c",
+        "people": 233,
+        "cars": 74
+      },
+      {
+        "mode": "optimized",
+        "loadMs": 184.03009999999995,
+        "ms": 1535.9394999999995,
+        "hash": "d094de035e3e053f62d6c857ec112595fc68547b47187a3af15f8398e290fa0c",
+        "people": 233,
+        "cars": 74
+      },
+      {
+        "mode": "optimized",
+        "loadMs": 179.73899999999958,
+        "ms": 1699.9265000000005,
+        "hash": "d094de035e3e053f62d6c857ec112595fc68547b47187a3af15f8398e290fa0c",
+        "people": 233,
+        "cars": 74
+      },
+      {
+        "mode": "baseline",
+        "loadMs": 201.8806999999997,
+        "ms": 2297.2363000000005,
+        "hash": "d094de035e3e053f62d6c857ec112595fc68547b47187a3af15f8398e290fa0c",
+        "people": 233,
+        "cars": 74
+      },
+      {
+        "mode": "baseline",
+        "loadMs": 215.32730000000083,
+        "ms": 2301.6866999999984,
+        "hash": "d094de035e3e053f62d6c857ec112595fc68547b47187a3af15f8398e290fa0c",
+        "people": 233,
+        "cars": 74
+      },
+      {
+        "mode": "optimized",
+        "loadMs": 173.46659999999974,
+        "ms": 1387.0573999999997,
+        "hash": "d094de035e3e053f62d6c857ec112595fc68547b47187a3af15f8398e290fa0c",
+        "people": 233,
+        "cars": 74
+      },
+      {
+        "mode": "optimized",
+        "loadMs": 211.79180000000088,
+        "ms": 1395.2217999999993,
+        "hash": "d094de035e3e053f62d6c857ec112595fc68547b47187a3af15f8398e290fa0c",
+        "people": 233,
+        "cars": 74
+      },
+      {
+        "mode": "baseline",
+        "loadMs": 198.6859999999997,
+        "ms": 1752.1324999999997,
+        "hash": "d094de035e3e053f62d6c857ec112595fc68547b47187a3af15f8398e290fa0c",
+        "people": 233,
+        "cars": 74
+      }
+    ]
+  },
+  {
+    "scene": "active-war",
+    "simulatedSeconds": 60,
+    "beforeMs": 2251.8963000000003,
+    "afterMs": 1707.37385,
+    "reduction": 0.2418061835263019,
+    "identicalState": true,
+    "runs": [
+      {
+        "mode": "baseline",
+        "loadMs": 182.7456000000002,
+        "ms": 2000.2193999999981,
+        "hash": "0154d0a8fae505ecc18a5b5d34c869cf159661ff8b527c445305eb61ed8390b4",
+        "people": 233,
+        "cars": 74
+      },
+      {
+        "mode": "optimized",
+        "loadMs": 155.76410000000033,
+        "ms": 1527.3156999999992,
+        "hash": "0154d0a8fae505ecc18a5b5d34c869cf159661ff8b527c445305eb61ed8390b4",
+        "people": 233,
+        "cars": 74
+      },
+      {
+        "mode": "optimized",
+        "loadMs": 157.43439999999828,
+        "ms": 1887.4320000000007,
+        "hash": "0154d0a8fae505ecc18a5b5d34c869cf159661ff8b527c445305eb61ed8390b4",
+        "people": 233,
+        "cars": 74
+      },
+      {
+        "mode": "baseline",
+        "loadMs": 235.84790000000066,
+        "ms": 2479.4835999999996,
+        "hash": "0154d0a8fae505ecc18a5b5d34c869cf159661ff8b527c445305eb61ed8390b4",
+        "people": 233,
+        "cars": 74
+      },
+      {
+        "mode": "baseline",
+        "loadMs": 207.1405999999988,
+        "ms": 2088.3181000000004,
+        "hash": "0154d0a8fae505ecc18a5b5d34c869cf159661ff8b527c445305eb61ed8390b4",
+        "people": 233,
+        "cars": 74
+      },
+      {
+        "mode": "optimized",
+        "loadMs": 151.19320000000153,
+        "ms": 2050.1985999999997,
+        "hash": "0154d0a8fae505ecc18a5b5d34c869cf159661ff8b527c445305eb61ed8390b4",
+        "people": 233,
+        "cars": 74
+      },
+      {
+        "mode": "optimized",
+        "loadMs": 170.91419999999925,
+        "ms": 1498.2885999999999,
+        "hash": "0154d0a8fae505ecc18a5b5d34c869cf159661ff8b527c445305eb61ed8390b4",
+        "people": 233,
+        "cars": 74
+      },
+      {
+        "mode": "baseline",
+        "loadMs": 221.33140000000276,
+        "ms": 2415.4745000000003,
+        "hash": "0154d0a8fae505ecc18a5b5d34c869cf159661ff8b527c445305eb61ed8390b4",
+        "people": 233,
+        "cars": 74
+      }
+    ]
+  },
+  {
+    "scene": "performance-city",
+    "simulatedSeconds": 60,
+    "beforeMs": 155.87924999999814,
+    "afterMs": 133.9803000000029,
+    "reduction": 0.14048662666772838,
+    "identicalState": true,
+    "runs": [
+      {
+        "mode": "baseline",
+        "loadMs": 45.907399999996414,
+        "ms": 197.8420000000042,
+        "hash": "330fc84ab8289124a45f2c75010fcaaf5cf5c52c35f41feb04f42dee0c274980",
+        "people": 26,
+        "cars": 2
+      },
+      {
+        "mode": "optimized",
+        "loadMs": 41.837500000001455,
+        "ms": 154.24169999999867,
+        "hash": "330fc84ab8289124a45f2c75010fcaaf5cf5c52c35f41feb04f42dee0c274980",
+        "people": 26,
+        "cars": 2
+      },
+      {
+        "mode": "optimized",
+        "loadMs": 34.57370000000083,
+        "ms": 143.72060000000056,
+        "hash": "330fc84ab8289124a45f2c75010fcaaf5cf5c52c35f41feb04f42dee0c274980",
+        "people": 26,
+        "cars": 2
+      },
+      {
+        "mode": "baseline",
+        "loadMs": 31.891999999999825,
+        "ms": 154.27889999999752,
+        "hash": "330fc84ab8289124a45f2c75010fcaaf5cf5c52c35f41feb04f42dee0c274980",
+        "people": 26,
+        "cars": 2
+      },
+      {
+        "mode": "baseline",
+        "loadMs": 33.176100000004226,
+        "ms": 157.47959999999875,
+        "hash": "330fc84ab8289124a45f2c75010fcaaf5cf5c52c35f41feb04f42dee0c274980",
+        "people": 26,
+        "cars": 2
+      },
+      {
+        "mode": "optimized",
+        "loadMs": 35.55319999999483,
+        "ms": 124.24000000000524,
+        "hash": "330fc84ab8289124a45f2c75010fcaaf5cf5c52c35f41feb04f42dee0c274980",
+        "people": 26,
+        "cars": 2
+      },
+      {
+        "mode": "optimized",
+        "loadMs": 31.52509999999893,
+        "ms": 116.02990000000136,
+        "hash": "330fc84ab8289124a45f2c75010fcaaf5cf5c52c35f41feb04f42dee0c274980",
+        "people": 26,
+        "cars": 2
+      },
+      {
+        "mode": "baseline",
+        "loadMs": 39.097099999999045,
+        "ms": 149.0210999999981,
+        "hash": "330fc84ab8289124a45f2c75010fcaaf5cf5c52c35f41feb04f42dee0c274980",
+        "people": 26,
+        "cars": 2
+      }
+    ]
+  }
+]

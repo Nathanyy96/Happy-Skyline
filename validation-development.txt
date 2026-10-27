@@ -1,0 +1,14 @@
+PASS new mode never auto-spawns residents or free private cars when a house is built
+PASS different frame sizes preserve private construction and arrivals exactly
+PASS zoning completes private construction without city-funded private buildings
+PASS both road immigration modes arrive physically; coach resident starts without owned car
+PASS same locally manufactured VIN is delivered, paid for and owned by former coach rider
+PASS money is conserved across construction, equity, wages, raw inputs, sale and tax
+PASS cancel zoning preserves residents and built property
+PASS four rotations change both physical footprint and entrance side
+PASS render visibility never changes the world
+PASS save/load keeps VINs, people, escrow, production and exact continuation
+PASS industrial company purchases a physical manufactured truck through dealer
+PASS truck purchase also conserves finite cash
+PASS every catalog vehicle supports manufacturing recipes and a renderable model
+13 development checks passed

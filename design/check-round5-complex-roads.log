@@ -1,0 +1,16 @@
+PASS close intersections 8 units apart do not disconnect or permanently lock immigration
+PASS close intersections 10 units apart do not disconnect or permanently lock immigration
+PASS close intersections 12 units apart do not disconnect or permanently lock immigration
+PASS close intersections 16 units apart do not disconnect or permanently lock immigration
+PASS close intersections 18 units apart do not disconnect or permanently lock immigration
+PASS close intersections 20 units apart do not disconnect or permanently lock immigration
+PASS close intersections 24 units apart do not disconnect or permanently lock immigration
+PASS coach and self-driving families actually traverse four turns into private side streets
+PASS a remote completed station handles arrival and departure across the whole road network
+PASS a legal one-way loop supports actual arrival and return without reverse road travel
+PASS a footpath-only neighborhood receives real coach residents without fabricating car access
+PASS endpoints drawn to the paved road edge snap onto the actual network junction
+PASS existing saves with a road ending at the pavement edge gain connectivity without rewriting road data
+PASS a genuinely disconnected district cannot receive phantom residents
+PASS mid-journey construction and save/load keep complex-route arrivals and identities intact
+15 complex road and real-arrival checks passed

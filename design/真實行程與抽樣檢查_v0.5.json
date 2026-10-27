@@ -1,0 +1,1214 @@
+{
+  "status": "offline state/event design reference; no road dynamics or 3D rendering",
+  "assumptions": {
+    "people": 3,
+    "cars": 3,
+    "work_parking_spaces": 1,
+    "durations": "abstract study ticks, not gameplay balance",
+    "work_duration": 12,
+    "parking_rate": 2,
+    "parking_billing_interval": 10,
+    "road_capacity_signal_geometry": false,
+    "continuous_positions_animation_handoffs": false,
+    "dynamic_edit_recovery": false
+  },
+  "checks": {
+    "visibility_policy_variants": 48,
+    "world_invariant": true,
+    "mid_work_save_load_equivalent": true,
+    "parking_fifo": true,
+    "no_jobs_no_trips": true,
+    "full_lot_no_fake_work": true,
+    "missing_walk_path_no_fake_work": true,
+    "invalid_attendance_rejected": true,
+    "render_reads_do_not_mutate_world": true,
+    "duplicate_charge_rejected": true
+  },
+  "baseline": {
+    "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+    "work_units": 36,
+    "total_parking_fees": 18,
+    "completed_commuters": 3,
+    "events": 51
+  },
+  "variants": [
+    {
+      "policy": [
+        "all"
+      ],
+      "budget": 0,
+      "sample_interval": 1,
+      "model_samples": 0,
+      "max_models": 0,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all"
+      ],
+      "budget": 0,
+      "sample_interval": 3,
+      "model_samples": 0,
+      "max_models": 0,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all"
+      ],
+      "budget": 0,
+      "sample_interval": 7,
+      "model_samples": 0,
+      "max_models": 0,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all"
+      ],
+      "budget": 1,
+      "sample_interval": 1,
+      "model_samples": 180,
+      "max_models": 1,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all"
+      ],
+      "budget": 1,
+      "sample_interval": 3,
+      "model_samples": 60,
+      "max_models": 1,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all"
+      ],
+      "budget": 1,
+      "sample_interval": 7,
+      "model_samples": 26,
+      "max_models": 1,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all"
+      ],
+      "budget": 2,
+      "sample_interval": 1,
+      "model_samples": 360,
+      "max_models": 2,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all"
+      ],
+      "budget": 2,
+      "sample_interval": 3,
+      "model_samples": 120,
+      "max_models": 2,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all"
+      ],
+      "budget": 2,
+      "sample_interval": 7,
+      "model_samples": 52,
+      "max_models": 2,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all"
+      ],
+      "budget": 20,
+      "sample_interval": 1,
+      "model_samples": 575,
+      "max_models": 6,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all"
+      ],
+      "budget": 20,
+      "sample_interval": 3,
+      "model_samples": 191,
+      "max_models": 5,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all"
+      ],
+      "budget": 20,
+      "sample_interval": 7,
+      "model_samples": 82,
+      "max_models": 4,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "home"
+      ],
+      "budget": 0,
+      "sample_interval": 1,
+      "model_samples": 0,
+      "max_models": 0,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "home"
+      ],
+      "budget": 0,
+      "sample_interval": 3,
+      "model_samples": 0,
+      "max_models": 0,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "home"
+      ],
+      "budget": 0,
+      "sample_interval": 7,
+      "model_samples": 0,
+      "max_models": 0,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "home"
+      ],
+      "budget": 1,
+      "sample_interval": 1,
+      "model_samples": 153,
+      "max_models": 1,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "home"
+      ],
+      "budget": 1,
+      "sample_interval": 3,
+      "model_samples": 51,
+      "max_models": 1,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "home"
+      ],
+      "budget": 1,
+      "sample_interval": 7,
+      "model_samples": 22,
+      "max_models": 1,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "home"
+      ],
+      "budget": 2,
+      "sample_interval": 1,
+      "model_samples": 286,
+      "max_models": 2,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "home"
+      ],
+      "budget": 2,
+      "sample_interval": 3,
+      "model_samples": 95,
+      "max_models": 2,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "home"
+      ],
+      "budget": 2,
+      "sample_interval": 7,
+      "model_samples": 42,
+      "max_models": 2,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "home"
+      ],
+      "budget": 20,
+      "sample_interval": 1,
+      "model_samples": 407,
+      "max_models": 6,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "home"
+      ],
+      "budget": 20,
+      "sample_interval": 3,
+      "model_samples": 135,
+      "max_models": 5,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "home"
+      ],
+      "budget": 20,
+      "sample_interval": 7,
+      "model_samples": 58,
+      "max_models": 3,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "work"
+      ],
+      "budget": 0,
+      "sample_interval": 1,
+      "model_samples": 0,
+      "max_models": 0,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "work"
+      ],
+      "budget": 0,
+      "sample_interval": 3,
+      "model_samples": 0,
+      "max_models": 0,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "work"
+      ],
+      "budget": 0,
+      "sample_interval": 7,
+      "model_samples": 0,
+      "max_models": 0,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "work"
+      ],
+      "budget": 1,
+      "sample_interval": 1,
+      "model_samples": 73,
+      "max_models": 1,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "work"
+      ],
+      "budget": 1,
+      "sample_interval": 3,
+      "model_samples": 24,
+      "max_models": 1,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "work"
+      ],
+      "budget": 1,
+      "sample_interval": 7,
+      "model_samples": 10,
+      "max_models": 1,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "work"
+      ],
+      "budget": 2,
+      "sample_interval": 1,
+      "model_samples": 129,
+      "max_models": 2,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "work"
+      ],
+      "budget": 2,
+      "sample_interval": 3,
+      "model_samples": 43,
+      "max_models": 2,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "work"
+      ],
+      "budget": 2,
+      "sample_interval": 7,
+      "model_samples": 17,
+      "max_models": 2,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "work"
+      ],
+      "budget": 20,
+      "sample_interval": 1,
+      "model_samples": 168,
+      "max_models": 4,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "work"
+      ],
+      "budget": 20,
+      "sample_interval": 3,
+      "model_samples": 56,
+      "max_models": 4,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "work"
+      ],
+      "budget": 20,
+      "sample_interval": 7,
+      "model_samples": 24,
+      "max_models": 4,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all",
+        "work",
+        "home"
+      ],
+      "budget": 0,
+      "sample_interval": 1,
+      "model_samples": 0,
+      "max_models": 0,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all",
+        "work",
+        "home"
+      ],
+      "budget": 0,
+      "sample_interval": 3,
+      "model_samples": 0,
+      "max_models": 0,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all",
+        "work",
+        "home"
+      ],
+      "budget": 0,
+      "sample_interval": 7,
+      "model_samples": 0,
+      "max_models": 0,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all",
+        "work",
+        "home"
+      ],
+      "budget": 1,
+      "sample_interval": 1,
+      "model_samples": 136,
+      "max_models": 1,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all",
+        "work",
+        "home"
+      ],
+      "budget": 1,
+      "sample_interval": 3,
+      "model_samples": 60,
+      "max_models": 1,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all",
+        "work",
+        "home"
+      ],
+      "budget": 1,
+      "sample_interval": 7,
+      "model_samples": 20,
+      "max_models": 1,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all",
+        "work",
+        "home"
+      ],
+      "budget": 2,
+      "sample_interval": 1,
+      "model_samples": 258,
+      "max_models": 2,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all",
+        "work",
+        "home"
+      ],
+      "budget": 2,
+      "sample_interval": 3,
+      "model_samples": 120,
+      "max_models": 2,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all",
+        "work",
+        "home"
+      ],
+      "budget": 2,
+      "sample_interval": 7,
+      "model_samples": 38,
+      "max_models": 2,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all",
+        "work",
+        "home"
+      ],
+      "budget": 20,
+      "sample_interval": 1,
+      "model_samples": 383,
+      "max_models": 6,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all",
+        "work",
+        "home"
+      ],
+      "budget": 20,
+      "sample_interval": 3,
+      "model_samples": 191,
+      "max_models": 5,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    },
+    {
+      "policy": [
+        "all",
+        "work",
+        "home"
+      ],
+      "budget": 20,
+      "sample_interval": 7,
+      "model_samples": 56,
+      "max_models": 4,
+      "world_hash": "ac6f1bd511e3657be128db27cbc76275e92ae5e3f5120ec0de302cadda4e8963",
+      "events": 51,
+      "work_units": 36,
+      "receipts": 3
+    }
+  ],
+  "events": [
+    {
+      "seq": 1,
+      "time": 0,
+      "event": "WorkPlanStarted",
+      "person": "P1",
+      "car": "C1",
+      "plan": "PLAN-P1",
+      "origin": "HOME",
+      "destination": "OFFICE"
+    },
+    {
+      "seq": 2,
+      "time": 1,
+      "event": "WorkPlanStarted",
+      "person": "P2",
+      "car": "C2",
+      "plan": "PLAN-P2",
+      "origin": "HOME",
+      "destination": "OFFICE"
+    },
+    {
+      "seq": 3,
+      "time": 2,
+      "event": "WorkPlanStarted",
+      "person": "P3",
+      "car": "C3",
+      "plan": "PLAN-P3",
+      "origin": "HOME",
+      "destination": "OFFICE"
+    },
+    {
+      "seq": 4,
+      "time": 3,
+      "event": "WalkToHomeCarCompleted",
+      "person": "P1",
+      "car": "C1",
+      "plan": "PLAN-P1"
+    },
+    {
+      "seq": 5,
+      "time": 4,
+      "event": "WalkToHomeCarCompleted",
+      "person": "P2",
+      "car": "C2",
+      "plan": "PLAN-P2"
+    },
+    {
+      "seq": 6,
+      "time": 4,
+      "event": "DriveToWorkStarted",
+      "person": "P1",
+      "car": "C1",
+      "plan": "PLAN-P1",
+      "route": "R_HOME_WORK"
+    },
+    {
+      "seq": 7,
+      "time": 5,
+      "event": "WalkToHomeCarCompleted",
+      "person": "P3",
+      "car": "C3",
+      "plan": "PLAN-P3"
+    },
+    {
+      "seq": 8,
+      "time": 5,
+      "event": "DriveToWorkStarted",
+      "person": "P2",
+      "car": "C2",
+      "plan": "PLAN-P2",
+      "route": "R_HOME_WORK"
+    },
+    {
+      "seq": 9,
+      "time": 6,
+      "event": "DriveToWorkStarted",
+      "person": "P3",
+      "car": "C3",
+      "plan": "PLAN-P3",
+      "route": "R_HOME_WORK"
+    },
+    {
+      "seq": 10,
+      "time": 10,
+      "event": "WorkEntranceReached",
+      "person": "P1",
+      "car": "C1",
+      "plan": "PLAN-P1"
+    },
+    {
+      "seq": 11,
+      "time": 10,
+      "event": "WorkBayReserved",
+      "person": "P1",
+      "car": "C1",
+      "plan": "PLAN-P1",
+      "slot": 0
+    },
+    {
+      "seq": 12,
+      "time": 11,
+      "event": "WorkEntranceReached",
+      "person": "P2",
+      "car": "C2",
+      "plan": "PLAN-P2"
+    },
+    {
+      "seq": 13,
+      "time": 12,
+      "event": "WorkEntranceReached",
+      "person": "P3",
+      "car": "C3",
+      "plan": "PLAN-P3"
+    },
+    {
+      "seq": 14,
+      "time": 12,
+      "event": "WorkCarParked",
+      "person": "P1",
+      "car": "C1",
+      "plan": "PLAN-P1",
+      "slot": 0
+    },
+    {
+      "seq": 15,
+      "time": 13,
+      "event": "WalkToWorkStarted",
+      "person": "P1",
+      "car": "C1",
+      "plan": "PLAN-P1"
+    },
+    {
+      "seq": 16,
+      "time": 16,
+      "event": "WorkAttendanceStarted",
+      "person": "P1",
+      "car": "C1",
+      "plan": "PLAN-P1",
+      "job": "OFFICE"
+    },
+    {
+      "seq": 17,
+      "time": 28,
+      "event": "WorkCompleted",
+      "person": "P1",
+      "car": "C1",
+      "plan": "PLAN-P1",
+      "units": 12
+    },
+    {
+      "seq": 18,
+      "time": 31,
+      "event": "WalkBackToCarCompleted",
+      "person": "P1",
+      "car": "C1",
+      "plan": "PLAN-P1"
+    },
+    {
+      "seq": 19,
+      "time": 32,
+      "event": "WorkBayReleased",
+      "person": "P1",
+      "car": "C1",
+      "plan": "PLAN-P1"
+    },
+    {
+      "seq": 20,
+      "time": 32,
+      "event": "WorkBayReserved",
+      "person": "P2",
+      "car": "C2",
+      "plan": "PLAN-P2",
+      "slot": 0
+    },
+    {
+      "seq": 21,
+      "time": 33,
+      "event": "ParkingCharged",
+      "person": "P1",
+      "car": "C1",
+      "plan": "PLAN-P1",
+      "receipt": "PLAN-P1:work-parking",
+      "amount": 6
+    },
+    {
+      "seq": 22,
+      "time": 33,
+      "event": "DriveHomeStarted",
+      "person": "P1",
+      "car": "C1",
+      "plan": "PLAN-P1",
+      "route": "R_WORK_HOME"
+    },
+    {
+      "seq": 23,
+      "time": 34,
+      "event": "WorkCarParked",
+      "person": "P2",
+      "car": "C2",
+      "plan": "PLAN-P2",
+      "slot": 0
+    },
+    {
+      "seq": 24,
+      "time": 35,
+      "event": "WalkToWorkStarted",
+      "person": "P2",
+      "car": "C2",
+      "plan": "PLAN-P2"
+    },
+    {
+      "seq": 25,
+      "time": 38,
+      "event": "WorkAttendanceStarted",
+      "person": "P2",
+      "car": "C2",
+      "plan": "PLAN-P2",
+      "job": "OFFICE"
+    },
+    {
+      "seq": 26,
+      "time": 39,
+      "event": "HomeBayReserved",
+      "person": "P1",
+      "car": "C1",
+      "plan": "PLAN-P1",
+      "slot": 0
+    },
+    {
+      "seq": 27,
+      "time": 41,
+      "event": "HomeCarParked",
+      "person": "P1",
+      "car": "C1",
+      "plan": "PLAN-P1",
+      "slot": 0
+    },
+    {
+      "seq": 28,
+      "time": 42,
+      "event": "WalkHomeStarted",
+      "person": "P1",
+      "car": "C1",
+      "plan": "PLAN-P1"
+    },
+    {
+      "seq": 29,
+      "time": 45,
+      "event": "HomeReached",
+      "person": "P1",
+      "car": "C1",
+      "plan": "PLAN-P1"
+    },
+    {
+      "seq": 30,
+      "time": 50,
+      "event": "WorkCompleted",
+      "person": "P2",
+      "car": "C2",
+      "plan": "PLAN-P2",
+      "units": 12
+    },
+    {
+      "seq": 31,
+      "time": 53,
+      "event": "WalkBackToCarCompleted",
+      "person": "P2",
+      "car": "C2",
+      "plan": "PLAN-P2"
+    },
+    {
+      "seq": 32,
+      "time": 54,
+      "event": "WorkBayReleased",
+      "person": "P2",
+      "car": "C2",
+      "plan": "PLAN-P2"
+    },
+    {
+      "seq": 33,
+      "time": 54,
+      "event": "WorkBayReserved",
+      "person": "P3",
+      "car": "C3",
+      "plan": "PLAN-P3",
+      "slot": 0
+    },
+    {
+      "seq": 34,
+      "time": 55,
+      "event": "ParkingCharged",
+      "person": "P2",
+      "car": "C2",
+      "plan": "PLAN-P2",
+      "receipt": "PLAN-P2:work-parking",
+      "amount": 6
+    },
+    {
+      "seq": 35,
+      "time": 55,
+      "event": "DriveHomeStarted",
+      "person": "P2",
+      "car": "C2",
+      "plan": "PLAN-P2",
+      "route": "R_WORK_HOME"
+    },
+    {
+      "seq": 36,
+      "time": 56,
+      "event": "WorkCarParked",
+      "person": "P3",
+      "car": "C3",
+      "plan": "PLAN-P3",
+      "slot": 0
+    },
+    {
+      "seq": 37,
+      "time": 57,
+      "event": "WalkToWorkStarted",
+      "person": "P3",
+      "car": "C3",
+      "plan": "PLAN-P3"
+    },
+    {
+      "seq": 38,
+      "time": 60,
+      "event": "WorkAttendanceStarted",
+      "person": "P3",
+      "car": "C3",
+      "plan": "PLAN-P3",
+      "job": "OFFICE"
+    },
+    {
+      "seq": 39,
+      "time": 61,
+      "event": "HomeBayReserved",
+      "person": "P2",
+      "car": "C2",
+      "plan": "PLAN-P2",
+      "slot": 1
+    },
+    {
+      "seq": 40,
+      "time": 63,
+      "event": "HomeCarParked",
+      "person": "P2",
+      "car": "C2",
+      "plan": "PLAN-P2",
+      "slot": 1
+    },
+    {
+      "seq": 41,
+      "time": 64,
+      "event": "WalkHomeStarted",
+      "person": "P2",
+      "car": "C2",
+      "plan": "PLAN-P2"
+    },
+    {
+      "seq": 42,
+      "time": 67,
+      "event": "HomeReached",
+      "person": "P2",
+      "car": "C2",
+      "plan": "PLAN-P2"
+    },
+    {
+      "seq": 43,
+      "time": 72,
+      "event": "WorkCompleted",
+      "person": "P3",
+      "car": "C3",
+      "plan": "PLAN-P3",
+      "units": 12
+    },
+    {
+      "seq": 44,
+      "time": 75,
+      "event": "WalkBackToCarCompleted",
+      "person": "P3",
+      "car": "C3",
+      "plan": "PLAN-P3"
+    },
+    {
+      "seq": 45,
+      "time": 76,
+      "event": "WorkBayReleased",
+      "person": "P3",
+      "car": "C3",
+      "plan": "PLAN-P3"
+    },
+    {
+      "seq": 46,
+      "time": 77,
+      "event": "ParkingCharged",
+      "person": "P3",
+      "car": "C3",
+      "plan": "PLAN-P3",
+      "receipt": "PLAN-P3:work-parking",
+      "amount": 6
+    },
+    {
+      "seq": 47,
+      "time": 77,
+      "event": "DriveHomeStarted",
+      "person": "P3",
+      "car": "C3",
+      "plan": "PLAN-P3",
+      "route": "R_WORK_HOME"
+    },
+    {
+      "seq": 48,
+      "time": 83,
+      "event": "HomeBayReserved",
+      "person": "P3",
+      "car": "C3",
+      "plan": "PLAN-P3",
+      "slot": 2
+    },
+    {
+      "seq": 49,
+      "time": 85,
+      "event": "HomeCarParked",
+      "person": "P3",
+      "car": "C3",
+      "plan": "PLAN-P3",
+      "slot": 2
+    },
+    {
+      "seq": 50,
+      "time": 86,
+      "event": "WalkHomeStarted",
+      "person": "P3",
+      "car": "C3",
+      "plan": "PLAN-P3"
+    },
+    {
+      "seq": 51,
+      "time": 89,
+      "event": "HomeReached",
+      "person": "P3",
+      "car": "C3",
+      "plan": "PLAN-P3"
+    }
+  ],
+  "final_people": {
+    "P1": {
+      "id": "P1",
+      "home": "HOME",
+      "job": "OFFICE",
+      "car": "C1",
+      "place": "HOME",
+      "state": "HOME_DONE",
+      "plan": "PLAN-P1",
+      "work_started": 16
+    },
+    "P2": {
+      "id": "P2",
+      "home": "HOME",
+      "job": "OFFICE",
+      "car": "C2",
+      "place": "HOME",
+      "state": "HOME_DONE",
+      "plan": "PLAN-P2",
+      "work_started": 38
+    },
+    "P3": {
+      "id": "P3",
+      "home": "HOME",
+      "job": "OFFICE",
+      "car": "C3",
+      "place": "HOME",
+      "state": "HOME_DONE",
+      "plan": "PLAN-P3",
+      "work_started": 60
+    }
+  },
+  "final_cars": {
+    "C1": {
+      "id": "C1",
+      "owner": "P1",
+      "place": "HOME_LOT",
+      "state": "PARKED",
+      "driver": null,
+      "slot": 0,
+      "parked_at": 12,
+      "route": null
+    },
+    "C2": {
+      "id": "C2",
+      "owner": "P2",
+      "place": "HOME_LOT",
+      "state": "PARKED",
+      "driver": null,
+      "slot": 1,
+      "parked_at": 34,
+      "route": null
+    },
+    "C3": {
+      "id": "C3",
+      "owner": "P3",
+      "place": "HOME_LOT",
+      "state": "PARKED",
+      "driver": null,
+      "slot": 2,
+      "parked_at": 56,
+      "route": null
+    }
+  },
+  "receipts": {
+    "PLAN-P1:work-parking": {
+      "person": "P1",
+      "car": "C1",
+      "amount": 6,
+      "time": 33
+    },
+    "PLAN-P2:work-parking": {
+      "person": "P2",
+      "car": "C2",
+      "amount": 6,
+      "time": 55
+    },
+    "PLAN-P3:work-parking": {
+      "person": "P3",
+      "car": "C3",
+      "amount": 6,
+      "time": 77
+    }
+  }
+}

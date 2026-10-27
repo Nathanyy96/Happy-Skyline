@@ -1,0 +1,15 @@
+PASS duplicate, reverse, partially overlapping and parallel overlapping roads cannot charge or stack
+PASS a visually touching serial road snaps to the actual endpoint and remains traversable
+PASS outer lanes can change to an inner lane before narrowing and a multi-lane turn
+PASS dense intersections no longer reserve an entire chain as one exclusive light
+PASS automatic housing faces the north access and verifies actual outside routes
+PASS automatic housing faces the south access and verifies actual outside routes
+PASS automatic housing faces the east access and verifies actual outside routes
+PASS automatic housing faces the west access and verifies actual outside routes
+PASS disconnected roads cannot trigger speculative houses or developer spending
+PASS an empty legacy private house with the wrong entrance is corrected before immigration
+PASS demolishing an occupied house makes the same family board its same car and physically leave
+PASS demolished-home residents move into available housing instead of retaining a phantom house
+PASS housing relocation and multi-junction claims survive exact save/load continuation
+PASS adding a lot reuses unchanged surface and lane topology instead of rebuilding the road network
+14 construction, routing and lifecycle checks passed

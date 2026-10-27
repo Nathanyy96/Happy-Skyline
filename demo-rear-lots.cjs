@@ -1,0 +1,1 @@
+const fs=require('node:fs');let s=fs.readFileSync('dist/engine.js','utf8');s=s.replace("['wind',43,13]", "['wind',7,40]");s=s.replace("[['hall',26,23]", "[['res',9,40],['hall',26,23]");const marker="s.edu=[120,160,180];";s=s.replace(marker,"for(let y=25;y<=27;y++)for(let x=16;x<=19;x++)if(!this.at(x,y).buildingId)add('res',x,y);"+marker);fs.writeFileSync('dist/engine.js',s);

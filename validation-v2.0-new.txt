@@ -1,0 +1,57 @@
+PASS duplicate, reverse, partially overlapping and parallel overlapping roads cannot charge or stack
+PASS a visually touching serial road snaps to the actual endpoint and remains traversable
+PASS outer lanes can change to an inner lane before narrowing and a multi-lane turn
+PASS dense intersections no longer reserve an entire chain as one exclusive light
+PASS automatic housing faces the north access and verifies actual outside routes
+PASS automatic housing faces the south access and verifies actual outside routes
+PASS automatic housing faces the east access and verifies actual outside routes
+node:internal/assert/utils:77
+    throw err;
+    ^
+
+AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+
+  assert(houses.every(l=>l.rotation===rotation&&l.accessVerified&&BayfrontMobility.placementAccess(c.sim,l).ok))
+
+    at D:\Codex work\City sky\mobility-test.cjs:6:597
+    at test (D:\Codex work\City sky\mobility-test.cjs:1:178)
+    at Object.<anonymous> (D:\Codex work\City sky\mobility-test.cjs:6:51)
+    at Module._compile (node:internal/modules/cjs/loader:1929:14)
+    at Object..js (node:internal/modules/cjs/loader:2060:10)
+    at Module.load (node:internal/modules/cjs/loader:1651:32)
+    at Module._load (node:internal/modules/cjs/loader:1443:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+}
+
+Node.js v24.22.1
+✖ mobility-test.cjs (2170.1808ms)
+PASS the 250-second grace period blocks both sides and no army can be fabricated
+PASS the AI town immigrates real citizens, builds facilities with real workers and graduates soldiers
+PASS AI raids reserve already-existing units instead of inventing attackers
+PASS AI construction, troop identities and city cash continue exactly after loading
+PASS player forces physically attack and bring the same loot back to their base
+PASS a configurable cooldown is saved and cannot remove the existing buffer
+6 autonomous neighbor city and offensive checks passed
+✔ neighbor-city-test.cjs (21074.0668ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 21102.7939
+
+✖ failing tests:
+
+test at mobility-test.cjs:1:1
+✖ mobility-test.cjs (2170.1808ms)
+  'test failed'

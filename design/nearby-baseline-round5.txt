@@ -1,0 +1,1 @@
+nearby(p,mode='car',max=16,count=6){const nodes=[];for(let x=Math.floor((p.x-max)/16);x<=Math.floor((p.x+max)/16);x++)for(let y=Math.floor((p.y-max)/16);y<=Math.floor((p.y+max)/16);y++)for(const n of this.spatial.get(mode+':'+x+','+y)||[])if(dist(p,n)<=max)nodes.push(n);return nodes.sort((a,b)=>dist(p,a)-dist(p,b)||a.order-b.order).slice(0,count);}

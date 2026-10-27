@@ -1,0 +1,51 @@
+PASS close intersections 8 units apart do not disconnect or permanently lock immigration
+PASS close intersections 10 units apart do not disconnect or permanently lock immigration
+PASS close intersections 12 units apart do not disconnect or permanently lock immigration
+PASS close intersections 16 units apart do not disconnect or permanently lock immigration
+PASS close intersections 18 units apart do not disconnect or permanently lock immigration
+PASS close intersections 20 units apart do not disconnect or permanently lock immigration
+PASS close intersections 24 units apart do not disconnect or permanently lock immigration
+PASS coach and self-driving families actually traverse four turns into private side streets
+PASS a remote completed station handles arrival and departure across the whole road network
+PASS a legal one-way loop supports actual arrival and return without reverse road travel
+PASS a footpath-only neighborhood receives real coach residents without fabricating car access
+PASS endpoints drawn to the paved road edge snap onto the actual network junction
+PASS existing saves with a road ending at the pavement edge gain connectivity without rewriting road data
+PASS a genuinely disconnected district cannot receive phantom residents
+PASS mid-journey construction and save/load keep complex-route arrivals and identities intact
+15 complex road and real-arrival checks passed
+✔ complex-roads-test.cjs (5351.3671ms)
+PASS road sections reserve physical 4 / 6 / 10 cells including sidewalks
+PASS one-way route follows drawn direction, reverse prohibited
+PASS reverse drawn one-way changes actual path direction
+PASS two-way lanes permit both trips through a loop
+PASS sidewalk surface is not vehicle navigation
+PASS full road width collision is checked atomically without charges
+PASS water and map edges reject entire road
+PASS preview does not mutate funds or state
+PASS different building sizes and rotated footprints reserve true area
+PASS parking capacity depends on actual dimensions
+PASS parking rejects road overlap and insufficient funds
+PASS unconnected parking cannot create cars or income
+PASS connected parking without destination demand stays empty
+PASS real lifecycle visits gate, bay, exit and charges only on exit
+PASS reserved parking slots never exceed capacity or duplicate
+PASS free parking completes visits without fabricated income
+PASS demolition cancels reservations and does not collect phantom fees
+PASS road demolition cancels obsolete routes safely
+PASS save reload preserves footprints fees receipts without phantom cars
+PASS legacy migration scales geometry, not account balance, and is read only
+PASS all four gate orientations connect and complete paid visits
+PASS identical road cannot charge twice
+PASS unrelated construction preserves existing vehicle positions reservations and trips
+PASS departed cars release their parking reservation before finishing return trip
+24 fine-grid / parking checks passed
+✔ fine-test.cjs (968.5497ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5362.3919

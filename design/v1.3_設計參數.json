@@ -1,0 +1,45 @@
+{
+  "status": "design_only_not_live",
+  "privateManualSlots": 10,
+  "autosaveSlots": 3,
+  "publicSlots": 3,
+  "maxCompressedMiB": 8,
+  "maxExpandedMiB": 32,
+  "privateCapacityMiB": 64,
+  "publicCapacityMiB": 24,
+  "autosaveCapacityMiB": 24,
+  "parking": [
+    {
+      "type": "dense",
+      "width": 72,
+      "depth": 60,
+      "rows": 6,
+      "proposed": 118,
+      "nominal": 120,
+      "areaPerSpace": 36.610169491525426,
+      "requiresVehicleSweep": true
+    },
+    {
+      "type": "green",
+      "width": 72,
+      "depth": 60,
+      "rows": 4,
+      "proposed": 66,
+      "nominal": 68,
+      "areaPerSpace": 65.45454545454545,
+      "requiresVehicleSweep": true
+    },
+    {
+      "type": "angled",
+      "width": 72,
+      "depth": 60,
+      "rows": 6,
+      "proposed": 94,
+      "nominal": 96,
+      "areaPerSpace": 45.95744680851064,
+      "requiresVehicleSweep": true
+    }
+  ],
+  "actualGameModified": false,
+  "sharedBackendImplemented": false
+}

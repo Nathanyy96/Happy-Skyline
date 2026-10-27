@@ -1,0 +1,2 @@
+PASS 6004 connection checks match the original, including rotations, ignored bodies and boundary points
+PASS frame indexes clear stale actors and reuse containers across city switches

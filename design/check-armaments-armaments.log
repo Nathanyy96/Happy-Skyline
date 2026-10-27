@@ -1,0 +1,8 @@
+PASS helicopter, anti-air shells and guided missiles cause actual air combat damage
+PASS ordinary tanks cannot attack aircraft and unarmed scouts cannot shoot
+PASS remote reconnaissance extends detection and a destroyed unmanned vehicle does not kill its operator
+PASS troops physically board, travel with their carrier, save identically and disembark
+PASS carrier destruction releases its passengers and applies real damage
+PASS funded barracks automatically procure every mixed equipment type with actual qualified staff
+PASS campaign automatically boards nearby infantry and withdrawal also returns the carried unit
+7 armaments, air combat, reconnaissance and troop transport checks passed

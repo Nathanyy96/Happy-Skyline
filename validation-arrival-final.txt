@@ -1,0 +1,46 @@
+PASS empty city recommends homes but no speculative shops or factories
+PASS vacant and under-construction homes absorb housing demand
+PASS inbound residents reserve capacity; deceased and external people do not count
+PASS retail shortages distinguish existing unstaffed stores from missing shops
+PASS industry responds to unemployment and existing factory vacancies
+PASS closed facilities offer no active jobs; off-shift staff retain employment
+PASS specialist vacancies expose education needs without unconditional immigration
+PASS warehouses and construction prevent unnecessary industrial recommendation
+PASS reading demand is pure, stable and survives exact save/load
+PASS food cannot be sold without an on-site clerk or by a closed store
+10 demand and operational checks passed
+✔ demand-test.cjs (285.4801ms)
+PASS new mode never auto-spawns residents or free private cars when a house is built
+PASS different frame sizes preserve private construction and arrivals exactly
+PASS zoning completes private construction without city-funded private buildings
+PASS both road immigration modes arrive physically; coach resident starts without owned car
+PASS same locally manufactured VIN is delivered, paid for and owned by former coach rider
+PASS money is conserved across construction, equity, wages, raw inputs, sale and tax
+PASS cancel zoning preserves residents and built property
+PASS four rotations change both physical footprint and entrance side
+PASS render visibility never changes the world
+PASS save/load keeps VINs, people, escrow, production and exact continuation
+PASS industrial company purchases a physical manufactured truck through dealer
+PASS truck purchase also conserves finite cash
+PASS every catalog vehicle supports manufacturing recipes and a renderable model
+13 development checks passed
+✔ development-test.cjs (2108.3423ms)
+PASS empty city coaches bring their own outside driver without a station or local employee
+PASS high-density housing admits both coaches and owner-driven cars with no bus employees
+PASS unavailable coach walking transfer falls back to a real self-driving immigrant
+PASS a completed but unreachable terminal disables curb fallback and still allows self-driving
+PASS no usable road or transfer never invents residents, drivers or vehicles
+PASS a mid-immigration save preserves people, drivers, VINs and subsequent arrivals
+PASS an inaccessible first home cannot block a later connected home
+PASS completed stations remove old curb markers when loading existing saves
+PASS a closed terminal does not create a replacement curb or phantom coach staff
+9 immigration checks passed
+✔ immigration-test.cjs (1556.4978ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2139.0504

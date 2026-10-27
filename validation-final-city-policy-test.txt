@@ -1,0 +1,18 @@
+PASS population excludes neighbor citizens, outside drivers, deceased and inbound families
+PASS on-duty police count as working while children remain in the population denominator
+PASS neighbor coaches cannot block local immigration to an available home
+PASS a funded empty barracks cannot manufacture soldiers or vehicles
+PASS military appropriation conserves money and rejects an unaffordable transfer
+PASS budget automatically deploys the same qualified on-site person and charges once
+PASS school starts at 08:00 and closes at 16:00 on a 720-second day
+PASS school closing sends a student home without granting unfinished credits
+PASS no facilities means no neighbor raids even with a large treasury
+PASS appropriations and schedules survive identical save continuation
+  actual peak 51 / 60 adults; 60 distinct attendance records
+PASS ninety local residents do not stall at ten workers when qualified reachable jobs exist
+PASS ordinary police automatically commission an interception patrol and retain an officer for incidents
+PASS detected enemies automatically draw a guarding unit without a player order
+PASS students really depart during school hours and earn no midnight lesson
+PASS one broken inbound car cannot prevent a different empty home receiving a coach
+PASS teachers schedule the real commute before 08:00 and finish duty at 16:00
+16 city policy and automatic defense checks passed

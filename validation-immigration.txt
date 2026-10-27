@@ -1,0 +1,12 @@
+PASS empty city coaches bring their own outside driver without a station or local employee
+PASS high-density housing admits both coaches and owner-driven cars with no bus employees
+PASS unavailable coach walking transfer falls back to a real self-driving immigrant
+PASS a completed but unreachable terminal disables curb fallback and still allows self-driving
+PASS no usable road or transfer never invents residents, drivers or vehicles
+PASS a mid-immigration save preserves people, drivers, VINs and subsequent arrivals
+PASS an inaccessible first home cannot block a later connected home
+PASS completed stations remove old curb markers when loading existing saves
+PASS a closed terminal does not create a replacement curb or phantom coach staff
+PASS a reachable completed station receives the actual coach and never leaves a curb marker
+PASS narrow zones are retained but explain why a complete home cannot be built
+11 immigration checks passed

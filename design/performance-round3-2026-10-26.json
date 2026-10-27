@@ -1,0 +1,122 @@
+[
+  {
+    "name": "neighbor-city",
+    "simulatedSeconds": 60,
+    "beforeMs": 1968.7046999999984,
+    "afterMs": 1624.8305,
+    "reduction": 0.1746702793974122,
+    "identicalState": true,
+    "runs": [
+      {
+        "mode": "baseline",
+        "ms": 1992.822,
+        "hash": "9e94881d5c42a5a92dd80be35c4d313cf90eb86aaaa8bcdec480667b3166c03c"
+      },
+      {
+        "mode": "optimized",
+        "ms": 1715.4353999999998,
+        "hash": "9e94881d5c42a5a92dd80be35c4d313cf90eb86aaaa8bcdec480667b3166c03c"
+      },
+      {
+        "mode": "optimized",
+        "ms": 1682.9001000000007,
+        "hash": "9e94881d5c42a5a92dd80be35c4d313cf90eb86aaaa8bcdec480667b3166c03c"
+      },
+      {
+        "mode": "baseline",
+        "ms": 2035.791799999999,
+        "hash": "9e94881d5c42a5a92dd80be35c4d313cf90eb86aaaa8bcdec480667b3166c03c"
+      },
+      {
+        "mode": "baseline",
+        "ms": 1812.179399999999,
+        "hash": "9e94881d5c42a5a92dd80be35c4d313cf90eb86aaaa8bcdec480667b3166c03c"
+      },
+      {
+        "mode": "optimized",
+        "ms": 1624.8305,
+        "hash": "9e94881d5c42a5a92dd80be35c4d313cf90eb86aaaa8bcdec480667b3166c03c"
+      },
+      {
+        "mode": "optimized",
+        "ms": 1610.1196,
+        "hash": "9e94881d5c42a5a92dd80be35c4d313cf90eb86aaaa8bcdec480667b3166c03c"
+      },
+      {
+        "mode": "baseline",
+        "ms": 1659.437,
+        "hash": "9e94881d5c42a5a92dd80be35c4d313cf90eb86aaaa8bcdec480667b3166c03c"
+      },
+      {
+        "mode": "baseline",
+        "ms": 1968.7046999999984,
+        "hash": "9e94881d5c42a5a92dd80be35c4d313cf90eb86aaaa8bcdec480667b3166c03c"
+      },
+      {
+        "mode": "optimized",
+        "ms": 1579.8208999999988,
+        "hash": "9e94881d5c42a5a92dd80be35c4d313cf90eb86aaaa8bcdec480667b3166c03c"
+      }
+    ]
+  },
+  {
+    "name": "performance-city",
+    "simulatedSeconds": 60,
+    "beforeMs": 153.9425999999985,
+    "afterMs": 144.54490000000078,
+    "reduction": 0.06104677977374562,
+    "identicalState": true,
+    "runs": [
+      {
+        "mode": "baseline",
+        "ms": 182.72880000000077,
+        "hash": "6bb145f934d728185a55744effd0f23fe9cbb071226abe3528dec3fefd2e5114"
+      },
+      {
+        "mode": "optimized",
+        "ms": 153.08070000000225,
+        "hash": "6bb145f934d728185a55744effd0f23fe9cbb071226abe3528dec3fefd2e5114"
+      },
+      {
+        "mode": "optimized",
+        "ms": 144.54490000000078,
+        "hash": "6bb145f934d728185a55744effd0f23fe9cbb071226abe3528dec3fefd2e5114"
+      },
+      {
+        "mode": "baseline",
+        "ms": 153.9425999999985,
+        "hash": "6bb145f934d728185a55744effd0f23fe9cbb071226abe3528dec3fefd2e5114"
+      },
+      {
+        "mode": "baseline",
+        "ms": 159.54719999999725,
+        "hash": "6bb145f934d728185a55744effd0f23fe9cbb071226abe3528dec3fefd2e5114"
+      },
+      {
+        "mode": "optimized",
+        "ms": 145.73040000000037,
+        "hash": "6bb145f934d728185a55744effd0f23fe9cbb071226abe3528dec3fefd2e5114"
+      },
+      {
+        "mode": "optimized",
+        "ms": 132.72639999999956,
+        "hash": "6bb145f934d728185a55744effd0f23fe9cbb071226abe3528dec3fefd2e5114"
+      },
+      {
+        "mode": "baseline",
+        "ms": 144.6326999999983,
+        "hash": "6bb145f934d728185a55744effd0f23fe9cbb071226abe3528dec3fefd2e5114"
+      },
+      {
+        "mode": "baseline",
+        "ms": 152.303100000001,
+        "hash": "6bb145f934d728185a55744effd0f23fe9cbb071226abe3528dec3fefd2e5114"
+      },
+      {
+        "mode": "optimized",
+        "ms": 138.72630000000208,
+        "hash": "6bb145f934d728185a55744effd0f23fe9cbb071226abe3528dec3fefd2e5114"
+      }
+    ]
+  }
+]

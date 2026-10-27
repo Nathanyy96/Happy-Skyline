@@ -1,0 +1,1 @@
+ const spec=TYPES[u.kind],enemy=s.units.filter(v=>(root.BayfrontWar?root.BayfrontWar.opponents(u,v):v.side!==u.side)&&['READY','MOVING','ENGAGING','LOOTING'].includes(v.state)&&v.hp>0&&(!TYPES[v.kind].air||spec.antiAir||spec.air||u.kind==='missile')).sort((b,c)=>dist(a,actor(sim,b))-dist(a,actor(sim,c)))[0];

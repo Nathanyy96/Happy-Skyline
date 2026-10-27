@@ -1,0 +1,7 @@
+planNetwork(a,b,mode='walk',ignore=[],tag='access',blockedOverride=null,candidateLimit=8){
+  const fromPool=this.connectionCandidates(a,mode,ignore,false),toPool=this.connectionCandidates(b,mode,ignore,true);let best=null,bestCost=Infinity;const blocked=blockedOverride??this.blockedEdges(),blockedKey=[...blocked].join(',');const targetComponents=new Set(toPool.map(n=>n.component));if(!fromPool.some(n=>targetComponents.has(n.component)))return null;
+  for(const limit of [...new Set([candidateLimit,96])]){const aa=fromPool.slice(0,limit),bb=toPool.slice(0,limit);
+  for(const from of aa)for(const to of bb){if(from.component!==to.component)continue;const cache=mode+':'+from.id+'>'+to.id+':'+blockedKey;let ids=this.routeCache.get(cache);if(ids===undefined){ids=this.network.route(from.id,to.id,mode,blocked);this.routeCache.set(cache,ids);if(this.routeCache.size>8192)this.routeCache.delete(this.routeCache.keys().next().value);}else{this.routeCache.delete(cache);this.routeCache.set(cache,ids);}if(ids===null)continue;const cost=dist(a,from)+dist(to,b)+ids.reduce((n,id)=>n+this.network.edges.get(id).length,0);if(cost>=bestCost)continue;bestCost=cost;best={from,to,ids};}
+  if(best)break;}
+  return best?[edge([a,best.from],mode,tag),...best.ids.map(id=>({...this.network.edges.get(id)})),edge([best.to,b],mode,tag)].filter(e=>e.length>.001):null;
+ }

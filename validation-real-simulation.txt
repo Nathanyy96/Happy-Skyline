@@ -1,0 +1,20 @@
+2026-10-24 / local Node.js / City sky
+
+PASS node test.cjs: 19 existing core checks
+PASS node traffic-test.cjs: 9 existing traffic checks
+PASS node controls-test.cjs: 12 existing camera / construction checks
+PASS node bus-test.cjs: 9 existing bus checks
+PASS node fine-test.cjs: 24 existing construction / parking checks
+PASS node simulation-test.cjs: 14 actual journey / lane / visibility checks
+PASS node rescue-test.cjs: 7 actual rescue / staff / save-load / visibility checks
+PASS node demo-rescue-check.cjs: actual production demonstration closes one rescue case
+
+New production modules: dist/network.js, dist/simulation.js, dist/rescue.js
+Main page loads all three before dist/fine-scene.js.
+Browser verified: metre inputs (27 x 30 m => 14 bays, $4,320), 4x speed,
+queued single breakdown, case inspector with original P19 / C5,
+rescue facility / flatbed model, render budget options.
+Full closed rescue flow is proven by the deterministic checks and exported event log;
+the UI check does not claim a complete real-time viewing of every phase.
+
+Known limits and remaining work: design/道路救援實作_v0.8.md

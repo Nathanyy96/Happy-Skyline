@@ -1,0 +1,58 @@
+{
+  "scene": "neighbor-city",
+  "simulatedSeconds": 60,
+  "uncachedMs": 1666.7653,
+  "cachedMs": 1614.9354000000003,
+  "identicalState": true,
+  "runs": [
+    {
+      "mode": "uncached",
+      "ms": 2033.0138,
+      "routeQueries": 70,
+      "hash": "8522994a7d08672f2ffbc37bce6d45da3448d7d9a4afecac594d830a7e2798c0"
+    },
+    {
+      "mode": "cached",
+      "ms": 1778.2149,
+      "routeQueries": 33,
+      "hash": "8522994a7d08672f2ffbc37bce6d45da3448d7d9a4afecac594d830a7e2798c0"
+    },
+    {
+      "mode": "cached",
+      "ms": 1579.6576000000005,
+      "routeQueries": 33,
+      "hash": "8522994a7d08672f2ffbc37bce6d45da3448d7d9a4afecac594d830a7e2798c0"
+    },
+    {
+      "mode": "uncached",
+      "ms": 1674.9151999999995,
+      "routeQueries": 70,
+      "hash": "8522994a7d08672f2ffbc37bce6d45da3448d7d9a4afecac594d830a7e2798c0"
+    },
+    {
+      "mode": "uncached",
+      "ms": 1637.6741999999995,
+      "routeQueries": 70,
+      "hash": "8522994a7d08672f2ffbc37bce6d45da3448d7d9a4afecac594d830a7e2798c0"
+    },
+    {
+      "mode": "cached",
+      "ms": 1621.6083000000017,
+      "routeQueries": 33,
+      "hash": "8522994a7d08672f2ffbc37bce6d45da3448d7d9a4afecac594d830a7e2798c0"
+    },
+    {
+      "mode": "cached",
+      "ms": 1608.262499999999,
+      "routeQueries": 33,
+      "hash": "8522994a7d08672f2ffbc37bce6d45da3448d7d9a4afecac594d830a7e2798c0"
+    },
+    {
+      "mode": "uncached",
+      "ms": 1658.6154000000006,
+      "routeQueries": 70,
+      "hash": "8522994a7d08672f2ffbc37bce6d45da3448d7d9a4afecac594d830a7e2798c0"
+    }
+  ],
+  "reduction": 0.031096099732817684
+}

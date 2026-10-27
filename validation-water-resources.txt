@@ -1,0 +1,8 @@
+PASS every new seed starts with accessible real seawater and only the external road
+PASS starter bay is continuously connected to the main ocean
+PASS water blocks residential construction, road placement and zoning using the same terrain rules
+PASS desalination requires a dry coastal site and rejects inland construction
+PASS save/load preserves seawater geometry, resources and starting funds
+PASS existing occupied land chooses an alternate bay instead of flooding assets or painted zones
+PASS blocked upgrade candidates preserve the existing city and leave the ocean resource available
+7 starter water checks passed

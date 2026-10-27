@@ -1,0 +1,10 @@
+PASS early immigration checks are six seconds apart and fill a connected high-rise with real families
+PASS above fifty actual residents the interval returns to eighteen seconds and housing never overfills
+PASS different connected homes receive real immigration turns rather than starving the later high-rise
+PASS adding player roads does not create automatic upkeep or road debt
+PASS an idle staffed maintenance depot has neither fixed depot fees nor repair wages and materials
+PASS real repair crews pay for the condition actually restored and their actual dispatched labor
+PASS a city without a material budget cannot obtain a free repair
+PASS bootstrap immigration and actual repair accounting continue identically after saving
+8 bootstrap and actual maintenance checks passed
+

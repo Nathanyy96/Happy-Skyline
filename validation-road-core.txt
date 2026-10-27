@@ -1,0 +1,63 @@
+PASS road sections reserve physical 4 / 6 / 10 cells including sidewalks
+PASS one-way route follows drawn direction, reverse prohibited
+PASS reverse drawn one-way changes actual path direction
+PASS two-way lanes permit both trips through a loop
+PASS sidewalk surface is not vehicle navigation
+PASS full road width collision is checked atomically without charges
+PASS water and map edges reject entire road
+PASS preview does not mutate funds or state
+PASS different building sizes and rotated footprints reserve true area
+PASS parking capacity depends on actual dimensions
+PASS parking rejects road overlap and insufficient funds
+PASS unconnected parking cannot create cars or income
+PASS connected parking without destination demand stays empty
+PASS real lifecycle visits gate, bay, exit and charges only on exit
+PASS reserved parking slots never exceed capacity or duplicate
+PASS free parking completes visits without fabricated income
+PASS demolition cancels reservations and does not collect phantom fees
+PASS road demolition cancels obsolete routes safely
+PASS save reload preserves footprints fees receipts without phantom cars
+PASS legacy migration scales geometry, not account balance, and is read only
+PASS all four gate orientations connect and complete paid visits
+PASS identical road cannot charge twice
+PASS unrelated construction preserves existing vehicle positions reservations and trips
+PASS departed cars release their parking reservation before finishing return trip
+24 fine-grid / parking checks passed
+✔ fine-test.cjs (832.1456ms)
+PASS empty city coaches bring their own outside driver without a station or local employee
+PASS high-density housing admits both coaches and owner-driven cars with no bus employees
+PASS unavailable coach walking transfer falls back to a real self-driving immigrant
+PASS a completed but unreachable terminal disables curb fallback and still allows self-driving
+PASS no usable road or transfer never invents residents, drivers or vehicles
+PASS a mid-immigration save preserves people, drivers, VINs and subsequent arrivals
+PASS an inaccessible first home cannot block a later connected home
+PASS completed stations remove old curb markers when loading existing saves
+PASS a closed terminal does not create a replacement curb or phantom coach staff
+PASS a reachable completed station receives the actual coach and never leaves a curb marker
+PASS narrow zones are retained but explain why a complete home cannot be built
+11 immigration checks passed
+✔ immigration-test.cjs (1146.3539ms)
+PASS residents and owned cars come from housing; no demand means no fabricated vehicles
+PASS same resident and car complete home / parking / actual work / home
+PASS work is counted only after physical arrival
+PASS visibility budgets and selection do not change world state or outcomes
+PASS fixed simulation ticks give identical results across frame sizes
+PASS saving mid journey restores identities, reservations, locks and exact next outcome
+PASS one simulated hour keeps completing trips without losing cars
+PASS reservations stay unique and fees charge once per real parking episode
+PASS unrelated construction preserves resident / car state without alternating reset
+PASS one-way graph prohibits reverse use and walkers cannot enter car edges
+PASS conflicting junctions are actual shared resources
+PASS blocked road reroutes through legal directed edges without teleporting
+PASS access connectors reject shortcuts through buildings in every orientation
+PASS following distance spans graph segment boundaries
+14 real simulation checks passed
+✔ simulation-test.cjs (7631.019ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7665.3465

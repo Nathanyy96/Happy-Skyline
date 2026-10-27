@@ -1,0 +1,385 @@
+PASS unpaid facility and administration costs retain their actual sources without charging external roads
+PASS partial repayments reduce source balances while unpaid new charges accumulate honestly
+PASS sufficient funds clear old debt once and pay current expenses without creating new debt
+PASS legacy debt is labeled unknown rather than fabricated as a particular building bill
+PASS imported water, electricity and sewage produce tracked unpaid utility costs only for actual demand
+PASS source balances, repayments and event history survive exact save/load continuation
+6 arrears attribution checks passed
+✔ arrears-test.cjs (712.233ms)
+PASS all requested civic roles and a real bus exist in the playable district
+PASS five service roles dispatch actual employees, reach targets, perform work and return
+PASS garbage and recycling remain separate and conserve mass through truck / depot / processing
+PASS an empty station cannot create a phantom driver or perform remote work
+PASS a bus route requires two connected curb stops and a physically arrived driver
+PASS the same resident walks, boards a real bus, works, rides back and returns home
+PASS save / load while civic crews and bus riders are active preserves exact outcomes
+PASS zero rendering budget cannot change service work, passenger trips or waste quantities
+PASS removing a stop preserves riders and safely completes the active leg before returning the bus
+PASS uncollected waste can create a genuine medical demand without a test-only patient
+PASS zero distance arrival completes instead of leaving a permanent walking state
+PASS thirty minutes of the larger district keeps buses and both collection streams progressing
+PASS a dispatched police vehicle reroutes around a road closure and finishes the real task
+PASS a bus reroutes along directed lanes and still reaches its scheduled stop
+14 civic / passenger transport checks passed
+✔ civic-test.cjs (75060.7014ms)
+PASS close intersections 8 units apart do not disconnect or permanently lock immigration
+PASS close intersections 10 units apart do not disconnect or permanently lock immigration
+PASS close intersections 12 units apart do not disconnect or permanently lock immigration
+PASS close intersections 16 units apart do not disconnect or permanently lock immigration
+PASS close intersections 18 units apart do not disconnect or permanently lock immigration
+PASS close intersections 20 units apart do not disconnect or permanently lock immigration
+PASS close intersections 24 units apart do not disconnect or permanently lock immigration
+PASS coach and self-driving families actually traverse four turns into private side streets
+PASS a remote completed station handles arrival and departure across the whole road network
+PASS a legal one-way loop supports actual arrival and return without reverse road travel
+PASS a footpath-only neighborhood receives real coach residents without fabricating car access
+PASS endpoints drawn to the paved road edge snap onto the actual network junction
+PASS existing saves with a road ending at the pavement edge gain connectivity without rewriting road data
+PASS a genuinely disconnected district cannot receive phantom residents
+PASS mid-journey construction and save/load keep complex-route arrivals and identities intact
+15 complex road and real-arrival checks passed
+✔ complex-roads-test.cjs (13140.434ms)
+PASS a police cohort can enroll while instructors are off duty, earn real lessons, then take police jobs
+PASS helicopter altitude is authoritative through takeoff, flight save/load, landing and retirement
+PASS closing a depot pauses a routed unit and reopening it resumes the original real destination
+PASS disabled vehicles stay visible and children cannot hold defense careers even with invalid certificates
+PASS all five AI formations physically depart with eight hostile types, including infantry and aircraft
+PASS a legacy outside-road height realigns only the neighbor town and preserves player buildings
+6 defense lifecycle checks passed
+✔ defense-lifecycle-test.cjs (33894.5863ms)
+PASS neighbor has a separate funded treasury and west-side map without moving player buildings or granting city money
+PASS actual students complete four on-site lessons and walk to their qualified military jobs
+PASS military and police jobs reject untrained residents and minors
+PASS police-school graduates have actual class credits, police employment and a working interception car
+PASS deployment cannot create a phantom crew or bypass the treasury
+PASS all military vehicle kinds use real crew and complete a routed movement or flight
+PASS a funded AI raid warns before departure and enemy vehicles really travel from the neighbor city
+PASS actual firing consumes ammunition, changes durability and creates physically escorted detainees
+PASS capture, ammo, salaries, AI purchases and prisoner exchange conserve all cash
+PASS combat, pending projectiles and custody survive exact save/load continuation
+PASS hiding all rendered people and vehicles cannot alter battle outcomes
+PASS server saves accept new facilities and negative coordinates only for separate AI actors
+PASS active units prevent base demolition and can physically return and retire
+13 defense integration checks passed
+✔ defense-test.cjs (52333.1405ms)
+PASS empty city recommends homes but no speculative shops or factories
+PASS vacant and under-construction homes absorb housing demand
+PASS inbound residents reserve capacity; deceased and external people do not count
+PASS retail shortages distinguish existing unstaffed stores from missing shops
+PASS industry responds to unemployment and existing factory vacancies
+PASS closed facilities offer no active jobs; off-shift staff retain employment
+PASS specialist vacancies expose education needs without unconditional immigration
+PASS warehouses and construction prevent unnecessary industrial recommendation
+PASS reading demand is pure, stable and survives exact save/load
+PASS food cannot be sold without an on-site clerk or by a closed store
+10 demand and operational checks passed
+✔ demand-test.cjs (435.9272ms)
+PASS new mode never auto-spawns residents or free private cars when a house is built
+PASS different frame sizes preserve private construction and arrivals exactly
+PASS zoning completes private construction without city-funded private buildings
+PASS both road immigration modes arrive physically; coach resident starts without owned car
+PASS same locally manufactured VIN is delivered, paid for and owned by former coach rider
+PASS money is conserved across construction, equity, wages, raw inputs, sale and tax
+PASS cancel zoning preserves residents and built property
+PASS four rotations change both physical footprint and entrance side
+PASS render visibility never changes the world
+PASS save/load keeps VINs, people, escrow, production and exact continuation
+PASS industrial company purchases a physical manufactured truck through dealer
+PASS truck purchase also conserves finite cash
+PASS every catalog vehicle supports manufacturing recipes and a renderable model
+13 development checks passed
+✔ development-test.cjs (3191.9409ms)
+PASS water has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS sewage has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS garbage has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS recycle has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS power has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS ind has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS foodfactory has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS heavy has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS tech has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS maintenance has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS police has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS fire has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS clinic has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS hospital has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS rescue has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS busdepot has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS hall has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS school has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS highschool has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS university has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS bank has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS memorial has a clear entrance, reserved vehicle bay and bounded physical compound
+PASS new plans use version 3 while saved version 2 keeps its footprint
+PASS compound blockers reject shortcuts through equipment in all four rotations
+PASS all 22 facility models instantiate finite 3D geometry
+25 facility checks passed
+✔ facility-test.cjs (939.4127ms)
+PASS road sections reserve physical 4 / 6 / 10 cells including sidewalks
+PASS one-way route follows drawn direction, reverse prohibited
+PASS reverse drawn one-way changes actual path direction
+PASS two-way lanes permit both trips through a loop
+PASS sidewalk surface is not vehicle navigation
+PASS full road width collision is checked atomically without charges
+PASS water and map edges reject entire road
+PASS preview does not mutate funds or state
+PASS different building sizes and rotated footprints reserve true area
+PASS parking capacity depends on actual dimensions
+PASS parking rejects road overlap and insufficient funds
+PASS unconnected parking cannot create cars or income
+PASS connected parking without destination demand stays empty
+PASS real lifecycle visits gate, bay, exit and charges only on exit
+PASS reserved parking slots never exceed capacity or duplicate
+PASS free parking completes visits without fabricated income
+PASS demolition cancels reservations and does not collect phantom fees
+PASS road demolition cancels obsolete routes safely
+PASS save reload preserves footprints fees receipts without phantom cars
+PASS legacy migration scales geometry, not account balance, and is read only
+PASS all four gate orientations connect and complete paid visits
+PASS identical road cannot charge twice
+PASS unrelated construction preserves existing vehicle positions reservations and trips
+PASS departed cars release their parking reservation before finishing return trip
+24 fine-grid / parking checks passed
+✔ fine-test.cjs (1644.0793ms)
+PASS a populated city with a real staffed school has positive recurring balance without a subsidy
+PASS households, city, business and outside accounts conserve cash through actual meter billing and salaries
+PASS children pay neither property bills nor metered utility bills
+PASS high density assessment follows actual settled occupancy and empty homes owe no tax
+PASS utility invoices use authoritative delivered units and do not tax internal municipal transfers
+PASS families retain emergency cash and uncollectible bills never become invented city revenue or municipal debt
+PASS zero tax rates really stop all property income and paycheck withholding while usage fees remain explicit
+PASS tiny wage payments accumulate fractional tax cents rather than charging a higher effective rate
+PASS public pay is rebalanced without changing private wages or creating passive maintenance wages
+PASS overbuilding public services still incurs a real deficit and one-off fees cannot hide it
+PASS unpaid public wages and new supplier arrears keep operating balance negative even when cash spending stops
+PASS legacy saves keep custom rates and history, apply new rules once and never grant a cash reset
+PASS meter volumes, fractional tax cents and pending salaries continue exactly after save/load
+13 fiscal balance checks passed
+✔ fiscal-balance-test.cjs (9732.071ms)
+PASS early immigration checks are six seconds apart and fill a connected high-rise with real families
+PASS above fifty actual residents the interval returns to eighteen seconds and housing never overfills
+PASS different connected homes receive real immigration turns rather than starving the later high-rise
+PASS adding player roads does not create automatic upkeep or road debt
+PASS an idle staffed maintenance depot has neither fixed depot fees nor repair wages and materials
+PASS real repair crews pay for the condition actually restored and their actual dispatched labor
+PASS a city without a material budget cannot obtain a free repair
+PASS bootstrap immigration and actual repair accounting continue identically after saving
+8 bootstrap and actual maintenance checks passed
+✔ growth-maintenance-test.cjs (7743.4488ms)
+PASS empty city coaches bring their own outside driver without a station or local employee
+PASS high-density housing admits both coaches and owner-driven cars with no bus employees
+PASS unavailable coach walking transfer falls back to a real self-driving immigrant
+PASS a completed but unreachable terminal disables curb fallback and still allows self-driving
+PASS no usable road or transfer never invents residents, drivers or vehicles
+PASS a mid-immigration save preserves people, drivers, VINs and subsequent arrivals
+PASS an inaccessible first home cannot block a later connected home
+PASS completed stations remove old curb markers when loading existing saves
+PASS a closed terminal does not create a replacement curb or phantom coach staff
+PASS a reachable completed station receives the actual coach and never leaves a curb marker
+PASS narrow zones are retained but explain why a complete home cannot be built
+11 immigration checks passed
+✔ immigration-test.cjs (3206.9056ms)
+PASS external road does not incur municipal upkeep
+PASS player roads have no fixed upkeep in the absence of actual maintenance work
+PASS parking templates produce multiple rows within their footprint
+PASS farm supply needs actual travel before inventory appears
+PASS real farmers harvest, deliver to shops and residents purchase food
+PASS hiding rendered people does not modify authoritative state
+PASS production, cargo and accounts continue identically after save/load
+PASS harbor requires navigable water rather than an inland decorative site
+PASS coastal ship imports via five actual crane jobs and crew returns to work
+PASS police physically drive to a real breakdown and take traffic-control duty
+PASS orchard produces and delivers genuine food through farm workers
+PASS livestock produces and delivers genuine food through farm workers
+12 integrated feature checks passed
+✔ integration-test.cjs (13641.2547ms)
+PASS freight uses a locally manufactured, purchased company VIN and real on-site worker
+PASS reservation does not create cargo or book the same VIN twice
+PASS stock, cargo and every cash account remain conserved through loading, delivery and return
+PASS seller is paid only after unloading real goods at the buyer
+PASS cancel before loading releases reserved stock and refunds only after the crew returns
+PASS cancel after loading returns physical cargo before refunding escrow
+PASS a closed buyer holds cargo and funds, then accepts the same shipment after reopening
+PASS an absent route cannot teleport goods or erase the driver; reconnecting resumes delivery
+PASS active source, buyer and carrier cannot be demolished with goods or escrow outstanding
+PASS saving mid-haul preserves exact next outcomes, VIN, money, crew and inventory
+PASS hiding all rendered entities cannot change freight progress
+PASS the same physical goods move through the worker hands and truck, never both at once
+PASS cancel while the worker carries goods restores them and does not leave a visual ghost cargo
+PASS invalid bulk cargo parameters cannot poison cash or inventory
+PASS locally manufactured goods reach the harbor by real truck and leave on a cargo ship
+PASS canceling on a public lane requests a legal return route without teleporting cargo
+PASS unrelated construction cannot alternately reset a live freight mission
+17 real freight checks passed
+✔ logistics-test.cjs (17804.1071ms)
+PASS duplicate, reverse, partially overlapping and parallel overlapping roads cannot charge or stack
+PASS a visually touching serial road snaps to the actual endpoint and remains traversable
+PASS outer lanes can change to an inner lane before narrowing and a multi-lane turn
+PASS dense intersections no longer reserve an entire chain as one exclusive light
+PASS automatic housing faces the north access and verifies actual outside routes
+PASS automatic housing faces the south access and verifies actual outside routes
+PASS automatic housing faces the east access and verifies actual outside routes
+PASS automatic housing faces the west access and verifies actual outside routes
+PASS disconnected roads cannot trigger speculative houses or developer spending
+PASS an empty legacy private house with the wrong entrance is corrected before immigration
+PASS demolishing an occupied house makes the same family board its same car and physically leave
+PASS demolished-home residents move into available housing instead of retaining a phantom house
+PASS housing relocation and multi-junction claims survive exact save/load continuation
+PASS adding a lot reuses unchanged surface and lane topology instead of rebuilding the road network
+14 construction, routing and lifecycle checks passed
+✔ mobility-test.cjs (5224.9985ms)
+PASS production new-city button uses the empty-world generator
+PASS new city contains exactly one external road, no buildings, zones, people or vehicles
+PASS large terrain has hills, coastline, locked parcels and deterministic elevations
+PASS locked land cannot be built on; adjacent land purchase unlocks the real footprint
+PASS roads beyond the original map use the expanded coordinate space
+PASS manual private buildings and zoning coexist on the same map
+PASS cancel zoning changes the resolved colored cells and undo restores them without destroying buildings
+PASS a manually built home on the four-lane starting road receives a real immigrant
+PASS manually built high-density housing receives multiple genuine coach residents
+PASS external road is persistent and protected from demolition
+PASS occupied city has recurring taxes and actual expenses after startup capital
+PASS taxes, contracts, wages and maintenance conserve cash across all accounts
+PASS tax policy modifies actual receipts, and zero rates cannot create tax income
+PASS closing public facility removes its next operating charge
+PASS administration and current accounts survive exact save/load continuation
+PASS a pre-integration map upgrades in place and keeps existing residents and lot identities
+PASS real parking payments debit the resident and do not create municipal cash from nothing
+PASS single canonical save takes priority and repeated load does not duplicate city assets
+18 unified city checks passed
+✔ municipal-test.cjs (5583.6555ms)
+PASS the 250-second grace period blocks both sides and no army can be fabricated
+PASS the AI town immigrates real citizens, builds facilities with real workers and graduates soldiers
+PASS AI raids reserve already-existing units instead of inventing attackers
+PASS AI construction, troop identities and city cash continue exactly after loading
+PASS player forces physically attack and bring the same loot back to their base
+PASS a configurable cooldown is saved and cannot remove the existing buffer
+6 autonomous neighbor city and offensive checks passed
+✔ neighbor-city-test.cjs (33244.7218ms)
+PASS blank map never fabricates passengers without a destination
+PASS first resident arrives by coach without requiring a gateway building
+PASS next household can still physically immigrate with its own car
+PASS elementary education requires real travel and actual on-site teachers
+PASS closed school cannot grant qualifications
+PASS bank deposits conserve finite cash and cannot disappear through demolition
+PASS retail import physically unloads before residents buy actual goods
+PASS entertainment visits pay real admission and increase leisure
+PASS manufacturing consumes delivered raw material, produces goods and supplies a staffed shop
+PASS automotive parts arrive by truck before the same manufactured VIN is bought
+PASS renewables transmit actual supply through connected roads and houses
+PASS maintenance staff drive out, repair a worn road and return the same van
+PASS memorial staff use a hearse for an actual deceased resident and preserve identity
+PASS operations, cash, orders and true service visits survive exact save/load
+PASS render visibility does not change any operations
+PASS coastal water, sewage and fuel-powered electricity supply real connected demand
+PASS solar generation stops at night rather than playing a constant output animation
+PASS heavy turns truck-delivered inputs into its actual product
+PASS tech turns truck-delivered inputs into its actual product
+PASS foodfactory turns truck-delivered inputs into its actual product
+PASS highschool requires previous education and actual attendance
+PASS university requires previous education and actual attendance
+PASS recycling creates conserved recovered raw material from actual collected waste
+PASS untreated illness caused by actual waste produces real funeral demand
+24 operational service checks passed
+✔ operations-test.cjs (21424.9793ms)
+PASS immigrating parents and child are actual passengers with no phantom local driver
+PASS a child physically arrives, walks to school and learns only with on-site teachers
+PASS one school visit cannot grant a degree, and accumulated classes do not bypass graduation age
+PASS a closed school cannot advance any lessons or degrees
+PASS a school with no qualified teacher cannot fabricate lessons
+PASS the same child becomes an eligible adult and can enter a qualified government job
+PASS educated employees leave a lower-skill job only at home and actually commute to high-tech work
+PASS retirement releases a job without deleting the resident or funds
+PASS family births require a real gestation, home capacity, food and living parents
+PASS family members use the same self-driven car and only an adult owns and drives it
+PASS an existing single resident gains family through real immigration instead of spawning them at home
+PASS saving during school attendance preserves exact ages, households, money and later behavior
+PASS population views and hiding rendered actors cannot change the simulation
+PASS six real high-school lessons produce a qualification that opens a real industry career
+14 family, education and employment checks passed
+✔ population-test.cjs (5931.2021ms)
+PASS roadside rescue keeps all people and vehicles through towing, repair and owner return
+PASS dispatch requires an employee who physically reached the rescue job
+PASS unstaffed rescue center retains the genuine breakdown without generating a driver
+PASS save / load during towing and repair preserves the same eventual result
+PASS hiding all rescue actors cannot affect dispatch, repair or payment
+PASS one disabled vehicle cannot be reported or charged twice
+PASS queued scenario triggers once only when a real road vehicle is eligible
+7 rescue checks passed
+✔ rescue-test.cjs (17638.6689ms)
+PASS account name alone cannot take an existing account
+PASS original device session owns its user
+PASS pairing code grants a new session and can only be used once
+PASS private saves retain full real city snapshots
+PASS one user cannot read or delete another private save
+PASS manual quota blocks the eleventh save and delete frees a slot
+PASS revision conflict never overwrites the existing snapshot
+PASS public quota is owned and immutable
+PASS public fork has new world ownership and intact resident references
+PASS unpublishing never removes already-created forks
+PASS automatic snapshots rotate only automatic slots
+PASS untrusted city content and duplicate entity IDs are rejected
+12 real save-store checks passed
+✔ save-service-test.cjs (195.01ms)
+PASS coach inspector survives absent garbage cargo fields and retains actual crew
+PASS freight inspector survives absent garbage cargo fields and retains actual crew
+PASS maintenance inspector survives absent garbage cargo fields and retains actual crew
+PASS hearse inspector survives absent garbage cargo fields and retains actual crew
+4 live service panel checks passed
+✔ service-panel-test.cjs (140.9701ms)
+PASS residents and owned cars come from housing; no demand means no fabricated vehicles
+PASS same resident and car complete home / parking / actual work / home
+PASS work is counted only after physical arrival
+PASS visibility budgets and selection do not change world state or outcomes
+PASS fixed simulation ticks give identical results across frame sizes
+PASS saving mid journey restores identities, reservations, locks and exact next outcome
+PASS one simulated hour keeps completing trips without losing cars
+PASS reservations stay unique and fees charge once per real parking episode
+PASS unrelated construction preserves resident / car state without alternating reset
+PASS one-way graph prohibits reverse use and walkers cannot enter car edges
+PASS conflicting junctions are actual shared resources
+PASS blocked road reroutes through legal directed edges without teleporting
+PASS access connectors reject shortcuts through buildings in every orientation
+PASS following distance spans graph segment boundaries
+14 real simulation checks passed
+✔ simulation-test.cjs (10909.8101ms)
+PASS fresh world starts disconnected and 100000 funds
+PASS all implemented buildings are placed in the validation city
+PASS recalculation is idempotent: no population, supply or staffing alternation
+PASS arbitrary construction while paused cannot toggle population or existing staff
+PASS water shortage keeps residents until simulation time advances
+PASS road development catchment supports rear lots at 4, rejects 5
+PASS wind turbine can be built off road, then receives grid through neighboring buildings
+PASS footpaths branch in both directions and distance 5 is beyond utility extension
+PASS full footprint blocks overlaps, school upgrades are disallowed
+PASS education requires previous stage and graduates change actual education counts
+PASS garbage collection, recycling and deathcare change target quantities
+PASS fire department dispatch follows a valid route and reduces fire
+PASS factory production and private trade are connected to goods
+PASS monthly ledger sums exactly and never adds private trade value to treasury
+PASS save and load keep footprints, residents, paths and policies
+PASS parallel route reduces overloaded main road flow
+PASS 30 day simulation stays finite and remains playable
+PASS new city construction reaches a playable residential loop
+PASS crossing the 80-person staffing threshold never creates click-driven oscillation
+
+19 simulation checks passed.
+✔ test.cjs (19646.5763ms)
+PASS every new seed starts with accessible real seawater and only the external road
+PASS starter bay is continuously connected to the main ocean
+PASS water blocks residential construction, road placement and zoning using the same terrain rules
+PASS desalination requires a dry coastal site and rejects inland construction
+PASS save/load preserves seawater geometry, resources and starting funds
+PASS existing occupied land chooses an alternate bay instead of flooding assets or painted zones
+PASS blocked upgrade candidates preserve the existing city and leave the ocean resource available
+7 starter water checks passed
+✔ water-resource-test.cjs (301.2696ms)
+ℹ tests 25
+ℹ suites 0
+ℹ pass 25
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 79814.89

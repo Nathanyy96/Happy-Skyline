@@ -1,0 +1,21 @@
+PASS fresh world starts disconnected and 100000 funds
+PASS all implemented buildings are placed in the validation city
+PASS recalculation is idempotent: no population, supply or staffing alternation
+PASS arbitrary construction while paused cannot toggle population or existing staff
+PASS water shortage keeps residents until simulation time advances
+PASS road development catchment supports rear lots at 4, rejects 5
+PASS wind turbine can be built off road, then receives grid through neighboring buildings
+PASS footpaths branch in both directions and distance 5 is beyond utility extension
+PASS full footprint blocks overlaps, school upgrades are disallowed
+PASS education requires previous stage and graduates change actual education counts
+PASS garbage collection, recycling and deathcare change target quantities
+PASS fire department dispatch follows a valid route and reduces fire
+PASS factory production and private trade are connected to goods
+PASS monthly ledger sums exactly and never adds private trade value to treasury
+PASS save and load keep footprints, residents, paths and policies
+PASS parallel route reduces overloaded main road flow
+PASS 30 day simulation stays finite and remains playable
+PASS new city construction reaches a playable residential loop
+PASS crossing the 80-person staffing threshold never creates click-driven oscillation
+
+19 simulation checks passed.

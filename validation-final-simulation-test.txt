@@ -1,0 +1,16 @@
+PASS residents and owned cars come from housing; no demand means no fabricated vehicles
+PASS same resident and car complete home / parking / actual work / home
+PASS work is counted only after physical arrival
+PASS visibility budgets and selection do not change world state or outcomes
+PASS fixed simulation ticks give identical results across frame sizes
+PASS saving mid journey restores identities, reservations, locks and exact next outcome
+PASS one simulated hour keeps completing trips without losing cars
+PASS reservations stay unique and fees charge once per real parking episode
+PASS unrelated construction preserves resident / car state without alternating reset
+PASS one-way graph prohibits reverse use and walkers cannot enter car edges
+PASS conflicting junctions are actual shared resources
+PASS blocked road reroutes through legal directed edges without teleporting
+PASS access connectors reject shortcuts through buildings in every orientation
+PASS following distance spans graph segment boundaries
+14 real simulation checks passed
+

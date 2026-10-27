@@ -1,0 +1,19 @@
+PASS production new-city button uses the empty-world generator
+PASS new city contains exactly one external road, no buildings, zones, people or vehicles
+PASS large terrain has hills, coastline, locked parcels and deterministic elevations
+PASS locked land cannot be built on; adjacent land purchase unlocks the real footprint
+PASS roads beyond the original map use the expanded coordinate space
+PASS manual private buildings and zoning coexist on the same map
+PASS cancel zoning changes the resolved colored cells and undo restores them without destroying buildings
+PASS a manually built home on the four-lane starting road receives a real immigrant
+PASS manually built high-density housing receives multiple genuine coach residents
+PASS external road is persistent and protected from demolition
+PASS occupied city has recurring taxes and actual expenses after startup capital
+PASS taxes, contracts, wages and maintenance conserve cash across all accounts
+PASS tax policy modifies actual receipts, and zero rates cannot create tax income
+PASS closing public facility removes its next operating charge
+PASS administration and current accounts survive exact save/load continuation
+PASS a pre-integration map upgrades in place and keeps existing residents and lot identities
+PASS real parking payments debit the resident and do not create municipal cash from nothing
+PASS single canonical save takes priority and repeated load does not duplicate city assets
+18 unified city checks passed

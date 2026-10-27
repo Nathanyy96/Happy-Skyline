@@ -1,0 +1,9 @@
+PASS rigid assets merge forty mesh submissions into one without changing bounds
+PASS static building parts batch while a referenced animated gate stays independent
+PASS hidden objects retain visibility and cannot become visible through merging
+PASS unsupported multi-material or animated assets retain their original hierarchy
+PASS closure reuse detects immediate same-tick edge, staging and clearance changes
+PASS actors without civic missions do not scan task history
+PASS route cache eviction bounds long-running memory without changing a legal route
+PASS actual military and bus models reduce submissions while turrets, rotors, wheels and doors remain movable
+PASS automatic display budgets use cooldown and gradual recovery instead of alternating every frame

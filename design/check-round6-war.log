@@ -1,0 +1,15 @@
+PASS starter bay supports coastal foundations and automatic seaward orientation without allowing inland ports
+PASS two actual barracks and crews run nonlethal city exercises without consuming combat ammunition
+PASS severe building hits disable a facility, create real casualties and require a routed, funded military repair
+PASS field ambulance support reserves a city ambulance and on-site clinician, pays for a real extra vehicle and returns
+PASS campaigns choose infrastructure, send reinforcements automatically, withdraw physically and preserve saves
+PASS withdrawal during an active campaign does not teleport units or send any subsequent reinforcements
+PASS a real battlefield casualty is collected over the regional road and treated by a real ambulance crew
+PASS city exercise uses real police, fire and ambulance teams while leaving normal city crews available
+PASS an exercise save resumes identically and in-flight training rounds remain harmless after ending the drill
+PASS war recruitment leaves employed civilian workers in their actual jobs
+PASS an untreated fatal war wound records a real death once without resurrecting the person
+PASS field services can route to the eastern edge of the neighboring town rather than misclassifying it as local land
+PASS an ammunition-empty support truck returns physically and buys only missing stock without discarding spare parts
+PASS a staged frontline ambulance immediately takes a real casualty without procuring another car or abandoning city coverage
+14 harbor, campaign, drill and continuity checks passed

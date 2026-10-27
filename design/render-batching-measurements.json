@@ -1,0 +1,37 @@
+[
+  {
+    "model": "tank",
+    "before": 99,
+    "after": 21
+  },
+  {
+    "model": "armored",
+    "before": 30,
+    "after": 17
+  },
+  {
+    "model": "aa",
+    "before": 100,
+    "after": 22
+  },
+  {
+    "model": "helicopter",
+    "before": 23,
+    "after": 7
+  },
+  {
+    "model": "transport",
+    "before": 24,
+    "after": 16
+  },
+  {
+    "model": "patrol",
+    "before": 26,
+    "after": 17
+  },
+  {
+    "model": "bus",
+    "before": 50,
+    "after": 24
+  }
+]

@@ -1,0 +1,16 @@
+PASS immigrating parents and child are actual passengers with no phantom local driver
+PASS a child physically arrives, walks to school and learns only with on-site teachers
+PASS one school visit cannot grant a degree, and accumulated classes do not bypass graduation age
+PASS a closed school cannot advance any lessons or degrees
+PASS a school with no qualified teacher cannot fabricate lessons
+PASS the same child becomes an eligible adult and can enter a qualified government job
+PASS educated employees leave a lower-skill job only at home and actually commute to high-tech work
+PASS retirement releases a job without deleting the resident or funds
+PASS family births require a real gestation, home capacity, food and living parents
+PASS family members use the same self-driven car and only an adult owns and drives it
+PASS an existing single resident gains family through real immigration instead of spawning them at home
+PASS saving during school attendance preserves exact ages, households, money and later behavior
+PASS population views and hiding rendered actors cannot change the simulation
+PASS six real high-school lessons produce a qualification that opens a real industry career
+14 family, education and employment checks passed
+

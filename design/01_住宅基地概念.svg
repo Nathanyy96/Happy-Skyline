@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1100" viewBox="0 0 1600 1100"><rect width="1600" height="1100" fill="#f6f3e9"/>
+<rect x="1000" y="155" width="550" height="870" fill="#ece9df"/>
+<text x="55" y="47" font-family="Microsoft JhengHei, sans-serif" font-size="34" fill="#193b39" dominant-baseline="middle" font-weight="bold">01 / 建築本體、院落與通行分開設計</text>
+<text x="55" y="103" font-family="Microsoft JhengHei, sans-serif" font-size="18" fill="#63746e" dominant-baseline="middle">研究草案：18 × 24 m 基地；尺寸僅供配置討論，非工程標準、地方法規或模型定稿。</text>
+<text x="55" y="1060" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#63746e" dominant-baseline="middle">BAYFRONT / DESIGN STUDY 02 · 2026-10-24 · 概念配置，尚未實作或驗證</text>
+<rect x="210" y="185" width="378" height="504" fill="#dbe5cf"/>
+<rect x="210" y="185" width="378" height="504" fill="#dbe5cf" stroke="#6d8776" stroke-width="2"/>
+<rect x="294" y="332" width="210" height="252" fill="#b9c9b1"/>
+<text x="399" y="416" font-family="Microsoft JhengHei, sans-serif" font-size="24" fill="#193b39" dominant-baseline="middle" text-anchor="middle" font-weight="bold">房屋本體</text>
+<text x="399" y="458" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle" text-anchor="middle">10 × 12 m</text>
+<polyline points="294,332 504,584" fill="none" stroke="#9caf9f" stroke-width="2"/>
+<rect x="383.25" y="584" width="31.5" height="105" fill="#eae3cf"/>
+<rect x="520.8" y="437" width="58.8" height="252" fill="#babfb5"/>
+<rect x="527.0999999999999" y="458" width="46.2" height="100.8" fill="#718d94"/>
+<text x="399" y="256.4" font-family="Microsoft JhengHei, sans-serif" font-size="20" fill="#193b39" dominant-baseline="middle" text-anchor="middle">後院／植栽</text>
+<text x="296.1" y="632.3" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle" text-anchor="middle">前院</text>
+<circle cx="241.5" cy="227" r="17" fill="#7f9f79"/>
+<circle cx="552.3" cy="227" r="17" fill="#7f9f79"/>
+<circle cx="252" cy="437" r="17" fill="#7f9f79"/>
+<rect x="80" y="689" width="790" height="63" fill="#ded8c6"/>
+<rect x="80" y="731" width="790" height="21" fill="#a5b398"/>
+<rect x="80" y="752" width="790" height="126" fill="#5b6669"/>
+<rect x="80" y="878" width="790" height="63" fill="#ded8c6"/>
+<polyline points="80,815 870,815" fill="none" stroke="#e9debb" stroke-width="2" stroke-dasharray="8 6"/>
+<rect x="520.8" y="689" width="58.8" height="63" fill="#d3d2c3"/>
+<polyline points="520.8,689 520.8,752" fill="none" stroke="#808b7a" stroke-width="2" stroke-dasharray="8 6"/>
+<polyline points="579.6,689 579.6,752" fill="none" stroke="#808b7a" stroke-width="2" stroke-dasharray="8 6"/>
+<polyline points="210,689 383.25,689" fill="none" stroke="#7f7560" stroke-width="4"/>
+<polyline points="414.75,689 520.8,689" fill="none" stroke="#7f7560" stroke-width="4"/>
+<polyline points="579.6,689 588,689" fill="none" stroke="#7f7560" stroke-width="4"/>
+<polyline points="399,714.1999999999999 399,584" fill="none" stroke="#247f9e" stroke-width="4"/>
+<polygon points="399,584 404.75310646325045,594.5309907426845 393.24689353674955,594.5309907426845" fill="#247f9e"/>
+<polyline points="550.2,783.5 550.2,584" fill="none" stroke="#c66f37" stroke-width="4"/>
+<polygon points="550.2,584 555.9531064632505,594.5309907426845 544.4468935367496,594.5309907426845" fill="#c66f37"/>
+<text x="735" y="710" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">人行通行帶 2 m</text>
+<text x="735" y="742" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">設施／綠化帶 1 m</text>
+<text x="735" y="850" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#fff7df" dominant-baseline="middle" text-anchor="middle">雙向路面 6 m</text>
+<polyline points="300,846.5 420,846.5" fill="none" stroke="#f7efdd" stroke-width="3"/>
+<polygon points="420,846.5 409.4690092573155,852.2531064632504 409.4690092573155,840.7468935367496" fill="#f7efdd"/>
+<polyline points="710,783.5 610,783.5" fill="none" stroke="#f7efdd" stroke-width="3"/>
+<polygon points="610,783.5 620.5309907426845,777.7468935367496 620.5309907426845,789.2531064632504" fill="#f7efdd"/>
+<polyline points="210,166.1 588,166.1" fill="none" stroke="#63746e" stroke-width="2"/>
+<polyline points="210.0,172.1 210.0,160.1" fill="none" stroke="#63746e" stroke-width="2"/>
+<polyline points="588.0,172.1 588.0,160.1" fill="none" stroke="#63746e" stroke-width="2"/>
+<text x="399.0" y="151.1" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">18 m</text>
+<polyline points="165,185 165,689" fill="none" stroke="#63746e" stroke-width="2"/>
+<polyline points="159.0,185.0 171.0,185.0" fill="none" stroke="#63746e" stroke-width="2"/>
+<polyline points="159.0,689.0 171.0,689.0" fill="none" stroke="#63746e" stroke-width="2"/>
+<text x="134.0" y="437.0" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">24 m</text>
+<polyline points="620,689 620,752" fill="none" stroke="#63746e" stroke-width="2"/>
+<polyline points="614.0,689.0 626.0,689.0" fill="none" stroke="#63746e" stroke-width="2"/>
+<polyline points="614.0,752.0 626.0,752.0" fill="none" stroke="#63746e" stroke-width="2"/>
+<text x="589.0" y="720.5" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">3 m</text>
+<text x="210" y="990" font-family="Microsoft JhengHei, sans-serif" font-size="18" fill="#193b39" dominant-baseline="middle">藍：人行入口　橘：私人車行入口　基地邊界不跨入公共人行道</text>
+<text x="1030" y="192" font-family="Microsoft JhengHei, sans-serif" font-size="23" fill="#193b39" dominant-baseline="middle" font-weight="bold">空間要能一起成立</text>
+<text x="1030" y="234" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">本體 120 m²，基地 432 m²。</text>
+<text x="1030" y="266" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">前院 5 m、後院 7 m 是本次假設。</text>
+<text x="1030" y="298" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">步道止於門口，車道位於側邊。</text>
+<text x="1030" y="330" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">這不是所有低密度住宅的固定模板。</text>
+<text x="1030" y="390" font-family="Microsoft JhengHei, sans-serif" font-size="23" fill="#193b39" dominant-baseline="middle" font-weight="bold">優先檢查</text>
+<text x="1030" y="432" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">① 門口、院牆開口、步道是否對齊。</text>
+<text x="1030" y="464" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">② 車輛跨越人行道時的讓行規則。</text>
+<text x="1030" y="496" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">③ 換模型後仍有完整通行空間。</text>
+<text x="1030" y="528" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">④ 側院停車位與轉向是否可行。</text>
+<text x="1030" y="588" font-family="Microsoft JhengHei, sans-serif" font-size="23" fill="#193b39" dominant-baseline="middle" font-weight="bold">下一個對照案例</text>
+<text x="1030" y="630" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">同一房屋放入斜向／不規則地塊。</text>
+<text x="1030" y="662" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">比較自動前庭與手動邊界調整。</text>
+<text x="1030" y="694" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">不拉伸房屋來填滿所有基地。</text>
+<text x="1030" y="754" font-family="Microsoft JhengHei, sans-serif" font-size="23" fill="#193b39" dominant-baseline="middle" font-weight="bold">未完成的證據</text>
+<text x="1030" y="796" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">車輛轉向掃掠、地區尺寸與風格、</text>
+<text x="1030" y="828" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">坡度及無障礙規則仍需研究。</text>
+</svg>

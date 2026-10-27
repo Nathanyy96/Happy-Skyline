@@ -1,0 +1,68 @@
+PASS twoway rejects disconnected corner contacts, orientation 0
+PASS twoway rejects disconnected corner contacts, orientation 1
+PASS twoway rejects disconnected corner contacts, orientation 2
+PASS twoway rejects disconnected corner contacts, orientation 3
+PASS fourlane rejects disconnected corner contacts, orientation 0
+PASS fourlane rejects disconnected corner contacts, orientation 1
+PASS fourlane rejects disconnected corner contacts, orientation 2
+PASS fourlane rejects disconnected corner contacts, orientation 3
+PASS oneway rejects disconnected corner contacts, orientation 0
+PASS oneway rejects disconnected corner contacts, orientation 1
+PASS oneway rejects disconnected corner contacts, orientation 2
+PASS oneway rejects disconnected corner contacts, orientation 3
+PASS walk rejects disconnected corner contacts, orientation 0
+PASS walk rejects disconnected corner contacts, orientation 1
+PASS walk rejects disconnected corner contacts, orientation 2
+PASS walk rejects disconnected corner contacts, orientation 3
+PASS oneway to oneway T has a real graph connection
+PASS oneway to oneway cross has a real graph connection
+PASS oneway to oneway corner has a real graph connection
+PASS oneway to twoway T has a real graph connection
+PASS oneway to twoway cross has a real graph connection
+PASS oneway to twoway corner has a real graph connection
+PASS oneway to fourlane T has a real graph connection
+PASS oneway to fourlane cross has a real graph connection
+PASS oneway to fourlane corner has a real graph connection
+PASS oneway to walk T has a real graph connection
+PASS oneway to walk cross has a real graph connection
+PASS oneway to walk corner has a real graph connection
+PASS twoway to oneway T has a real graph connection
+PASS twoway to oneway cross has a real graph connection
+PASS twoway to oneway corner has a real graph connection
+PASS twoway to twoway T has a real graph connection
+PASS twoway to twoway cross has a real graph connection
+PASS twoway to twoway corner has a real graph connection
+PASS twoway to fourlane T has a real graph connection
+PASS twoway to fourlane cross has a real graph connection
+PASS twoway to fourlane corner has a real graph connection
+PASS twoway to walk T has a real graph connection
+PASS twoway to walk cross has a real graph connection
+PASS twoway to walk corner has a real graph connection
+PASS fourlane to oneway T has a real graph connection
+PASS fourlane to oneway cross has a real graph connection
+PASS fourlane to oneway corner has a real graph connection
+PASS fourlane to twoway T has a real graph connection
+PASS fourlane to twoway cross has a real graph connection
+PASS fourlane to twoway corner has a real graph connection
+PASS fourlane to fourlane T has a real graph connection
+PASS fourlane to fourlane cross has a real graph connection
+PASS fourlane to fourlane corner has a real graph connection
+PASS fourlane to walk T has a real graph connection
+PASS fourlane to walk cross has a real graph connection
+PASS fourlane to walk corner has a real graph connection
+PASS walk to oneway T has a real graph connection
+PASS walk to oneway cross has a real graph connection
+PASS walk to oneway corner has a real graph connection
+PASS walk to twoway T has a real graph connection
+PASS walk to twoway cross has a real graph connection
+PASS walk to twoway corner has a real graph connection
+PASS walk to fourlane T has a real graph connection
+PASS walk to fourlane cross has a real graph connection
+PASS walk to fourlane corner has a real graph connection
+PASS walk to walk T has a real graph connection
+PASS walk to walk cross has a real graph connection
+PASS walk to walk corner has a real graph connection
+PASS crossroad repeats and tiny roads inside a junction cannot charge again
+PASS legacy road issues are reported without changing saved geometry or funds
+PASS a newly assigned worker attends before optional visits or park trips
+67 road topology and employment checks passed

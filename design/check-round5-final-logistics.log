@@ -1,0 +1,18 @@
+PASS freight uses a locally manufactured, purchased company VIN and real on-site worker
+PASS reservation does not create cargo or book the same VIN twice
+PASS stock, cargo and every cash account remain conserved through loading, delivery and return
+PASS seller is paid only after unloading real goods at the buyer
+PASS cancel before loading releases reserved stock and refunds only after the crew returns
+PASS cancel after loading returns physical cargo before refunding escrow
+PASS a closed buyer holds cargo and funds, then accepts the same shipment after reopening
+PASS an absent route cannot teleport goods or erase the driver; reconnecting resumes delivery
+PASS active source, buyer and carrier cannot be demolished with goods or escrow outstanding
+PASS saving mid-haul preserves exact next outcomes, VIN, money, crew and inventory
+PASS hiding all rendered entities cannot change freight progress
+PASS the same physical goods move through the worker hands and truck, never both at once
+PASS cancel while the worker carries goods restores them and does not leave a visual ghost cargo
+PASS invalid bulk cargo parameters cannot poison cash or inventory
+PASS locally manufactured goods reach the harbor by real truck and leave on a cargo ship
+PASS canceling on a public lane requests a legal return route without teleporting cargo
+PASS unrelated construction cannot alternately reset a live freight mission
+17 real freight checks passed

@@ -1,0 +1,93 @@
+{
+  "date": "2026-10-26",
+  "allPassed": true,
+  "files": 17,
+  "checks": 262,
+  "records": [
+    {
+      "file": "performance-regression-test.cjs",
+      "code": 0,
+      "checks": 9
+    },
+    {
+      "file": "simulation-test.cjs",
+      "code": 0,
+      "checks": 14
+    },
+    {
+      "file": "mobility-test.cjs",
+      "code": 0,
+      "checks": 14
+    },
+    {
+      "file": "complex-roads-test.cjs",
+      "code": 0,
+      "checks": 15
+    },
+    {
+      "file": "road-employment-test.cjs",
+      "code": 0,
+      "checks": 67
+    },
+    {
+      "file": "city-policy-test.cjs",
+      "code": 0,
+      "checks": 16
+    },
+    {
+      "file": "waiting-regression-test.cjs",
+      "code": 0,
+      "checks": 4
+    },
+    {
+      "file": "fine-test.cjs",
+      "code": 0,
+      "checks": 24
+    },
+    {
+      "file": "service-panel-test.cjs",
+      "code": 0,
+      "checks": 4
+    },
+    {
+      "file": "save-service-test.cjs",
+      "code": 0,
+      "checks": 12
+    },
+    {
+      "file": "operations-test.cjs",
+      "code": 0,
+      "checks": 24
+    },
+    {
+      "file": "population-test.cjs",
+      "code": 0,
+      "checks": 14
+    },
+    {
+      "file": "growth-maintenance-test.cjs",
+      "code": 0,
+      "checks": 8
+    },
+    {
+      "file": "defense-test.cjs",
+      "code": 0,
+      "checks": 14
+    },
+    {
+      "file": "defense-lifecycle-test.cjs",
+      "code": 0,
+      "checks": 6
+    },
+    {
+      "file": "neighbor-city-test.cjs",
+      "code": 0,
+      "checks": 6
+    },
+    {
+      "file": "immigration-test.cjs",
+      "code": 0,
+      "checks": 11
+    }
+  ]
+}

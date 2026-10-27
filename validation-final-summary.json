@@ -1,0 +1,104 @@
+{
+  "date": "2026-10-25",
+  "files": 16,
+  "checks": 253,
+  "allPassed": true,
+  "records": [
+    {
+      "file": "operations-test.cjs",
+      "code": 0,
+      "summary": "24 operational service checks passed",
+      "checks": 24
+    },
+    {
+      "file": "population-test.cjs",
+      "code": 0,
+      "summary": "14 family, education and employment checks passed",
+      "checks": 14
+    },
+    {
+      "file": "growth-maintenance-test.cjs",
+      "code": 0,
+      "summary": "8 bootstrap and actual maintenance checks passed",
+      "checks": 8
+    },
+    {
+      "file": "defense-test.cjs",
+      "code": 0,
+      "summary": "14 defense integration checks passed",
+      "checks": 14
+    },
+    {
+      "file": "defense-lifecycle-test.cjs",
+      "code": 0,
+      "summary": "6 defense lifecycle checks passed",
+      "checks": 6
+    },
+    {
+      "file": "neighbor-city-test.cjs",
+      "code": 0,
+      "summary": "6 autonomous neighbor city and offensive checks passed",
+      "checks": 6
+    },
+    {
+      "file": "road-employment-test.cjs",
+      "code": 0,
+      "summary": "67 road topology and employment checks passed",
+      "checks": 67
+    },
+    {
+      "file": "city-policy-test.cjs",
+      "code": 0,
+      "summary": "16 city policy and automatic defense checks passed",
+      "checks": 16
+    },
+    {
+      "file": "waiting-regression-test.cjs",
+      "code": 0,
+      "summary": "PASS junction checks the chosen exit and holds outside until it has room",
+      "checks": 4
+    },
+    {
+      "file": "simulation-test.cjs",
+      "code": 0,
+      "summary": "14 real simulation checks passed",
+      "checks": 14
+    },
+    {
+      "file": "mobility-test.cjs",
+      "code": 0,
+      "summary": "14 construction, routing and lifecycle checks passed",
+      "checks": 14
+    },
+    {
+      "file": "complex-roads-test.cjs",
+      "code": 0,
+      "summary": "15 complex road and real-arrival checks passed",
+      "checks": 15
+    },
+    {
+      "file": "immigration-test.cjs",
+      "code": 0,
+      "summary": "11 immigration checks passed",
+      "checks": 11
+    },
+    {
+      "file": "fine-test.cjs",
+      "code": 0,
+      "summary": "24 fine-grid / parking checks passed",
+      "checks": 24
+    },
+    {
+      "file": "service-panel-test.cjs",
+      "code": 0,
+      "summary": "4 live service panel checks passed",
+      "checks": 4
+    },
+    {
+      "file": "save-service-test.cjs",
+      "code": 0,
+      "summary": "12 real save-store checks passed",
+      "checks": 12
+    }
+  ]
+}

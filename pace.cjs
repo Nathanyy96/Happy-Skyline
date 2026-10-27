@@ -1,0 +1,1 @@
+const fs=require('node:fs');let s=fs.readFileSync('dist/game.js','utf8');s=s.replace('if(acc>=900){city.tick();acc%=900;', 'if(acc>=6000){city.tick();acc%=6000;');s=s.replace("$('#date').textContent=", "$('#date').title='1×：每 6 秒一日，15 日一月；可暫停規劃';$('#date').textContent=");fs.writeFileSync('dist/game.js',s);

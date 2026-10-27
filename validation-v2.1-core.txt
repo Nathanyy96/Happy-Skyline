@@ -1,0 +1,100 @@
+PASS all requested civic roles and a real bus exist in the playable district
+PASS five service roles dispatch actual employees, reach targets, perform work and return
+PASS garbage and recycling remain separate and conserve mass through truck / depot / processing
+PASS an empty station cannot create a phantom driver or perform remote work
+PASS a bus route requires two connected curb stops and a physically arrived driver
+PASS the same resident walks, boards a real bus, works, rides back and returns home
+PASS save / load while civic crews and bus riders are active preserves exact outcomes
+PASS zero rendering budget cannot change service work, passenger trips or waste quantities
+PASS removing a stop preserves riders and safely completes the active leg before returning the bus
+PASS uncollected waste can create a genuine medical demand without a test-only patient
+PASS zero distance arrival completes instead of leaving a permanent walking state
+node:internal/assert/utils:77
+    throw err;
+    ^
+
+AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+
+  assert(c.sim.s.transit.alightings>first.bus)
+
+    at D:\Codex work\City sky\civic-test.cjs:19:327
+    at test (D:\Codex work\City sky\civic-test.cjs:2:24)
+    at Object.<anonymous> (D:\Codex work\City sky\civic-test.cjs:19:1)
+    at Module._compile (node:internal/modules/cjs/loader:1929:14)
+    at Object..js (node:internal/modules/cjs/loader:2060:10)
+    at Module.load (node:internal/modules/cjs/loader:1651:32)
+    at Module._load (node:internal/modules/cjs/loader:1443:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+}
+
+Node.js v24.22.1
+✖ civic-test.cjs (57951.4377ms)
+PASS a police cohort can enroll while instructors are off duty, earn real lessons, then take police jobs
+PASS helicopter altitude is authoritative through takeoff, flight save/load, landing and retirement
+PASS closing a depot pauses a routed unit and reopening it resumes the original real destination
+PASS disabled vehicles stay visible and children cannot hold defense careers even with invalid certificates
+PASS all five AI formations physically depart with eight hostile types, including infantry and aircraft
+PASS a legacy outside-road height realigns only the neighbor town and preserves player buildings
+6 defense lifecycle checks passed
+✔ defense-lifecycle-test.cjs (71146.8998ms)
+PASS empty city coaches bring their own outside driver without a station or local employee
+PASS high-density housing admits both coaches and owner-driven cars with no bus employees
+PASS unavailable coach walking transfer falls back to a real self-driving immigrant
+PASS a completed but unreachable terminal disables curb fallback and still allows self-driving
+PASS no usable road or transfer never invents residents, drivers or vehicles
+PASS a mid-immigration save preserves people, drivers, VINs and subsequent arrivals
+PASS an inaccessible first home cannot block a later connected home
+PASS completed stations remove old curb markers when loading existing saves
+PASS a closed terminal does not create a replacement curb or phantom coach staff
+PASS a reachable completed station receives the actual coach and never leaves a curb marker
+PASS narrow zones are retained but explain why a complete home cannot be built
+11 immigration checks passed
+✔ immigration-test.cjs (5599.6311ms)
+PASS blank map never fabricates passengers without a destination
+PASS first resident arrives by coach without requiring a gateway building
+PASS next household can still physically immigrate with its own car
+PASS elementary education requires real travel and actual on-site teachers
+PASS closed school cannot grant qualifications
+PASS bank deposits conserve finite cash and cannot disappear through demolition
+PASS retail import physically unloads before residents buy actual goods
+PASS entertainment visits pay real admission and increase leisure
+PASS manufacturing consumes delivered raw material, produces goods and supplies a staffed shop
+PASS automotive parts arrive by truck before the same manufactured VIN is bought
+PASS renewables transmit actual supply through connected roads and houses
+PASS maintenance staff drive out, repair a worn road and return the same van
+PASS memorial staff use a hearse for an actual deceased resident and preserve identity
+PASS operations, cash, orders and true service visits survive exact save/load
+PASS render visibility does not change any operations
+PASS coastal water, sewage and fuel-powered electricity supply real connected demand
+PASS solar generation stops at night rather than playing a constant output animation
+PASS heavy turns truck-delivered inputs into its actual product
+PASS tech turns truck-delivered inputs into its actual product
+PASS foodfactory turns truck-delivered inputs into its actual product
+PASS highschool requires previous education and actual attendance
+PASS university requires previous education and actual attendance
+PASS recycling creates conserved recovered raw material from actual collected waste
+PASS untreated illness caused by actual waste produces real funeral demand
+24 operational service checks passed
+✔ operations-test.cjs (45476.2865ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 3
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 71193.7462
+
+✖ failing tests:
+
+test at civic-test.cjs:1:1
+✖ civic-test.cjs (57951.4377ms)
+  'test failed'

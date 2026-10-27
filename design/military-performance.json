@@ -1,0 +1,118 @@
+[
+  {
+    "scene": "active-war",
+    "simulatedSeconds": 60,
+    "beforeMs": 1756.9657,
+    "afterMs": 1755.1839499999996,
+    "reduction": 0.001014106308393159,
+    "identicalState": true,
+    "runs": [
+      {
+        "legacy": true,
+        "ms": 1758.7866,
+        "hash": "8c914766d6715a6a4d177252dc957b7951bf4e4117a4c043d9117e7d50d1ae37",
+        "units": 6
+      },
+      {
+        "legacy": false,
+        "ms": 1733.6142,
+        "hash": "8c914766d6715a6a4d177252dc957b7951bf4e4117a4c043d9117e7d50d1ae37",
+        "units": 6
+      },
+      {
+        "legacy": false,
+        "ms": 1627.9156999999996,
+        "hash": "8c914766d6715a6a4d177252dc957b7951bf4e4117a4c043d9117e7d50d1ae37",
+        "units": 6
+      },
+      {
+        "legacy": true,
+        "ms": 1755.1448,
+        "hash": "8c914766d6715a6a4d177252dc957b7951bf4e4117a4c043d9117e7d50d1ae37",
+        "units": 6
+      },
+      {
+        "legacy": true,
+        "ms": 1988.4302000000007,
+        "hash": "8c914766d6715a6a4d177252dc957b7951bf4e4117a4c043d9117e7d50d1ae37",
+        "units": 6
+      },
+      {
+        "legacy": false,
+        "ms": 1776.7536999999993,
+        "hash": "8c914766d6715a6a4d177252dc957b7951bf4e4117a4c043d9117e7d50d1ae37",
+        "units": 6
+      },
+      {
+        "legacy": false,
+        "ms": 1835.6076000000012,
+        "hash": "8c914766d6715a6a4d177252dc957b7951bf4e4117a4c043d9117e7d50d1ae37",
+        "units": 6
+      },
+      {
+        "legacy": true,
+        "ms": 1497.8510000000006,
+        "hash": "8c914766d6715a6a4d177252dc957b7951bf4e4117a4c043d9117e7d50d1ae37",
+        "units": 6
+      }
+    ]
+  },
+  {
+    "scene": "large-army",
+    "simulatedSeconds": 60,
+    "beforeMs": 3341.302749999999,
+    "afterMs": 2599.152750000003,
+    "reduction": 0.22211396438110742,
+    "identicalState": true,
+    "runs": [
+      {
+        "legacy": true,
+        "ms": 2967.1280000000006,
+        "hash": "e25eb5974a068e45e0665e9d9fa208a65851d9b3c959fa295f1c6bbd29df20ec",
+        "units": 54
+      },
+      {
+        "legacy": false,
+        "ms": 2543.0390000000007,
+        "hash": "e25eb5974a068e45e0665e9d9fa208a65851d9b3c959fa295f1c6bbd29df20ec",
+        "units": 54
+      },
+      {
+        "legacy": false,
+        "ms": 2508.4084999999977,
+        "hash": "e25eb5974a068e45e0665e9d9fa208a65851d9b3c959fa295f1c6bbd29df20ec",
+        "units": 54
+      },
+      {
+        "legacy": true,
+        "ms": 3577.8024000000005,
+        "hash": "e25eb5974a068e45e0665e9d9fa208a65851d9b3c959fa295f1c6bbd29df20ec",
+        "units": 54
+      },
+      {
+        "legacy": true,
+        "ms": 3129.347600000001,
+        "hash": "e25eb5974a068e45e0665e9d9fa208a65851d9b3c959fa295f1c6bbd29df20ec",
+        "units": 54
+      },
+      {
+        "legacy": false,
+        "ms": 2714.877900000003,
+        "hash": "e25eb5974a068e45e0665e9d9fa208a65851d9b3c959fa295f1c6bbd29df20ec",
+        "units": 54
+      },
+      {
+        "legacy": false,
+        "ms": 2655.266500000005,
+        "hash": "e25eb5974a068e45e0665e9d9fa208a65851d9b3c959fa295f1c6bbd29df20ec",
+        "units": 54
+      },
+      {
+        "legacy": true,
+        "ms": 3553.257899999997,
+        "hash": "e25eb5974a068e45e0665e9d9fa208a65851d9b3c959fa295f1c6bbd29df20ec",
+        "units": 54
+      }
+    ]
+  }
+]

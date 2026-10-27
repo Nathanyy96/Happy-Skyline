@@ -1,0 +1,8 @@
+PASS a police cohort can enroll while instructors are off duty, earn real lessons, then take police jobs
+PASS helicopter altitude is authoritative through takeoff, flight save/load, landing and retirement
+PASS closing a depot pauses a routed unit and reopening it resumes the original real destination
+PASS disabled vehicles stay visible and children cannot hold defense careers even with invalid certificates
+PASS legacy warning waves without actual existing armies are canceled instead of manufacturing units
+PASS a legacy outside-road height realigns only the neighbor town and preserves player buildings
+6 defense lifecycle checks passed
+

@@ -1,0 +1,152 @@
+[
+  {
+    "name": "route",
+    "file": "network.js",
+    "line": 41,
+    "selfMs": 605.3549999999998
+  },
+  {
+    "name": "Simulation.step",
+    "file": "operations.js",
+    "line": 56,
+    "selfMs": 303.17400000000004
+  },
+  {
+    "name": "move",
+    "file": "simulation.js",
+    "line": 55,
+    "selfMs": 221.126
+  },
+  {
+    "name": "step",
+    "file": "simulation.js",
+    "line": 71,
+    "selfMs": 193.825
+  },
+  {
+    "name": "Simulation.step",
+    "file": "rural.js",
+    "line": 18,
+    "selfMs": 147.45000000000005
+  },
+  {
+    "name": "Simulation.step",
+    "file": "development.js",
+    "line": 75,
+    "selfMs": 130.768
+  },
+  {
+    "name": "Simulation.move",
+    "file": "sites.js",
+    "line": 11,
+    "selfMs": 112.997
+  },
+  {
+    "name": "Simulation.blockedEdges",
+    "file": "rescue.js",
+    "line": 7,
+    "selfMs": 100.538
+  },
+  {
+    "name": "Simulation.step",
+    "file": "transit.js",
+    "line": 30,
+    "selfMs": 94.64999999999998
+  },
+  {
+    "name": "indexPeople",
+    "file": "simulation.js",
+    "line": 14,
+    "selfMs": 92.04299999999999
+  },
+  {
+    "name": "Simulation.step",
+    "file": "civic.js",
+    "line": 50,
+    "selfMs": 91.897
+  },
+  {
+    "name": "",
+    "file": "simulation.js",
+    "line": 30,
+    "selfMs": 89.54999999999998
+  },
+  {
+    "name": "initialize",
+    "file": "population.js",
+    "line": 12,
+    "selfMs": 86.587
+  },
+  {
+    "name": "copy",
+    "file": "simulation.js",
+    "line": 5,
+    "selfMs": 83.26699999999998
+  },
+  {
+    "name": "(garbage collector)",
+    "file": "",
+    "line": 0,
+    "selfMs": 82.612
+  },
+  {
+    "name": "Simulation.step",
+    "file": "defense.js",
+    "line": 85,
+    "selfMs": 79.606
+  },
+  {
+    "name": "Simulation.step",
+    "file": "safety.js",
+    "line": 10,
+    "selfMs": 78.15
+  },
+  {
+    "name": "connectionClear",
+    "file": "simulation.js",
+    "line": 26,
+    "selfMs": 77.00599999999997
+  },
+  {
+    "name": "Simulation.step",
+    "file": "logistics.js",
+    "line": 37,
+    "selfMs": 75.764
+  },
+  {
+    "name": "",
+    "file": "simulation.js",
+    "line": 70,
+    "selfMs": 71.02300000000004
+  },
+  {
+    "name": "Simulation.step",
+    "file": "municipal.js",
+    "line": 57,
+    "selfMs": 64.98300000000002
+  },
+  {
+    "name": "plan",
+    "file": "simulation.js",
+    "line": 27,
+    "selfMs": 57.281000000000006
+  },
+  {
+    "name": "Simulation.move",
+    "file": "mobility.js",
+    "line": 48,
+    "selfMs": 53.766999999999996
+  },
+  {
+    "name": "Simulation.step",
+    "file": "rescue.js",
+    "line": 18,
+    "selfMs": 52.479
+  },
+  {
+    "name": "think",
+    "file": "defense.js",
+    "line": 71,
+    "selfMs": 49.504
+  }
+]

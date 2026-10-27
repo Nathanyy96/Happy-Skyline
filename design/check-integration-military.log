@@ -1,0 +1,13 @@
+PASS external road does not incur municipal upkeep
+PASS player roads have no fixed upkeep in the absence of actual maintenance work
+PASS parking templates produce multiple rows within their footprint
+PASS farm supply needs actual travel before inventory appears
+PASS real farmers harvest, deliver to shops and residents purchase food
+PASS hiding rendered people does not modify authoritative state
+PASS production, cargo and accounts continue identically after save/load
+PASS harbor requires navigable water rather than an inland decorative site
+PASS coastal ship imports via five actual crane jobs and crew returns to work
+PASS police physically drive to a real breakdown and take traffic-control duty
+PASS orchard produces and delivers genuine food through farm workers
+PASS livestock produces and delivers genuine food through farm workers
+12 integrated feature checks passed

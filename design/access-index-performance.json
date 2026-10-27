@@ -1,0 +1,89 @@
+[
+  {
+    "population": 300,
+    "beforeMs": 1960.93475,
+    "afterMs": 1644.4482500000001,
+    "reduction": 0.1613957323159273,
+    "identicalState": true,
+    "runs": [
+      {
+        "indexed": false,
+        "ms": 2095.455,
+        "hash": "2b4fdc6ab6abc0d0b5b23900c66cff3194f0c2c4399683c98f4c273d4919391b"
+      },
+      {
+        "indexed": true,
+        "ms": 1753.27,
+        "hash": "2b4fdc6ab6abc0d0b5b23900c66cff3194f0c2c4399683c98f4c273d4919391b"
+      },
+      {
+        "indexed": true,
+        "ms": 1535.6265000000003,
+        "hash": "2b4fdc6ab6abc0d0b5b23900c66cff3194f0c2c4399683c98f4c273d4919391b"
+      },
+      {
+        "indexed": false,
+        "ms": 1826.4144999999999,
+        "hash": "2b4fdc6ab6abc0d0b5b23900c66cff3194f0c2c4399683c98f4c273d4919391b"
+      }
+    ]
+  },
+  {
+    "population": 600,
+    "beforeMs": 8153.738449999997,
+    "afterMs": 5808.690299999998,
+    "reduction": 0.28760404376228177,
+    "identicalState": true,
+    "runs": [
+      {
+        "indexed": false,
+        "ms": 8292.532299999999,
+        "hash": "3cb73bbc4d84503c7cd04bdea221b539bab18e8e0bd663e072532dc562cfbe42"
+      },
+      {
+        "indexed": true,
+        "ms": 5841.107899999999,
+        "hash": "3cb73bbc4d84503c7cd04bdea221b539bab18e8e0bd663e072532dc562cfbe42"
+      },
+      {
+        "indexed": true,
+        "ms": 5776.272699999998,
+        "hash": "3cb73bbc4d84503c7cd04bdea221b539bab18e8e0bd663e072532dc562cfbe42"
+      },
+      {
+        "indexed": false,
+        "ms": 8014.944599999995,
+        "hash": "3cb73bbc4d84503c7cd04bdea221b539bab18e8e0bd663e072532dc562cfbe42"
+      }
+    ]
+  },
+  {
+    "population": 1000,
+    "beforeMs": 23730.584,
+    "afterMs": 15316.71805,
+    "reduction": 0.35455789667881754,
+    "identicalState": true,
+    "runs": [
+      {
+        "indexed": false,
+        "ms": 23428.257099999995,
+        "hash": "0284374a4176567295d8c2349d95b0f30aab7efd090c65b6902d4c4afcf3536b"
+      },
+      {
+        "indexed": true,
+        "ms": 15384.452800000006,
+        "hash": "0284374a4176567295d8c2349d95b0f30aab7efd090c65b6902d4c4afcf3536b"
+      },
+      {
+        "indexed": true,
+        "ms": 15248.983299999993,
+        "hash": "0284374a4176567295d8c2349d95b0f30aab7efd090c65b6902d4c4afcf3536b"
+      },
+      {
+        "indexed": false,
+        "ms": 24032.910900000003,
+        "hash": "0284374a4176567295d8c2349d95b0f30aab7efd090c65b6902d4c4afcf3536b"
+      }
+    ]
+  }
+]

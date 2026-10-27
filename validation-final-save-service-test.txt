@@ -1,0 +1,14 @@
+PASS account name alone cannot take an existing account
+PASS original device session owns its user
+PASS pairing code grants a new session and can only be used once
+PASS private saves retain full real city snapshots
+PASS one user cannot read or delete another private save
+PASS manual quota blocks the eleventh save and delete frees a slot
+PASS revision conflict never overwrites the existing snapshot
+PASS public quota is owned and immutable
+PASS public fork has new world ownership and intact resident references
+PASS unpublishing never removes already-created forks
+PASS automatic snapshots rotate only automatic slots
+PASS untrusted city content and duplicate entity IDs are rejected
+12 real save-store checks passed
+

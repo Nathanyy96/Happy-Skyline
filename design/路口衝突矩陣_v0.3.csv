@@ -1,0 +1,17 @@
+﻿movement,N_T,N_L,N_R,E_T,E_L,E_R,S_T,S_L,S_R,W_T,W_L,W_R,P_N,P_E,P_S,P_W
+N_T,-,Q,Q,X,M,.,.,X,.,X,X,M,X,.,X,.
+N_L,Q,-,Q,X,X,.,X,.,M,M,X,.,X,X,.,.
+N_R,Q,Q,-,M,.,.,.,M,.,.,.,.,X,.,.,X
+E_T,X,X,M,-,Q,Q,X,M,.,.,X,.,.,X,.,X
+E_L,M,X,.,Q,-,Q,X,X,.,X,.,M,.,X,X,.
+E_R,.,.,.,Q,Q,-,M,.,.,.,M,.,X,X,.,.
+S_T,.,X,.,X,X,M,-,Q,Q,X,M,.,X,.,X,.
+S_L,X,.,M,M,X,.,Q,-,Q,X,X,.,.,.,X,X
+S_R,.,M,.,.,.,.,Q,Q,-,M,.,.,.,X,X,.
+W_T,X,M,.,.,X,.,X,X,M,-,Q,Q,.,X,.,X
+W_L,X,X,.,X,.,M,M,X,.,Q,-,Q,X,.,.,X
+W_R,M,.,.,.,M,.,.,.,.,Q,Q,-,.,.,X,X
+P_N,X,X,X,.,.,X,X,.,.,.,X,.,-,.,.,.
+P_E,.,X,.,X,X,X,.,.,X,X,.,.,.,-,.,.
+P_S,X,.,.,.,X,.,X,X,X,.,.,X,.,.,-,.
+P_W,.,.,X,X,.,.,.,X,.,X,X,X,.,.,.,-

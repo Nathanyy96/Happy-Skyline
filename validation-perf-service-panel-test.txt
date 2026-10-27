@@ -1,0 +1,6 @@
+PASS coach inspector survives absent garbage cargo fields and retains actual crew
+PASS freight inspector survives absent garbage cargo fields and retains actual crew
+PASS maintenance inspector survives absent garbage cargo fields and retains actual crew
+PASS hearse inspector survives absent garbage cargo fields and retains actual crew
+4 live service panel checks passed
+

@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1100" viewBox="0 0 1600 1100"><rect width="1600" height="1100" fill="#f6f3e9"/>
+<rect x="1000" y="155" width="550" height="870" fill="#ece9df"/>
+<text x="55" y="47" font-family="Microsoft JhengHei, sans-serif" font-size="34" fill="#193b39" dominant-baseline="middle" font-weight="bold">05 / 局部拓寬需要付出空間代價</text>
+<text x="55" y="103" font-family="Microsoft JhengHei, sans-serif" font-size="18" fill="#63746e" dominant-baseline="middle">J02 對照研究：單側增加 3 m 用地；18 m 口袋及 15 m 漸變均為待測假設。</text>
+<text x="55" y="1060" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#63746e" dominant-baseline="middle">BAYFRONT / DESIGN STUDY 02 · 2026-10-24 · 概念配置，尚未實作或驗證</text>
+<rect x="110" y="352" width="680" height="96" fill="#ded8c6"/>
+<rect x="110" y="376" width="680" height="48" fill="#5b6669"/>
+<rect x="382" y="180" width="96" height="220" fill="#ded8c6"/>
+<rect x="406" y="180" width="48" height="220" fill="#5b6669"/>
+<polygon points="382,930 478,930 478,400 358,400 358,664 382,784" fill="#ded8c6"/>
+<polygon points="406,930 454,930 454,400 382,400 382,664 406,784" fill="#5b6669"/>
+<rect x="358" y="475" width="24" height="189" fill="#e5d9b5"/>
+<polyline points="382,475 382,930" fill="none" stroke="#af5549" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="190" y="570" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle">新增用地 3 m</text>
+<polyline points="300,570 370,570" fill="none" stroke="#6d8776" stroke-width="2"/>
+<polyline points="430,930 430,784 406,664 406,448" fill="none" stroke="#e7d29e" stroke-width="2" stroke-dasharray="8 6"/>
+<polyline points="430,520 430,664" fill="none" stroke="#f4eddd" stroke-width="2" stroke-dasharray="8 6"/>
+<rect x="384" y="480" width="10" height="12" fill="#eeeadd"/>
+<rect x="402" y="480" width="10" height="12" fill="#eeeadd"/>
+<rect x="420" y="480" width="10" height="12" fill="#eeeadd"/>
+<rect x="438" y="480" width="10" height="12" fill="#eeeadd"/>
+<polyline points="408,520 452,520" fill="none" stroke="#f4eddd" stroke-width="4"/>
+<rect x="411" y="528" width="14" height="40" fill="#a3bfc1"/>
+<rect x="411" y="576" width="14" height="40" fill="#a3bfc1"/>
+<rect x="411" y="624" width="14" height="40" fill="#a3bfc1"/>
+<polyline points="442,895 442,552" fill="none" stroke="#247f9e" stroke-width="3"/>
+<polygon points="442,552 447.75310646325045,562.5309907426845 436.24689353674955,562.5309907426845" fill="#247f9e"/>
+<polyline points="442,850 442.0,850.0 441.9103498542275,840.5828626093295 441.6501457725948,831.6016763848397 441.2325072886298,823.0332088192421 440.6705539358602,814.854227405248 439.97740524781335,807.0414996355684 439.16618075801745,799.5717930029155 438.25,792.421875 437.24198250728864,785.5685131195336 436.15524781341117,778.9884748542274 435.002915451895,772.6585276967929 433.7981049562683,766.5554391399417 432.55393586005823,760.6559766763849 431.283527696793,754.9369077988339 430.0,749.375 428.71647230320696,743.9470207725947 427.44606413994177,738.6297376093295 426.2018950437318,733.3999180029155 424.997084548105,728.2343294460641 423.84475218658895,723.1097394314869 422.75801749271136,718.002915451895 421.75,712.890625 420.8338192419825,707.7496355685132 420.0225947521866,702.5567146501458 419.32944606414,697.2886297376093 418.76749271137027,691.9221483236151 418.3498542274052,686.4340379008746 418.0896501457726,680.8010659620991 418.0,675.0 418,550" fill="none" stroke="#c66f37" stroke-width="3"/>
+<polygon points="418,550 423.75310646325045,560.5309907426845 412.24689353674955,560.5309907426845" fill="#c66f37"/>
+<polyline points="418.0,520.0 417.81568877551024,506.35623177842575 417.26020408163265,493.6865889212828 416.3297193877551,481.9549927113703 415.02040816326536,471.12536443148696 413.32844387755097,461.1616253644315 411.24999999999994,452.02769679300286 408.78125,443.6875 405.91836734693874,436.1049562682216 402.65752551020415,429.2439868804665 398.9948979591836,423.0685131195334 394.92665816326536,417.5424562682216 390.4489795918367,412.6297376093294 385.5580357142858,408.29427842565593 380.25,404.5 374.5210459183673,401.21082361516034 368.36734693877554,398.3906705539359 361.7850765306123,396.0034620991254 354.7704081632653,394.0131195335277 347.31951530612247,392.38356413994165 339.42857142857144,391.0787172011662 331.09375,390.0625 322.3112244897959,389.298833819242 313.077168367347,388.751639941691 303.38775510204084,388.38483965014575 293.2391581632653,388.1623542274052 282.62755102040813,388.04810495626816 271.54910714285717,388.0060131195336 260.0,388.0" fill="none" stroke="#c66f37" stroke-width="3"/>
+<polygon points="260.0,388.0 270.5339847080777,382.2523773462426 270.5279939225155,393.7585887131724" fill="#c66f37"/>
+<polyline points="520,520 520,664" fill="none" stroke="#63746e" stroke-width="2"/>
+<polyline points="514.0,520.0 526.0,520.0" fill="none" stroke="#63746e" stroke-width="2"/>
+<polyline points="514.0,664.0 526.0,664.0" fill="none" stroke="#63746e" stroke-width="2"/>
+<text x="489.0" y="592.0" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">18 m</text>
+<polyline points="575,664 575,784" fill="none" stroke="#63746e" stroke-width="2"/>
+<polyline points="569.0,664.0 581.0,664.0" fill="none" stroke="#63746e" stroke-width="2"/>
+<polyline points="569.0,784.0 581.0,784.0" fill="none" stroke="#63746e" stroke-width="2"/>
+<text x="544.0" y="724.0" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">15 m</text>
+<polyline points="358,974 478,974" fill="none" stroke="#63746e" stroke-width="2"/>
+<polyline points="358.0,980.0 358.0,968.0" fill="none" stroke="#63746e" stroke-width="2"/>
+<polyline points="478.0,980.0 478.0,968.0" fill="none" stroke="#63746e" stroke-width="2"/>
+<text x="418.0" y="959.0" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">拓寬後 15 m</text>
+<text x="600" y="590" font-family="Microsoft JhengHei, sans-serif" font-size="18" fill="#193b39" dominant-baseline="middle">口袋區</text>
+<text x="640" y="735" font-family="Microsoft JhengHei, sans-serif" font-size="18" fill="#193b39" dominant-baseline="middle">漸變區</text>
+<text x="110" y="1013" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle">紅虛線：原用地邊界　藍：直行　橘：轉向　示意未繪全部轉向／號誌。</text>
+<text x="1030" y="192" font-family="Microsoft JhengHei, sans-serif" font-size="23" fill="#193b39" dominant-baseline="middle" font-weight="bold">本圖只檢查單一進口方向</text>
+<text x="1030" y="234" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">原道路用地 12 m，新增後 15 m。</text>
+<text x="1030" y="266" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">保留兩側各 3 m 人行空間。</text>
+<text x="1030" y="298" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">向一側增加用地，需檢查相鄰基地。</text>
+<text x="1030" y="330" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">不是完整四向路口工程圖。</text>
+<text x="1030" y="390" font-family="Microsoft JhengHei, sans-serif" font-size="23" fill="#193b39" dominant-baseline="middle" font-weight="bold">長度假設怎麼來</text>
+<text x="1030" y="432" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">18 m 先試放三輛 5 m 車，</text>
+<text x="1030" y="464" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">合計保留 3 m 前方／車間空間。</text>
+<text x="1030" y="496" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">15 m 漸變僅作第一個測試輸入。</text>
+<text x="1030" y="528" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">不代表真實道路標準或最終值。</text>
+<text x="1030" y="588" font-family="Microsoft JhengHei, sans-serif" font-size="23" fill="#193b39" dominant-baseline="middle" font-weight="bold">比較結果應決定要不要拓寬</text>
+<text x="1030" y="630" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">轉向隊伍是否超出預留長度？</text>
+<text x="1030" y="662" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">直行是否真的減少被阻擋？</text>
+<text x="1030" y="694" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">過街距離、等待與用地代價多大？</text>
+<text x="1030" y="726" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">一般小路也許維持 J01 更合適。</text>
+<text x="1030" y="786" font-family="Microsoft JhengHei, sans-serif" font-size="23" fill="#193b39" dominant-baseline="middle" font-weight="bold">仍待完成</text>
+<text x="1030" y="828" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">下游車道接續、完整人行曲線、</text>
+<text x="1030" y="860" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">車輛掃掠、號誌／讓行及死鎖檢查。</text>
+<text x="1030" y="892" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">施工前應可取消或改選其他方案。</text>
+</svg>

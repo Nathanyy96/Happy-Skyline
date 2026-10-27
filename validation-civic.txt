@@ -1,0 +1,24 @@
+2026-10-24 / City sky / civic and bus integration
+
+PASS node civic-test.cjs: 14 checks
+PASS node simulation-test.cjs: 14 existing actual journey checks
+PASS node rescue-test.cjs: 7 existing tow / repair checks
+PASS node civic-demo-check.cjs: actual 84-resident UI demonstration fixture
+PASS node demo-rescue-check.cjs: existing in-game tow demonstration with civic / transit modules loaded
+PASS syntax: dist/civic.js, dist/transit.js, dist/service-demo.js, dist/fine-scene.js, dist/vehicle-models.js
+
+Browser QA on current main page:
+- All 33 local GLB assets loaded; no console warnings or errors.
+- Police, firetruck, ambulance, garbage truck, blue recycling truck and original bus models visually inspected.
+- Fire / crime / medical / waste test buttons work while simulation advances.
+- Police real worker P19 dispatched; fire case completed extinguishing and return.
+- Ambulance event log showed patient boarding, arrival, admission and treatment.
+- Garbage / recycling displayed separate tasks, actual cargo and processing histories.
+- Bus C6, actual driver P9; 5 / 16 actual passengers: P2, P14, P15, P20, P21.
+- Bus HUD showed 20 actual boardings and a 5-person current passenger list.
+- Stable buttons / live values verified at 16x without rebuilding interactive controls every refresh.
+- Screenshot: preview-civic-bus.png; recycling color proof: preview-civic-recycle.png.
+
+External Google Drive bus download was denied by browser authority. No alternate download path was used.
+The current bus is an original code-native 3D model in dist/vehicle-models.js.
+Scope / remaining limits: design/市政車隊與公車實作_v0.9.md

@@ -1,0 +1,279 @@
+[
+  {
+    "name": "單戶開局",
+    "periods": [
+      {
+        "time": 600,
+        "pop": 3,
+        "funds": 99205.79,
+        "net": 10.6,
+        "uncollected": 0,
+        "items": {
+          "expense:外部水電及污水採購": 1.8,
+          "income:住宅水電污水費": 2.4,
+          "income:住宅房產稅": 18,
+          "expense:臨時行政費": 8
+        }
+      },
+      {
+        "time": 1200,
+        "pop": 3,
+        "funds": 99311.79,
+        "net": 10.6,
+        "uncollected": 0,
+        "items": {
+          "expense:外部水電及污水採購": 1.8,
+          "income:住宅水電污水費": 2.4,
+          "income:住宅房產稅": 18,
+          "expense:臨時行政費": 8
+        }
+      },
+      {
+        "time": 1800,
+        "pop": 3,
+        "funds": 99417.79,
+        "net": 10.6,
+        "uncollected": 0,
+        "items": {
+          "expense:外部水電及污水採購": 1.8,
+          "income:住宅水電污水費": 2.4,
+          "income:住宅房產稅": 18,
+          "expense:臨時行政費": 8
+        }
+      },
+      {
+        "time": 2400,
+        "pop": 3,
+        "funds": 99523.79,
+        "net": 10.6,
+        "uncollected": 0,
+        "items": {
+          "expense:外部水電及污水採購": 1.8,
+          "income:住宅水電污水費": 2.4,
+          "income:住宅房產稅": 18,
+          "expense:臨時行政費": 8
+        }
+      },
+      {
+        "time": 3000,
+        "pop": 3,
+        "funds": 99629.79,
+        "net": 10.6,
+        "uncollected": 0,
+        "items": {
+          "expense:外部水電及污水採購": 1.8,
+          "income:住宅水電污水費": 2.4,
+          "income:住宅房產稅": 18,
+          "expense:臨時行政費": 8
+        }
+      },
+      {
+        "time": 3600,
+        "pop": 3,
+        "funds": 99735.79,
+        "net": 10.6,
+        "uncollected": 0,
+        "items": {
+          "expense:外部水電及污水採購": 1.8,
+          "income:住宅水電污水費": 2.4,
+          "income:住宅房產稅": 18,
+          "expense:臨時行政費": 8
+        }
+      }
+    ]
+  },
+  {
+    "name": "住宅與小學",
+    "periods": [
+      {
+        "time": 600,
+        "pop": 80,
+        "funds": 87552.97,
+        "net": 145.6,
+        "uncollected": 0,
+        "items": {
+          "expense:外部水電及污水採購": 56.4,
+          "expense:公共人員薪資": 210,
+          "income:薪資所得稅": 16.8,
+          "income:住宅水電污水費": 57.6,
+          "income:住宅房產稅": 360,
+          "expense:小學營運": 14.4,
+          "expense:臨時行政費": 8
+        }
+      },
+      {
+        "time": 1200,
+        "pop": 50,
+        "funds": 89974.35,
+        "net": 133.7,
+        "uncollected": 79.1,
+        "items": {
+          "expense:外部水電及污水採購": 47.4,
+          "income:住宅水電污水費": 41.5,
+          "income:住宅房產稅": 162,
+          "expense:小學營運": 14.4,
+          "expense:臨時行政費": 8
+        }
+      },
+      {
+        "time": 1800,
+        "pop": 68,
+        "funds": 91885.44,
+        "net": 185.96,
+        "uncollected": 26.75,
+        "items": {
+          "expense:外部水電及污水採購": 51.9,
+          "expense:公共人員薪資": 79.6,
+          "income:薪資所得稅": 6.34,
+          "income:住宅水電污水費": 53.35,
+          "income:住宅房產稅": 283.5,
+          "expense:小學營運": 14.4,
+          "expense:臨時行政費": 8
+        }
+      },
+      {
+        "time": 2400,
+        "pop": 75,
+        "funds": 93790.5,
+        "net": 268.53,
+        "uncollected": 21.08,
+        "items": {
+          "expense:外部水電及污水採購": 51.9,
+          "expense:公共人員薪資": 35.36,
+          "income:薪資所得稅": 2.84,
+          "income:住宅水電污水費": 54.52,
+          "income:住宅房產稅": 319.5,
+          "expense:小學營運": 14.4,
+          "expense:臨時行政費": 8
+        }
+      },
+      {
+        "time": 3000,
+        "pop": 58,
+        "funds": 96020.76,
+        "net": 179.2,
+        "uncollected": 21.96,
+        "items": {
+          "expense:外部水電及污水採購": 56.4,
+          "expense:公共人員薪資": 42,
+          "income:薪資所得稅": 3.36,
+          "income:住宅水電污水費": 53.64,
+          "income:住宅房產稅": 243,
+          "expense:小學營運": 14.4,
+          "expense:臨時行政費": 8
+        }
+      },
+      {
+        "time": 3600,
+        "pop": 57,
+        "funds": 97433.85,
+        "net": 150.38,
+        "uncollected": 22.04,
+        "items": {
+          "expense:外部水電及污水採購": 56.4,
+          "expense:公共人員薪資": 70.54,
+          "income:薪資所得稅": 5.66,
+          "income:住宅水電污水費": 53.56,
+          "income:住宅房產稅": 238.5,
+          "expense:小學營運": 14.4,
+          "expense:臨時行政費": 8
+        }
+      }
+    ]
+  },
+  {
+    "name": "住宅與辦公室",
+    "periods": [
+      {
+        "time": 600,
+        "pop": 80,
+        "funds": 83856.21,
+        "net": 254.11,
+        "uncollected": 18,
+        "items": {
+          "expense:外部水電及污水採購": 57.3,
+          "expense:公共人員薪資": 110.38,
+          "income:薪資所得稅": 8.86,
+          "income:住宅水電污水費": 57.6,
+          "income:住宅房產稅": 360,
+          "expense:臨時行政費": 8
+        }
+      },
+      {
+        "time": 1200,
+        "pop": 62,
+        "funds": 86677.57,
+        "net": 178.52,
+        "uncollected": 18,
+        "items": {
+          "expense:外部水電及污水採購": 57.12,
+          "expense:公共人員薪資": 98.16,
+          "income:薪資所得稅": 7.86,
+          "income:住宅水電污水費": 57.6,
+          "income:住宅房產稅": 279,
+          "expense:臨時行政費": 8
+        }
+      },
+      {
+        "time": 1800,
+        "pop": 59,
+        "funds": 88966.89,
+        "net": 57.01,
+        "uncollected": 18,
+        "items": {
+          "expense:外部水電及污水採購": 58.2,
+          "expense:公共人員薪資": 218.74,
+          "income:薪資所得稅": 17.52,
+          "income:住宅水電污水費": 57.6,
+          "income:住宅房產稅": 265.5,
+          "expense:臨時行政費": 8
+        }
+      },
+      {
+        "time": 2400,
+        "pop": 53,
+        "funds": 91053.31,
+        "net": 94.54,
+        "uncollected": 18,
+        "items": {
+          "expense:外部水電及污水採購": 58.2,
+          "expense:公共人員薪資": 147.12,
+          "income:薪資所得稅": 11.76,
+          "income:住宅水電污水費": 57.6,
+          "income:住宅房產稅": 238.5,
+          "expense:臨時行政費": 8
+        }
+      },
+      {
+        "time": 3000,
+        "pop": 53,
+        "funds": 92558.79,
+        "net": 157.35,
+        "uncollected": 18,
+        "items": {
+          "expense:外部水電及污水採購": 58.2,
+          "expense:公共人員薪資": 79.6,
+          "income:薪資所得稅": 6.38,
+          "income:住宅水電污水費": 57.6,
+          "income:住宅房產稅": 238.5,
+          "expense:臨時行政費": 8
+        }
+      },
+      {
+        "time": 3600,
+        "pop": 50,
+        "funds": 94103.39,
+        "net": 110.11,
+        "uncollected": 18,
+        "items": {
+          "expense:外部水電及污水採購": 58.2,
+          "expense:公共人員薪資": 114.04,
+          "income:薪資所得稅": 9.08,
+          "income:住宅水電污水費": 57.6,
+          "income:住宅房產稅": 225,
+          "expense:臨時行政費": 8
+        }
+      }
+    ]
+  }
+]

@@ -1,0 +1,1 @@
+const fs=require('node:fs');let g=fs.readFileSync('dist/game.js','utf8');g=g.replace("k==='path'?'拖曳連續鋪設，行人專用'", "['road','avenue','path'].includes(k)?'拖曳預覽 · 放開施工 · Shift 直線 · Ctrl+Z 撤銷'");g=g.replace("if(e.code==='Space'){", "if(e.code==='Space'&&!e.repeat){");fs.writeFileSync('dist/game.js',g);

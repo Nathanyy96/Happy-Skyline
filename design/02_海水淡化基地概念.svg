@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1100" viewBox="0 0 1600 1100"><rect width="1600" height="1100" fill="#f6f3e9"/>
+<rect x="1000" y="155" width="550" height="870" fill="#ece9df"/>
+<text x="55" y="47" font-family="Microsoft JhengHei, sans-serif" font-size="34" fill="#193b39" dominant-baseline="middle" font-weight="bold">02 / 設施是一個可理解的作業基地</text>
+<text x="55" y="103" font-family="Microsoft JhengHei, sans-serif" font-size="18" fill="#63746e" dominant-baseline="middle">研究草案：96 × 84 m 用地測試；不對應 Carlsbad 實際尺寸，也不據此推估供水產能。</text>
+<text x="55" y="1060" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#63746e" dominant-baseline="middle">BAYFRONT / DESIGN STUDY 02 · 2026-10-24 · 概念配置，尚未實作或驗證</text>
+<rect x="55" y="165" width="70" height="650" fill="#b5d7dc"/>
+<text x="90" y="864" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle" text-anchor="middle">海域</text>
+<rect x="170" y="200" width="576" height="504" fill="#5b6669" stroke="#6d8776" stroke-width="2"/>
+<rect x="206" y="236" width="504" height="432" fill="#e7e2d2" stroke="#6d8776" stroke-width="2"/>
+<rect x="242" y="272" width="120" height="108" fill="#b5c9bc" stroke="#6d8776" stroke-width="2"/>
+<text x="302.0" y="326.0" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">前處理區</text>
+<rect x="398" y="272" width="192" height="108" fill="#afc4b1" stroke="#6d8776" stroke-width="2"/>
+<text x="494.0" y="326.0" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">RO 處理廠房</text>
+<rect x="626" y="272" width="48" height="108" fill="#b7cec7" stroke="#6d8776" stroke-width="2"/>
+<text x="650" y="308" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">後</text>
+<text x="650" y="338" font-family="Microsoft JhengHei, sans-serif" font-size="16" fill="#193b39" dominant-baseline="middle" text-anchor="middle">處理</text>
+<rect x="242" y="416" width="192" height="108" fill="#dce5c9" stroke="#6d8776" stroke-width="2"/>
+<text x="338.0" y="470.0" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">擴建預留區</text>
+<rect x="242" y="416" width="192" height="108" fill="#dce5c9" stroke="#6d8776" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="338" y="470" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">擴建預留區</text>
+<circle cx="542" cy="476" r="36" fill="#bbd7d7" stroke="#247f9e" stroke-width="2"/>
+<text x="542" y="476" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">儲水</text>
+<circle cx="650" cy="476" r="36" fill="#bbd7d7" stroke="#247f9e" stroke-width="2"/>
+<text x="650" y="476" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">儲水</text>
+<rect x="206" y="536" width="504" height="36" fill="#5b6669" stroke="#6d8776" stroke-width="2"/>
+<rect x="242" y="590" width="108" height="54" fill="#b3c0bb" stroke="#6d8776" stroke-width="2"/>
+<text x="296.0" y="617.0" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">控制室</text>
+<rect x="398" y="590" width="72" height="54" fill="#d1c4ab" stroke="#6d8776" stroke-width="2"/>
+<text x="434.0" y="617.0" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">機電</text>
+<rect x="506" y="590" width="72" height="54" fill="#c2cdc7" stroke="#6d8776" stroke-width="2"/>
+<text x="542.0" y="617.0" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">供水</text>
+<rect x="614" y="590" width="72" height="54" fill="#cbc6b3" stroke="#6d8776" stroke-width="2"/>
+<text x="650.0" y="617.0" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">維修</text>
+<rect x="242" y="656" width="108" height="12" fill="#e5dfce" stroke="#6d8776" stroke-width="2"/>
+<polyline points="188,704 188,554 410,554" fill="none" stroke="#f2e8c8" stroke-width="3"/>
+<polygon points="410,554 399.4690092573155,559.7531064632504 399.4690092573155,548.2468935367496" fill="#f2e8c8"/>
+<polyline points="620,554 728,554 728,704" fill="none" stroke="#f2e8c8" stroke-width="3"/>
+<polygon points="728,704 722.2468935367496,693.4690092573155 733.7531064632504,693.4690092573155" fill="#f2e8c8"/>
+<rect x="125" y="730" width="690" height="56" fill="#5b6669"/>
+<rect x="125" y="710" width="690" height="20" fill="#ded8c6"/>
+<text x="470" y="760" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#f7f1dd" dominant-baseline="middle" text-anchor="middle">外部道路／基地入口</text>
+<polyline points="188,704 188,746" fill="none" stroke="#c66f37" stroke-width="3"/>
+<polygon points="188,746 182.24689353674955,735.4690092573155 193.75310646325045,735.4690092573155" fill="#c66f37"/>
+<polyline points="728,704 728,746" fill="none" stroke="#c66f37" stroke-width="3"/>
+<polygon points="728,746 722.2468935367496,735.4690092573155 733.7531064632504,735.4690092573155" fill="#c66f37"/>
+<polyline points="90,326 242,326" fill="none" stroke="#247f9e" stroke-width="4"/>
+<polygon points="242,326 231.46900925731552,331.75310646325045 231.46900925731552,320.24689353674955" fill="#247f9e"/>
+<polyline points="362,326 398,326" fill="none" stroke="#247f9e" stroke-width="4"/>
+<polygon points="398,326 387.4690092573155,331.75310646325045 387.4690092573155,320.24689353674955" fill="#247f9e"/>
+<polyline points="590,326 626,326" fill="none" stroke="#247f9e" stroke-width="4"/>
+<polygon points="626,326 615.4690092573155,331.75310646325045 615.4690092573155,320.24689353674955" fill="#247f9e"/>
+<polyline points="650,380 650,440" fill="none" stroke="#247f9e" stroke-width="4"/>
+<polygon points="650,440 644.2468935367496,429.4690092573155 655.7531064632504,429.4690092573155" fill="#247f9e"/>
+<polyline points="542,512 542,590" fill="none" stroke="#247f9e" stroke-width="4"/>
+<polygon points="542,590 536.2468935367496,579.4690092573155 547.7531064632504,579.4690092573155" fill="#247f9e"/>
+<polyline points="542,644 542,704 542,837" fill="none" stroke="#247f9e" stroke-width="4"/>
+<polygon points="542,837 536.2468935367496,826.4690092573155 547.7531064632504,826.4690092573155" fill="#247f9e"/>
+<polyline points="494,380 494,398 90,398" fill="none" stroke="#c66f37" stroke-width="3"/>
+<polygon points="90,398 100.53099074268447,392.24689353674955 100.53099074268448,403.75310646325045" fill="#c66f37"/>
+<text x="82" y="284" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">取水</text>
+<text x="80" y="430" font-family="Microsoft JhengHei, sans-serif" font-size="16" fill="#193b39" dominant-baseline="middle" text-anchor="middle">濃縮水</text>
+<text x="620" y="838" font-family="Microsoft JhengHei, sans-serif" font-size="18" fill="#193b39" dominant-baseline="middle" text-anchor="middle">至供水系統</text>
+<polyline points="170,176 746,176" fill="none" stroke="#63746e" stroke-width="2"/>
+<polyline points="170.0,182.0 170.0,170.0" fill="none" stroke="#63746e" stroke-width="2"/>
+<polyline points="746.0,182.0 746.0,170.0" fill="none" stroke="#63746e" stroke-width="2"/>
+<text x="458.0" y="161.0" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">96 m</text>
+<polyline points="120,200 120,704" fill="none" stroke="#63746e" stroke-width="2"/>
+<polyline points="114.0,200.0 126.0,200.0" fill="none" stroke="#63746e" stroke-width="2"/>
+<polyline points="114.0,704.0 126.0,704.0" fill="none" stroke="#63746e" stroke-width="2"/>
+<text x="89.0" y="452.0" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">84 m</text>
+<text x="170" y="897" font-family="Microsoft JhengHei, sans-serif" font-size="18" fill="#193b39" dominant-baseline="middle">藍：水流　橘：排放／出入口　白：車行　灰：廠內道路</text>
+<text x="170" y="932" font-family="Microsoft JhengHei, sans-serif" font-size="18" fill="#193b39" dominant-baseline="middle">管線交叉以地下或跨越構造處理；本圖沒有求解高程與水力。</text>
+<text x="1030" y="192" font-family="Microsoft JhengHei, sans-serif" font-size="23" fill="#193b39" dominant-baseline="middle" font-weight="bold">依流程分區，避免堆放裝飾</text>
+<text x="1030" y="234" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">前處理 → 逆滲透 → 後處理。</text>
+<text x="1030" y="266" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">儲水、供水、電力與維修另有位置。</text>
+<text x="1030" y="298" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">部分設備位於廠房內，非全部露天。</text>
+<text x="1030" y="330" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">這是遊戲空間提案，不是工程圖。</text>
+<text x="1030" y="390" font-family="Microsoft JhengHei, sans-serif" font-size="23" fill="#193b39" dominant-baseline="middle" font-weight="bold">擴建要解決不同問題</text>
+<text x="1030" y="432" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">處理模組：候選增加處理能力。</text>
+<text x="1030" y="464" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">儲水槽：候選增加備援儲水。</text>
+<text x="1030" y="496" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">供水設備：候選改善輸送瓶頸。</text>
+<text x="1030" y="528" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">不能把三者都當成同一容量加成。</text>
+<text x="1030" y="588" font-family="Microsoft JhengHei, sans-serif" font-size="23" fill="#193b39" dominant-baseline="middle" font-weight="bold">建模應可辨識的內容</text>
+<text x="1030" y="630" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">多棟廠房、儲槽、管廊、設備間、</text>
+<text x="1030" y="662" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">控制／維修區、環狀道路與圍界。</text>
+<text x="1030" y="694" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">不以單棟方盒加水滴符號結案。</text>
+<text x="1030" y="754" font-family="Microsoft JhengHei, sans-serif" font-size="23" fill="#193b39" dominant-baseline="middle" font-weight="bold">仍待驗證</text>
+<text x="1030" y="796" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">設備實際尺寸、工作車輛轉向、</text>
+<text x="1030" y="828" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">維修／卸料空間、岸線與排放布局。</text>
+</svg>

@@ -1,0 +1,10 @@
+PASS curb placement snaps one tile to an eligible street and charges exactly once
+PASS remote land, highway, water, and footpath-only sites are rejected without charging
+PASS single stop reports waiting, second connected stop creates both directions
+PASS a disconnected station between two stops cannot interrupt their line pairing
+PASS street upgrades and save/load retain stations, order and line connectivity
+PASS legacy bus flags without order remain supported
+PASS covered commuting actually shifts to bus and reduces road car flow
+PASS bus departures are scheduled, dwell at stops and complete journeys
+PASS removing only a station preserves the road and cancels that bus service
+9 bus checks passed.

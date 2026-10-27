@@ -1,0 +1,52 @@
+[
+  {
+    "file": "road-employment-test.cjs",
+    "code": 0,
+    "summary": "67 road topology and employment checks passed"
+  },
+  {
+    "file": "city-policy-test.cjs",
+    "code": 0,
+    "summary": "16 city policy and automatic defense checks passed"
+  },
+  {
+    "file": "waiting-regression-test.cjs",
+    "code": 0,
+    "summary": "PASS junction checks the chosen exit and holds outside until it has room"
+  },
+  {
+    "file": "simulation-test.cjs",
+    "code": 0,
+    "summary": "14 real simulation checks passed"
+  },
+  {
+    "file": "mobility-test.cjs",
+    "code": 0,
+    "summary": "14 construction, routing and lifecycle checks passed"
+  },
+  {
+    "file": "complex-roads-test.cjs",
+    "code": 0,
+    "summary": "15 complex road and real-arrival checks passed"
+  },
+  {
+    "file": "immigration-test.cjs",
+    "code": 0,
+    "summary": "11 immigration checks passed"
+  },
+  {
+    "file": "fine-test.cjs",
+    "code": 0,
+    "summary": "24 fine-grid / parking checks passed"
+  },
+  {
+    "file": "service-panel-test.cjs",
+    "code": 0,
+    "summary": "4 live service panel checks passed"
+  },
+  {
+    "file": "save-service-test.cjs",
+    "code": 0,
+    "summary": "12 real save-store checks passed"
+  }
+]

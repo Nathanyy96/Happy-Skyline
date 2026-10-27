@@ -1,0 +1,233 @@
+{
+  "civilian": [
+    {
+      "population": 300,
+      "coldFirstSecond": {
+        "ms": 190.2171999999996,
+        "maxTickMs": 49.165300000000116,
+        "maxWait": 0,
+        "maxQueue": 0,
+        "attending": 15,
+        "hash": "a753277aa4189ac30d2807022eef045afdbe3376c881623c3b52666a250399ac"
+      },
+      "followingNineSeconds": {
+        "ms": 94.51329999999962,
+        "maxTickMs": 3.4981000000002496,
+        "maxWait": 0,
+        "maxQueue": 0,
+        "attending": 150,
+        "hash": "8ed30f9ae341e9358dcaf1a0ecfaa741b497f03f01dfffe2741a180b5cf6a821"
+      },
+      "people": 300,
+      "vehicles": 50
+    },
+    {
+      "population": 600,
+      "coldFirstSecond": {
+        "ms": 415.84399999999914,
+        "maxTickMs": 75.85379999999896,
+        "maxWait": 0,
+        "maxQueue": 0,
+        "attending": 30,
+        "hash": "906f1eadc233f89b7e8c245ee437c01fbc1060553310308abc8858f7ca0e238a"
+      },
+      "followingNineSeconds": {
+        "ms": 205.1774000000005,
+        "maxTickMs": 6.11830000000009,
+        "maxWait": 0,
+        "maxQueue": 0,
+        "attending": 300,
+        "hash": "5bbf1cdd0ee139f090a4f1c1fd508561ed8e512af4a31613b336934486745900"
+      },
+      "people": 600,
+      "vehicles": 100
+    },
+    {
+      "population": 1000,
+      "coldFirstSecond": {
+        "ms": 1761.5434999999998,
+        "maxTickMs": 275.41339999999764,
+        "maxWait": 0,
+        "maxQueue": 0,
+        "attending": 51,
+        "hash": "1dd568f0f0e2da65720c07162d180971425556a5b6572c9c056955c3442c0c64"
+      },
+      "followingNineSeconds": {
+        "ms": 322.9019000000044,
+        "maxTickMs": 10.530400000003283,
+        "maxWait": 0,
+        "maxQueue": 0,
+        "attending": 501,
+        "hash": "f58c6242e130f1b9e6b4a07ba5c9420c43f5109e16e3f9b6cf2cf2459a8130d6"
+      },
+      "people": 1000,
+      "vehicles": 167
+    }
+  ],
+  "military": [
+    {
+      "army": 48,
+      "simulatedSeconds": 20,
+      "beforeMs": 624.1246999999998,
+      "afterMs": 564.6812,
+      "reduction": 0.09524298589688862,
+      "identicalState": true,
+      "runs": [
+        {
+          "indexed": false,
+          "ms": 761.8874000000001,
+          "maxTickMs": 142.0340000000001,
+          "maxWait": 0,
+          "maxQueue": 0,
+          "attending": 150,
+          "hash": "0151483e6dd4205ef6897217d6a0569e917f5f9b2ac2b1fdc27008f5ba7addd3"
+        },
+        {
+          "indexed": true,
+          "ms": 594.9648000000007,
+          "maxTickMs": 132.86210000000028,
+          "maxWait": 0,
+          "maxQueue": 0,
+          "attending": 150,
+          "hash": "0151483e6dd4205ef6897217d6a0569e917f5f9b2ac2b1fdc27008f5ba7addd3"
+        },
+        {
+          "indexed": true,
+          "ms": 568.8815999999997,
+          "maxTickMs": 126.85010000000057,
+          "maxWait": 0,
+          "maxQueue": 0,
+          "attending": 150,
+          "hash": "0151483e6dd4205ef6897217d6a0569e917f5f9b2ac2b1fdc27008f5ba7addd3"
+        },
+        {
+          "indexed": false,
+          "ms": 598.9773999999998,
+          "maxTickMs": 119.52149999999983,
+          "maxWait": 0,
+          "maxQueue": 0,
+          "attending": 150,
+          "hash": "0151483e6dd4205ef6897217d6a0569e917f5f9b2ac2b1fdc27008f5ba7addd3"
+        },
+        {
+          "indexed": false,
+          "ms": 628.3957,
+          "maxTickMs": 126.58960000000025,
+          "maxWait": 0,
+          "maxQueue": 0,
+          "attending": 150,
+          "hash": "0151483e6dd4205ef6897217d6a0569e917f5f9b2ac2b1fdc27008f5ba7addd3"
+        },
+        {
+          "indexed": true,
+          "ms": 560.4808000000003,
+          "maxTickMs": 142.9957999999997,
+          "maxWait": 0,
+          "maxQueue": 0,
+          "attending": 150,
+          "hash": "0151483e6dd4205ef6897217d6a0569e917f5f9b2ac2b1fdc27008f5ba7addd3"
+        },
+        {
+          "indexed": true,
+          "ms": 532.6317999999992,
+          "maxTickMs": 126.45869999999923,
+          "maxWait": 0,
+          "maxQueue": 0,
+          "attending": 150,
+          "hash": "0151483e6dd4205ef6897217d6a0569e917f5f9b2ac2b1fdc27008f5ba7addd3"
+        },
+        {
+          "indexed": false,
+          "ms": 619.8536999999997,
+          "maxTickMs": 121.48079999999936,
+          "maxWait": 0,
+          "maxQueue": 0,
+          "attending": 150,
+          "hash": "0151483e6dd4205ef6897217d6a0569e917f5f9b2ac2b1fdc27008f5ba7addd3"
+        }
+      ]
+    },
+    {
+      "army": 192,
+      "simulatedSeconds": 20,
+      "beforeMs": 2837.1391000000003,
+      "afterMs": 1320.9998500000002,
+      "reduction": 0.5343901714230367,
+      "identicalState": true,
+      "runs": [
+        {
+          "indexed": false,
+          "ms": 2917.3471999999983,
+          "maxTickMs": 336.8777999999984,
+          "maxWait": 0,
+          "maxQueue": 0,
+          "attending": 150,
+          "hash": "d43ab8fab2829499c87823e12729135d6a5ba9d43e63e6e3a41de68fea54e28c"
+        },
+        {
+          "indexed": true,
+          "ms": 1320.5751000000018,
+          "maxTickMs": 339.64730000000054,
+          "maxWait": 0,
+          "maxQueue": 0,
+          "attending": 150,
+          "hash": "d43ab8fab2829499c87823e12729135d6a5ba9d43e63e6e3a41de68fea54e28c"
+        },
+        {
+          "indexed": true,
+          "ms": 1321.4245999999985,
+          "maxTickMs": 324.01930000000357,
+          "maxWait": 0,
+          "maxQueue": 0,
+          "attending": 150,
+          "hash": "d43ab8fab2829499c87823e12729135d6a5ba9d43e63e6e3a41de68fea54e28c"
+        },
+        {
+          "indexed": false,
+          "ms": 2875.9729000000007,
+          "maxTickMs": 332.182499999999,
+          "maxWait": 0,
+          "maxQueue": 0,
+          "attending": 150,
+          "hash": "d43ab8fab2829499c87823e12729135d6a5ba9d43e63e6e3a41de68fea54e28c"
+        },
+        {
+          "indexed": false,
+          "ms": 2787.7505999999994,
+          "maxTickMs": 340.84860000000117,
+          "maxWait": 0,
+          "maxQueue": 0,
+          "attending": 150,
+          "hash": "d43ab8fab2829499c87823e12729135d6a5ba9d43e63e6e3a41de68fea54e28c"
+        },
+        {
+          "indexed": true,
+          "ms": 1407.8894,
+          "maxTickMs": 375.8221000000012,
+          "maxWait": 0,
+          "maxQueue": 0,
+          "attending": 150,
+          "hash": "d43ab8fab2829499c87823e12729135d6a5ba9d43e63e6e3a41de68fea54e28c"
+        },
+        {
+          "indexed": true,
+          "ms": 1305.2279999999992,
+          "maxTickMs": 332.1186999999991,
+          "maxWait": 0,
+          "maxQueue": 0,
+          "attending": 150,
+          "hash": "d43ab8fab2829499c87823e12729135d6a5ba9d43e63e6e3a41de68fea54e28c"
+        },
+        {
+          "indexed": false,
+          "ms": 2798.3053,
+          "maxTickMs": 325.6333999999988,
+          "maxWait": 0,
+          "maxQueue": 0,
+          "attending": 150,
+          "hash": "d43ab8fab2829499c87823e12729135d6a5ba9d43e63e6e3a41de68fea54e28c"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+[
+  {
+    "name": "neighbor-city",
+    "ticks": 1200,
+    "simulatedSeconds": 60,
+    "beforeMs": 3414.2644,
+    "afterMs": 2041.8068000000003,
+    "reduction": 0.40197753870496955,
+    "identicalState": true,
+    "runs": [
+      {
+        "mode": "legacy",
+        "ms": 3745.7179,
+        "hash": "c8c79c4c676c4a810eff0122db330d6704de2c590f3427251d7cf71310983366"
+      },
+      {
+        "mode": "optimized",
+        "ms": 2041.8068000000003,
+        "hash": "c8c79c4c676c4a810eff0122db330d6704de2c590f3427251d7cf71310983366"
+      },
+      {
+        "mode": "optimized",
+        "ms": 2083.518499999999,
+        "hash": "c8c79c4c676c4a810eff0122db330d6704de2c590f3427251d7cf71310983366"
+      },
+      {
+        "mode": "legacy",
+        "ms": 3414.2644,
+        "hash": "c8c79c4c676c4a810eff0122db330d6704de2c590f3427251d7cf71310983366"
+      },
+      {
+        "mode": "legacy",
+        "ms": 3229.8976999999995,
+        "hash": "c8c79c4c676c4a810eff0122db330d6704de2c590f3427251d7cf71310983366"
+      },
+      {
+        "mode": "optimized",
+        "ms": 1914.0902000000024,
+        "hash": "c8c79c4c676c4a810eff0122db330d6704de2c590f3427251d7cf71310983366"
+      }
+    ]
+  },
+  {
+    "name": "performance-city",
+    "ticks": 1200,
+    "simulatedSeconds": 60,
+    "beforeMs": 178.9956999999995,
+    "afterMs": 167.4842000000026,
+    "reduction": 0.06431160078145404,
+    "identicalState": true,
+    "runs": [
+      {
+        "mode": "legacy",
+        "ms": 223.22969999999987,
+        "hash": "d02e28bbf8db7ee9f519ac29f54b68b40699e9c1c7853a7756d90546b794def8"
+      },
+      {
+        "mode": "optimized",
+        "ms": 167.4842000000026,
+        "hash": "d02e28bbf8db7ee9f519ac29f54b68b40699e9c1c7853a7756d90546b794def8"
+      },
+      {
+        "mode": "optimized",
+        "ms": 184.88400000000183,
+        "hash": "d02e28bbf8db7ee9f519ac29f54b68b40699e9c1c7853a7756d90546b794def8"
+      },
+      {
+        "mode": "legacy",
+        "ms": 178.9956999999995,
+        "hash": "d02e28bbf8db7ee9f519ac29f54b68b40699e9c1c7853a7756d90546b794def8"
+      },
+      {
+        "mode": "legacy",
+        "ms": 172.32359999999971,
+        "hash": "d02e28bbf8db7ee9f519ac29f54b68b40699e9c1c7853a7756d90546b794def8"
+      },
+      {
+        "mode": "optimized",
+        "ms": 157.7600999999995,
+        "hash": "d02e28bbf8db7ee9f519ac29f54b68b40699e9c1c7853a7756d90546b794def8"
+      }
+    ]
+  }
+]

@@ -1,0 +1,10 @@
+'use strict';
+const assert=require('node:assert/strict');
+require('./dist/mobility');
+const {Simulation,edge}=BayfrontSimulation;
+const current={...edge([{x:0,y:0},{x:20,y:0}],'car','test'),id:'lane-a',from:'a',to:'b',private:false};
+const actor={id:1,state:'RESPONDING',replanGoal:{x:20,y:0},route:[current],index:0,d:0,routeChangeRequested:true,accessLots:[]};
+const sim={clock:20,s:{vehicles:[actor]},network:{nodes:new Map([['a',{id:'a',x:0,y:0}],['b',{id:'b',x:20,y:0}]]),edges:new Map([['lane-a',current]]),nearby:()=>[{id:'b',x:20,y:0}],route:()=>['lane-a']},blockedEdges:()=>new Set(),connectionClear:()=>true,lot:()=>null,log:()=>{throw Error('unchanged route must not be logged or restarted');}};
+Simulation.prototype.reroute.call(sim,actor);
+assert.equal(actor.route[0],current);assert.equal(actor.index,0);assert.equal(actor.d,0);assert.equal(actor.routeChangeRequested,false);
+console.log('PASS stalled vehicle keeps its actual journey when no alternative route exists');

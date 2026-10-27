@@ -1,0 +1,272 @@
+[
+  {
+    "scene": "neighbor-city",
+    "simulatedSeconds": 60,
+    "beforeMs": 1690.6423000000004,
+    "afterMs": 1521.1031500000004,
+    "reduction": 0.10028091098868164,
+    "identicalState": true,
+    "runs": [
+      {
+        "indexed": false,
+        "ms": 1786.0478000000003,
+        "hash": "ca6782635bd4dee7dd9211908f9d74f48895badbcf22a553a2a2c71d3b9df2e4",
+        "metrics": {
+          "queries": 12347,
+          "candidates": 913678,
+          "fullCandidates": 913678
+        }
+      },
+      {
+        "indexed": true,
+        "ms": 1608.4960999999998,
+        "hash": "ca6782635bd4dee7dd9211908f9d74f48895badbcf22a553a2a2c71d3b9df2e4",
+        "metrics": {
+          "queries": 12347,
+          "candidates": 43219,
+          "fullCandidates": 913678
+        }
+      },
+      {
+        "indexed": true,
+        "ms": 1512.7858000000006,
+        "hash": "ca6782635bd4dee7dd9211908f9d74f48895badbcf22a553a2a2c71d3b9df2e4",
+        "metrics": {
+          "queries": 12347,
+          "candidates": 43219,
+          "fullCandidates": 913678
+        }
+      },
+      {
+        "indexed": false,
+        "ms": 1595.2368000000006,
+        "hash": "ca6782635bd4dee7dd9211908f9d74f48895badbcf22a553a2a2c71d3b9df2e4",
+        "metrics": {
+          "queries": 12347,
+          "candidates": 913678,
+          "fullCandidates": 913678
+        }
+      },
+      {
+        "indexed": false,
+        "ms": 1550.7433,
+        "hash": "ca6782635bd4dee7dd9211908f9d74f48895badbcf22a553a2a2c71d3b9df2e4",
+        "metrics": {
+          "queries": 12347,
+          "candidates": 913678,
+          "fullCandidates": 913678
+        }
+      },
+      {
+        "indexed": true,
+        "ms": 1529.4205000000002,
+        "hash": "ca6782635bd4dee7dd9211908f9d74f48895badbcf22a553a2a2c71d3b9df2e4",
+        "metrics": {
+          "queries": 12347,
+          "candidates": 43219,
+          "fullCandidates": 913678
+        }
+      },
+      {
+        "indexed": true,
+        "ms": 1441.4514,
+        "hash": "ca6782635bd4dee7dd9211908f9d74f48895badbcf22a553a2a2c71d3b9df2e4",
+        "metrics": {
+          "queries": 12347,
+          "candidates": 43219,
+          "fullCandidates": 913678
+        }
+      },
+      {
+        "indexed": false,
+        "ms": 1922.6712000000007,
+        "hash": "ca6782635bd4dee7dd9211908f9d74f48895badbcf22a553a2a2c71d3b9df2e4",
+        "metrics": {
+          "queries": 12347,
+          "candidates": 913678,
+          "fullCandidates": 913678
+        }
+      }
+    ]
+  },
+  {
+    "scene": "active-war",
+    "simulatedSeconds": 60,
+    "beforeMs": 1594.750750000001,
+    "afterMs": 1491.7032499999987,
+    "reduction": 0.06461668069446114,
+    "identicalState": true,
+    "runs": [
+      {
+        "indexed": false,
+        "ms": 1752.4154000000017,
+        "hash": "8c914766d6715a6a4d177252dc957b7951bf4e4117a4c043d9117e7d50d1ae37",
+        "metrics": {
+          "queries": 14477,
+          "candidates": 1071298,
+          "fullCandidates": 1071298
+        }
+      },
+      {
+        "indexed": true,
+        "ms": 1502.5601000000024,
+        "hash": "8c914766d6715a6a4d177252dc957b7951bf4e4117a4c043d9117e7d50d1ae37",
+        "metrics": {
+          "queries": 14477,
+          "candidates": 58077,
+          "fullCandidates": 1071298
+        }
+      },
+      {
+        "indexed": true,
+        "ms": 1460.0072999999975,
+        "hash": "8c914766d6715a6a4d177252dc957b7951bf4e4117a4c043d9117e7d50d1ae37",
+        "metrics": {
+          "queries": 14477,
+          "candidates": 58077,
+          "fullCandidates": 1071298
+        }
+      },
+      {
+        "indexed": false,
+        "ms": 1619.3420000000006,
+        "hash": "8c914766d6715a6a4d177252dc957b7951bf4e4117a4c043d9117e7d50d1ae37",
+        "metrics": {
+          "queries": 14477,
+          "candidates": 1071298,
+          "fullCandidates": 1071298
+        }
+      },
+      {
+        "indexed": false,
+        "ms": 1561.5346000000027,
+        "hash": "8c914766d6715a6a4d177252dc957b7951bf4e4117a4c043d9117e7d50d1ae37",
+        "metrics": {
+          "queries": 14477,
+          "candidates": 1071298,
+          "fullCandidates": 1071298
+        }
+      },
+      {
+        "indexed": true,
+        "ms": 1497.6048999999985,
+        "hash": "8c914766d6715a6a4d177252dc957b7951bf4e4117a4c043d9117e7d50d1ae37",
+        "metrics": {
+          "queries": 14477,
+          "candidates": 58077,
+          "fullCandidates": 1071298
+        }
+      },
+      {
+        "indexed": true,
+        "ms": 1485.8015999999989,
+        "hash": "8c914766d6715a6a4d177252dc957b7951bf4e4117a4c043d9117e7d50d1ae37",
+        "metrics": {
+          "queries": 14477,
+          "candidates": 58077,
+          "fullCandidates": 1071298
+        }
+      },
+      {
+        "indexed": false,
+        "ms": 1570.1595000000016,
+        "hash": "8c914766d6715a6a4d177252dc957b7951bf4e4117a4c043d9117e7d50d1ae37",
+        "metrics": {
+          "queries": 14477,
+          "candidates": 1071298,
+          "fullCandidates": 1071298
+        }
+      }
+    ]
+  },
+  {
+    "scene": "long-session-history",
+    "simulatedSeconds": 60,
+    "beforeMs": 1995.1877999999997,
+    "afterMs": 1843.3593500000006,
+    "reduction": 0.07609732276831238,
+    "identicalState": true,
+    "runs": [
+      {
+        "indexed": false,
+        "ms": 2087.7301000000007,
+        "hash": "5743adedffc4327751838ae884e4788432b9c8dcebc9085d18b4757d16a61c22",
+        "metrics": {
+          "queries": 12347,
+          "candidates": 13260678,
+          "fullCandidates": 13260678
+        }
+      },
+      {
+        "indexed": true,
+        "ms": 1834.9131000000016,
+        "hash": "5743adedffc4327751838ae884e4788432b9c8dcebc9085d18b4757d16a61c22",
+        "metrics": {
+          "queries": 12347,
+          "candidates": 43219,
+          "fullCandidates": 13260678
+        }
+      },
+      {
+        "indexed": true,
+        "ms": 2235.4420000000027,
+        "hash": "5743adedffc4327751838ae884e4788432b9c8dcebc9085d18b4757d16a61c22",
+        "metrics": {
+          "queries": 12347,
+          "candidates": 43219,
+          "fullCandidates": 13260678
+        }
+      },
+      {
+        "indexed": false,
+        "ms": 1883.3674000000028,
+        "hash": "5743adedffc4327751838ae884e4788432b9c8dcebc9085d18b4757d16a61c22",
+        "metrics": {
+          "queries": 12347,
+          "candidates": 13260678,
+          "fullCandidates": 13260678
+        }
+      },
+      {
+        "indexed": false,
+        "ms": 1902.6454999999987,
+        "hash": "5743adedffc4327751838ae884e4788432b9c8dcebc9085d18b4757d16a61c22",
+        "metrics": {
+          "queries": 12347,
+          "candidates": 13260678,
+          "fullCandidates": 13260678
+        }
+      },
+      {
+        "indexed": true,
+        "ms": 1851.8055999999997,
+        "hash": "5743adedffc4327751838ae884e4788432b9c8dcebc9085d18b4757d16a61c22",
+        "metrics": {
+          "queries": 12347,
+          "candidates": 43219,
+          "fullCandidates": 13260678
+        }
+      },
+      {
+        "indexed": true,
+        "ms": 1591.322500000002,
+        "hash": "5743adedffc4327751838ae884e4788432b9c8dcebc9085d18b4757d16a61c22",
+        "metrics": {
+          "queries": 12347,
+          "candidates": 43219,
+          "fullCandidates": 13260678
+        }
+      },
+      {
+        "indexed": false,
+        "ms": 2170.2848000000013,
+        "hash": "5743adedffc4327751838ae884e4788432b9c8dcebc9085d18b4757d16a61c22",
+        "metrics": {
+          "queries": 12347,
+          "candidates": 13260678,
+          "fullCandidates": 13260678
+        }
+      }
+    ]
+  }
+]

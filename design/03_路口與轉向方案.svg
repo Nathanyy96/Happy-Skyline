@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1100" viewBox="0 0 1600 1100"><rect width="1600" height="1100" fill="#f6f3e9"/>
+<rect x="1000" y="155" width="550" height="870" fill="#ece9df"/>
+<text x="55" y="47" font-family="Microsoft JhengHei, sans-serif" font-size="34" fill="#193b39" dominant-baseline="middle" font-weight="bold">03 / 先決定轉向與過街，再生成路口</text>
+<text x="55" y="103" font-family="Microsoft JhengHei, sans-serif" font-size="18" fill="#63746e" dominant-baseline="middle">研究草案：右側通行僅作本圖假設；曲線及數值尚未通過車輛掃掠或號誌驗證。</text>
+<text x="55" y="1060" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#63746e" dominant-baseline="middle">BAYFRONT / DESIGN STUDY 02 · 2026-10-24 · 概念配置，尚未實作或驗證</text>
+<rect x="386" y="190" width="168" height="740" fill="#ded8c6"/>
+<rect x="95" y="436" width="770" height="168" fill="#ded8c6"/>
+<rect x="428" y="190" width="84" height="740" fill="#5b6669"/>
+<rect x="95" y="478" width="770" height="84" fill="#5b6669"/>
+<polygon points="512,562 512.0,618.0 512.0837281341109,614.4035167638484 512.3330903790087,610.9016034985423 512.7453534985424,607.4969934402334 513.3177842565599,604.192419825073 514.0476494169096,600.9906158892128 514.9322157434402,597.8943148688046 515.96875,594.90625 517.1545189504373,592.0291545189503 518.4867893586006,589.2657616618077 519.9628279883381,586.6188046647229 521.5799016034986,584.0910167638485 523.33527696793,581.6851311953352 525.2262208454811,579.4038811953353 527.25,577.25 529.4038811953353,575.2262208454811 531.6851311953353,573.3352769679301 534.0910167638484,571.5799016034986 536.618804664723,569.9628279883382 539.2657616618076,568.4867893586006 542.0291545189505,567.1545189504374 544.90625,565.96875 547.8943148688047,564.9322157434403 550.9906158892129,564.0476494169097 554.1924198250729,563.3177842565598 557.4969934402333,562.7453534985423 560.9016034985423,562.3330903790087 564.4035167638484,562.0837281341109 568.0,562.0" fill="#5b6669"/>
+<polygon points="512,478 512.0,422.0 512.0837281341109,425.59648323615164 512.3330903790087,429.0983965014577 512.7453534985424,432.50300655976685 513.3177842565599,435.80758017492724 514.0476494169096,439.0093841107871 514.9322157434402,442.10568513119534 515.96875,445.09375 517.1545189504373,447.97084548104954 518.4867893586006,450.7342383381925 519.9628279883381,453.3811953352769 521.5799016034986,455.90898323615164 523.33527696793,458.3148688046647 525.2262208454811,460.5961188046648 527.25,462.75 529.4038811953353,464.7737791545189 531.6851311953353,466.66472303207 534.0910167638484,468.42009839650143 536.618804664723,470.0371720116618 539.2657616618076,471.51321064139944 542.0291545189505,472.8454810495627 544.90625,474.03125 547.8943148688047,475.0677842565598 550.9906158892129,475.95235058309044 554.1924198250729,476.6822157434402 557.4969934402333,477.2546465014577 560.9016034985423,477.66690962099125 564.4035167638484,477.9162718658892 568.0,478.0" fill="#5b6669"/>
+<polygon points="428,562 428.0,618.0 427.9162718658892,614.4035167638484 427.6669096209913,610.9016034985423 427.2546465014577,607.4969934402334 426.6822157434403,604.192419825073 425.9523505830904,600.9906158892128 425.0677842565597,597.8943148688046 424.03125,594.90625 422.8454810495627,592.0291545189503 421.51321064139944,589.2657616618077 420.0371720116617,586.6188046647229 418.4200983965015,584.0910167638485 416.6647230320699,581.6851311953352 414.77377915451893,579.4038811953353 412.75,577.25 410.59611880466474,575.2262208454811 408.3148688046648,573.3352769679301 405.90898323615164,571.5799016034986 403.38119533527697,569.9628279883382 400.7342383381924,568.4867893586006 397.97084548104954,567.1545189504374 395.09375,565.96875 392.10568513119534,564.9322157434403 389.0093841107872,564.0476494169097 385.8075801749271,563.3177842565598 382.50300655976673,562.7453534985423 379.0983965014577,562.3330903790087 375.5964832361516,562.0837281341109 372.0,562.0" fill="#5b6669"/>
+<polygon points="428,478 428.0,422.0 427.9162718658892,425.59648323615164 427.6669096209913,429.0983965014577 427.2546465014577,432.50300655976685 426.6822157434403,435.80758017492724 425.9523505830904,439.0093841107871 425.0677842565597,442.10568513119534 424.03125,445.09375 422.8454810495627,447.97084548104954 421.51321064139944,450.7342383381925 420.0371720116617,453.3811953352769 418.4200983965015,455.90898323615164 416.6647230320699,458.3148688046647 414.77377915451893,460.5961188046648 412.75,462.75 410.59611880466474,464.7737791545189 408.3148688046648,466.66472303207 405.90898323615164,468.42009839650143 403.38119533527697,470.0371720116618 400.7342383381924,471.51321064139944 397.97084548104954,472.8454810495627 395.09375,474.03125 392.10568513119534,475.0677842565598 389.0093841107872,475.95235058309044 385.8075801749271,476.6822157434402 382.50300655976673,477.2546465014577 379.0983965014577,477.66690962099125 375.5964832361516,477.9162718658892 372.0,478.0" fill="#5b6669"/>
+<polyline points="95,520 340,520" fill="none" stroke="#e7d29e" stroke-width="2" stroke-dasharray="8 6"/>
+<polyline points="600,520 865,520" fill="none" stroke="#e7d29e" stroke-width="2" stroke-dasharray="8 6"/>
+<polyline points="470,190 470,390" fill="none" stroke="#e7d29e" stroke-width="2" stroke-dasharray="8 6"/>
+<polyline points="470,650 470,930" fill="none" stroke="#e7d29e" stroke-width="2" stroke-dasharray="8 6"/>
+<rect x="430" y="389" width="8" height="18" fill="#eeeadd"/>
+<rect x="339" y="480" width="18" height="8" fill="#eeeadd"/>
+<rect x="444" y="389" width="8" height="18" fill="#eeeadd"/>
+<rect x="339" y="494" width="18" height="8" fill="#eeeadd"/>
+<rect x="458" y="389" width="8" height="18" fill="#eeeadd"/>
+<rect x="339" y="508" width="18" height="8" fill="#eeeadd"/>
+<rect x="472" y="389" width="8" height="18" fill="#eeeadd"/>
+<rect x="339" y="522" width="18" height="8" fill="#eeeadd"/>
+<rect x="486" y="389" width="8" height="18" fill="#eeeadd"/>
+<rect x="339" y="536" width="18" height="8" fill="#eeeadd"/>
+<rect x="500" y="389" width="8" height="18" fill="#eeeadd"/>
+<rect x="339" y="550" width="18" height="8" fill="#eeeadd"/>
+<rect x="430" y="633" width="8" height="18" fill="#eeeadd"/>
+<rect x="583" y="480" width="18" height="8" fill="#eeeadd"/>
+<rect x="444" y="633" width="8" height="18" fill="#eeeadd"/>
+<rect x="583" y="494" width="18" height="8" fill="#eeeadd"/>
+<rect x="458" y="633" width="8" height="18" fill="#eeeadd"/>
+<rect x="583" y="508" width="18" height="8" fill="#eeeadd"/>
+<rect x="472" y="633" width="8" height="18" fill="#eeeadd"/>
+<rect x="583" y="522" width="18" height="8" fill="#eeeadd"/>
+<rect x="486" y="633" width="8" height="18" fill="#eeeadd"/>
+<rect x="583" y="536" width="18" height="8" fill="#eeeadd"/>
+<rect x="500" y="633" width="8" height="18" fill="#eeeadd"/>
+<rect x="583" y="550" width="18" height="8" fill="#eeeadd"/>
+<polyline points="472,665 510,665" fill="none" stroke="#eeeadd" stroke-width="5"/>
+<polyline points="430,375 468,375" fill="none" stroke="#eeeadd" stroke-width="5"/>
+<polyline points="325,522 325,560" fill="none" stroke="#eeeadd" stroke-width="5"/>
+<polyline points="615,480 615,518" fill="none" stroke="#eeeadd" stroke-width="5"/>
+<polyline points="140,541 800,541" fill="none" stroke="#247f9e" stroke-width="4"/>
+<polygon points="800,541 789.4690092573155,546.7531064632504 789.4690092573155,535.2468935367496" fill="#247f9e"/>
+<polyline points="491,870 491,585 491.0,585.0 490.8254373177843,576.1108782798834 490.3075801749271,567.8564139941691 489.4551749271138,560.2131013119534 488.2769679300293,553.1574344023326 486.7817055393586,546.6659074344022 484.9781341107872,540.7150145772595 482.875,535.28125 480.4810495626823,530.34110787172 477.805029154519,525.8710823615161 474.8556851311953,521.8476676384838 471.6417638483965,518.2473578717202 468.1720116618075,515.0466472303207 464.45517492711366,512.222029883382 460.5,509.75 456.3152332361516,507.60705174927114 451.9096209912537,505.7696793002916 447.29190962099125,504.2143768221575 442.47084548104954,502.91763848396505 437.4551749271137,501.8559584548105 432.2536443148688,501.00583090379007 426.875,500.34375 421.3279883381924,499.8462099125365 415.6213556851312,499.48970481049565 409.76384839650143,499.25072886297374 403.76421282798833,499.10577623906704 397.63119533527697,499.0313411078717 391.3735422740525,499.003917638484 385.0,499.0 150,499" fill="none" stroke="#c66f37" stroke-width="4"/>
+<polygon points="150,499 160.53099074268448,493.24689353674955 160.53099074268448,504.75310646325045" fill="#c66f37"/>
+<circle cx="491" cy="541" r="12" fill="#e4b798" stroke="#af5549" stroke-width="2"/>
+<text x="255" y="716" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle">交會點需有放行／讓行規則</text>
+<polyline points="386,165 554,165" fill="none" stroke="#63746e" stroke-width="2"/>
+<polyline points="386.0,171.0 386.0,159.0" fill="none" stroke="#63746e" stroke-width="2"/>
+<polyline points="554.0,171.0 554.0,159.0" fill="none" stroke="#63746e" stroke-width="2"/>
+<text x="470.0" y="150.0" font-family="Microsoft JhengHei, sans-serif" font-size="17" fill="#193b39" dominant-baseline="middle" text-anchor="middle">12 m</text>
+<text x="150" y="970" font-family="Microsoft JhengHei, sans-serif" font-size="18" fill="#193b39" dominant-baseline="middle">藍／橘是候選轉向路徑，並非同時綠燈放行。</text>
+<text x="1030" y="192" font-family="Microsoft JhengHei, sans-serif" font-size="23" fill="#193b39" dominant-baseline="middle" font-weight="bold">方案 A：一般街區路口</text>
+<text x="1030" y="234" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">道路用地 12 m（本次假設）：</text>
+<text x="1030" y="266" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">3 m 人行空間＋雙向各 3 m 車道</text>
+<text x="1030" y="298" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">＋3 m 人行空間。</text>
+<text x="1030" y="330" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">共用轉向，不預設強制加寬。</text>
+<text x="1030" y="390" font-family="Microsoft JhengHei, sans-serif" font-size="23" fill="#193b39" dominant-baseline="middle" font-weight="bold">方案 B：局部增加轉向空間</text>
+<text x="1030" y="432" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">另增 3 m 車道時，用地變成 15 m。</text>
+<text x="1030" y="464" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">可居中拓寬各 1.5 m，或單側調整。</text>
+<text x="1030" y="496" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">需預覽地界、行人空間與拆遷。</text>
+<text x="1030" y="528" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">不以自動削減人行道當預設解法。</text>
+<text x="1030" y="588" font-family="Microsoft JhengHei, sans-serif" font-size="23" fill="#193b39" dominant-baseline="middle" font-weight="bold">為什麼先比較，不先實作</text>
+<text x="1030" y="630" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">增加轉向空間可能降低直行阻塞，</text>
+<text x="1030" y="662" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">也增加占地及行人過街距離。</text>
+<text x="1030" y="694" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">是否值得，取決於流量與街區用途。</text>
+<text x="1030" y="726" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">需一起看行人、車流與改造成本。</text>
+<text x="1030" y="786" font-family="Microsoft JhengHei, sans-serif" font-size="23" fill="#193b39" dominant-baseline="middle" font-weight="bold">下一輪驗證</text>
+<text x="1030" y="828" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">比較共享轉向／轉向口袋兩種配置。</text>
+<text x="1030" y="860" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">量測排隊、延誤、步行與通行衝突。</text>
+<text x="1030" y="892" font-family="Microsoft JhengHei, sans-serif" font-size="19" fill="#193b39" dominant-baseline="middle">停止線、車道預選及曲線需再細化。</text>
+</svg>

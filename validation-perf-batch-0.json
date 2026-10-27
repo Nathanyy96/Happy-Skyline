@@ -1,0 +1,52 @@
+[
+  {
+    "file": "performance-regression-test.cjs",
+    "code": 0,
+    "checks": 8
+  },
+  {
+    "file": "simulation-test.cjs",
+    "code": 0,
+    "checks": 14
+  },
+  {
+    "file": "mobility-test.cjs",
+    "code": 0,
+    "checks": 14
+  },
+  {
+    "file": "complex-roads-test.cjs",
+    "code": 0,
+    "checks": 15
+  },
+  {
+    "file": "road-employment-test.cjs",
+    "code": 0,
+    "checks": 67
+  },
+  {
+    "file": "city-policy-test.cjs",
+    "code": 0,
+    "checks": 16
+  },
+  {
+    "file": "waiting-regression-test.cjs",
+    "code": 0,
+    "checks": 4
+  },
+  {
+    "file": "fine-test.cjs",
+    "code": 0,
+    "checks": 24
+  },
+  {
+    "file": "service-panel-test.cjs",
+    "code": 0,
+    "checks": 4
+  },
+  {
+    "file": "save-service-test.cjs",
+    "code": 0,
+    "checks": 12
+  }
+]

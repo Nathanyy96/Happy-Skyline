@@ -1,0 +1,40 @@
+PASS a police cohort can enroll while instructors are off duty, earn real lessons, then take police jobs
+PASS helicopter altitude is authoritative through takeoff, flight save/load, landing and retirement
+PASS closing a depot pauses a routed unit and reopening it resumes the original real destination
+PASS disabled vehicles stay visible and children cannot hold defense careers even with invalid certificates
+PASS all five AI formations physically depart with eight hostile types, including infantry and aircraft
+PASS a legacy outside-road height realigns only the neighbor town and preserves player buildings
+6 defense lifecycle checks passed
+✔ defense-lifecycle-test.cjs (37714.8941ms)
+PASS duplicate, reverse, partially overlapping and parallel overlapping roads cannot charge or stack
+PASS a visually touching serial road snaps to the actual endpoint and remains traversable
+PASS outer lanes can change to an inner lane before narrowing and a multi-lane turn
+PASS dense intersections no longer reserve an entire chain as one exclusive light
+PASS automatic housing faces the north access and verifies actual outside routes
+PASS automatic housing faces the south access and verifies actual outside routes
+PASS automatic housing faces the east access and verifies actual outside routes
+PASS automatic housing faces the west access and verifies actual outside routes
+PASS disconnected roads cannot trigger speculative houses or developer spending
+PASS an empty legacy private house with the wrong entrance is corrected before immigration
+PASS demolishing an occupied house makes the same family board its same car and physically leave
+PASS demolished-home residents move into available housing instead of retaining a phantom house
+PASS housing relocation and multi-junction claims survive exact save/load continuation
+PASS adding a lot reuses unchanged surface and lane topology instead of rebuilding the road network
+14 construction, routing and lifecycle checks passed
+✔ mobility-test.cjs (8433.4129ms)
+PASS the 250-second grace period blocks both sides and no army can be fabricated
+PASS the AI town immigrates real citizens, builds facilities with real workers and graduates soldiers
+PASS AI raids reserve already-existing units instead of inventing attackers
+PASS AI construction, troop identities and city cash continue exactly after loading
+PASS player forces physically attack and bring the same loot back to their base
+PASS a configurable cooldown is saved and cannot remove the existing buffer
+6 autonomous neighbor city and offensive checks passed
+✔ neighbor-city-test.cjs (62247.6298ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 62329.359

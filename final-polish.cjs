@@ -1,0 +1,1 @@
+const fs=require('node:fs');let s=fs.readFileSync('dist/engine.js','utf8');s=s.replace("if(this.state.funds<8)return {ok:false,reason:'資金不足'};t.zone=type;this.state.funds-=8;", "const cost=CAT[type].cost;if(this.state.funds<cost)return {ok:false,reason:'資金不足'};t.zone=type;this.state.funds-=cost;");fs.writeFileSync('dist/engine.js',s);

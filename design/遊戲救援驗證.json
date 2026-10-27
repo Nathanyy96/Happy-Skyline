@@ -1,0 +1,228 @@
+{
+  "scenario": "Actual in-game demonstration; one queued breakdown",
+  "seconds": 300,
+  "summary": {
+    "population": 30,
+    "working": 1,
+    "walking": 2,
+    "driving": 0,
+    "commutes": 9,
+    "workUnits": 807.1499999998136,
+    "incidents": 0
+  },
+  "incident": {
+    "id": 1,
+    "kind": "breakdown",
+    "state": "CLOSED",
+    "vehicleId": 5,
+    "ownerId": 19,
+    "edgeId": "L2-1:48.000>L2-1:51.000",
+    "x": 49.05198935656225,
+    "y": 111,
+    "reportedAt": 7.65,
+    "approach": {
+      "edge": {
+        "id": "L2-1:45.000>L2-1:48.000",
+        "from": "L2-1:45.000",
+        "to": "L2-1:48.000",
+        "points": [
+          {
+            "x": 45,
+            "y": 111,
+            "d": 0
+          },
+          {
+            "x": 48,
+            "y": 111,
+            "d": 3
+          }
+        ],
+        "length": 3,
+        "mode": "car",
+        "junction": null,
+        "kind": "road"
+      },
+      "d": 0.05198935656225245,
+      "p": {
+        "x": 45.05198935656225,
+        "y": 111,
+        "heading": 1.5707963267948966
+      }
+    },
+    "tripId": "T4",
+    "nextDispatchAt": 62.65,
+    "staging": {
+      "edge": {
+        "id": "L2-0:57.000>L2-0:54.000",
+        "from": "L2-0:57.000",
+        "to": "L2-0:54.000",
+        "points": [
+          {
+            "x": 57,
+            "y": 109,
+            "d": 0
+          },
+          {
+            "x": 54,
+            "y": 109,
+            "d": 3
+          }
+        ],
+        "length": 3,
+        "mode": "car",
+        "junction": null,
+        "kind": "road"
+      },
+      "d": 3,
+      "p": {
+        "id": "L2-0:54.000",
+        "x": 54,
+        "y": 109,
+        "mode": "car",
+        "out": [
+          "L2-0:54.000>L2-0:51.000"
+        ]
+      }
+    },
+    "depotId": 11,
+    "truckId": 4,
+    "workerId": 20,
+    "stagingClosedEdges": [
+      "L2-0:57.000>L2-0:54.000"
+    ],
+    "attached": true,
+    "roadClearedAt": 95.95,
+    "ownerAtDepot": true,
+    "repairedAt": 154.15,
+    "closedAt": 178.05
+  },
+  "events": [
+    {
+      "id": 24,
+      "time": 7.65,
+      "type": "VehicleBreakdown",
+      "personId": 19,
+      "vehicleId": 5,
+      "tripId": "T4",
+      "incidentId": 1
+    },
+    {
+      "id": 48,
+      "time": 57.65,
+      "type": "RescueDispatched",
+      "personId": 20,
+      "vehicleId": 4,
+      "tripId": null,
+      "incidentId": 1,
+      "depotId": 11,
+      "workerId": 20
+    },
+    {
+      "id": 50,
+      "time": 77.35,
+      "type": "RescueSceneReached",
+      "personId": 20,
+      "vehicleId": 4,
+      "tripId": null,
+      "incidentId": 1
+    },
+    {
+      "id": 52,
+      "time": 86.9,
+      "type": "TowAttached",
+      "personId": 19,
+      "vehicleId": 5,
+      "tripId": "T4",
+      "incidentId": 1
+    },
+    {
+      "id": 60,
+      "time": 95.95,
+      "type": "TowReturnStarted",
+      "personId": 20,
+      "vehicleId": 5,
+      "tripId": null,
+      "incidentId": 1
+    },
+    {
+      "id": 61,
+      "time": 95.95,
+      "type": "RoadObstacleCleared",
+      "personId": 19,
+      "vehicleId": 5,
+      "tripId": "T4",
+      "incidentId": 1
+    },
+    {
+      "id": 62,
+      "time": 98.15,
+      "type": "OwnerReachedRescueDepot",
+      "personId": 19,
+      "vehicleId": 5,
+      "tripId": "T4",
+      "incidentId": 1
+    },
+    {
+      "id": 68,
+      "time": 110.15,
+      "type": "TowDepotReached",
+      "personId": 20,
+      "vehicleId": 4,
+      "tripId": null,
+      "incidentId": 1
+    },
+    {
+      "id": 69,
+      "time": 113.2,
+      "type": "VehicleUnloaded",
+      "personId": 19,
+      "vehicleId": 5,
+      "tripId": "T4",
+      "incidentId": 1
+    },
+    {
+      "id": 73,
+      "time": 124.15,
+      "type": "RepairStarted",
+      "personId": 19,
+      "vehicleId": 5,
+      "tripId": "T4",
+      "incidentId": 1,
+      "workerId": 20
+    },
+    {
+      "id": 82,
+      "time": 154.15,
+      "type": "VehicleRepaired",
+      "personId": 19,
+      "vehicleId": 5,
+      "tripId": "T4",
+      "incidentId": 1,
+      "workerId": 20
+    },
+    {
+      "id": 86,
+      "time": 159.25,
+      "type": "OwnerCollectedRepairedVehicle",
+      "personId": 19,
+      "vehicleId": 5,
+      "tripId": "T4",
+      "incidentId": 1
+    },
+    {
+      "id": 90,
+      "time": 178.05,
+      "type": "RescueCaseClosed",
+      "personId": 19,
+      "vehicleId": 5,
+      "tripId": "T4",
+      "incidentId": 1
+    }
+  ],
+  "receipt": {
+    "incidentId": 1,
+    "time": 154.15,
+    "vehicleId": 5,
+    "amount": 120
+  }
+}

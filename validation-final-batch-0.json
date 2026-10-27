@@ -1,0 +1,32 @@
+[
+  {
+    "file": "operations-test.cjs",
+    "code": 0,
+    "summary": "24 operational service checks passed"
+  },
+  {
+    "file": "population-test.cjs",
+    "code": 0,
+    "summary": "14 family, education and employment checks passed"
+  },
+  {
+    "file": "growth-maintenance-test.cjs",
+    "code": 0,
+    "summary": "8 bootstrap and actual maintenance checks passed"
+  },
+  {
+    "file": "defense-test.cjs",
+    "code": 0,
+    "summary": "14 defense integration checks passed"
+  },
+  {
+    "file": "defense-lifecycle-test.cjs",
+    "code": 0,
+    "summary": "6 defense lifecycle checks passed"
+  },
+  {
+    "file": "neighbor-city-test.cjs",
+    "code": 0,
+    "summary": "6 autonomous neighbor city and offensive checks passed"
+  }
+]
