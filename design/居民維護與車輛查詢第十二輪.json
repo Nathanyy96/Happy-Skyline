@@ -1,0 +1,514 @@
+[
+  {
+    "population": 300,
+    "rounds": 8,
+    "steps": 1500,
+    "identical": true,
+    "hashes": [
+      "4cd5310d4941"
+    ],
+    "beforeCpuMedian": 1939,
+    "afterCpuMedian": 1813,
+    "beforeWallMedian": 1041.0447,
+    "afterWallMedian": 976.607,
+    "beforeCpuTotal": 15472,
+    "afterCpuTotal": 14296,
+    "beforeWallTotal": 8313.5311,
+    "afterWallTotal": 7820.5073999999995,
+    "fasterRounds": 8,
+    "rows": [
+      {
+        "round": 0,
+        "before": {
+          "distDir": ".perf-profile/before",
+          "population": 300,
+          "steps": 1500,
+          "wallMs": 1070.7345,
+          "cpuMs": 1829,
+          "hash": "4cd5310d4941",
+          "vehicles": 50,
+          "people": 300,
+          "driving": 14,
+          "commutes": 0,
+          "work": 1650
+        },
+        "after": {
+          "distDir": ".perf-profile/after",
+          "population": 300,
+          "steps": 1500,
+          "wallMs": 976.2889,
+          "cpuMs": 1702,
+          "hash": "4cd5310d4941",
+          "vehicles": 50,
+          "people": 300,
+          "driving": 14,
+          "commutes": 0,
+          "work": 1650
+        }
+      },
+      {
+        "round": 1,
+        "before": {
+          "distDir": ".perf-profile/before",
+          "population": 300,
+          "steps": 1500,
+          "wallMs": 1033.4585,
+          "cpuMs": 2047,
+          "hash": "4cd5310d4941",
+          "vehicles": 50,
+          "people": 300,
+          "driving": 14,
+          "commutes": 0,
+          "work": 1650
+        },
+        "after": {
+          "distDir": ".perf-profile/after",
+          "population": 300,
+          "steps": 1500,
+          "wallMs": 972.4938,
+          "cpuMs": 1719,
+          "hash": "4cd5310d4941",
+          "vehicles": 50,
+          "people": 300,
+          "driving": 14,
+          "commutes": 0,
+          "work": 1650
+        }
+      },
+      {
+        "round": 2,
+        "before": {
+          "distDir": ".perf-profile/before",
+          "population": 300,
+          "steps": 1500,
+          "wallMs": 1041.0447,
+          "cpuMs": 1875,
+          "hash": "4cd5310d4941",
+          "vehicles": 50,
+          "people": 300,
+          "driving": 14,
+          "commutes": 0,
+          "work": 1650
+        },
+        "after": {
+          "distDir": ".perf-profile/after",
+          "population": 300,
+          "steps": 1500,
+          "wallMs": 980.0108,
+          "cpuMs": 1796,
+          "hash": "4cd5310d4941",
+          "vehicles": 50,
+          "people": 300,
+          "driving": 14,
+          "commutes": 0,
+          "work": 1650
+        }
+      },
+      {
+        "round": 3,
+        "before": {
+          "distDir": ".perf-profile/before",
+          "population": 300,
+          "steps": 1500,
+          "wallMs": 1012.2031,
+          "cpuMs": 1984,
+          "hash": "4cd5310d4941",
+          "vehicles": 50,
+          "people": 300,
+          "driving": 14,
+          "commutes": 0,
+          "work": 1650
+        },
+        "after": {
+          "distDir": ".perf-profile/after",
+          "population": 300,
+          "steps": 1500,
+          "wallMs": 997.8292,
+          "cpuMs": 1735,
+          "hash": "4cd5310d4941",
+          "vehicles": 50,
+          "people": 300,
+          "driving": 14,
+          "commutes": 0,
+          "work": 1650
+        }
+      },
+      {
+        "round": 4,
+        "before": {
+          "distDir": ".perf-profile/before",
+          "population": 300,
+          "steps": 1500,
+          "wallMs": 1034.5956,
+          "cpuMs": 1938,
+          "hash": "4cd5310d4941",
+          "vehicles": 50,
+          "people": 300,
+          "driving": 14,
+          "commutes": 0,
+          "work": 1650
+        },
+        "after": {
+          "distDir": ".perf-profile/after",
+          "population": 300,
+          "steps": 1500,
+          "wallMs": 995.3802,
+          "cpuMs": 1813,
+          "hash": "4cd5310d4941",
+          "vehicles": 50,
+          "people": 300,
+          "driving": 14,
+          "commutes": 0,
+          "work": 1650
+        }
+      },
+      {
+        "round": 5,
+        "before": {
+          "distDir": ".perf-profile/before",
+          "population": 300,
+          "steps": 1500,
+          "wallMs": 1048.4994,
+          "cpuMs": 1939,
+          "hash": "4cd5310d4941",
+          "vehicles": 50,
+          "people": 300,
+          "driving": 14,
+          "commutes": 0,
+          "work": 1650
+        },
+        "after": {
+          "distDir": ".perf-profile/after",
+          "population": 300,
+          "steps": 1500,
+          "wallMs": 950.1377,
+          "cpuMs": 1828,
+          "hash": "4cd5310d4941",
+          "vehicles": 50,
+          "people": 300,
+          "driving": 14,
+          "commutes": 0,
+          "work": 1650
+        }
+      },
+      {
+        "round": 6,
+        "before": {
+          "distDir": ".perf-profile/before",
+          "population": 300,
+          "steps": 1500,
+          "wallMs": 1022.0925,
+          "cpuMs": 1891,
+          "hash": "4cd5310d4941",
+          "vehicles": 50,
+          "people": 300,
+          "driving": 14,
+          "commutes": 0,
+          "work": 1650
+        },
+        "after": {
+          "distDir": ".perf-profile/after",
+          "population": 300,
+          "steps": 1500,
+          "wallMs": 976.607,
+          "cpuMs": 1844,
+          "hash": "4cd5310d4941",
+          "vehicles": 50,
+          "people": 300,
+          "driving": 14,
+          "commutes": 0,
+          "work": 1650
+        }
+      },
+      {
+        "round": 7,
+        "before": {
+          "distDir": ".perf-profile/before",
+          "population": 300,
+          "steps": 1500,
+          "wallMs": 1050.9028,
+          "cpuMs": 1969,
+          "hash": "4cd5310d4941",
+          "vehicles": 50,
+          "people": 300,
+          "driving": 14,
+          "commutes": 0,
+          "work": 1650
+        },
+        "after": {
+          "distDir": ".perf-profile/after",
+          "population": 300,
+          "steps": 1500,
+          "wallMs": 971.7598,
+          "cpuMs": 1859,
+          "hash": "4cd5310d4941",
+          "vehicles": 50,
+          "people": 300,
+          "driving": 14,
+          "commutes": 0,
+          "work": 1650
+        }
+      }
+    ],
+    "cpuReduction": 0.06498194945848379,
+    "wallReduction": 0.06189715004552632,
+    "cpuTotalReduction": 0.07600827300930713,
+    "wallTotalReduction": 0.05930376564057127
+  },
+  {
+    "population": 500,
+    "rounds": 8,
+    "steps": 1500,
+    "identical": true,
+    "hashes": [
+      "401c86ff5ad8"
+    ],
+    "beforeCpuMedian": 2452,
+    "afterCpuMedian": 2313,
+    "beforeWallMedian": 1678.3041,
+    "afterWallMedian": 1587.3535,
+    "beforeCpuTotal": 20592,
+    "afterCpuTotal": 18639,
+    "beforeWallTotal": 14098.176899999999,
+    "afterWallTotal": 12637.3625,
+    "fasterRounds": 7,
+    "rows": [
+      {
+        "round": 0,
+        "before": {
+          "distDir": ".perf-profile/before",
+          "population": 500,
+          "steps": 1500,
+          "wallMs": 1570.5376,
+          "cpuMs": 2281,
+          "hash": "401c86ff5ad8",
+          "vehicles": 84,
+          "people": 500,
+          "driving": 15,
+          "commutes": 0,
+          "work": 296
+        },
+        "after": {
+          "distDir": ".perf-profile/after",
+          "population": 500,
+          "steps": 1500,
+          "wallMs": 1483.9883,
+          "cpuMs": 2188,
+          "hash": "401c86ff5ad8",
+          "vehicles": 84,
+          "people": 500,
+          "driving": 15,
+          "commutes": 0,
+          "work": 296
+        }
+      },
+      {
+        "round": 1,
+        "before": {
+          "distDir": ".perf-profile/before",
+          "population": 500,
+          "steps": 1500,
+          "wallMs": 1638.4974,
+          "cpuMs": 2423,
+          "hash": "401c86ff5ad8",
+          "vehicles": 84,
+          "people": 500,
+          "driving": 15,
+          "commutes": 0,
+          "work": 296
+        },
+        "after": {
+          "distDir": ".perf-profile/after",
+          "population": 500,
+          "steps": 1500,
+          "wallMs": 1563.6411,
+          "cpuMs": 2296,
+          "hash": "401c86ff5ad8",
+          "vehicles": 84,
+          "people": 500,
+          "driving": 15,
+          "commutes": 0,
+          "work": 296
+        }
+      },
+      {
+        "round": 2,
+        "before": {
+          "distDir": ".perf-profile/before",
+          "population": 500,
+          "steps": 1500,
+          "wallMs": 1642.9271,
+          "cpuMs": 2452,
+          "hash": "401c86ff5ad8",
+          "vehicles": 84,
+          "people": 500,
+          "driving": 15,
+          "commutes": 0,
+          "work": 296
+        },
+        "after": {
+          "distDir": ".perf-profile/after",
+          "population": 500,
+          "steps": 1500,
+          "wallMs": 1587.3535,
+          "cpuMs": 2343,
+          "hash": "401c86ff5ad8",
+          "vehicles": 84,
+          "people": 500,
+          "driving": 15,
+          "commutes": 0,
+          "work": 296
+        }
+      },
+      {
+        "round": 3,
+        "before": {
+          "distDir": ".perf-profile/before",
+          "population": 500,
+          "steps": 1500,
+          "wallMs": 1634.5292,
+          "cpuMs": 2406,
+          "hash": "401c86ff5ad8",
+          "vehicles": 84,
+          "people": 500,
+          "driving": 15,
+          "commutes": 0,
+          "work": 296
+        },
+        "after": {
+          "distDir": ".perf-profile/after",
+          "population": 500,
+          "steps": 1500,
+          "wallMs": 1487.3382,
+          "cpuMs": 2140,
+          "hash": "401c86ff5ad8",
+          "vehicles": 84,
+          "people": 500,
+          "driving": 15,
+          "commutes": 0,
+          "work": 296
+        }
+      },
+      {
+        "round": 4,
+        "before": {
+          "distDir": ".perf-profile/before",
+          "population": 500,
+          "steps": 1500,
+          "wallMs": 2197.1767,
+          "cpuMs": 3202,
+          "hash": "401c86ff5ad8",
+          "vehicles": 84,
+          "people": 500,
+          "driving": 15,
+          "commutes": 0,
+          "work": 296
+        },
+        "after": {
+          "distDir": ".perf-profile/after",
+          "population": 500,
+          "steps": 1500,
+          "wallMs": 1654.88,
+          "cpuMs": 2563,
+          "hash": "401c86ff5ad8",
+          "vehicles": 84,
+          "people": 500,
+          "driving": 15,
+          "commutes": 0,
+          "work": 296
+        }
+      },
+      {
+        "round": 5,
+        "before": {
+          "distDir": ".perf-profile/before",
+          "population": 500,
+          "steps": 1500,
+          "wallMs": 1706.2379,
+          "cpuMs": 2484,
+          "hash": "401c86ff5ad8",
+          "vehicles": 84,
+          "people": 500,
+          "driving": 15,
+          "commutes": 0,
+          "work": 296
+        },
+        "after": {
+          "distDir": ".perf-profile/after",
+          "population": 500,
+          "steps": 1500,
+          "wallMs": 1752.2904,
+          "cpuMs": 2578,
+          "hash": "401c86ff5ad8",
+          "vehicles": 84,
+          "people": 500,
+          "driving": 15,
+          "commutes": 0,
+          "work": 296
+        }
+      },
+      {
+        "round": 6,
+        "before": {
+          "distDir": ".perf-profile/before",
+          "population": 500,
+          "steps": 1500,
+          "wallMs": 1678.3041,
+          "cpuMs": 2423,
+          "hash": "401c86ff5ad8",
+          "vehicles": 84,
+          "people": 500,
+          "driving": 15,
+          "commutes": 0,
+          "work": 296
+        },
+        "after": {
+          "distDir": ".perf-profile/after",
+          "population": 500,
+          "steps": 1500,
+          "wallMs": 1516.8933,
+          "cpuMs": 2313,
+          "hash": "401c86ff5ad8",
+          "vehicles": 84,
+          "people": 500,
+          "driving": 15,
+          "commutes": 0,
+          "work": 296
+        }
+      },
+      {
+        "round": 7,
+        "before": {
+          "distDir": ".perf-profile/before",
+          "population": 500,
+          "steps": 1500,
+          "wallMs": 2029.9669,
+          "cpuMs": 2921,
+          "hash": "401c86ff5ad8",
+          "vehicles": 84,
+          "people": 500,
+          "driving": 15,
+          "commutes": 0,
+          "work": 296
+        },
+        "after": {
+          "distDir": ".perf-profile/after",
+          "population": 500,
+          "steps": 1500,
+          "wallMs": 1590.9777,
+          "cpuMs": 2218,
+          "hash": "401c86ff5ad8",
+          "vehicles": 84,
+          "people": 500,
+          "driving": 15,
+          "commutes": 0,
+          "work": 296
+        }
+      }
+    ],
+    "cpuReduction": 0.056688417618270814,
+    "wallReduction": 0.054191966759778554,
+    "cpuTotalReduction": 0.09484265734265729,
+    "wallTotalReduction": 0.1036172556467212
+  }
+]

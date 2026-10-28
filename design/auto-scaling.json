@@ -1,0 +1,11 @@
+{
+  "before": {
+    "medianMs": 2.03,
+    "orders": 0
+  },
+  "after": {
+    "medianMs": 1.71,
+    "orders": 0
+  },
+  "ratio": 1.2
+}

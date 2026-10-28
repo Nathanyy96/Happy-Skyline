@@ -1,0 +1,54 @@
+{
+  "population": 300,
+  "graph": {
+    "nodes": 4624,
+    "edges": 5326
+  },
+  "cases": 84,
+  "baselineMsPerCall": 0.9079286904761916,
+  "optimizedMsPerCall": 0.22300154761904714,
+  "reduction": 0.7543842925570652,
+  "identicalRoutes": true,
+  "runs": [
+    {
+      "baselineMs": 0.9244442857142855,
+      "optimizedMs": 0.22462357142857173
+    },
+    {
+      "baselineMs": 0.9641876190476187,
+      "optimizedMs": 0.22300154761904714
+    },
+    {
+      "baselineMs": 0.9249552380952374,
+      "optimizedMs": 0.22493976190476242
+    },
+    {
+      "baselineMs": 0.9100322619047617,
+      "optimizedMs": 0.22112357142857167
+    },
+    {
+      "baselineMs": 0.9186676190476192,
+      "optimizedMs": 0.22209416666666715
+    },
+    {
+      "baselineMs": 0.939424047619047,
+      "optimizedMs": 0.22616190476190434
+    },
+    {
+      "baselineMs": 0.9079286904761916,
+      "optimizedMs": 0.22558630952380987
+    },
+    {
+      "baselineMs": 0.9037620238095228,
+      "optimizedMs": 0.22427428571428598
+    },
+    {
+      "baselineMs": 0.9017325000000017,
+      "optimizedMs": 0.22336511904761988
+    },
+    {
+      "baselineMs": 0.9182591666666667,
+      "optimizedMs": 0.22652761904761887
+    }
+  ]
+}

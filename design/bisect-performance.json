@@ -1,0 +1,28 @@
+[
+  {
+    "population": 150,
+    "variant": "wrapo3",
+    "identical": true,
+    "fasterRounds": 1,
+    "rounds": 8,
+    "beforeWallMedian": 527.7285,
+    "variantWallMedian": 538.3228,
+    "beforeCpuMedian": 1140,
+    "variantCpuMedian": 1126,
+    "wallReduction": -0.02007528492397137,
+    "cpuReduction": 0.012280701754386003
+  },
+  {
+    "population": 300,
+    "variant": "wrapo3",
+    "identical": true,
+    "fasterRounds": 3,
+    "rounds": 8,
+    "beforeWallMedian": 1027.6125,
+    "variantWallMedian": 1036.9429,
+    "beforeCpuMedian": 1890,
+    "variantCpuMedian": 1953,
+    "wallReduction": -0.009079687138877857,
+    "cpuReduction": -0.03333333333333344
+  }
+]

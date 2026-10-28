@@ -1,0 +1,109 @@
+{
+  "wallMs": 1719,
+  "steps": 900,
+  "hash": "7d09bfb8c962",
+  "rows": [
+    {
+      "file": "war.js",
+      "ms": 1686,
+      "share": 98.1,
+      "ofChain": 8.1
+    },
+    {
+      "file": "city-policy.js",
+      "ms": 1669,
+      "share": 97.1,
+      "ofChain": 8
+    },
+    {
+      "file": "neighbor-city.js",
+      "ms": 1657,
+      "share": 96.4,
+      "ofChain": 7.9
+    },
+    {
+      "file": "mobility.js",
+      "ms": 1635,
+      "share": 95.1,
+      "ofChain": 7.8
+    },
+    {
+      "file": "defense.js",
+      "ms": 1581,
+      "share": 92,
+      "ofChain": 7.6
+    },
+    {
+      "file": "population.js",
+      "ms": 1471,
+      "share": 85.6,
+      "ofChain": 7.1
+    },
+    {
+      "file": "logistics.js",
+      "ms": 1469,
+      "share": 85.5,
+      "ofChain": 7
+    },
+    {
+      "file": "operations.js",
+      "ms": 1202,
+      "share": 69.9,
+      "ofChain": 5.8
+    },
+    {
+      "file": "research.js",
+      "ms": 1188,
+      "share": 69.1,
+      "ofChain": 5.7
+    },
+    {
+      "file": "harbor.js",
+      "ms": 1176,
+      "share": 68.4,
+      "ofChain": 5.6
+    },
+    {
+      "file": "safety.js",
+      "ms": 1157,
+      "share": 67.3,
+      "ofChain": 5.6
+    },
+    {
+      "file": "rural.js",
+      "ms": 974,
+      "share": 56.7,
+      "ofChain": 4.7
+    },
+    {
+      "file": "municipal.js",
+      "ms": 936,
+      "share": 54.5,
+      "ofChain": 4.5
+    },
+    {
+      "file": "development.js",
+      "ms": 842,
+      "share": 49,
+      "ofChain": 4
+    },
+    {
+      "file": "transit.js",
+      "ms": 805,
+      "share": 46.8,
+      "ofChain": 3.9
+    },
+    {
+      "file": "civic.js",
+      "ms": 699,
+      "share": 40.7,
+      "ofChain": 3.4
+    },
+    {
+      "file": "rescue.js",
+      "ms": 697,
+      "share": 40.5,
+      "ofChain": 3.3
+    }
+  ]
+}
