@@ -1,9 +1,9 @@
-const assert=require('node:assert/strict');const D=require('./dist/development'),{GameCity}=BayfrontSimulation;
+const assert=require('node:assert/strict');require('./dist/municipal');require('./dist/population');const D=require('./dist/development'),{GameCity}=BayfrontSimulation;
 const tick=(c,t)=>{for(let i=0;i<Math.round(t/.05);i++)c.step(.05)};
 function money(c){const d=c.s.development;return c.s.funds+d.externalCash+d.developerCash+c.s.lots.reduce((s,l)=>s+(l.company?.cash||0),0)+c.sim.s.people.reduce((s,p)=>s+(p.wallet?.cash||0),0)+c.sim.s.vehicles.reduce((s,v)=>s+(v.escrow?.cash||0),0)}
 let passed=0;const test=(n,f)=>{f();passed++;console.log('PASS '+n)};
 const c=D.createStarter(true),opening=money(c),openingTreasury=c.s.funds;tick(c,900);
-test('new mode never auto-spawns residents or free private cars when a house is built',()=>{const n=D.createStarter(false);const p=n.planLot('res',40,64,0);assert(p.ok);n.buildLot(p);assert.equal(n.sim.s.people.length,0);assert.equal(n.sim.s.vehicles.length,0);});
+test('new mode never auto-spawns residents or free private cars when a house is built',()=>{const n=D.createStarter(false);const p=n.planLot('res',40,100,0);assert(p.ok);n.buildLot(p);assert.equal(n.sim.s.people.length,0);assert.equal(n.sim.s.vehicles.length,0);});
 test('different frame sizes preserve private construction and arrivals exactly',()=>{const a=D.createStarter(true),b=D.createStarter(true);for(let i=0;i<1200;i++)a.step(.05);for(let i=0;i<600;i++)b.step(.1);assert.equal(a.serialize(),b.serialize());});
 
 test('zoning completes private construction without city-funded private buildings',()=>{assert(c.s.lots.some(l=>l.type==='autofactory'&&l.privateDevelopment&&!l.construction));assert(c.s.development.ledger.some(e=>e.reason==='建築許可費'));assert(c.s.funds>openingTreasury)});
@@ -15,7 +15,7 @@ test('four rotations change both physical footprint and entrance side',()=>{cons
 test('render visibility never changes the world',()=>{const before=c.serialize();for(let i=0;i<10;i++)c.sim.view({cars:i%2?0:12,people:i%2?0:12});assert.equal(c.serialize(),before);});
 test('save/load keeps VINs, people, escrow, production and exact continuation',()=>{const restored=new GameCity(JSON.parse(c.serialize()));tick(c,60);tick(restored,60);assert.equal(restored.serialize(),c.serialize());});
 const factory=c.s.lots.find(l=>l.type==='autofactory');assert(c.setProduction(factory.id,'truck'),'change production only between completed batches');tick(c,2000);
-test('industrial company purchases a physical manufactured truck through dealer',()=>{const buyer=c.s.lots.find(l=>l.company?.truckId);assert(buyer);const v=c.sim.car(buyer.company.truckId);assert.equal(v.vehicleType,'truck');assert.equal(v.ownerCompanyId,buyer.id);assert.equal(v.state,'COMPANY_PARKED');assert(c.sim.s.events.some(e=>e.type==='VehiclePurchased'&&e.companyId===buyer.id));});
+test('industrial company purchases a physical manufactured truck from the factory',()=>{const buyer=c.s.lots.find(l=>l.company?.truckId);assert(buyer);const v=c.sim.car(buyer.company.truckId);assert.equal(v.vehicleType,'truck');assert.equal(v.ownerCompanyId,buyer.id);assert.equal(v.state,'COMPANY_PARKED');assert(c.sim.s.events.some(e=>e.type==='VehiclePurchased'&&e.companyId===buyer.id));});
 test('truck purchase also conserves finite cash',()=>assert(Math.abs(money(c)-opening)<.001));
 test('every catalog vehicle supports manufacturing recipes and a renderable model',()=>{for(const v of Object.values(D.CATALOG)){assert(v.price>v.material&&v.labor>0&&v.model);if(v.model!=='bus'){assert(require('fs').existsSync('dist/assets/cars/'+v.model+'.glb'));assert(require('fs').readFileSync('dist/fine-scene.js','utf8').includes("'cars/"+v.model+"'"));}}});
 require('fs').writeFileSync('design/分區與車輛經濟驗證.json',JSON.stringify({status:c.developmentStatus(),moneyDifference:money(c)-opening,vehicles:c.sim.s.vehicles.map(v=>({id:v.id,vin:v.vin,type:v.vehicleType,ownerCompanyId:v.ownerCompanyId,personId:v.personId,state:v.state})),events:c.sim.s.events},null,2));console.log(passed+' development checks passed');

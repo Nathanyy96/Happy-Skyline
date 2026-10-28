@@ -33,7 +33,7 @@ test('an inland click fails for the real reason instead of a generic land messag
 });
 
 test('an unstaffed terminal says so instead of staying silent',()=>{
- const c=D.createStarter(true);
+ const c=D.createStarter(false);
  const plan=c.planLot('harbor',124,90,0);const l=c.buildLot(plan).lot;
  tick(c,200);
  const status=c.portStatus(l.id);
