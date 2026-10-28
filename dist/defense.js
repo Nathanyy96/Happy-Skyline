@@ -127,7 +127,7 @@ guardTick(this);
 if(this.clock<s.nextTick)return;s.nextTick=this.clock+1;
  for(const r of s.raids){if(r.state==='WARNING'&&this.clock>=r.departAt)launchRaid(this,r);if(r.state==='ACTIVE'&&r.unitIds.every(id=>(['EXITED','DISABLED'].includes(s.units.find(u=>u.id===id)?.state)||!s.units.find(u=>u.id===id)?.raidId))){r.state='CLOSED';s.warning=null;log(this,'NeighborRaidEnded',{raidId:r.id});}}
 
- const pop=this.s.people.filter(p=>!p.external&&!p.deceased&&p.settled).length;if(s.policy.attacks&&this.clock>=s.nextAttack&&pop>=30){createRaid(this);s.nextAttack=this.clock+(root.BayfrontNeighbor?s.neighbor.attackCooldown:1200);}
+ const pop=this.s.people.filter(p=>!p.external&&!p.deceased&&p.settled).length;if(s.policy.attacks&&this.clock>=s.nextAttack&&pop>=30){const attempt=createRaid(this);s.nextAttack=this.clock+(attempt?.ok?(root.BayfrontNeighbor?s.neighbor.attackCooldown:1200):60);}
  for(const u of s.units.filter(u=>u.state==='WAIT_ROUTE'&&this.clock>=(u.nextRouteTry||0))){u.nextRouteTry=this.clock+5;if(u.side==='neighbor'){if(u.mission==='return')enemyReturn(this,u);else{const l=this.lot(s.raids.find(r=>r.id===u.raidId)?.targetId);if(l)routeUnit(this,u,front(l),'defense_raid_target',[l.id]);}}else if(open(this.lot(u.depotId))){if(u.pendingMission){const p=u.pendingMission;if(routeUnit(this,u,p.goal,p.done,p.ignore))delete u.pendingMission;}else u.state='READY';}}
  for(const u of s.units.filter(u=>u.state==='MOVING')){const a=actor(this,u);if(a.state==='NEEDS_REPLAN'&&this.clock>=(u.nextRouteTry||0)){u.nextRouteTry=this.clock+5;const callback=a.onArrival,goal=a.replanGoal;if(goal&&callback)routeUnit(this,u,goal,callback,a.accessLots||[]);}}
 };
