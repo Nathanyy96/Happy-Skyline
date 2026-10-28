@@ -1,8 +1,8 @@
 {
-  "readyAt": 1252,
-  "settled": 60,
-  "completed": 10,
+  "readyAt": 922,
+  "settled": 72,
+  "completed": 25,
   "trained": 8,
-  "actualUnits": 4,
+  "actualUnits": 2,
   "saveContinuationIdentical": true
 }

@@ -1,0 +1,20 @@
+'use strict';
+// The neighbor must keep growing housing, commerce and a real mixed army instead of freezing at 60 residents.
+const assert = require('node:assert/strict');
+require('./dist/war');
+const N = BayfrontNeighbor, M = BayfrontMunicipal;
+const city = M.createNew(11);
+city.setDefensePolicy('attacks', false);
+for (let i = 0; i < 20 * 2400; i++) city.step(.05);
+const n = city.sim.s.defense.neighbor;
+const citizens = N.ensure(city.sim).populationIds.map(id => city.sim.person(id)).filter(p => p && !p.deceased);
+const units = city.sim.s.defense.units.filter(u => u.side === 'neighbor' && u.hp > 0);
+const active = n.buildings.filter(l => !l.construction);
+assert(citizens.length > 120, 'neighbor population froze at ' + citizens.length);
+assert(n.buildings.length > 20, 'neighbor stopped building at ' + n.buildings.length);
+assert(active.filter(l => ['res', 'highres'].includes(l.type)).length >= 6, 'neighbor did not keep adding housing');
+assert(active.some(l => ['office', 'com'].includes(l.type) && l.lastWorkedAt != null), 'neighbor commerce never actually staffed');
+assert(units.length >= 3, 'neighbor standing force did not grow: ' + units.length);
+assert(units.some(u => u.kind === 'infantry'), 'neighbor never fields actual soldiers');
+assert(units.every(u => u.crewIds.every(id => city.sim.person(id)?.securityCredits?.military >= 4)), 'neighbor units lack graduated crew');
+console.log('PASS neighbor grew to ' + citizens.length + ' residents, ' + active.length + ' active buildings and ' + units.length + ' mixed units including infantry');
