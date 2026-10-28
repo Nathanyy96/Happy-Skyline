@@ -8,7 +8,9 @@ const home=c.buildLot(c.planLot('res',34,64));assert(home.ok);tick(c,30);
 for(let t=0;t<1800&&!N.readiness(c.sim).ok;t+=10)tick(c,10);
 const n=D.ensure(c.sim).neighbor,status=N.readiness(c.sim);
 assert(status.ok,status.missing.join('、'));
-assert(n.buildings.filter(l=>l.type==='barracks').length>=10,'enemy barracks stopped before 10: '+n.buildings.filter(l=>l.type==='barracks').length);
+const barracks=n.buildings.filter(l=>l.type==='barracks');
+assert(barracks.length>=10,'enemy barracks stopped before 10: '+barracks.length);
+for(const b of barracks){assert(!b.construction,'barracks still under construction: '+b.id);const crew=c.sim.s.people.filter(p=>p.neighborResident&&!p.deceased&&p.neighborJob===b.id&&p.securityCertificates?.military&&!['DEFENSE_DETAINED','DEFENSE_SURRENDERED','IN_DEFENSE_CUSTODY'].includes(p.state));assert(crew.length>0,'barracks has no trained crew: '+b.id);assert(D.ensure(c.sim).units.some(u=>u.neighborBaseId===b.id),'barracks never produced a unit: '+b.id);}
 assert(n.roads.length>=6,'enemy only built '+n.roads.length+' roads');
 assert(status.ready>=status.muster,'raid muster too small: '+status.ready+'/'+status.muster);
 const power=n.buildings.find(l=>l.type==='power'&&!l.warDamage?.disabled);
