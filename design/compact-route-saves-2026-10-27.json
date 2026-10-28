@@ -1,0 +1,22 @@
+[
+  {
+    "population": 300,
+    "fullMB": 2.51,
+    "compactMB": 0.39,
+    "ratio": 0.156,
+    "oldSavePathMs": 108.3,
+    "newSavePathMs": 18.1,
+    "oldLoadMs": 185.1,
+    "newLoadMs": 55.9
+  },
+  {
+    "population": 1000,
+    "fullMB": 12.9,
+    "compactMB": 1.28,
+    "ratio": 0.1,
+    "oldSavePathMs": 525,
+    "newSavePathMs": 97.8,
+    "oldLoadMs": 638.4,
+    "newLoadMs": 128
+  }
+]

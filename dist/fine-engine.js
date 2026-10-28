@@ -12,8 +12,40 @@ function corridorOverlap(r,c){if(!c)return false;const margin=(c.width||1)/2,low
 function parkingLayout(w,h,lot={}){if(lot.layoutVersion===2&&root.BayfrontSites)return root.BayfrontSites.parkingLayout(w,h,lot);const slots=[];for(let y=3;y+6<h-1;y+=8)for(let x=3;x+1<=w-2;x+=2)slots.push({x,y,aisle:y+4});return {slots,entry:point(1,h),exit:point(w-1,h)};}
 function lineCovered(road,t,roads){const h=road.a.y===road.b.y,fixed=h?road.a.y:road.a.x;let lo=Math.min(h?road.a.x:road.a.y,h?road.b.x:road.b.y),hi=Math.max(h?road.a.x:road.a.y,h?road.b.x:road.b.y),changed=true;while(changed){changed=false;for(const r of roads){if((r.a.y===r.b.y)!==h||Math.abs((h?r.a.y:r.a.x)-fixed)>.001)continue;const a=Math.min(h?r.a.x:r.a.y,h?r.b.x:r.b.y),b=Math.max(h?r.a.x:r.a.y,h?r.b.x:r.b.y);if(a>hi+.001||b<lo-.001)continue;if(a<lo||b>hi){lo=Math.min(lo,a);hi=Math.max(hi,b);changed=true;}}}return t>=lo-.001&&t<=hi+.001;}
 function roadPairIssue(a,b,rectA,rectB,roads=[a,b]){if(!overlap(rectA,rectB))return null;const ah=a.a.y===a.b.y,bh=b.a.y===b.b.y;if(ah===bh){const same=Math.abs((ah?a.a.y:a.a.x)-(bh?b.a.y:b.a.x))<.001,lo=Math.max(Math.min(ah?a.a.x:a.a.y,ah?a.b.x:a.b.y),Math.min(bh?b.a.x:b.a.y,bh?b.b.x:b.b.y)),hi=Math.min(Math.max(ah?a.a.x:a.a.y,ah?a.b.x:a.b.y),Math.max(bh?b.a.x:b.a.y,bh?b.b.x:b.b.y));return !same||hi-lo>.001?'道路重疊，可能產生重複車道':null;}const h=ah?a:b,v=ah?b:a;return lineCovered(h,v.a.x,roads)&&lineCovered(v,h.a.y,roads)?null:'路緣相碰但車道中心線未接通';}
+// Routes dominate save payloads: every resident owns a full copy of the same sampled street geometry.
+// Saves store one shared table of points and segments, then each route as segment indexes.
+const ROUTE_TABLE='__routes';
+function segmentStamp(segment,pointIndex){return (segment.id??'')+'\u0001'+pointIndex+'\u0001'+(segment.length??'')+'\u0001'+(segment.mode??'')+'\u0001'+(segment.kind??'')+'\u0001'+(segment.junction??'')+'\u0001'+(segment.private?'1':'0')+'\u0001'+(segment.from??'')+'\u0001'+(segment.to??'');}
+function packRoutes(state){
+ if(!state||!state.sim)return state;
+ const people=state.sim.people,vehicles=state.sim.vehicles;
+ if(!Array.isArray(people)&&!Array.isArray(vehicles))return state;
+ const pointIndex=new Map(),pointKeys=new Map(),points=[],segmentIndex=new Map(),segments=[];
+ const pointSlot=array=>{let index=pointIndex.get(array);if(index!==undefined)return index;const key=JSON.stringify(array);index=pointKeys.get(key);if(index===undefined){index=points.length;pointKeys.set(key,index);points.push(array);}pointIndex.set(array,index);return index;};
+ const packRoute=route=>{
+  if(!Array.isArray(route)||!route.length)return route;
+  const out=new Array(route.length);
+  for(let n=0;n<route.length;n++){const segment=route[n];if(!segment||typeof segment!=='object'||!Array.isArray(segment.points))return route;const point=pointSlot(segment.points),stamp=segmentStamp(segment,point);let index=segmentIndex.get(stamp);if(index===undefined){index=segments.length;segmentIndex.set(stamp,index);segments.push(JSON.stringify({...segment,points:point}));}out[n]=index;}
+  return out;
+ };
+ const packList=list=>{if(!Array.isArray(list))return list;let packed=null;for(let i=0;i<list.length;i++){const item=list[i],route=item&&item.route;if(!Array.isArray(route)||!route.length)continue;const next=packRoute(route);if(next===route)continue;packed??=list.slice();packed[i]={...item,route:next};}return packed||list;};
+ const nextPeople=packList(people),nextVehicles=packList(vehicles);
+ if(nextPeople===people&&nextVehicles===vehicles)return state;
+ return {...state,sim:{...state.sim,people:nextPeople,vehicles:nextVehicles},[ROUTE_TABLE]:{version:1,points,segments}};
+}
+function expandRoutes(state){
+ if(!state||!state[ROUTE_TABLE])return state;
+ const table=state[ROUTE_TABLE];delete state[ROUTE_TABLE];
+ if(!Array.isArray(table.points)||!Array.isArray(table.segments))return state;
+ const prototypes=new Array(table.segments.length);
+ for(let i=0;i<table.segments.length;i++){try{const segment=JSON.parse(table.segments[i]);if(segment&&typeof segment==='object'){segment.points=table.points[segment.points]||[];prototypes[i]=segment;}}catch(e){}}
+ const decode=route=>{const out=new Array(route.length);for(let n=0;n<route.length;n++){const prototype=prototypes[route[n]];out[n]=prototype?{...prototype}:route[n];}return out;};
+ const visit=list=>{if(!Array.isArray(list))return;for(const item of list){const route=item&&item.route;if(Array.isArray(route)&&route.length&&typeof route[0]==='number')item.route=decode(route);}};
+ if(state.sim){visit(state.sim.people);visit(state.sim.vehicles);}
+ return state;
+}
 class FineCity{
- constructor(saved){this.s=saved?JSON.parse(JSON.stringify(saved)):{version:3,n:192,funds:100000,time:0,nextId:1,roads:[],lots:[],parkingRevenue:0,parkingVisits:0};if(this.s.version!==3||(!Number.isInteger(this.s.n)||this.s.n<192||this.s.n>1536)||!Array.isArray(this.s.roads)||!Array.isArray(this.s.lots))throw Error('細格存檔格式錯誤');this.cars=[];this.nextCar=1;this.spawnClock=0;this.revision=0;this.rebuild();}
+ constructor(saved){this.s=saved?JSON.parse(JSON.stringify(saved)):{version:3,n:192,funds:100000,time:0,nextId:1,roads:[],lots:[],parkingRevenue:0,parkingVisits:0};if(this.s.version!==3||(!Number.isInteger(this.s.n)||this.s.n<192||this.s.n>1536)||!Array.isArray(this.s.roads)||!Array.isArray(this.s.lots))throw Error('細格存檔格式錯誤');expandRoutes(this.s);this.cars=[];this.nextCar=1;this.spawnClock=0;this.revision=0;this.rebuild();}
  static migrate(old){const c=new FineCity();c.s.funds=old.funds;c.s.source='bayfront-v2';c.s.legacyDay=old.day;const road=(x,y)=>old.tiles[y*64+x]?.road;for(let y=0;y<64;y++){let x=0;while(x<64){if(!road(x,y)){x++;continue;}let start=x;const type=road(x,y).type;while(x+1<64&&road(x+1,y)?.type===type)x++;c.s.roads.push({id:c.s.nextId++,profile:type==='path'?'walk':'legacy',a:point(start*3+1.5,y*3+1.5),b:point(x*3+1.5,y*3+1.5),legacyType:type});x++;}}
  // Join vertical legacy neighbors without changing their occupied footprint.
  for(let y=0;y<63;y++)for(let x=0;x<64;x++)if(road(x,y)&&road(x,y+1)&&road(x,y).type!=='path'&&road(x,y+1).type!=='path')c.s.roads.push({id:c.s.nextId++,profile:'legacy',a:point(x*3+1.5,y*3+1.5),b:point(x*3+1.5,(y+1)*3+1.5),legacyType:road(x,y).type});
@@ -47,7 +79,9 @@ class FineCity{
  if(c.index>=c.path.length){if(c.phase==='arrive'){c.phase='entryGate';c.wait=1.3;}else if(c.phase==='enter'){c.phase='parked';c.wait=c.dwell;c.parkedAt=this.s.time;}else if(c.phase==='depart')this.cars.splice(this.cars.indexOf(c),1);}}
  }
  serialize(){return JSON.stringify(this.s);}
+ // Storage format: same state, but shared route geometry written once (typically 8x smaller).
+ serializeCompact(){return JSON.stringify(packRoutes(this.s));}
 }
-root.BayfrontFine={FineCity,PROFILES,LOTS,local,bounds,parkingLayout,overlap};if(typeof module!=='undefined')module.exports=root.BayfrontFine;
+root.BayfrontFine={FineCity,PROFILES,LOTS,local,bounds,parkingLayout,overlap,packRoutes,expandRoutes};if(typeof module!=='undefined')module.exports=root.BayfrontFine;
 })(typeof globalThis!=='undefined'?globalThis:this);
 
