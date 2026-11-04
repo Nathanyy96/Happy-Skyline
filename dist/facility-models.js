@@ -96,7 +96,7 @@ export function facilityModel(l,H){
  if(type==='hospital'||type==='clinic'){const s=type==='hospital'?1.4:1;add(box(1.6*s,.5,.1,'#c14b3e',w*.5,4.2,h*.5));add(box(.5*s,1.6,.1,'#c14b3e',w*.5,4.2,h*.5));add(box(3,0.12,3,'#c9c2ae',w*.78,.14,h*.3));mark('H',w*.78,h*.3,2.4,.8);add(box(1.2,1,.06,'#e8f0f2',w*.5,1.4,h*.99));}
  if(type==='school'||type==='highschool'||type==='university'){add(box(w*.3,.3,h*.2,'#b0563f',w*.5,.3,h*.8));for(let i=0;i<4;i++)add(box(.5,.5,.5,['#c25e4a','#4a7fa5','#c9a44a','#5fa06b'][i%4],w*.2+i*1.4,.4,h*.62));add(box(.12,2.6,.12,'#8d9384',w*.5,.12,h*.85));add(box(.9,.55,.04,'#b8564a',w*.5+.5,2.9,h*.85));}
  if(type==='busdepot'){for(const x of [w*.25,w*.5,w*.75]){add(box(2.4,.18,4,'#7fa0b5',x,2.9,h*.45));for(const dx of [-1,1])add(box(.12,2.8,.12,'#6d7c72',x+dx,.12,h*.45));}}
- if(type==='rescue'){add(box(2,.5,.5,'#e0a44a',w*.5,height+.5,h*.5));add(box(.8,.8,.8,'#c9c2ae',w*.2,.5,h*.75));}
+ if(type==='rescue'){add(box(2,.5,.5,'#e0a44a',w*.5,3.5,h*.5));add(box(.8,.8,.8,'#c9c2ae',w*.2,.5,h*.75));}
  if(type==='bank'){add(box(w*.3,.4,.06,'#8a7a4a',w*.5,3.6,h*.99));mark('$',w*.5,h*.4,2.2,2.6);}
  if(type==='market'){for(let i=0;i<3;i++){const ax=w*.25+i*w*.25;add(box(2.6,.14,1.6,i%2?'#c2604f':'#4a7fa5',ax,2.2,h*.62));for(const dx of [-1.15,1.15])add(box(.07,2.1,.07,'#8d8677',ax+dx,.12,h*.62));}}
  for(const x of [.35,w-.35])add(box(.1,2.4,.1,'#697f70',x,.1,h*.8));
