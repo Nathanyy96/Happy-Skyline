@@ -29,16 +29,15 @@ export function mergeStatic(group,skipNode){
     let b=buckets.get(k);if(!b){b={mat:mt,list:[]};buckets.set(k,b);}
     b.list.push({m,g:g0,mtx:tmp.clone()});
   }
-  let done=0;
-  for(const b of buckets.values()){
-    if(b.list.length<2)continue;
-    const names=Object.keys(b.list[0].g.attributes).sort(),useIdx=!!b.list[0].g.index;
-    const total=b.list.reduce((a,e)=>a+e.g.attributes.position.count,0);
+  const concat=list=>{
+    const names=Object.keys(list[0].g.attributes).sort(),useIdx=!!list[0].g.index;
+    const total=list.reduce((a,e)=>a+e.g.attributes.position.count,0);
     const merged=new THREE.BufferGeometry(),dst={};
-    for(const n of names)dst[n]=new Float32Array(total*b.list[0].g.attributes[n].itemSize);
+    for(const n of names)dst[n]=new Float32Array(total*list[0].g.attributes[n].itemSize);
+    let col=null;if(list[0].bake)col=new Float32Array(total*3);
     let idx=null,ioff=0,voff=0;
-    if(useIdx)idx=new Uint32Array(b.list.reduce((a,e)=>a+(e.g.index?e.g.index.count:0),0));
-    for(const e of b.list){
+    if(useIdx)idx=new Uint32Array(list.reduce((a,e)=>a+(e.g.index?e.g.index.count:0),0));
+    for(const e of list){
       const g=e.g;nrm.getNormalMatrix(e.mtx);
       for(const n of names){
         const attr=g.attributes[n],sz=attr.itemSize,out=dst[n];
@@ -50,16 +49,51 @@ export function mergeStatic(group,skipNode){
           }
         }else out.set(attr.array,voff*sz);
       }
+      if(col){const c=e.m.material.color;for(let i=0;i<g.attributes.position.count;i++){col[(voff+i)*3]=c.r;col[(voff+i)*3+1]=c.g;col[(voff+i)*3+2]=c.b;}}
       if(useIdx&&g.index){const si=g.index.array;for(let i=0;i<si.length;i++)idx[ioff+i]=si[i]+voff;ioff+=si.length;}
       voff+=g.attributes.position.count;
     }
-    for(const n of names)merged.setAttribute(n,new THREE.BufferAttribute(dst[n],b.list[0].g.attributes[n].itemSize));
+    for(const n of names)merged.setAttribute(n,new THREE.BufferAttribute(dst[n],list[0].g.attributes[n].itemSize));
+    if(col)merged.setAttribute('color',new THREE.BufferAttribute(col,3));
     if(useIdx)merged.setIndex(new THREE.BufferAttribute(idx,1));
     merged.computeBoundingSphere();
-    const mesh=new THREE.Mesh(merged,b.mat);
-    mesh.castShadow=!!b.list[0].m.castShadow;mesh.receiveShadow=!!b.list[0].m.receiveShadow;mesh.renderOrder=b.list[0].m.renderOrder||0;
-    for(const e of b.list){if(e.m.parent)e.m.parent.remove(e.m);}
-    group.add(mesh);done+=b.list.length-1;
+    return merged;
+  };
+  const emit=(list,material)=>{
+    const mesh=new THREE.Mesh(concat(list),material);
+    mesh.castShadow=!!list[0].m.castShadow;mesh.receiveShadow=!!list[0].m.receiveShadow;mesh.renderOrder=list[0].m.renderOrder||0;
+    for(const e of list){if(e.m.parent)e.m.parent.remove(e.m);}
+    group.add(mesh);
+  };
+  let done=0;const used=new Set();
+  for(const b of buckets.values()){
+    if(b.list.length<2)continue;
+    emit(b.list,b.mat);for(const e of b.list)used.add(e.m);done+=b.list.length-1;
+  }
+  const bakedCache=mergeStatic._baked||(mergeStatic._baked=new Map());
+  const bakeBuckets=new Map();
+  for(const m of found){
+    if(used.has(m))continue;
+    const g0=m.geometry,mt=m.material;
+    if(!g0||!mt||!mt.isMeshStandardMaterial||Array.isArray(mt)||mt.transparent||mt.opacity!==1||mt.alphaTest!==0||mt.vertexColors)continue;
+    if(mt.emissive&&(mt.emissive.getHex()!==0))continue;
+    if(mt.normalMap||mt.roughnessMap||mt.metalnessMap||mt.alphaMap||mt.emissiveMap||mt.lightMap||mt.aoMap||mt.bumpMap)continue;
+    const names=Object.keys(g0.attributes).sort();
+    if(names.includes('color')||!names.includes('position')||!names.includes('normal'))continue;
+    let ok=true;
+    for(const n of names){if(n!=='position'&&n!=='normal'&&n!=='uv'&&n!=='tangent'){ok=false;break;}}
+    for(const n of names){const a=g0.attributes[n];if(a.isInterleavedBufferAttribute||!ArrayBuffer.isView(a.array)||a.array.BYTES_PER_ELEMENT!==4){ok=false;break;}}
+    if(!ok)continue;
+    const k='bake|'+(mt.map?mt.map.uuid:'nomap')+'|'+mt.metalness+'|'+mt.roughness+'|'+mt.side+'|'+mt.flatShading+'|'+m.castShadow+'|'+m.receiveShadow+'|'+(m.renderOrder||0)+'|'+names.map(n=>n+':'+g0.attributes[n].itemSize).join(',')+'|'+(g0.index?'i':'n');
+    let b=bakeBuckets.get(k);if(!b){b={mat:mt,list:[]};bakeBuckets.set(k,b);}
+    b.list.push({m,g:g0,mtx:tmp.copy(rel).multiply(m.matrixWorld).clone(),bake:true});
+  }
+  for(const b of bakeBuckets.values()){
+    if(b.list.length<2)continue;
+    let material;
+    if(b.mat.map){material=b.mat.clone();material.vertexColors=true;}
+    else{const ck=b.mat.roughness+'|'+b.mat.metalness+'|'+b.mat.side+'|'+b.mat.flatShading;material=bakedCache.get(ck);if(!material){material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:b.mat.roughness,metalness:b.mat.metalness,side:b.mat.side,flatShading:b.mat.flatShading});material.userData.shared=true;bakedCache.set(ck,material);}}
+    emit(b.list,material);done+=b.list.length-1;
   }
   return done;
 }
