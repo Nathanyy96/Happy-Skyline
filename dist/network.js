@@ -59,5 +59,6 @@ class Network{
  if(ctx.pending){expand(...ctx.pending);ctx.pending=null;}while(heap.length){const [cost,id]=pop();if(cost!==costs.get(id))continue;settled.add(id);if(id===to){ctx.pending=[cost,id];return finish(true);}expand(cost,id);}return finish(false);
  }
 }
-root.BayfrontNetwork={Network,shape,position,dist,cubic};if(typeof module!=='undefined')module.exports=root.BayfrontNetwork;
+function positionInto(edge,d,t){const pts=edge.points;if(!pts.length){t.x=0;t.y=0;t.heading=undefined;return t;}if(pts.length===1){t.x=pts[0].x;t.y=pts[0].y;t.d=pts[0].d;t.heading=0;return t;}d=Math.max(0,Math.min(edge.length,d));let lo=1,hi=pts.length-1;while(lo<hi){const mid=(lo+hi)>>1;if(pts[mid].d<d)lo=mid+1;else hi=mid;}const i=lo;const a=pts[i-1],b=pts[i],f=(d-a.d)/Math.max(epsilon,b.d-a.d);t.x=a.x+(b.x-a.x)*f;t.y=a.y+(b.y-a.y)*f;t.heading=Math.atan2(b.x-a.x,b.y-a.y);return t;}
+root.BayfrontNetwork={Network,shape,position,positionInto,dist,cubic};if(typeof module!=='undefined')module.exports=root.BayfrontNetwork;
 })(typeof globalThis!=='undefined'?globalThis:this);
