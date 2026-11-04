@@ -91,6 +91,14 @@ export function facilityModel(l,H){
  }
  if(['water','sewage'].includes(type)){add(box(1.2,4.2,1.2,'#93a49c',w*.3,.12,h*.2));tank(w*.3,h*.2,1.25,3.1,'#aab8b1');tube([[w*.3,3.9,h*.2],[w*.3,3.9,h*.55],[w*.55,3.9,h*.55]],.12);}
  if(['garbage','recycle'].includes(type)){add(box(w*.34,.16,h*.5,'#7f8f84',w*.5,2.4,h*.5));for(let i=0;i<4;i++)add(box(.5,.25,.5,'#6f7d72',w*.34+i*w*.1,2.2,h*.5));tank(w*.5,h*.32,1.1,1.4,'#8b9a8c');}
+ if(type==='police'){add(box(w*.5,.5,.14,'#3d6a94',w*.5,2.8,h*.99));add(box(1.4,.5,.5,'#d7dee6',w*.2,3.6,h*.5));add(box(.5,.18,.2,'#c14b3e',w*.2,3.95,h*.5));add(box(.5,.18,.2,'#3d6a94',w*.2+.62,3.95,h*.5));add(box(2.2,1.1,.1,'#2f4d6b',w*.5,1,h*.99));for(const x of [w*.3,w*.7])add(box(.9,.06,.5,'#e8e4cf',x,2.6,h*.99));}
+ if(type==='fire'){for(const x of [w*.3,w*.5,w*.7]){add(box(1.7,2.1,.12,'#b0422f',x,1.1,h*.99));add(box(1.7,.3,.13,'#e8e4cf',x,2.35,h*.99));}add(box(.9,3.2,.9,'#c9c2ae',w*.85,.12,h*.2));add(box(1.1,.2,1.1,'#8a4a3f',w*.85,3.4,h*.2));mark('119',w*.5,h*.5,2.6,3.4);}
+ if(type==='hospital'||type==='clinic'){const s=type==='hospital'?1.4:1;add(box(1.6*s,.5,.1,'#c14b3e',w*.5,4.2,h*.5));add(box(.5*s,1.6,.1,'#c14b3e',w*.5,4.2,h*.5));add(box(3,0.12,3,'#c9c2ae',w*.78,.14,h*.3));mark('H',w*.78,h*.3,2.4,.8);add(box(1.2,1,.06,'#e8f0f2',w*.5,1.4,h*.99));}
+ if(type==='school'||type==='highschool'||type==='university'){add(box(w*.3,.3,h*.2,'#b0563f',w*.5,.3,h*.8));for(let i=0;i<4;i++)add(box(.5,.5,.5,['#c25e4a','#4a7fa5','#c9a44a','#5fa06b'][i%4],w*.2+i*1.4,.4,h*.62));add(box(.12,2.6,.12,'#8d9384',w*.5,.12,h*.85));add(box(.9,.55,.04,'#b8564a',w*.5+.5,2.9,h*.85));}
+ if(type==='busdepot'){for(const x of [w*.25,w*.5,w*.75]){add(box(2.4,.18,4,'#7fa0b5',x,2.9,h*.45));for(const dx of [-1,1])add(box(.12,2.8,.12,'#6d7c72',x+dx,.12,h*.45));}}
+ if(type==='rescue'){add(box(2,.5,.5,'#e0a44a',w*.5,height+.5,h*.5));add(box(.8,.8,.8,'#c9c2ae',w*.2,.5,h*.75));}
+ if(type==='bank'){add(box(w*.3,.4,.06,'#8a7a4a',w*.5,3.6,h*.99));mark('$',w*.5,h*.4,2.2,2.6);}
+ if(type==='market'){for(let i=0;i<3;i++){const ax=w*.25+i*w*.25;add(box(2.6,.14,1.6,i%2?'#c2604f':'#4a7fa5',ax,2.2,h*.62));for(const dx of [-1.15,1.15])add(box(.07,2.1,.07,'#8d8677',ax+dx,.12,h*.62));}}
  for(const x of [.35,w-.35])add(box(.1,2.4,.1,'#697f70',x,.1,h*.8));
  const title=label(globalThis.Bayfront.CAT[type]?.name||type,'#e3ebd3',Math.min(10,w*.7));title.position.set(w/2,4.4,h*.93);add(title);
  g.userData.layoutVersion=3;return g;
