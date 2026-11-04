@@ -10,8 +10,9 @@ function mergeMatKey(mt){
     return 's|'+mt.color.getHex()+'|'+mt.metalness+'|'+mt.roughness+'|'+mt.emissive.getHex()+'|'+mt.emissiveIntensity+'|'+mt.transparent+'|'+mt.opacity+'|'+mt.alphaTest+'|'+mt.side+'|'+mt.depthWrite+'|'+mt.flatShading+'|'+mt.vertexColors;
   return 'u|'+(mt?mt.uuid:'x');
 }
-function mergeStatic(group,skipNode){
-  const found=[];group.traverse(o=>{if(o.isMesh&&!o.isInstancedMesh&&o.visible!==false){if(skipNode)for(let p=o;p&&p!==group;p=p.parent)if(p===skipNode)return;found.push(o);}});
+export function mergeStatic(group,skipNode){
+  const skips=skipNode?(Array.isArray(skipNode)?skipNode:[skipNode]):null;
+  const found=[];group.traverse(o=>{if(o.isMesh&&!o.isInstancedMesh&&o.visible!==false){if(skips)for(let p=o;p&&p!==group;p=p.parent)if(skips.includes(p))return;found.push(o);}});
   if(found.length<2)return 0;
   group.updateMatrixWorld(true);
   const rel=new THREE.Matrix4().copy(group.matrixWorld).invert(),tmp=new THREE.Matrix4(),nrm=new THREE.Matrix3(),v=new THREE.Vector3();
