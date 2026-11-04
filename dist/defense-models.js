@@ -12,12 +12,15 @@ const sphGeo=(r,ws=12,hs=8,phi=0,phiL=Math.PI*2,theta=0,thetaL=Math.PI)=>geo('s'
 const coneGeo=(r,h,seg=12)=>geo('k'+r+','+h+','+seg,()=>new THREE.ConeGeometry(r,h,seg));
 const canvasGeo=()=>geo('canvas93',()=>new THREE.CylinderGeometry(.93,.93,2.8,12,1,false,0,Math.PI));
 const hullGeo=(w,h,d)=>geo('h'+w+','+h+','+d,()=>{const shape=new THREE.Shape();shape.moveTo(-w/2+.2,-h/2);shape.lineTo(w/2-.2,-h/2);shape.lineTo(w/2,h/2-.2);shape.lineTo(w/2-.25,h/2);shape.lineTo(-w/2+.25,h/2);shape.lineTo(-w/2,h/2-.2);shape.closePath();return new THREE.ExtrudeGeometry(shape,{depth:d,bevelEnabled:true,bevelThickness:.08,bevelSize:.07,bevelSegments:2,steps:1});});
+const _wm4=new THREE.Matrix4();
+export function buildWheelRig(g,specs,makeGeo,material){if(!specs.length)return[];const byR=new Map();for(const s of specs){if(!byR.has(s.r))byR.set(s.r,[]);byR.get(s.r).push(s);}const rig=[],proxies=[];for(const [r,list]of byR){const mesh=new THREE.InstancedMesh(makeGeo(r),material||mat('#26352f'),list.length);mesh.name='wheel-tires';const ps=list.map(s=>{const p=new THREE.Object3D();p.position.set(s.x,.38,s.z);p.rotation.z=Math.PI/2;g.add(p);return p;});ps.forEach((p,i)=>{p.updateMatrix();mesh.setMatrixAt(i,p.matrix);});mesh.instanceMatrix.needsUpdate=true;mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.computeBoundingSphere();g.add(mesh);rig.push({mesh,proxies:ps});proxies.push(...ps);}g.userData.wheelRig=rig;return proxies;}
+export function syncWheelRig(model){const rig=model.userData.wheelRig;if(!rig)return;for(const t of rig){for(let i=0;i<t.proxies.length;i++){t.proxies[i].updateMatrix();t.mesh.setMatrixAt(i,t.proxies[i].matrix);}t.mesh.instanceMatrix.needsUpdate=true;}}
 export function defenseVehicle(kind,hostile=false){
  const g=new THREE.Group(),armor=mat(hostile?'#92564e':'#667c54'),dark=mat('#26352f'),glass=mat('#24424c'),steel=mat('#a7b4aa'),wheels=[];
  const part=(w,h,d,m,x,y,z)=>{const o=new THREE.Mesh(boxGeo(w,h,d),m);o.position.set(x,y,z);g.add(o);return o;};
  const hull=(w,h,d,x,y,z)=>{const mesh=new THREE.Mesh(hullGeo(w,h,d),armor);mesh.position.set(x,y,z-d/2);g.add(mesh);return mesh;};
  const cylinder=(r,h,m,x,y,z,axis='y')=>{const o=new THREE.Mesh(cylGeo(r,h),m);if(axis==='x')o.rotation.z=Math.PI/2;if(axis==='z')o.rotation.x=Math.PI/2;o.position.set(x,y,z);g.add(o);return o;};
- const wheel=(side,z,r=.34)=>{const o=cylinder(r,.19,dark,side*.99,.38,z,'x');wheels.push(o);cylinder(r*.5,.205,steel,side*1.0,.38,z,'x');};
+ const wheel=(side,z,r=.34)=>{wheels.push({x:side*.99,z,r});cylinder(r*.5,.205,steel,side*1.0,.38,z,'x');};
  if(kind==='drone'){
   hull(.6,.4,3,0,.8,0);part(5,.08,.8,armor,0,.8,-.2);part(1.7,.08,.45,armor,0,1,-1.3);part(.08,.65,.5,armor,0,1.25,-1.3);cylinder(.2,.3,glass,0,.45,.8);const rotor=new THREE.Group();rotor.position.set(0,.8,-1.65);rotor.rotation.x=Math.PI/2;const blade=new THREE.Mesh(boxGeo(1.4,.04,.1),dark);rotor.add(blade);g.add(rotor);g.userData.rotor=rotor;return g;
  }
@@ -52,7 +55,7 @@ export function defenseVehicle(kind,hostile=false){
  }else{
   hull(1.4,.75,kind==='patrol'?1.65:2.4,0,1.4,-.1);part(1.28,.38,.05,glass,0,1.55,kind==='patrol'?.77:1.14);for(const side of [-1,1]){for(const z of [-.6,.1,.7])part(.04,.3,.48,glass,side*.78,1.52,z);part(.06,.65,.6,armor,side*1.04,1.1,-1.1);}if(kind==='patrol'){part(.8,.12,.25,mat('#4778a7'),0,1.91,0);part(.35,.13,.27,mat('#c16a58'),.3,1.92,0);}else{part(.75,.25,.75,armor,0,1.92,-.5);part(.09,.09,1,dark,0,2.1,.05);}
  }
- for(const side of [-1,1]){part(.2,.13,.1,mat('#f3dfad'),side*.63,.9,kind==='patrol'?1.6:2.2);part(.2,.15,.12,mat('#a6463c'),side*.7,.8,kind==='patrol'?-1.6:-2.2);}part(.06,.9,.06,dark,-.7,2,-1);g.userData.wheels=wheels;return g;
+ for(const side of [-1,1]){part(.2,.13,.1,mat('#f3dfad'),side*.63,.9,kind==='patrol'?1.6:2.2);part(.2,.15,.12,mat('#a6463c'),side*.7,.8,kind==='patrol'?-1.6:-2.2);}part(.06,.9,.06,dark,-.7,2,-1);g.userData.wheels=buildWheelRig(g,wheels,r=>cylGeo(r,.19),dark);return g;
 }
 export function defenseFacility(l,H){if(!['academy','barracks','securitypost','detention','arsenal'].includes(l.type))return null;const {asset,box,plane,line,label}=H,g=new THREE.Group(),add=o=>(g.add(o),o),slab=(w,h,x,z,c)=>{const p=plane(w,h,c,.09);p.position.set(x,.09,z);add(p);};
  slab(l.w-.2,l.h-.2,l.w/2,l.h/2,'#919b88');for(let x=1;x<l.w;x+=2)for(const z of [.5,l.h-.5])if(!(z>1&&x>l.w*.65&&x<l.w*.88)){add(box(.09,1.3,.09,'#697967',x,.1,z));add(box(1.9,.035,.035,'#a8b49e',x+.9,1.2,z));}for(const x of [.5,l.w-.5])add(box(.1,1.2,l.h-1,'#687c69',x,.1,l.h/2));
