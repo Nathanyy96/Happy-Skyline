@@ -3,10 +3,69 @@ import * as THREE from 'three';
 const mat=(c,metalness=0,roughness=.75)=>new THREE.MeshStandardMaterial({color:c,metalness,roughness});
 function cylinder(r,h,c,x,y,z){const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,20),mat(c));m.position.set(x,y+h/2,z);return m;}
 function pipe(points,r=.12,c='#a2b8ae'){return new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),24,r,8,false),mat(c,.4,.45));}
+// 純顯示層合批：把靜態群組內同材質網格合併為單一 draw call。
+// 只重組既有幾何／材質／變換資料（單材質網格會忽略 geometry.groups，合併前後渲染範圍一致），像素與模擬狀態皆不變。
+function mergeMatKey(mt){
+  if(mt&&mt.isMeshStandardMaterial&&!mt.map&&!mt.normalMap&&!mt.roughnessMap&&!mt.metalnessMap&&!mt.alphaMap&&!mt.emissiveMap&&!mt.lightMap&&!mt.aoMap&&!mt.bumpMap)
+    return 's|'+mt.color.getHex()+'|'+mt.metalness+'|'+mt.roughness+'|'+mt.emissive.getHex()+'|'+mt.emissiveIntensity+'|'+mt.transparent+'|'+mt.opacity+'|'+mt.alphaTest+'|'+mt.side+'|'+mt.depthWrite+'|'+mt.flatShading+'|'+mt.vertexColors;
+  return 'u|'+(mt?mt.uuid:'x');
+}
+function mergeStatic(group){
+  const found=[];group.traverse(o=>{if(o.isMesh&&!o.isInstancedMesh&&o.visible!==false)found.push(o);});
+  if(found.length<2)return 0;
+  group.updateMatrixWorld(true);
+  const rel=new THREE.Matrix4().copy(group.matrixWorld).invert(),tmp=new THREE.Matrix4(),nrm=new THREE.Matrix3(),v=new THREE.Vector3();
+  const buckets=new Map();
+  for(const m of found){
+    const g0=m.geometry,mt=m.material;
+    if(!g0||!mt||Array.isArray(mt)||m.isSkinnedMesh)continue;
+    if(g0.morphAttributes&&Object.keys(g0.morphAttributes).length)continue;
+    const names=Object.keys(g0.attributes).sort();let ok=names.includes('position');
+    for(const n of names){const a=g0.attributes[n];if(a.isInterleavedBufferAttribute||!ArrayBuffer.isView(a.array)||a.array.BYTES_PER_ELEMENT!==4){ok=false;break;}}
+    if(!ok)continue;
+    tmp.copy(rel).multiply(m.matrixWorld);
+    const k=mergeMatKey(mt)+'|'+m.castShadow+'|'+m.receiveShadow+'|'+(m.renderOrder||0)+'|'+names.map(n=>n+':'+g0.attributes[n].itemSize).join(',')+'|'+(g0.index?'i':'n');
+    let b=buckets.get(k);if(!b){b={mat:mt,list:[]};buckets.set(k,b);}
+    b.list.push({m,g:g0,mtx:tmp.clone()});
+  }
+  let done=0;
+  for(const b of buckets.values()){
+    if(b.list.length<2)continue;
+    const names=Object.keys(b.list[0].g.attributes).sort(),useIdx=!!b.list[0].g.index;
+    const total=b.list.reduce((a,e)=>a+e.g.attributes.position.count,0);
+    const merged=new THREE.BufferGeometry(),dst={};
+    for(const n of names)dst[n]=new Float32Array(total*b.list[0].g.attributes[n].itemSize);
+    let idx=null,ioff=0,voff=0;
+    if(useIdx)idx=new Uint32Array(b.list.reduce((a,e)=>a+(e.g.index?e.g.index.count:0),0));
+    for(const e of b.list){
+      const g=e.g;nrm.getNormalMatrix(e.mtx);
+      for(const n of names){
+        const attr=g.attributes[n],sz=attr.itemSize,out=dst[n];
+        if(n==='position'||n==='normal'||n==='tangent'){
+          for(let i=0;i<attr.count;i++){
+            v.fromBufferAttribute(attr,i);
+            if(n==='position')v.applyMatrix4(e.mtx);else v.applyMatrix3(nrm).normalize();
+            out[(voff+i)*sz]=v.x;out[(voff+i)*sz+1]=v.y;if(sz>2)out[(voff+i)*sz+2]=v.z;if(n==='tangent'&&sz>3)out[(voff+i)*sz+3]=attr.getW(i);
+          }
+        }else out.set(attr.array,voff*sz);
+      }
+      if(useIdx&&g.index){const si=g.index.array;for(let i=0;i<si.length;i++)idx[ioff+i]=si[i]+voff;ioff+=si.length;}
+      voff+=g.attributes.position.count;
+    }
+    for(const n of names)merged.setAttribute(n,new THREE.BufferAttribute(dst[n],b.list[0].g.attributes[n].itemSize));
+    if(useIdx)merged.setIndex(new THREE.BufferAttribute(idx,1));
+    merged.computeBoundingSphere();
+    const mesh=new THREE.Mesh(merged,b.mat);
+    mesh.castShadow=!!b.list[0].m.castShadow;mesh.receiveShadow=!!b.list[0].m.receiveShadow;mesh.renderOrder=b.list[0].m.renderOrder||0;
+    for(const e of b.list){if(e.m.parent)e.m.parent.remove(e.m);}
+    group.add(mesh);done+=b.list.length-1;
+  }
+  return done;
+}
 export function buildSite(l,H){const facility=facilityModel(l,H);if(facility)return facility;const {asset,box,plane,line,tree,label}=H,g=new THREE.Group(),add=(x)=>{g.add(x);return x},slab=(w,d,x,z,c='#929e93')=>{const p=plane(w,d,c,.075);p.position.set(x,.075,z);add(p);return p;},sign=t=>{const s=label(t,'#deebcb',Math.min(11,l.w*.7));s.position.set(l.w/2,4,l.h-1);add(s);};
 if(l.type==='parking'&&l.layoutVersion===2){const p=globalThis.BayfrontSites.parkingLayout(l.w,l.h,l);slab(l.w-.2,l.h-.2,l.w/2,l.h/2,'#596662');for(const lane of p.lanes){add(line([{x:p.left,y:lane.y},{x:p.right,y:lane.y}],'#9cae96',.09));for(const x of [l.w*.35,l.w*.65]){const arrow=line([{x:x-.7,y:lane.y-.35},{x:x+.7,y:lane.y},{x:x-.7,y:lane.y+.35}],'#e7e2bd',.1);add(arrow);}}for(const s of p.slots){const group=new THREE.Group();group.position.set(s.x,.09,s.y);group.rotation.y=s.heading;const w=s.width/2,d=s.depth/2;const geo=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-w,0,d),new THREE.Vector3(-w,0,-d),new THREE.Vector3(w,0,-d),new THREE.Vector3(w,0,d)]);group.add(new THREE.Line(geo,new THREE.LineBasicMaterial({color:s.accessible?'#9dc8da':'#e4e4cf'})));if(s.accessible){const mark=plane(s.width*.7,s.depth*.7,'#4f8394',.005);group.add(mark);}g.add(group);}for(const x of [.7,l.w-.7]){slab(1.2,l.h-1,x,l.h/2,'#c8c9ae');for(let z=3;z<l.h-2;z+=9){add(tree(x,z,1.4));add(box(.08,3,.08,'#5d7669',x,.1,z+2));add(box(.7,.1,.35,'#d9deb9',x,3,z+2));}}if(l.style==='green')for(let i=0;i<p.lanes.length-1;i++){const z=(p.lanes[i].y+p.lanes[i+1].y)/2;for(let x=10;x<l.w-8;x+=7)add(tree(x,z,1.2));}sign('P · '+p.slots.length+' 位 · '+{dense:'多排雙向',green:'綠化街區',angled:'斜列單行'}[l.style]);return g;}
 if(['park','bigpark'].includes(l.type)&&l.layoutVersion===2){slab(l.w-.1,l.h-.1,l.w/2,l.h/2,'#8fae78');slab(1.5,l.h,l.w/2,l.h/2,'#cdc9ad');slab(l.w,1.5,l.w/2,l.h/2,'#cdc9ad');if(l.style==='promenade'){slab(2,l.h,l.w*.25,l.h/2,'#c7c6ae');slab(2,l.h,l.w*.75,l.h/2,'#c7c6ae');}for(let x=2;x<l.w-1;x+=4)for(let z=2;z<l.h-1;z+=4)if(Math.abs(x-l.w/2)>2&&Math.abs(z-l.h/2)>2)add(tree(x,z,1.4+(l.id+x+z)%3*.25));for(const x of [l.w/2-2,l.w/2+2])for(const z of [l.h*.25,l.h*.75]){add(box(1.5,.18,.5,'#b29667',x,.45,z));for(const side of [-.55,.55])add(box(.08,.5,.35,'#526b5b',x+side,.07,z));}const play=slab(4,4,l.w*.25,l.h*.25,'#b4a67e');add(box(.14,1.7,.14,'#9e8d61',l.w*.25-1,.1,l.h*.25));add(box(.14,1.7,.14,'#9e8d61',l.w*.25+1,.1,l.h*.25));add(box(2.2,.12,.2,'#d1b07b',l.w*.25,1.8,l.h*.25));sign('公園 · '+(l.w*1.5)+' × '+(l.h*1.5)+' m');return g;}
-if(['farm','orchard','livestock'].includes(l.type)){slab(l.w-.1,l.h-.1,l.w/2,l.h/2,'#9baa73');for(const r of l.bodyRects||[]){const b=asset('industrial/building-b',r.w,r.h);b.position.set(r.x+r.w/2,.1,r.y+r.h/2);add(b);}add(cylinder(1.4,5,'#c0bba5',l.w-4,.1,5));for(const x of [.2,l.w-.2]){add(box(.12,.8,l.h-2,'#ab9d7b',x,.1,l.h/2));for(let z=2;z<l.h-1;z+=3)add(box(.2,1,.2,'#8f8468',x,.05,z));}add(box(l.w,.5,.12,'#ab9d7b',l.w/2,.1,.2));const crops=new THREE.Group();g.add(crops);g.userData.crops=crops;const manifest=[];for(const plot of l.farm?.plots||[]){const bed=slab(6,5,plot.x,plot.y,'#8b7457');const growth=new THREE.Group();growth.position.set(plot.x,.12,plot.y);for(let x=-2.3;x<=2.3;x+=1.15)for(let z=-1.6;z<=1.6;z+=1.1){if(l.type==='orchard'){const t=tree(x,z,1.25);growth.add(t);const fruit=new THREE.Mesh(new THREE.SphereGeometry(.12,6,4),mat('#d7954f'));fruit.position.set(x,.8,z+.2);growth.add(fruit);}else{const stalk=new THREE.Mesh(new THREE.ConeGeometry(.22,1,5),mat('#a2b85e'));stalk.position.set(x,.5,z);growth.add(stalk);}}crops.add(growth);manifest.push({id:plot.id,mesh:growth});}g.userData.cropMeshes=manifest;if(l.type==='livestock'){for(const z of [12,21]){add(box(l.w-5,.12,.12,'#d2c29a',l.w/2,.8,z));add(box(.12,.9,9,'#d2c29a',2,.1,z+3));}add(box(3,.5,1,'#a4afb1',l.w-7,.12,18));add(box(3,.5,1,'#a4afb1',5,.12,18));}sign({farm:'作物農場',orchard:'果園',livestock:'動物農場'}[l.type]);return g;}
+if(['farm','orchard','livestock'].includes(l.type)){slab(l.w-.1,l.h-.1,l.w/2,l.h/2,'#9baa73');for(const r of l.bodyRects||[]){const b=asset('industrial/building-b',r.w,r.h);b.position.set(r.x+r.w/2,.1,r.y+r.h/2);add(b);}add(cylinder(1.4,5,'#c0bba5',l.w-4,.1,5));for(const x of [.2,l.w-.2]){add(box(.12,.8,l.h-2,'#ab9d7b',x,.1,l.h/2));for(let z=2;z<l.h-1;z+=3)add(box(.2,1,.2,'#8f8468',x,.05,z));}add(box(l.w,.5,.12,'#ab9d7b',l.w/2,.1,.2));const crops=new THREE.Group();g.add(crops);g.userData.crops=crops;const manifest=[];for(const plot of l.farm?.plots||[]){const bed=slab(6,5,plot.x,plot.y,'#8b7457');const growth=new THREE.Group();growth.position.set(plot.x,.12,plot.y);for(let x=-2.3;x<=2.3;x+=1.15)for(let z=-1.6;z<=1.6;z+=1.1){if(l.type==='orchard'){const t=tree(x,z,1.25);growth.add(t);const fruit=new THREE.Mesh(new THREE.SphereGeometry(.12,6,4),mat('#d7954f'));fruit.position.set(x,.8,z+.2);growth.add(fruit);}else{const stalk=new THREE.Mesh(new THREE.ConeGeometry(.22,1,5),mat('#a2b85e'));stalk.position.set(x,.5,z);growth.add(stalk);}}crops.add(growth);manifest.push({id:plot.id,mesh:growth});}for(const e of manifest)mergeStatic(e.mesh);g.userData.cropMeshes=manifest;if(l.type==='livestock'){for(const z of [12,21]){add(box(l.w-5,.12,.12,'#d2c29a',l.w/2,.8,z));add(box(.12,.9,9,'#d2c29a',2,.1,z+3));}add(box(3,.5,1,'#a4afb1',l.w-7,.12,18));add(box(3,.5,1,'#a4afb1',5,.12,18));}sign({farm:'作物農場',orchard:'果園',livestock:'動物農場'}[l.type]);return g;}
 if(l.type==='market'){slab(l.w-.1,l.h-.1,l.w/2,l.h/2,'#b3a894');for(const r of l.bodyRects||[]){const m=asset('industrial/building-b',r.w,r.h);m.position.set(r.x+r.w/2,.1,r.y+r.h/2);add(m);}for(let i=0;i<3;i++){const x=l.w*.3+i*l.w*.2,z=l.h*.66;add(box(3.2,.85,1.7,'#c9bfa2',x,.42,z));add(box(3.7,.16,2.1,'#c2604f',x,1.4,z));for(const dx of [-1.4,1.4])add(cylinder(.07,1.35,'#8d8677',x+dx,.68,z));}for(let i=0;i<5;i++)add(box(1.05,1.05,1.05,['#a8b58c','#c3a877','#9fb0a8'][i%3],l.w*.22+i*1.5,.6,l.h*.85));add(box(2.4,1.2,2,'#8f9b7c',l.w-3,.7,2.4));sign('市場 · 生鮮與餐點');return g;}
 if(l.type==='harbor'){slab(l.w-.1,l.h-.1,l.w/2,l.h/2,'#8a9995');for(const r of l.bodyRects||[]){const m=asset('industrial/building-d',r.w,r.h);m.position.set(r.x+r.w/2,.1,r.y+r.h/2);add(m);}slab(l.w,6,l.w/2,-3,'#b6b7a8');for(let x=1;x<l.w;x+=4){add(cylinder(.16,.45,'#526c68',x,.1,-5));add(box(.4,2,.6,'#4c5d58',x,-1.8,-5.8));}for(const x of [l.w/2-3,l.w/2+3])for(const z of [-1,5])add(box(.4,10,.4,'#cab171',x,.05,z));for(const x of [l.w/2-3,l.w/2+3]){add(box(.35,.4,39,'#d2b879',x,10,-4));for(let z=-22;z<14;z+=3)add(pipe([[x,10,z],[x,12,z+1.5],[x,10,z+3]],.1,'#d4ba78'));}add(box(6.5,.4,1,'#d2b879',l.w/2,10,-2));const hook=new THREE.Group();const crate=box(2.8,1.6,4,'#8d9d91',0,0,0);hook.add(crate);hook.add(box(3.2,.15,4.3,'#d4b66b',0,1.65,0));g.add(hook);g.userData.craneHook=hook;hook.visible=false;for(let row=0;row<3;row++)for(let i=0;i<5;i++){const cx=4+i*4.2,cz=8+row*3.4;add(box(3.6,1.3,2.6,['#8d9d91','#b0894f','#7d94a3'][(row+i)%3],cx,.75,cz));add(box(3.7,.14,2.7,'#c9c2a4',cx,1.45,cz));}add(box(l.w*.9,.5,1.2,'#6f7f78',l.w/2,.3,l.h-1.2));for(let x=3;x<l.w-2;x+=7)add(cylinder(.22,.6,'#5c6e68',x,.1,-6.5));const stockGroup=new THREE.Group();g.add(stockGroup);g.userData.portStock=stockGroup;sign('沿岸貨運港 · 倉儲／岸吊');return g;}
 if(l.type==='com'){slab(l.w-.1,l.h-.1,l.w/2,l.h/2,'#b7b3a4');const mw=Math.min(8,l.w*.5);add(box(mw,3.2,l.h*.4,'#d8d4c2',l.w/2,.12,l.h*.55));add(box(l.w*.42,3.2,l.h*.34,'#cfd6d2',l.w/2,.12,l.h*.28));add(box(l.w*.44,.3,l.h*.36,'#5d7d8c',l.w/2,3.4,l.h*.28));for(let i=0;i<4;i++)add(box(1.1,1.5,.08,'#e8f0f2',l.w*.32+i*1.2,1.6,l.h*.28+l.h*.17));add(box(l.w*.5,.16,1.4,'#c2604f',l.w/2,2.6,l.h*.62));for(const dx of [-l.w*.22,l.w*.22])add(box(.08,2.5,.08,'#6d7c72',l.w/2+dx,.12,l.h*.62));add(box(1.8,1,.06,'#2f4d6b',l.w/2,1.2,l.h*.62+.72));sign('零售商店 · 臨街騎樓');return g;}
