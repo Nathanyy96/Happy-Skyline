@@ -7,6 +7,7 @@ const homeType=t=>['res','highres'].includes(t),P=(x,y)=>({x,y});
 // Most cities have no active closure; share one immutable empty set instead of allocating per query.
 const noClosures=new Set();const _movePosA={x:0,y:0,heading:0},_movePosB={x:0,y:0,heading:0};const ignoredClearTypes=new Set(['parking','park','bigpark','solar']);
 const door=l=>local(l,l.w/2,l.type==='res'?Math.min(l.h-.5,l.h*.43+2.5):l.h*.755),front=l=>local(l,l.w/2,l.h+.1),carHome=l=>local(l,l.w-1.4,l.h-2);
+function focusFirst(list,focus){if(focus==null)return list;const i=list.findIndex(e=>e.id===focus);if(i>0){const item=list[i];list.splice(i,1);list.unshift(item);}return list;}
 function edge(points,mode='walk',tag='private',junction=null){return {id:'private:'+tag,...shape(points),mode,kind:'private',junction,private:true};}
 class LotAccessIndex{
  constructor(city){this.array=city.s.lots;this.count=this.array.length;this.revision=city.revision;this.cells=new Map();this.order=new Map();this.byId=new Map();this.seen=new Uint32Array(this.array.length);this.stamp=0;for(let i=0;i<this.array.length;i++){const l=this.array[i],r=bounds(l);this.order.set(l,i);this.byId.set(l.id,l);for(let x=Math.floor(r.x/32);x<=Math.floor((r.x+r.w)/32);x++)for(let y=Math.floor(r.y/32);y<=Math.floor((r.y+r.h)/32);y++){const key=(x+512)*2048+(y+512);if(!this.cells.has(key))this.cells.set(key,[]);this.cells.get(key).push(l);}}}
@@ -99,7 +100,7 @@ class Simulation{
  }
  for(const p of this.s.people)if(p.state==='IN_CAR'){const c=this.car(p.vehicleId);if(c){p.x=c.x;p.y=c.y;}}
  }
- view({cars=80,people=100,focus=null}={}){const order=(a,b)=>(a.id===focus?-1:b.id===focus?1:a.id-b.id);return {cars:cars===0?[]:this.s.vehicles.filter(c=>!['IN_REPAIR','STORED'].includes(c.state)).sort(order).slice(0,Math.max(0,cars)),people:people===0?[]:this.s.people.filter(p=>p.state.startsWith('WALK_')||['BOARDING','ALIGHTING','SERVICE_WORK'].includes(p.state)).sort(order).slice(0,Math.max(0,people))};}
+ view({cars=80,people=100,focus=null}={}){return {cars:cars===0?[]:focusFirst(this.s.vehicles.filter(c=>!['IN_REPAIR','STORED'].includes(c.state)),focus).slice(0,Math.max(0,cars)),people:people===0?[]:focusFirst(this.s.people.filter(p=>p.state.startsWith('WALK_')||['BOARDING','ALIGHTING','SERVICE_WORK'].includes(p.state)),focus).slice(0,Math.max(0,people))};}
  summary(){const local=this.s.people.filter(p=>!p.external&&!p.deceased&&p.state!=='HOME_REMOVED'&&(!p.arrivalMode||p.settled)),workers=local.filter(p=>root.BayfrontPopulation?root.BayfrontPopulation.canWork(p):p.worker),duty=p=>p.state==='WORKING'||p.state==='FARM_WORK'||p.state==='HARBOR_OPERATOR'||p.state==='OPS_WORK'||!!(p.opsTask||p.civicTaskId||p.safetyTask||p.patrolTask||p.serviceIncidentId||p.defenseUnitId||p.freightOrderId)||p.state==='BUS_DRIVER';return {population:local.length,working:workers.filter(duty).length,onSite:workers.filter(p=>p.state==='WORKING').length,workforce:workers.length,employed:workers.filter(p=>p.jobId||p.defenseUnitId).length,unemployed:workers.filter(p=>!p.jobId&&!p.defenseUnitId).length,commuting:workers.filter(p=>!duty(p)&&(p.state==='IN_CAR'||['WALK_TO_WORK','WALK_TO_CAR','BOARDING'].includes(p.state))).length,students:local.filter(p=>p.serviceVisit?.kind==='education').length,walking:local.filter(p=>p.state.startsWith('WALK_')).length,driving:this.s.vehicles.filter(c=>!c.neighborCoach&&!c.defenseEnemy&&c.state.startsWith('DRIVING')).length,commutes:this.s.completedCommutes,workUnits:this.s.workUnits,incidents:this.s.incidents.filter(i=>!['CLOSED','REPAIRED'].includes(i.state)).length};}
 }
 class GameCity extends Base{
@@ -110,5 +111,5 @@ class GameCity extends Base{
  parkingStatus(l){const occupied=Object.keys(l.reservations||{}).length,capacity=parkingLayout(l.w,l.h,l).slots.length,entry=this.sim?.network.nearest(this.gates(l).entry,'car',12),exit=this.sim?.network.nearest(this.gates(l).exit,'car',12);return {entry:entry?.id??null,exit:exit?.id??null,capacity,occupied,demand:this.sim?.s.people.filter(p=>p.parkingId===l.id).length||0,status:!entry||!exit?'入口未接通車道':occupied>=capacity?'車位已滿':'可供實際行程使用'};}
  serialize(){return JSON.stringify(this.s);}
 }
-Fine.BaseFineCity=Base;Fine.FineCity=GameCity;root.BayfrontSimulation={Simulation,GameCity,door,front,carHome,edge};if(typeof module!=='undefined')module.exports=root.BayfrontSimulation;
+Fine.BaseFineCity=Base;Fine.FineCity=GameCity;root.BayfrontSimulation={Simulation,GameCity,door,front,carHome,edge,focusFirst};if(typeof module!=='undefined')module.exports=root.BayfrontSimulation;
 })(typeof globalThis!=='undefined'?globalThis:this);
