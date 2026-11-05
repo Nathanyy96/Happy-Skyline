@@ -1,87 +1,87 @@
 [
   {
     "population": 300,
-    "beforeMs": 541.6523,
-    "afterMs": 389.24989999999997,
-    "reduction": 0.2813657396082321,
+    "beforeMs": 541.818,
+    "afterMs": 402.02660000000003,
+    "reduction": 0.25800434832360675,
     "identicalState": true,
     "runs": [
       {
         "indexed": false,
-        "ms": 618.3987,
+        "ms": 611.3076000000001,
         "hash": "f502b14e12d6fe1c419980a25f52376038e8d7e6dc2830081b24e0e68e71d2ba"
       },
       {
         "indexed": true,
-        "ms": 410.62419999999986,
+        "ms": 424.36699999999996,
         "hash": "f502b14e12d6fe1c419980a25f52376038e8d7e6dc2830081b24e0e68e71d2ba"
       },
       {
         "indexed": true,
-        "ms": 367.8756000000001,
+        "ms": 379.6862000000001,
         "hash": "f502b14e12d6fe1c419980a25f52376038e8d7e6dc2830081b24e0e68e71d2ba"
       },
       {
         "indexed": false,
-        "ms": 464.9059,
+        "ms": 472.3283999999999,
         "hash": "f502b14e12d6fe1c419980a25f52376038e8d7e6dc2830081b24e0e68e71d2ba"
       }
     ]
   },
   {
     "population": 600,
-    "beforeMs": 1828.0274,
-    "afterMs": 981.5812000000001,
-    "reduction": 0.4630380266729043,
+    "beforeMs": 2038.2560500000002,
+    "afterMs": 1016.8650000000002,
+    "reduction": 0.5011102751295647,
     "identicalState": true,
     "runs": [
       {
         "indexed": false,
-        "ms": 1819.4568000000002,
+        "ms": 1811.1478000000002,
         "hash": "92ef892af64bc9a4a59ee7d2bd72270892584d8f48abb8cd2d7510a52a796a8b"
       },
       {
         "indexed": true,
-        "ms": 982.6642000000002,
+        "ms": 997.7973000000002,
         "hash": "92ef892af64bc9a4a59ee7d2bd72270892584d8f48abb8cd2d7510a52a796a8b"
       },
       {
         "indexed": true,
-        "ms": 980.4982,
+        "ms": 1035.9327000000003,
         "hash": "92ef892af64bc9a4a59ee7d2bd72270892584d8f48abb8cd2d7510a52a796a8b"
       },
       {
         "indexed": false,
-        "ms": 1836.598,
+        "ms": 2265.3643,
         "hash": "92ef892af64bc9a4a59ee7d2bd72270892584d8f48abb8cd2d7510a52a796a8b"
       }
     ]
   },
   {
     "population": 1000,
-    "beforeMs": 5470.600100000001,
-    "afterMs": 2420.4819500000003,
-    "reduction": 0.557547269814147,
+    "beforeMs": 5603.21805,
+    "afterMs": 2418.2194500000005,
+    "reduction": 0.5684231046478727,
     "identicalState": true,
     "runs": [
       {
         "indexed": false,
-        "ms": 5409.935800000001,
+        "ms": 5666.1098,
         "hash": "66d738433ed7752b5bf780a7ff69d78bfd59d6962aeaf99199b4dcbc68ee4a3d"
       },
       {
         "indexed": true,
-        "ms": 2424.5339999999997,
+        "ms": 2446.1571000000004,
         "hash": "66d738433ed7752b5bf780a7ff69d78bfd59d6962aeaf99199b4dcbc68ee4a3d"
       },
       {
         "indexed": true,
-        "ms": 2416.429900000001,
+        "ms": 2390.2818000000007,
         "hash": "66d738433ed7752b5bf780a7ff69d78bfd59d6962aeaf99199b4dcbc68ee4a3d"
       },
       {
         "indexed": false,
-        "ms": 5531.2644,
+        "ms": 5540.326300000001,
         "hash": "66d738433ed7752b5bf780a7ff69d78bfd59d6962aeaf99199b4dcbc68ee4a3d"
       }
     ]
