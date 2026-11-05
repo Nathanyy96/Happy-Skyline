@@ -45,7 +45,8 @@ function expandRoutes(state){
  return state;
 }
 class FineCity{
- constructor(saved){this.s=saved?JSON.parse(JSON.stringify(saved)):{version:3,n:192,funds:100000,time:0,nextId:1,roads:[],lots:[],parkingRevenue:0,parkingVisits:0};if(this.s.version!==3||(!Number.isInteger(this.s.n)||this.s.n<192||this.s.n>1536)||!Array.isArray(this.s.roads)||!Array.isArray(this.s.lots))throw Error('細格存檔格式錯誤');expandRoutes(this.s);this.cars=[];this.nextCar=1;this.spawnClock=0;this.revision=0;this.rebuild();}
+ constructor(saved){this.s=saved?JSON.parse(JSON.stringify(saved)):{version:3,n:192,funds:100000,time:0,nextId:1,roads:[],lots:[],parkingRevenue:0,parkingVisits:0};if(this.s.version!==3||(!Number.isInteger(this.s.n)||this.s.n<192||this.s.n>1536)||!Array.isArray(this.s.roads)||!Array.isArray(this.s.lots))throw Error('細格存檔格式錯誤');expandRoutes(this.s);// `example` is a session flag for the built-in sample cities; a stored copy would silently disable autosave forever.
+delete this.s.example;this.cars=[];this.nextCar=1;this.spawnClock=0;this.revision=0;this.rebuild();}
  static migrate(old){const c=new FineCity();c.s.funds=old.funds;c.s.source='bayfront-v2';c.s.legacyDay=old.day;const road=(x,y)=>old.tiles[y*64+x]?.road;for(let y=0;y<64;y++){let x=0;while(x<64){if(!road(x,y)){x++;continue;}let start=x;const type=road(x,y).type;while(x+1<64&&road(x+1,y)?.type===type)x++;c.s.roads.push({id:c.s.nextId++,profile:type==='path'?'walk':'legacy',a:point(start*3+1.5,y*3+1.5),b:point(x*3+1.5,y*3+1.5),legacyType:type});x++;}}
  // Join vertical legacy neighbors without changing their occupied footprint.
  for(let y=0;y<63;y++)for(let x=0;x<64;x++)if(road(x,y)&&road(x,y+1)&&road(x,y).type!=='path'&&road(x,y+1).type!=='path')c.s.roads.push({id:c.s.nextId++,profile:'legacy',a:point(x*3+1.5,y*3+1.5),b:point(x*3+1.5,(y+1)*3+1.5),legacyType:road(x,y).type});
@@ -82,6 +83,33 @@ class FineCity{
  // Storage format: same state, but shared route geometry written once (typically 8x smaller).
  serializeCompact(){return JSON.stringify(packRoutes(this.s));}
 }
-root.BayfrontFine={FineCity,PROFILES,LOTS,local,bounds,parkingLayout,overlap,packRoutes,expandRoutes};if(typeof module!=='undefined')module.exports=root.BayfrontFine;
+// Browser storage fills up long before a city is finished: the canonical key competes with the old
+// full-size mirrors, so a save that no longer fits silently stops autosaving. When the canonical
+// key already holds a city, those mirrors are redundant and can be reclaimed before one retry.
+const SUPERSEDED_SAVE_KEYS=['bayfront-fine-v3','bayfront-v2'],RECOVERY_SAVE_KEY='bayfront-city-recovery';
+function storeCanonical(storage,text){
+ const write=()=>{storage.setItem('bayfront-city',text);};
+ const bytes=text.length;
+ try{write();return {ok:true,freed:0,bytes};}catch(first){
+  if(!storage.getItem('bayfront-city'))return {ok:false,error:first,freed:0,bytes};
+  let freed=0;
+  const drop=keys=>{for(const key of keys){let value=null;try{value=storage.getItem(key);}catch(e){continue;}if(value){storage.removeItem(key);freed+=value.length;}}return freed;};
+  drop(SUPERSEDED_SAVE_KEYS);
+  try{write();return {ok:true,freed,bytes};}catch(second){
+   drop([RECOVERY_SAVE_KEY]);
+   try{write();return {ok:true,freed,bytes};}catch(third){
+    // Some browsers charge the replacement for the old value too, so a shrunken save can still be
+    // refused. Drop the previous city, write, and put it back if that write fails as well.
+    const previous=storage.getItem('bayfront-city');
+    if(!previous)return {ok:false,error:third,freed,bytes};
+    storage.removeItem('bayfront-city');
+    try{write();return {ok:true,freed,bytes,replaced:previous.length};}
+    catch(last){try{storage.setItem('bayfront-city',previous);}catch(e){}return {ok:false,error:last,freed,bytes};}
+   }
+  }
+ }
+}
+function compactSave(text){try{return JSON.stringify(packRoutes(JSON.parse(text)));}catch(e){return text;}}
+root.BayfrontFine={FineCity,PROFILES,LOTS,local,bounds,parkingLayout,overlap,packRoutes,expandRoutes,storeCanonical,compactSave};if(typeof module!=='undefined')module.exports=root.BayfrontFine;
 })(typeof globalThis!=='undefined'?globalThis:this);
 
