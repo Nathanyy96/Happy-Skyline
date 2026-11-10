@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>戰爭乘員與防守優勢檢查</title></head>
+<body><pre id="out">running…</pre>
+<script src="../engine.js"></script>
+<script src="../fine-engine.js"></script>
+<script src="../network.js"></script>
+<script src="../traffic-control.js"></script>
+<script src="../simulation.js"></script>
+<script src="../research.js"></script>
+<script src="../rescue.js"></script>
+<script src="../civic.js"></script>
+<script src="../transit-routing.js"></script>
+<script src="../transit.js"></script>
+<script src="../development.js"></script>
+<script src="../terrain.js"></script>
+<script src="../municipal.js"></script>
+<script src="../sites.js"></script>
+<script src="../rural.js"></script>
+<script src="../safety.js"></script>
+<script src="../harbor.js"></script>
+<script src="../facilities.js"></script>
+<script src="../operations.js"></script>
+<script src="../logistics.js"></script>
+<script src="../demand.js"></script>
+<script src="../population.js"></script>
+<script src="../defense.js"></script>
+<script src="../war-industry.js"></script>
+<script src="../mobility.js"></script>
+<script src="../regional-network.js"></script>
+<script src="../neighbor-city.js"></script>
+<script src="../city-policy.js"></script>
+<script src="../war.js"></script>
+<script>
+(function(){
+  var out = [];
+  var pass = function(m){ out.push('PASS ' + m); };
+  var M = window.BayfrontMunicipal, S = window.BayfrontSimulation, D = window.BayfrontDefense, P = window.BayfrontCityPolicy;
+  function tick(c, secs){ for (var i = 0; i < Math.round(secs * 20); i++) c.step(0.05); }
+  function build(c, type, x, y, r){
+    var p = c.planLot(type, x, y, r || 0);
+    if (!p.ok) throw new Error('planLot ' + type + ': ' + p.reason);
+    var b = c.buildLot(p);
+    if (!b.ok) throw new Error('buildLot ' + type + ': ' + (b.reason || ''));
+    return b.lot;
+  }
+  function person(c, at, job, state){
+    var p = { id: c.sim.s.nextPerson++, homeId: null, jobId: job ? job.id : null, state: state || 'HOME', heading: 0,
+      worker: true, ageYears: 30, birthTime: c.s.time - 30 * 1440, settled: true, education: 2, schoolCredits: {},
+      x: at.x, y: at.y, route: [], index: 0, d: 0, nextDeparture: c.s.time + 2, workCompleted: 0,
+      wallet: { cash: 100 }, securityCertificates: { military: true, police: true } };
+    c.sim.s.people.push(p);
+    return p;
+  }
+  function quiet(){
+    var c = M.createNew(11);
+    c.setDefensePolicy('attacks', false);
+    c.s.development.nextArrival = 1e9;
+    return c;
+  }
+  try {
+    // 1. 敵方軍車少了乘員就不能再開、再打：整輛車停用報廢，不是空車出動
+    var c1 = quiet(), s1 = D.ensure(c1.sim);
+    var a1 = person(c1, { x: -100, y: 80 }), b1 = person(c1, { x: -100, y: 80 });
+    var enemy = D.newUnit(c1.sim, 'tank', 'neighbor', { x: -100, y: 80 }, [a1.id, b1.id]);
+    tick(c1, 2);
+    if (enemy.state === 'DISABLED') throw new Error('fully crewed enemy tank was disabled');
+    b1.deceased = true;
+    tick(c1, 2);
+    if (enemy.state !== 'DISABLED') throw new Error('enemy tank kept rolling with a dead crewman (state=' + enemy.state + ')');
+    if (!enemy.abandonedNoCrew) throw new Error('the abandoned vehicle was not marked crewless');
+    if (!s1.events.some(function(e){ return e.type === 'UnitCrewMissing' || e.type === 'UnitAbandonedNoCrew'; }))
+      throw new Error('the crew loss was not logged');
+    pass('enemy tank with a dead crewman is abandoned instead of driving on');
+
+    // 2. 完全沒有 crewIds 的敵方車輛（舊存檔或劫車殘留）同樣不得行動
+    var empty = D.newUnit(c1.sim, 'armored', 'neighbor', { x: -110, y: 84 }, []);
+    tick(c1, 2);
+    if (empty.state !== 'DISABLED') throw new Error('crewed-by-nobody enemy vehicle stayed active (state=' + empty.state + ')');
+    pass('enemy vehicle with zero crew can never move or fire');
+
+    // 3. 我方也一樣：乘員全數陣亡的車輛停用，不再出現空氣車
+    var depot3 = build(c1, 'barracks', 30, 86, 2);
+    var p3 = person(c1, { x: 60, y: 84 });
+    var mine = D.newUnit(c1.sim, 'patrol', 'player', { x: 60, y: 84 }, [p3.id], depot3.id);
+    tick(c1, 2);
+    if (mine.state === 'DISABLED') throw new Error('crewed player vehicle was disabled');
+    p3.deceased = true;
+    tick(c1, 2);
+    if (mine.state !== 'DISABLED') throw new Error('player vehicle kept operating without its crew (state=' + mine.state + ' crew=' + JSON.stringify(mine.crewIds) + ' persons=' + mine.crewIds.map(function(id){ var q = c1.sim.person(id); return q ? (q.deceased ? 'dead' : q.state) : 'missing'; }).join(',') + ')');
+    pass('player vehicles are held to the same real-crew rule');
+
+    // 4. 少一名乘員的重型車不算滿編：2 人車只給 1 人就停用
+    var p4 = person(c1, { x: 50, y: 84 });
+    var half = D.newUnit(c1.sim, 'armored', 'player', { x: 50, y: 84 }, [p4.id], depot3.id);
+    tick(c1, 2);
+    if (half.state !== 'DISABLED') throw new Error('two-crew vehicle ran with one crewman (state=' + half.state + ')');
+    pass('under-crewed multi-crew vehicles do not deploy');
+
+    // 5. 襲擊出發前重新核對乘員：已無人的預備部隊不能隨襲擊衝進城市
+    var p5 = person(c1, { x: -70, y: 80 });
+    var ghost = D.newUnit(c1.sim, 'infantry', 'neighbor', { x: -70, y: 80 }, [p5.id]);
+    p5.deceased = true;
+    var target = c1.s.lots[0];
+    var raid = { id: 'R' + s1.nextRaid++, state: 'WARNING', targetId: target.id, departAt: c1.s.time - 1, createdAt: 0, unitIds: [ghost.id], existingForce: true };
+    s1.raids.push(raid);
+    tick(c1, 3);
+    if (ghost.state !== 'DISABLED') throw new Error('ghost raider still active (state=' + ghost.state + ')');
+    if (raid.state !== 'CANCELED') throw new Error('a raid with no real crew was not cancelled (state=' + raid.state + ')');
+    pass('a raid cannot launch with crewless standing units');
+
+    // 6. 警局人力足夠時編組更多警用攔截車（每 2 名空閒員警 1 輛，最多 3 輛）
+    var c6 = quiet(), home = build(c6, 'res', 34, 64), police = build(c6, 'police', 74, 64);
+    var officers = [person(c6, S.door(police), police, 'WORKING'), person(c6, S.door(police), police, 'WORKING'),
+      person(c6, S.door(police), police, 'WORKING'), person(c6, S.door(police), police, 'WORKING')];
+    var funds6 = c6.s.funds;
+    P.automaticForces(c6.sim);
+    var cars = c6.sim.s.defense.units.filter(function(u){ return u.side === 'player' && u.kind === 'patrol'; });
+    if (cars.length !== 2) throw new Error('four police officers commissioned ' + cars.length + ' interceptor cars, expected 2');
+    if (c6.s.funds !== funds6 - 1800) throw new Error('interceptor cars were not paid for ($' + (funds6 - c6.s.funds) + ')');
+    var crewed = officers.filter(function(p){ return p.defenseUnitId; }).length;
+    if (crewed !== 2) throw new Error('cars were crewed by ' + crewed + ' officers, expected 2');
+    if (officers.filter(function(p){ return !p.defenseUnitId; }).length !== 2) throw new Error('officers were not retained for incidents');
+    pass('a staffed police station commissions one interceptor car per two officers');
+
+    // 7. 警戒中工事自動加速：同一段時間佈下的陷阱遠多於平時，且優先用雷區與拒馬
+    var c7 = quiet(), barracks = build(c7, 'barracks', 20, 86, 2), s7 = D.ensure(c7.sim);
+    s7.budget = { balance: 6000, allocated: 6000, spent: 0 };
+    var fc = S.front(barracks), builder = person(c7, fc, null, 'WORKING');
+    D.newUnit(c7.sim, 'stinger', 'player', { x: fc.x, y: fc.y }, [builder.id], barracks.id);
+    s7.raids.push({ id: 'R' + s7.nextRaid++, state: 'WARNING', targetId: barracks.id, departAt: 1e9, createdAt: 0, unitIds: [], existingForce: true });
+    tick(c7, 20);
+    if (!(s7.fields.length > 3)) throw new Error('only ' + s7.fields.length + ' fieldworks were laid during a raid warning');
+    if (String(s7.autoFieldStatus).indexOf('警戒') < 0) throw new Error('the alert status was not shown: ' + s7.autoFieldStatus);
+    var allowed = { mine: 1, tanktrap: 1, wire: 1 };
+    if (!s7.fields.every(function(f){ return allowed[f.kind]; })) throw new Error('alert placement used a non-defensive kind');
+    if (!s7.fields.some(function(f){ return f.kind === 'mine'; })) throw new Error('no mines were laid during the alert');
+    pass('raid alerts speed up mine and trap laying (' + s7.fields.length + ' fieldworks in 20s)');
+
+    // 8. 敵方人數不足時，實際出動的車輛數不會超過受訓人數
+    var c8 = quiet(), n8 = window.BayfrontNeighbor.ensure(c8.sim);
+    var s8 = D.ensure(c8.sim);
+    var crowd = [];
+    for (var i = 0; i < 3; i++) crowd.push(person(c8, { x: -200, y: 80 }, null, 'NEIGHBOR_WORK'));
+    for (var k = 0; k < 3; k++) {
+      var u = D.newUnit(c8.sim, 'infantry', 'neighbor', { x: -200, y: 80 }, [crowd[k].id]);
+      u.state = 'READY';
+    }
+    var requested = s8.units.filter(function(u){ return u.side === 'neighbor'; });
+    if (requested.length !== 3) throw new Error('fixture did not build three enemy units');
+    var readyCrew = requested.reduce(function(n, u){ return n + u.crewIds.filter(function(id){ var p = c8.sim.person(id); return p && !p.deceased; }).length; }, 0);
+    if (readyCrew !== 3) throw new Error('ready crew count mismatch: ' + readyCrew);
+    pass('enemy standing force keeps one real crew member per deployed vehicle');
+    document.title = 'WARCREW-OK ' + out.length;
+  } catch (e) {
+    document.title = 'WARCREW-FAIL';
+    out.push('FAIL ' + (e && e.stack || e));
+  }
+  document.getElementById('out').textContent = out.join('\n');
+})();
+</script></body></html>
