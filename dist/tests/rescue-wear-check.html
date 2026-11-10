@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>道路救援養護檢查</title></head>
+<body><pre id="out">running…</pre>
+<script src="../engine.js"></script>
+<script src="../fine-engine.js"></script>
+<script src="../network.js"></script>
+<script src="../traffic-control.js"></script>
+<script src="../simulation.js"></script>
+<script src="../rescue.js"></script>
+<script src="../civic.js"></script>
+<script src="../transit-routing.js"></script>
+<script src="../transit.js"></script>
+<script src="../development.js"></script>
+<script src="../terrain.js"></script>
+<script src="../municipal.js"></script>
+<script src="../sites.js"></script>
+<script src="../rural.js"></script>
+<script src="../safety.js"></script>
+<script src="../harbor.js"></script>
+<script src="../facilities.js"></script>
+<script src="../operations.js"></script>
+<script src="../logistics.js"></script>
+<script src="../demand.js"></script>
+<script src="../population.js"></script>
+<script src="../defense.js"></script>
+<script src="../war-industry.js"></script>
+<script src="../mobility.js"></script>
+<script src="../regional-network.js"></script>
+<script src="../neighbor-city.js"></script>
+<script src="../game-mode.js"></script>
+<script>
+(function(){
+  var out = [];
+  var pass = function(m){ out.push('PASS ' + m); };
+  var M = window.BayfrontMunicipal, S = window.BayfrontSimulation;
+  function stepSecs(c, secs){ for (var t = 0; t < secs; t += 60) for (var i = 0; i < 1200; i++) c.step(0.05); }
+  function build(c, type, x, y, r, w, h){
+    var p = c.planLot(type, x, y, r || 0, {w:w, h:h});
+    if (!p.ok) throw new Error('planLot ' + type + ': ' + p.reason);
+    var b = c.buildLot(p);
+    if (!b.ok) throw new Error('buildLot ' + type + ': ' + (b.reason || ''));
+    return b.lot;
+  }
+  function blank(){
+    var c = new S.GameCity();
+    window.BayfrontDevelopment.ensure(c).port = {entry:{x:6, y:81}, exit:{x:6, y:79}};
+    return c;
+  }
+  function town(){
+    var c = blank();
+    var roads = [[[24,80],[112,80]],[[24,110],[112,110]],[[24,80],[24,110]],[[112,80],[112,110]]];
+    for (var k = 0; k < roads.length; k++){
+      var p = c.planRoad('twoway', {x:roads[k][0][0], y:roads[k][0][1]}, {x:roads[k][1][0], y:roads[k][1][1]});
+      if (!p.ok) throw new Error('planRoad: ' + p.reason);
+      c.buildRoad(p);
+    }
+    build(c, 'res', 34, 64); build(c, 'res', 44, 64); build(c, 'res', 54, 64);
+    build(c, 'com', 72, 69); build(c, 'food', 80, 69);
+    build(c, 'parking', 53, 83, 2, 18, 20);
+    build(c, 'rescue', 75, 84);
+    build(c, 'res', 34, 96); build(c, 'res', 44, 96);
+    M.adopt(c);
+    return c;
+  }
+  function eligiblePrivate(c){
+    return c.cars.find(function(v){
+      return !v.ownerCompanyId && !v.manufacturerId && c.sim.behindVehicle(v);
+    });
+  }
+  try {
+    // 1. 行駛磨耗：自用車 condition 應隨里程下降（爛路磨耗加倍）
+    var c1 = town(), v1 = null, waited = 0;
+    while (waited < 1200 && !(v1 = eligiblePrivate(c1))) { stepSecs(c1, 60); waited += 60; }
+    if (!v1) throw new Error('no driving private car in 1200s');
+    var x0 = v1.x, y0 = v1.y, cond0 = v1.condition;
+    stepSecs(c1, 60);
+    var moved = Math.hypot(v1.x - x0, v1.y - y0);
+    if (!(moved > 1)) throw new Error('car did not move (moved=' + moved + ')');
+    if (!(v1.condition < cond0)) throw new Error('no wear (condition ' + cond0 + ' -> ' + v1.condition + ')');
+    pass('driving wears private cars (condition ' + cond0.toFixed(2) + ' -> ' + v1.condition.toFixed(2) + ' over ' + Math.round(moved) + 'm)');
+    // 2. 自然故障：condition 歸零的行駛車會自動通報，並走完拖吊維修收費結案
+    var c2 = town(), v2 = null; waited = 0;
+    while (waited < 1200 && !(v2 = eligiblePrivate(c2))) { stepSecs(c2, 60); waited += 60; }
+    if (!v2) throw new Error('no driving private car in 1200s');
+    v2.condition = 0;
+    var inc = null; waited = 0;
+    while (waited < 180 && !inc) {
+      stepSecs(c2, 10); waited += 10;
+      inc = c2.sim.s.incidents.filter(function(i){ return i.vehicleId === v2.id; })[0] || null;
+    }
+    if (!inc) throw new Error('worn car never broke down');
+    if (!c2.sim.s.events.some(function(e){ return e.type === 'VehicleBreakdown'; }))
+      throw new Error('missing VehicleBreakdown event');
+    pass('worn car breaks down naturally (incident ' + inc.id + ')');
+    waited = 0;
+    while (waited < 900 && inc.state !== 'CLOSED') { stepSecs(c2, 30); waited += 30; }
+    if (inc.state !== 'CLOSED') throw new Error('case never closed (state=' + inc.state + ')');
+    if (!((c2.sim.s.completedRescues || 0) >= 1)) throw new Error('completedRescues not counted');
+    if (!(c2.sim.s.rescueReceipts.length >= 1)) throw new Error('no rescue fee charged');
+    if (c2.sim.car(v2.id).state !== 'PARKED_HOME') throw new Error('car not home');
+    if (c2.sim.person(inc.ownerId).state !== 'HOME') throw new Error('owner not home');
+    pass('natural case towed, repaired, paid and closed');
+    // 3. 養護：路況 .4 的路段應被養護中心派員修復
+    var c3 = blank();
+    var vroad = c3.planRoad('twoway', {x:64, y:50}, {x:64, y:120});
+    if (!vroad.ok) throw new Error('vroad: ' + vroad.reason);
+    c3.buildRoad(vroad);
+    var hroad = c3.planRoad('twoway', {x:5, y:81}, {x:64, y:81});
+    if (!hroad.ok) throw new Error('hroad: ' + hroad.reason);
+    c3.buildRoad(hroad);
+    var maint = build(c3, 'maintenance', 24, 86, 2);
+    build(c3, 'res', 34, 64); build(c3, 'res', 94, 64);
+    M.adopt(c3);
+    waited = 0;
+    while (waited < 1200 && !c3.sim.s.people.some(function(p){ return !p.external && p.jobId === maint.id; })) { stepSecs(c3, 60); waited += 60; }
+    if (!c3.sim.s.people.some(function(p){ return !p.external && p.jobId === maint.id; })) throw new Error('no maintenance staff in 1200s');
+    var road = c3.s.roads.filter(function(r){ return !r.external; })[0];
+    road.condition = 0.4;
+    waited = 0;
+    while (waited < 900 && !((c3.s.operations.repairs || 0) > 0)) { stepSecs(c3, 20); waited += 20; }
+    if (!((c3.s.operations.repairs || 0) > 0)) throw new Error('no repairs dispatched');
+    while (waited < 900 && !(road.condition > 0.9)) { stepSecs(c3, 20); waited += 20; }
+    if (!(road.condition > 0.9)) throw new Error('road not restored (condition=' + road.condition + ')');
+    pass('maintenance repairs worn road (repairs=' + c3.s.operations.repairs + ', condition=' + Math.round(road.condition * 100) / 100 + ')');
+    document.title = 'RESCUE-OK ' + out.length;
+  } catch (e) {
+    document.title = 'RESCUE-FAIL';
+    out.push('FAIL ' + (e && e.stack || e));
+  }
+  document.getElementById('out').textContent = out.join('\n');
+})();
+</script></body></html>
