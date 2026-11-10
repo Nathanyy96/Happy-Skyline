@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>襲擊戰報與敵方集結檢查</title></head>
+<body><pre id="out">running…</pre>
+<script src="../engine.js"></script>
+<script src="../fine-engine.js"></script>
+<script src="../network.js"></script>
+<script src="../traffic-control.js"></script>
+<script src="../simulation.js"></script>
+<script src="../research.js"></script>
+<script src="../rescue.js"></script>
+<script src="../civic.js"></script>
+<script src="../transit-routing.js"></script>
+<script src="../transit.js"></script>
+<script src="../development.js"></script>
+<script src="../terrain.js"></script>
+<script src="../municipal.js"></script>
+<script src="../sites.js"></script>
+<script src="../rural.js"></script>
+<script src="../safety.js"></script>
+<script src="../harbor.js"></script>
+<script src="../facilities.js"></script>
+<script src="../operations.js"></script>
+<script src="../logistics.js"></script>
+<script src="../demand.js"></script>
+<script src="../population.js"></script>
+<script src="../defense.js"></script>
+<script src="../war-industry.js"></script>
+<script src="../mobility.js"></script>
+<script src="../regional-network.js"></script>
+<script src="../neighbor-city.js"></script>
+<script src="../city-policy.js"></script>
+<script src="../war.js"></script>
+<script>
+(function(){
+  var out = [];
+  var pass = function(m){ out.push('PASS ' + m); };
+  var M = window.BayfrontMunicipal, S = window.BayfrontSimulation, D = window.BayfrontDefense;
+  function tick(c, secs){ for (var i = 0; i < Math.round(secs * 20); i++) c.step(0.05); }
+  function build(c, type, x, y, r){
+    var p = c.planLot(type, x, y, r || 0);
+    if (!p.ok) throw new Error('planLot ' + type + ': ' + p.reason);
+    var b = c.buildLot(p);
+    if (!b.ok) throw new Error('buildLot ' + type + ': ' + (b.reason || ''));
+    return b.lot;
+  }
+  function person(c, at, job, state){
+    var p = { id: c.sim.s.nextPerson++, homeId: null, jobId: job ? job.id : null, state: state || 'HOME', heading: 0,
+      worker: true, ageYears: 30, birthTime: c.s.time - 30 * 1440, settled: true, education: 2, schoolCredits: {},
+      x: at.x, y: at.y, route: [], index: 0, d: 0, nextDeparture: c.s.time + 2, workCompleted: 0,
+      wallet: { cash: 100 }, securityCertificates: { military: true, police: true } };
+    c.sim.s.people.push(p);
+    return p;
+  }
+  function quiet(seed){
+    var c = M.createNew(seed || 21);
+    c.setDefensePolicy('attacks', false);
+    c.s.development.nextArrival = 1e9;
+    return c;
+  }
+  function raidOn(c, s, state, targetId){
+    var r = { id: 'R' + s.nextRaid++, state: state || 'ACTIVE', targetId: targetId, departAt: 0, createdAt: c.sim.clock, unitIds: [], existingForce: true, deployed: 0, lost: 0, mines: 0, looted: 0, playerLost: 0 };
+    s.raids.push(r);
+    return r;
+  }
+  try {
+    // 1. 敵方一組被打掉就計入該次襲擊的戰損
+    var c1 = quiet(), s1 = D.ensure(c1.sim), depot1 = build(c1, 'barracks', 30, 86, 2), raid1 = raidOn(c1, s1, 'ACTIVE', depot1.id);
+    var crew = [person(c1, { x: -100, y: 80 }), person(c1, { x: -100, y: 80 })];
+    var enemy = D.newUnit(c1.sim, 'tank', 'neighbor', { x: -100, y: 80 }, [crew[0].id, crew[1].id]);
+    enemy.raidId = raid1.id; raid1.unitIds.push(enemy.id); raid1.deployed = 1;
+    D.applyCombatDamage(c1.sim, enemy, 9999);
+    if (enemy.state !== 'DISABLED') throw new Error('enemy tank survived lethal damage (state=' + enemy.state + ')');
+    if (raid1.lost !== 1) throw new Error('destroyed enemy squad was not counted in the raid (lost=' + raid1.lost + ')');
+    pass('每摧毀一組敵軍就計入該次襲擊戰損');
+
+    // 2. 我方單位戰損也分開統計
+    var depot2 = depot1, p2 = person(c1, { x: 60, y: 84 });
+    var mine2 = D.newUnit(c1.sim, 'patrol', 'player', { x: 60, y: 84 }, [p2.id], depot2.id);
+    D.applyCombatDamage(c1.sim, mine2, 9999);
+    if (mine2.state !== 'DISABLED') throw new Error('player patrol survived lethal damage (state=' + mine2.state + ')');
+    if (raid1.playerLost !== 1) throw new Error('our own loss was not counted (playerLost=' + raid1.playerLost + ')');
+    pass('我方戰損與敵方戰損分開累計');
+
+    // 3. 敵軍踩上地雷計入該次襲擊
+    var c3 = quiet(22), s3 = D.ensure(c3.sim), depot3 = build(c3, 'barracks', 30, 86, 2), raid3 = raidOn(c3, s3, 'ACTIVE', depot3.id);
+    var crew3 = [person(c3, { x: 70, y: 70 }), person(c3, { x: 70, y: 70 })];
+    var walker = D.newUnit(c3.sim, 'tank', 'neighbor', { x: 70, y: 70 }, [crew3[0].id, crew3[1].id]);
+    walker.raidId = raid3.id;
+    s3.fields.push({ id: 999, kind: 'mine', x: 70, y: 70, side: 'player', hp: 40, builtAt: 0 });
+    D.fieldWork(c3.sim);
+    if (raid3.mines !== 1) throw new Error('a mine hit was not counted (mines=' + raid3.mines + ')');
+    pass('敵軍踩雷次數計入襲擊戰報');
+
+    // 4. 襲擊結束會留下戰報（出動、戰損、踩雷、掠奪、歷時）
+    tick(c3, 30);
+    var before = s3.lastRaidReport;
+    walker.hp = 0; walker.state = 'DISABLED'; delete walker.raidId;
+    raid3.state = 'ACTIVE'; raid3.deployed = 4; raid3.lost = 3; raid3.looted = 0;
+    tick(c3, 1);
+    if (!s3.lastRaidReport || s3.lastRaidReport === before) throw new Error('no battle report was produced when the raid ended');
+    var rep = s3.lastRaidReport;
+    if (rep.id !== raid3.id) throw new Error('report is for the wrong raid: ' + rep.id);
+    if (rep.deployed !== 4 || rep.lost !== 3) throw new Error('report force figures are wrong: ' + JSON.stringify(rep));
+    if (rep.mines !== 1) throw new Error('report lost the mine count: ' + rep.mines);
+    if (!(rep.elapsed > 0)) throw new Error('report has no duration: ' + JSON.stringify(rep) + ' clock=' + c3.sim.clock);
+    if (rep.outcome !== 'REPELLED') throw new Error('a raid losing 3 of 4 squads without loot should be repelled, got ' + rep.outcome);
+    pass('襲擊結束自動產生含兵力、戰損、踩雷與歷時的戰報');
+
+    // 5. 勝負判定：未出發、被擊退、突破掠奪
+    var c5 = quiet(23), s5 = D.ensure(c5.sim), target5 = build(c5, 'barracks', 30, 86, 2);
+    var never = raidOn(c5, s5, 'ACTIVE', target5.id);
+    never.unitIds = ['no-such-unit']; never.deployed = 0; never.lost = 0; never.looted = 0;
+    tick(c5, 1);
+    if (!s5.lastRaidReport || s5.lastRaidReport.outcome !== 'CANCELED') throw new Error('a raid that never left was not reported as cancelled: ' + JSON.stringify(s5.lastRaidReport));
+    var breach = raidOn(c5, s5, 'ACTIVE', target5.id);
+    breach.unitIds = ['no-such-unit']; breach.deployed = 6; breach.lost = 1; breach.looted = 350;
+    tick(c5, 1);
+    if (s5.lastRaidReport.outcome !== 'BREACHED') throw new Error('a looting raid was not reported as a breach: ' + s5.lastRaidReport.outcome);
+    if (s5.lastRaidReport.looted !== 350) throw new Error('loot figure was not carried into the report');
+    pass('戰報分得出未出發、被擊退與突破掠奪');
+
+    // 6. 敵軍對設施的實際砲擊會記到該次襲擊，並讓戰報判定為突破
+    var c6 = quiet(24), s6 = D.ensure(c6.sim), target6 = build(c6, 'barracks', 30, 86, 2);
+    var raid6 = raidOn(c6, s6, 'ACTIVE', target6.id);
+    var crew6 = [person(c6, { x: 60, y: 86 }, null, 'NEIGHBOR_WORK'), person(c6, { x: 60, y: 86 }, null, 'NEIGHBOR_WORK')];
+    var looter = D.newUnit(c6.sim, 'tank', 'neighbor', { x: 60, y: 86 }, [crew6[0].id, crew6[1].id]);
+    var front6 = S.front(target6), actor6 = D.actor(c6.sim, looter);
+    looter.raidId = raid6.id; looter.unitIds = [looter.id]; raid6.unitIds = [looter.id]; looter.state = 'LOOTING'; looter.lootUntil = c6.sim.clock - 1; looter.ammo = 20;
+    if (actor6) { actor6.x = front6.x; actor6.y = front6.y; actor6.route = []; actor6.index = 0; actor6.x = front6.x; }
+    tick(c6, 3);
+    if (!(raid6.bombed > 0)) throw new Error('shells fired at the facility were not booked to the raid (bombed=' + raid6.bombed + ')');
+    raid6.deployed = 3; raid6.lost = 0; raid6.unitIds = ['gone']; delete looter.raidId; raid6.state = 'ACTIVE';
+    tick(c6, 1);
+    if (!s6.lastRaidReport || s6.lastRaidReport.id !== raid6.id) throw new Error('no report after a shelling raid');
+    if (s6.lastRaidReport.bombed !== raid6.bombed) throw new Error('report lost the shelling count');
+    if (s6.lastRaidReport.outcome !== 'BREACHED') throw new Error('a raid that shelled a facility should count as a breach, got ' + s6.lastRaidReport.outcome);
+    pass('敵軍對設施的實際砲擊記入戰報並判定為突破');
+
+    // 7. 防衛面板資料源提供最近戰報、進行中襲擊與鄰城待命兵力
+    var w7 = c6.warStatus();
+    if (!w7.raid || w7.raid.id !== raid6.id) throw new Error('warStatus did not expose the last battle report');
+    if (!Array.isArray(w7.raids)) throw new Error('warStatus did not expose in-progress raids');
+    if (typeof w7.neighbor.ready !== 'number') throw new Error('warStatus did not expose the enemy standing force');
+    var c7 = quiet(25), n7 = window.BayfrontNeighbor.ensure(c7.sim), s7 = D.ensure(c7.sim);
+    var p7 = person(c7, { x: -200, y: 80 }, null, 'NEIGHBOR_WORK');
+    var ready = D.newUnit(c7.sim, 'infantry', 'neighbor', { x: -200, y: 80 }, [p7.id]);
+    ready.state = 'READY';
+    if (n7 && s7) { /* 鄰城模組存在即代表可查詢 */ }
+    var w7b = c7.warStatus();
+    if (w7b.neighbor.ready !== 1) throw new Error('warStatus counted ' + w7b.neighbor.ready + ' standing enemy squads, expected 1');
+    pass('面板可取得最近戰報、進行中襲擊與鄰城待命兵力');
+    document.title = 'WARREPORT-OK ' + out.length;
+  } catch (e) {
+    document.title = 'WARREPORT-FAIL';
+    out.push('FAIL ' + (e && e.stack || e));
+  }
+  document.getElementById('out').textContent = out.join('\n');
+})();
+</script></body></html>
