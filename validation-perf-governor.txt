@@ -1,0 +1,11 @@
+效能攔截器（dist/perf-governor.js）瀏覽器實測（dist/tests/perf-governor-check.html，Chromium，2026-11-06）
+PASS stable frames stay at L0 with full budgets and empty status
+PASS ramp escalates early at frame 75 while EMA=21.0ms
+PASS sustained 50ms frames reach L4 with full shed
+PASS single 300ms spike fuses to L4
+PASS heap ratio 0.9 escalates and defers autosave
+PASS recovery steps down one level per 300 good frames
+PASS identical input sequences produce identical level traces
+PASS plan only paces frames/HUD/saves; sim-hash safe
+主遊戲接線（dist/fine-scene.js）：模組載入成功、畫布與 UI 正常建立、主控台無 JS 錯誤；
+無頭預覽分頁不觸發 rAF，故主迴圈逐幀行為以靜態接線核對＋單元邏輯覆蓋。

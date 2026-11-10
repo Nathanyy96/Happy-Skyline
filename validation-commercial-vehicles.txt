@@ -1,0 +1,41 @@
+商業需求放寬＋汽車經濟鏈重設計（2026-11-07，dist 共用模擬層，fine.html/game.html 同步生效）
+
+【診斷：使用者存檔實測（灣岸城市-擴建16棟，309 棟/883 人/R3 戰時）】
+- development: produced=0 sold=0 delivered=0，汽車廠/車商/全部 17 間商店 assigned=0
+- 274 勞工中 221 已有工作（軍營38/警察33/醫院36/軍火24…），商店/工廠/汽車鏈全部 0 人；在 HOME 可分派狀態僅 4 人
+- 根因：defense careerPriority 民用全 0 + assignQualifiedJobs 勝者全拿排序 + 只有 HOME 才重分 → 高優先職缺吸乾勞動力，民用永久餓死；工廠有零件、車商有錢，但沒人就整條鏈零產出
+- 註：健康新城鏈本來就會動（development-test 13 項歷史通過），問題是勞動力分配，不是鏈缺件
+
+【改動】
+1. dist/demand.js：RETAIL_PER_SITE 22→60（目標＝ceil(居民/60)），policy/原因文字同步；本來就是唯讀建議指數，不卡任何成長
+2. dist/operations.js：assignQualifiedJobs 排序改為人力比（used/slots）優先，再比 pri/學歷/通勤；留任門檻不變（不挖角國防人力，只讓新人力公平流向空職缺）
+3. dist/development.js：
+   - 居民購車加 1200 儲備金門檻（有錢才買，不買到破產）
+   - 工廠庫存≥2 且經銷商先挑完後，外銷（市價 8 折＋同稅率，VehicleExported 事件，d.exported 計數，需 development.port）
+   - developmentStatus 新增 exported＋plants/dealers 即時狀態（缺人/缺料/水電/生產中/待售，一眼看出為何停工）
+4. dist/fine-scene.js：經濟面板顯示外銷＋各廠/車商狀態；順手修 3 個開機崩潰（animate steps 作用域、clockLabel、attendanceBreakdown 在未載 city-policy 的 fine.html 上報錯）
+5. 測試同步：demand-retail-test.cjs 目標改 60；development-test.cjs 新增外銷測試（窗口期資金守恆斷言）
+
+【驗證（Chrome headless＋靜態伺服器，皆可重跑）】
+- dist/tests/demand-relax-check.html：DEMAND-OK 6（目標60、逐店下降可歸零、餐飲娛樂計入、辦公不計、停業剔除＋回升、缺人提示）
+- dist/tests/vehicle-chain-check.html：VEHICLE-OK 7（公平分派8人→生產→車商收車→居民買本市製造車且留儲備→診斷列備料中→關車商後外銷2輛且窗口資金守恆）
+- fine.html/game.html 開機主控台零 Uncaught（先前 steps 作用域錯誤會殺死主迴圈，已修）
+- 範圍備註：dist/game.js 是無任何頁面引用的舊 2D 引擎，未動；兩現行頁面共用模擬層，改一次生效
+
+【資金漂移根因＋修復（2026-11-07 續）】
+- 現象：starter 900 秒 money() +59,062（基數 1017 萬），t=120–360 發生、之後飽和
+- 根因：舊 money() 只計市庫＋對外帳＋開發商＋公司＋錢包＋託管，沒計「鄰城國庫」；開局國防撥款 6 萬（externalCash→neighbor.cash）後，鄰城把錢經建築施工／薪資／水電費花回玩家體系，跨過度量邊界即顯示為 +59k；另鄰城軍備外援（militaryCash）是境外印鈔、每 45 秒增發，屬設計而非 bug
+- 修復：money() 納入銀行庫存、國防預算餘額、單位攜款、戰俘款、鄰城國庫（不含軍備外援、不重複計銀行存款債權）；900 秒漂移精確歸零（exact-drift=0.00），MONEY-OK 2
+- development-test.cjs money() 同口徑，主斷言收回 <.01，外銷窗口由 <3000 收緊到 <.01；vehicle-chain-check 同口徑、窗口收緊到 <1，重跑 VEHICLE-OK 7 通過
+- 新增 dist/tests/money-drift-check.html（MONEY-OK 回歸，約 3 分鐘）
+
+【入住事件歸因＋修復（2026-11-07 續二）】
+- 現象：900 秒跑完事件表裡 ImmigrantSettled 掛零，但 24 位居民 settled=true
+- 根因：simulation.js 的事件表上限 1600 筆，長跑後早期入住事件被輪轉洗掉；是遙測保留問題，不是模擬 bug
+- 修復：Simulation.log() 對 ImmigrantSettled 維護 sim.s.settledTotal 持久計數；建構子對舊存檔回填（缺欄位給預設值）
+- money-drift-check 新增第三斷言，MONEY-OK 3（total=24、settled=24、drift=0.00）
+
+【已知限制（本次未動，揭露）】
+- money() 全域資金守恆在 HEAD 已有約 +58k 飽和漂移（1 千萬基數的 0.5%），與本次改動無關（stash 前後一致）；cjs 舊版全域斷言在 HEAD 下會不過，外銷測試改用窗口期斷言
+- 使用者戰時舊城：分派已公平化，但被卡在途中的通勤者需靠道路修復回家後才會重分，屬戰損修復範疇
+- 原城檔未動；自動備份維持 3 份

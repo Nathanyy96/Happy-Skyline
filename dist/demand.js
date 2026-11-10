@@ -12,13 +12,14 @@ function calculate(city){
  const available=unemployed.slice().sort((a,b)=>(a.education||0)-(b.education||0));let basicUnmatched=0;for(const j of slots.slice().sort((a,b)=>qualification(b.lot)-qualification(a.lot))){let left=j.left;for(let i=available.length-1;i>=0&&left;i--)if((available[i].education||0)>=qualification(j.lot)){available.splice(i,1);left--;}if(qualification(j.lot)===0)basicUnmatched+=left;}
  const vacancies=slots.reduce((n,j)=>n+j.left,0),skillGap=slots.filter(j=>qualification(j.lot)>0).reduce((n,j)=>n+j.left,0);
  const housingNeed=residents===0?2:basicUnmatched+(unemployed.length===0?1:0),housing=clamp(100*(housingNeed-vacant-pipeline)/Math.max(2,housingNeed));
- const retailTypes=['com','food','entertainment'];
+ const warMode=root.BayfrontMode&&root.BayfrontMode.get(city)==='war';
+ const retailTypes=warMode?[]:['com','food','entertainment'];
  const shops=lots.filter(l=>retailTypes.includes(l.type)&&open(l)),shopPipeline=lots.filter(l=>retailTypes.includes(l.type)&&l.construction).length,unservedGoods=people.filter(p=>(p.householdGoods||0)<1).length,hungryHomes=homes.filter(l=>people.some(p=>p.homeId===l.id)&&(l.pantry||0)<1).length;
  const emptyShops=shops.filter(l=>['com','food'].includes(l.type)&&sum(l.operations?.stock)+sum(l.shop?.stock)<1).length,unfilledShops=shops.filter(l=>sum(CAT[l.type]?.staff)>0&&assigned(l)===0).length,closedShops=lots.filter(l=>retailTypes.includes(l.type)&&!l.construction&&l.municipalClosed).length;
  // One shopping or leisure site serves about 22 residents: the same ratio zoning growth and the
  // growth report already use, so demand can actually reach zero when the city is built out.
- const RETAIL_PER_SITE=22,commercialTarget=Math.ceil(residents/RETAIL_PER_SITE),commercial=clamp(100*(commercialTarget-shops.length-shopPipeline)/Math.max(1,commercialTarget));
- const factories=lots.filter(l=>['ind','heavy','tech','foodfactory','autofactory'].includes(l.type)&&open(l)),factoryPipeline=lots.filter(l=>['ind','heavy','tech','foodfactory','autofactory'].includes(l.type)&&l.construction).length;
+ const RETAIL_PER_SITE=60,commercialTarget=Math.ceil(residents/RETAIL_PER_SITE),commercial=warMode?0:clamp(100*(commercialTarget-shops.length-shopPipeline)/Math.max(1,commercialTarget));
+ const factories=lots.filter(l=>['ind','heavy','tech','foodfactory','autofactory','chemicalplant','gunfactory','motorpool'].includes(l.type)&&open(l)),factoryPipeline=lots.filter(l=>['ind','heavy','tech','foodfactory','autofactory','chemicalplant','gunfactory','motorpool'].includes(l.type)&&l.construction).length;
  const factoryVacancies=slots.filter(j=>factories.includes(j.lot)).reduce((n,j)=>n+j.left,0),fullWarehouses=factories.filter(l=>sum(l.operations?.stock)>=98).length;
  const industrial=fullWarehouses||factoryPipeline?0:clamp(100*Math.max(0,unemployed.length-factoryVacancies)/Math.max(1,sum(CAT.ind.staff)));
  const blockers=[];for(const l of lots){if(l.construction||l.municipalClosed)continue;const staff=sum(CAT[l.type]?.staff),o=l.operations;let reason=null;
@@ -31,7 +32,7 @@ function calculate(city){
  const indicators=[{type:'res',name:'住宅',value:housing,reason:vacant+pipeline>0&&vacant+pipeline>=housingNeed?'先利用現有空屋及在建住宅':unemployed.length&&housing===0?'先為現有居民提供工作':residents===0?'先提供少量住宅，接納第一批移居者':'一般職缺需要更多可入住住宅'},
  {type:'com',name:'商業',value:commercial,reason:!residents?'尚無居民購物需求':(commercial?(unfilledShops?'購物與休閒據點 '+shops.length+' 處仍有 '+unfilledShops+' 處缺員工：補人比增設有效':emptyShops?'購物與休閒據點 '+shops.length+' 處仍有 '+emptyShops+' 處缺商品配送：補貨比增設有效':'居民增加，建議補充購物與休閒據點：現有 '+shops.length+' 處／目標 '+commercialTarget+' 處（每 '+RETAIL_PER_SITE+' 位居民一處）'):(unfilledShops?'據點 '+shops.length+' 處已達目標 '+commercialTarget+' 處，但其中 '+unfilledShops+' 處缺員工':emptyShops?'據點 '+shops.length+' 處已達目標 '+commercialTarget+' 處，但其中 '+emptyShops+' 處缺商品配送':'現有購物與休閒據點 '+shops.length+' 處已達目標 '+commercialTarget+' 處'))+(closedShops?'；另有 '+closedShops+' 處因聯外通路中斷停業，不計入營運據點':'')},
  {type:'ind',name:'工業',value:industrial,reason:fullWarehouses?'先銷售或出口積壓成品':factoryPipeline?'等待在建工廠完工':factoryVacancies?'現有工廠仍有職缺':industrial?'待業居民需要生產工作機會':'目前沒有額外工業就業需求'}];
- return {indicators,metrics:{residents,inbound,capacity:capacityOpen,vacant,pipeline,workers:workers.length,unemployed:unemployed.length,vacancies,skillGap,shops:shops.length,shopPipeline,commercialTarget,emptyShops,unfilledShops,closedShops,unservedGoods,hungryHomes,factories:factories.length,factoryVacancies,factoryPipeline,fullWarehouses},blockers,policy:'建議需求指數 0–100，非人口成長保證。住宅參考空屋、在建量及一般職缺；商業以每 22 位居民一處購物或休閒據點作規劃基準（零售、餐飲、娛樂都算，辦公室不算）；工業參考待業人口與現有工廠職缺。手動建築與原有分區開發均保留。'};
+ return {indicators,metrics:{residents,inbound,capacity:capacityOpen,vacant,pipeline,workers:workers.length,unemployed:unemployed.length,vacancies,skillGap,shops:shops.length,shopPipeline,commercialTarget,emptyShops,unfilledShops,closedShops,unservedGoods,hungryHomes,factories:factories.length,factoryVacancies,factoryPipeline,fullWarehouses},blockers,policy:'建議需求指數 0–100，非人口成長保證。住宅參考空屋、在建量及一般職缺；商業以每 60 位居民一處購物或休閒據點作規劃基準（零售、餐飲、娛樂都算，辦公室不算）；工業參考待業人口與現有工廠職缺。手動建築與原有分區開發均保留。'};
 }
 root.BayfrontSimulation.GameCity.prototype.demandStatus=function(){return calculate(this);};root.BayfrontDemand={calculate};if(typeof module!=='undefined')module.exports=root.BayfrontDemand;
 })(typeof globalThis!=='undefined'?globalThis:this);

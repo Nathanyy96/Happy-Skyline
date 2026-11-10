@@ -2,7 +2,7 @@
 (function(root){'use strict';
 const D=root.BayfrontDevelopment||(typeof require==='function'?require('./development.js'):null),F=root.BayfrontFine,{GameCity,Simulation,door}=root.BayfrontSimulation,{CAT}=root.Bayfront;
 const T=root.BayfrontTerrain||(typeof require==='function'?require('./terrain.js'):null);
-const PRIVATE=new Set(['com','food','entertainment','ind','foodfactory','heavy','tech','office','autofactory','cardealer','farm','orchard','livestock']);
+const PRIVATE=new Set(['com','food','entertainment','ind','foodfactory','heavy','tech','office','autofactory','cardealer','farm','orchard','livestock','chemicalplant','gunfactory','motorpool']);
 const PUBLIC=new Set(Object.keys(CAT).filter(t=>['civic','utility','transport','park'].includes(CAT[t].group)));
 const cents=n=>Math.round(n*100)/100,copy=o=>JSON.parse(JSON.stringify(o));
 function ensure(city){const m=city.s.municipal??={version:1,period:60,nextSettlement:Math.floor(city.s.time/60+1)*60,tax:{property:.3,income:8,business:5},ledger:[],history:[],totals:{income:0,expense:0},current:{income:0,expense:0,items:{}},arrears:0,arrearsBySource:{},arrearsHistory:[],policy:{services:true},migration:null};if(m.fiscalVersion!==2){m.fiscalVersion=2;m.utilityMeters={};m.utilityTariff={power:.012,water:.018,sewage:.01};m.publicWageRate=.35;}return m;}

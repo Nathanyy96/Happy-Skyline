@@ -17,7 +17,7 @@ function addSites(city, type, count) {
 test('commercial demand falls with every new shopping site and reaches zero', () => {
   const c = load();
   const d = c.demandStatus();
-  assert.equal(d.metrics.commercialTarget, Math.ceil(d.metrics.residents / 22), 'target should be one site per 22 residents');
+  assert.equal(d.metrics.commercialTarget, Math.ceil(d.metrics.residents / 60), 'target should be one site per 60 residents');
   const before = commercial(c).value;
   assert(before > 0, 'the sample city should start with unmet shopping demand');
   const values = [before];

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>資金守恆檢查</title></head>
+<body><pre id="out">running…</pre>
+<script src="../engine.js"></script>
+<script src="../fine-engine.js"></script>
+<script src="../network.js"></script>
+<script src="../traffic-control.js"></script>
+<script src="../simulation.js"></script>
+<script src="../rescue.js"></script>
+<script src="../civic.js"></script>
+<script src="../transit-routing.js"></script>
+<script src="../transit.js"></script>
+<script src="../service-demo.js"></script>
+<script src="../development.js"></script>
+<script src="../terrain.js"></script>
+<script src="../municipal.js"></script>
+<script src="../sites.js"></script>
+<script src="../rural.js"></script>
+<script src="../safety.js"></script>
+<script src="../harbor.js"></script>
+<script src="../facilities.js"></script>
+<script src="../operations.js"></script>
+<script src="../logistics.js"></script>
+<script src="../demand.js"></script>
+<script src="../population.js"></script>
+<script src="../defense.js"></script>
+<script src="../mobility.js"></script>
+<script src="../regional-network.js"></script>
+<script src="../neighbor-city.js"></script>
+<script>
+(function(){
+  var out = [];
+  var pass = function(m){ out.push('PASS ' + m); };
+  // 全額資金：市庫＋對外帳＋開發商＋所有公司＋所有居民錢包＋託管＋銀行庫存
+  // ＋國防預算餘額＋單位攜款＋戰俘款＋鄰城國庫。鄰城軍備外援（militaryCash）
+  // 是境外印鈔，不列入守恆範圍；銀行存款只是庫存的債權紀錄，不重複計算。
+  function money(c){
+    var d = c.s.development, t = c.s.funds + d.externalCash + d.developerCash;
+    c.s.lots.forEach(function(l){
+      t += (l.company ? l.company.cash : 0);
+      t += ((l.operations && l.operations.vaultCash) || 0);
+    });
+    c.sim.s.people.forEach(function(p){ t += (p.wallet ? p.wallet.cash : 0); });
+    c.sim.s.vehicles.forEach(function(v){ t += (v.escrow ? v.escrow.cash : 0); });
+    var def = c.sim.s.defense;
+    if (def) {
+      if (def.budget) t += (def.budget.balance || 0);
+      (def.units || []).forEach(function(u){ t += (u.cash || 0); });
+      (def.prisoners || []).forEach(function(p){ t += (p.cash || 0) + (p.exchangeEscrow || 0); });
+      if (def.neighbor) t += (def.neighbor.cash || 0);
+    }
+    return t;
+  }
+  try {
+    var D = window.BayfrontDevelopment;
+    var c = D.createStarter(true);
+    var opening = money(c);
+    for (var t = 0; t < 900; t += 60)
+      for (var i = 0; i < 1200; i++) c.step(0.05);
+    var drift = money(c) - opening;
+    if (Math.abs(drift) >= 0.01)
+      throw new Error('finite cash leaked or minted: drift=' + drift.toFixed(2));
+    pass('900s starter conserves finite cash across construction, wages, trade, export and neighbor aid (drift=' + drift.toFixed(2) + ')');
+    var nb = c.sim.s.defense ? c.sim.s.defense.neighbor : null;
+    if (!nb || !nb.funded) throw new Error('neighbor aid never activated in starter');
+    pass('neighbor aid round-trips through the counted treasury (neighbor.cash=' + nb.cash.toFixed(0) + ')');
+    var settledNow = c.sim.s.people.filter(function(p){ return !p.external && !p.deceased && p.settled; }).length;
+    if (!(c.sim.s.settledTotal >= 20 && c.sim.s.settledTotal >= settledNow))
+      throw new Error('settlement counter lost to event-log rotation: total=' + c.sim.s.settledTotal + ' settledNow=' + settledNow);
+    pass('settlement counter survives event-log rotation (total=' + c.sim.s.settledTotal + ', settled=' + settledNow + ')');
+    document.title = 'MONEY-OK ' + out.length;
+  } catch (e) {
+    out.push('FAIL ' + (e && e.stack || e));
+    document.title = 'MONEY-FAIL';
+  }
+  document.getElementById('out').textContent = out.join('\n');
+})();
+</script>
+</body></html>

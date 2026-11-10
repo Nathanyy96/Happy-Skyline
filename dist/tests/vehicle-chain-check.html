@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>車輛經濟鏈檢查</title></head>
+<body><pre id="out">running…</pre>
+<script src="../engine.js"></script>
+<script src="../fine-engine.js"></script>
+<script src="../network.js"></script>
+<script src="../traffic-control.js"></script>
+<script src="../simulation.js"></script>
+<script src="../rescue.js"></script>
+<script src="../civic.js"></script>
+<script src="../transit-routing.js"></script>
+<script src="../transit.js"></script>
+<script src="../service-demo.js"></script>
+<script src="../development.js"></script>
+<script src="../terrain.js"></script>
+<script src="../municipal.js"></script>
+<script src="../sites.js"></script>
+<script src="../rural.js"></script>
+<script src="../safety.js"></script>
+<script src="../harbor.js"></script>
+<script src="../facilities.js"></script>
+<script src="../operations.js"></script>
+<script src="../logistics.js"></script>
+<script src="../demand.js"></script>
+<script src="../population.js"></script>
+<script src="../defense.js"></script>
+<script src="../mobility.js"></script>
+<script src="../regional-network.js"></script>
+<script src="../neighbor-city.js"></script>
+<script>
+(function(){
+  var out = [];
+  var pass = function(m){ out.push('PASS ' + m); };
+  function until(c, cond, seconds){
+    var n = Math.round(seconds / 0.05);
+    for (var i = 0; i < n; i++){ c.step(0.05); if (cond()) return true; }
+    return false;
+  }
+  function money(c){
+    var d = c.s.development;
+    var t = c.s.funds + d.externalCash + d.developerCash;
+    c.s.lots.forEach(function(l){
+      t += (l.company ? l.company.cash : 0);
+      t += ((l.operations && l.operations.vaultCash) || 0);
+    });
+    c.sim.s.people.forEach(function(p){ t += (p.wallet ? p.wallet.cash : 0); });
+    c.sim.s.vehicles.forEach(function(v){ t += (v.escrow ? v.escrow.cash : 0); });
+    var def = c.sim.s.defense;
+    if (def) {
+      if (def.budget) t += (def.budget.balance || 0);
+      (def.units || []).forEach(function(u){ t += (u.cash || 0); });
+      (def.prisoners || []).forEach(function(p){ t += (p.cash || 0) + (p.exchangeEscrow || 0); });
+      if (def.neighbor) t += (def.neighbor.cash || 0);
+    }
+    return t;
+  }
+  try {
+    var D = window.BayfrontDevelopment;
+    var c = D.createStarter(true);
+    var opening = money(c);
+    if (!until(c, function(){ return c.s.development.produced > 0; }, 900))
+      throw new Error('factory never produced (workers not assigned?)');
+    pass('factory with assigned workers manufactures (produced=' + c.s.development.produced + ')');
+    var fac = c.s.lots.filter(function(l){ return l.type === 'autofactory'; })[0];
+    var fw = c.sim.s.people.filter(function(p){ return p.jobId === fac.id && !p.deceased; }).length;
+    if (!fw) throw new Error('factory has no workers');
+    pass('fair assignment staffs the factory (' + fw + ' workers)');
+    if (!until(c, function(){ return c.s.development.delivered > 0; }, 900))
+      throw new Error('dealer never received a car');
+    pass('dealer restocks from the factory (delivered=' + c.s.development.delivered + ')');
+    if (!until(c, function(){ return c.s.development.sold > 0; }, 1500))
+      throw new Error('no resident purchase completed');
+    var bought = c.sim.s.events.filter(function(e){ return e.type === 'VehiclePurchased' && e.personId != null; });
+    if (!bought.length) throw new Error('no resident purchase event');
+    var vin = bought[0].vin;
+    if (!c.sim.s.events.some(function(e){ return e.type === 'VehicleManufactured' && e.vin === vin; }))
+      throw new Error('purchased car is not locally manufactured');
+    pass('resident buys a locally manufactured car (' + vin + ', affordability reserve kept)');
+    var buyer = c.sim.s.people.filter(function(p){ return p.vehicleId != null; })[0];
+    if (buyer && (buyer.wallet.cash || 0) < 0) throw new Error('buyer went broke');
+    pass('buyer keeps a cash reserve after purchase (income-based ownership)');
+    var st = c.developmentStatus();
+    if (!st.plants.length || !st.dealers.length) throw new Error('developmentStatus missing plant diagnostics');
+    if (!st.plants[0].status) throw new Error('plant status reason missing');
+    pass('economy diagnostics report plant status (' + st.plants[0].status + ')');
+    var dealer = c.s.lots.filter(function(l){ return l.type === 'cardealer'; })[0];
+    var beforeExport = money(c);
+    dealer.municipalClosed = true;
+    if (!until(c, function(){ return (c.s.development.exported || 0) > 0; }, 1500))
+      throw new Error('surplus stock was never exported');
+    if (!c.sim.s.events.some(function(e){ return e.type === 'VehicleExported'; }))
+      throw new Error('no VehicleExported event');
+    if (Math.abs(money(c) - beforeExport) > 1) throw new Error('export minted or lost money: ' + (money(c) - beforeExport));
+    pass('surplus factory stock is exported for cash (exported=' + c.s.development.exported + ')');
+    document.title = 'VEHICLE-OK ' + out.length;
+  } catch (e) {
+    out.push('FAIL ' + (e && e.stack || e));
+    document.title = 'VEHICLE-FAIL';
+  }
+  document.getElementById('out').textContent = out.join('\n');
+})();
+</script>
+</body></html>

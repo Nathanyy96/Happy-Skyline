@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>商業需求放寬檢查</title></head>
+<body><pre id="out">running…</pre>
+<script src="../engine.js"></script>
+<script src="../fine-engine.js"></script>
+<script src="../network.js"></script>
+<script src="../traffic-control.js"></script>
+<script src="../simulation.js"></script>
+<script src="../rescue.js"></script>
+<script src="../civic.js"></script>
+<script src="../transit-routing.js"></script>
+<script src="../transit.js"></script>
+<script src="../service-demo.js"></script>
+<script src="../development.js"></script>
+<script src="../terrain.js"></script>
+<script src="../municipal.js"></script>
+<script src="../sites.js"></script>
+<script src="../rural.js"></script>
+<script src="../safety.js"></script>
+<script src="../harbor.js"></script>
+<script src="../facilities.js"></script>
+<script src="../operations.js"></script>
+<script src="../logistics.js"></script>
+<script src="../demand.js"></script>
+<script src="../population.js"></script>
+<script src="../defense.js"></script>
+<script src="../mobility.js"></script>
+<script src="../regional-network.js"></script>
+<script src="../neighbor-city.js"></script>
+<script>
+(function(){
+  var out = [];
+  var pass = function(m){ out.push('PASS ' + m); };
+  try {
+    var D = window.BayfrontDevelopment;
+    var nextId = 1000;
+    function fresh(residents){
+      var c = D.createStarter(false);
+      var home = { id: nextId++, type: 'res', x: 36, y: 60, w: 8, h: 10, rotation: 0 };
+      c.s.lots.push(home);
+      for (var i = 0; i < residents; i++) {
+        c.sim.s.people.push({ id: 5000 + i, homeId: home.id, jobId: null, state: 'HOME', worker: false, householdGoods: 0 });
+      }
+      return c;
+    }
+    function addSites(c, type, count){
+      for (var i = 0; i < count; i++) c.s.lots.push({ id: nextId++, type: type, x: 2 + (i % 8) * 7, y: 200 + Math.floor(i / 8) * 8, w: 5, h: 6, rotation: 0 });
+    }
+    function com(c){ return c.demandStatus().indicators.filter(function(x){ return x.type === 'com'; })[0]; }
+    var c = fresh(120);
+    var d = c.demandStatus();
+    if (d.metrics.commercialTarget !== 2) throw new Error('target should be ceil(120/60)=2, got ' + d.metrics.commercialTarget);
+    pass('target is one site per 60 residents (120 residents -> 2 sites)');
+    if (!(com(c).value > 0)) throw new Error('empty city should show commercial demand');
+    var before = com(c).value;
+    addSites(c, 'com', 1);
+    if (!(com(c).value < before)) throw new Error('demand did not fall after first shop');
+    addSites(c, 'com', 1);
+    if (com(c).value !== 0) throw new Error('demand never reached zero: ' + com(c).value);
+    if (!/已達目標/.test(com(c).reason)) throw new Error('cleared reason should say target met: ' + com(c).reason);
+    pass('commercial demand falls with every shop and reaches zero');
+    var c2 = fresh(120); addSites(c2, 'food', 2);
+    if (com(c2).value !== 0) throw new Error('food shops did not count');
+    var c3 = fresh(120); addSites(c3, 'entertainment', 2);
+    if (com(c3).value !== 0) throw new Error('entertainment did not count');
+    pass('food and entertainment count as shopping sites');
+    var c4 = fresh(120), b4 = com(c4).value; addSites(c4, 'office', 4);
+    if (com(c4).value !== b4) throw new Error('offices wrongly reduced demand');
+    pass('offices stay out of the retail count');
+    var c5 = fresh(120); addSites(c5, 'com', 2);
+    if (com(c5).value !== 0) throw new Error('setup failed');
+    c5.s.lots.filter(function(l){ return l.type === 'com'; }).forEach(function(l){ l.municipalClosed = true; });
+    var d5 = c5.demandStatus();
+    if (d5.metrics.closedShops !== 2) throw new Error('closed shops not counted');
+    if (d5.metrics.shops !== 0) throw new Error('closed shops should not count as open');
+    if (com(c5).value <= 0) throw new Error('demand should return after closure');
+    if (!/停業/.test(com(c5).reason)) throw new Error('reason should mention closure: ' + com(c5).reason);
+    pass('shut shops are reported as closed, demand returns with explanation');
+    var c6 = fresh(120); addSites(c6, 'com', 2);
+    if (com(c6).value !== 0) throw new Error('two staffed-target shops should clear demand');
+    if (!/缺員工/.test(com(c6).reason)) throw new Error('unstaffed reason missing: ' + com(c6).reason);
+    pass('unstaffed sites ask for workers, not more buildings');
+    document.title = 'DEMAND-OK ' + out.length;
+  } catch (e) {
+    out.push('FAIL ' + (e && e.stack || e));
+    document.title = 'DEMAND-FAIL';
+  }
+  document.getElementById('out').textContent = out.join('\n');
+})();
+</script>
+</body></html>
