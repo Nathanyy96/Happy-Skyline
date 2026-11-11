@@ -83,6 +83,6 @@ const step=Simulation.prototype.step;Simulation.prototype.step=function(dt){step
  for(const r of s.raids.filter(r=>r.state==='CLOSED'&&!r.cooldownRecorded)){r.cooldownRecorded=true;n.ceasefireUntil=Math.max(n.ceasefireUntil,this.clock+n.attackCooldown);s.nextAttack=n.ceasefireUntil;}
 };
 const view=Simulation.prototype.view;Simulation.prototype.view=function(options={}){const out=view.call(this,options);for(const p of citizens(this).filter(p=>CLASS3.includes(p.state)))if(out.people.length<(options.people??100))out.people.push(p);return out;};
-const ENEMY_BUILD_KINDS=['infantry','armored','tank','gunship','aa','sam','stinger','helicopter','assault','missile','recon','drone','troopcarrier','scoutheli','transportheli','heavyheli','spaag','atgm','tankdestroyer','mortarcarrier','armedscout','heavygunship','atgmheli','mrap','interceptor','ucav','command'];
+const ENEMY_BUILD_KINDS=['infantry','armored','tank','gunship','aa','sam','stinger','helicopter','assault','missile','recon','drone','troopcarrier','scoutheli','transportheli','heavyheli','spaag','atgm','tankdestroyer','mortarcarrier','armedscout','heavygunship','atgmheli','mrap','interceptor','ucav','command','f16','a10'];
 root.BayfrontNeighbor= {ensure,path,cityGate,gates,nearestGates,readiness,prepareRaid,launchRaid,armyReturn,returned,workers,intelOf,markIntel,markIntelNear,knownLots,ENEMY_BUILD_KINDS};if(typeof module!=='undefined')module.exports=root.BayfrontNeighbor;
 })(typeof globalThis!=='undefined'?globalThis:this);

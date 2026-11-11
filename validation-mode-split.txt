@@ -187,3 +187,9 @@ RESCUE-OK 4、MONEY-OK 3、GOV-OK 8、DEMAND-OK 6、VEHICLE-OK 7。
 - 戰役必帶指揮車：指揮車不再被分到偵察組，隨裝甲主力出擊（可載步兵、可吃前線加成）；市政府留守新增 SAM／刺針。
 - 殘骸回收補上新單位估值（指揮車 360、攔截機 380、無人機 260 等）。
 - 全迴歸仍綠：LIVERAID-OK 8、WARFOG-OK 8、WARREPORT-OK 7、WARCREW-OK 8、BATTLE-OK 2、MODE-OK 7、TOUR-OK 4、RESCUE-OK 4、MONEY-OK 3、GOV-OK 8、DEMAND-OK 6、VEHICLE-OK 7。
+
+【F-16／F-35／A-10＋飛行完訓＋車庫機庫 MUSTER-OK 11】
+- 新增 3 種戰鬥機：F-16 戰隼（多用途 45 傷穿甲）、F-35 閃電（70 傷＋偵察 80）、A-10 雷霆（55 傷 4 連發重裝甲），各有 3D 外型；編組、敵軍名單、殘骸回收同步加入；缺口編組會在地面需求滿足後自動編 F-16。
+- 飛行員完訓制度：有人機出廠後 flightQualified=false，未完訓不能開火；每 6 秒自動派往最近營運機場練習起降一次（手動飛到機場上空也算），完訓才上戰場；無人機免訓；面板顯示未完訓數與訓練狀態。
+- 軍用車輛廠機庫：每座 6 個飛機機庫位，新出廠飛機自動飛往車庫停放（停放中慢慢修好）；面板顯示機庫使用量。
+- 全迴歸仍綠：MUSTER-OK 11、LIVERAID-OK 8、WARFOG-OK 8、WARREPORT-OK 7、WARCREW-OK 8、BATTLE-OK 2、MODE-OK 7、TOUR-OK 4、RESCUE-OK 4、MONEY-OK 3、GOV-OK 8、DEMAND-OK 6、VEHICLE-OK 7。

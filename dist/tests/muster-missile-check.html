@@ -169,6 +169,58 @@
     if (!cmdAfter.campaignId) throw new Error('command vehicle left out of the campaign');
     if (cmdAfter.campaignSupport) throw new Error('command misclassified as ' + cmdAfter.campaignSupport);
     pass('G campaign brings command with main body');
+    // H: F-16/F-35/A-10 exist and muster builds them once ground wants are met
+    if (!D.TYPES.f16 || !D.TYPES.f35 || !D.TYPES.a10) throw new Error('missing new fighters');
+    var c7 = M.createNew(48);
+    c7.setDefensePolicy('attacks', false);
+    c7.s.development.nextArrival = 1e9;
+    var s7 = P.ensure(c7.sim);
+    s7.budget.balance = 1000000;
+    var bar7 = build(c7, 'barracks', 60, 86, 2);
+    bar7.construction = null;
+    var ab7 = build(c7, 'airbase', 110, 86, 0);
+    ab7.construction = null;
+    var f7 = simFront(bar7);
+    var seedKinds = ['tank','assault','lighttank','stinger','fighter','recon','recon','drone','drone','scoutcar','scoutcar','mrap','mrap','engineer','engineer'];
+    for (var qi = 0; qi < seedKinds.length; qi++)
+      D.newUnit(c7.sim, seedKinds[qi], 'player', { x: f7.x + 4 + qi * 2, y: f7.y + 6 }, crewOf(c7, f7, D.TYPES[seedKinds[qi]].crew), bar7.id);
+    for (var iq = 0; iq < 3; iq++)
+      D.newUnit(c7.sim, 'infantry', 'player', { x: f7.x + 4 + iq * 2, y: f7.y - 6 }, crewOf(c7, f7, 1), bar7.id);
+    var plan7 = P.musterPlan(c7.sim, bar7, s7);
+    if (!plan7 || plan7.kind !== 'f16') throw new Error('muster did not pick F-16, got ' + (plan7 && plan7.kind));
+    pass('H muster picks F-16 when ground wants are met');
+    // I: unqualified pilot cannot fire; one practice sortie qualifies, then it fires
+    var c8 = M.createNew(49);
+    c8.setDefensePolicy('attacks', false);
+    c8.s.development.nextArrival = 1e9;
+    var s8 = P.ensure(c8.sim);
+    var bar8 = build(c8, 'barracks', 60, 86, 2);
+    bar8.construction = null;
+    var f8 = simFront(bar8);
+    var foe7 = D.newUnit(c8.sim, 'tank', 'neighbor', { x: f8.x + 28, y: f8.y }, crewOf(c8, f8, 2));
+    foe7.state = 'READY'; foe7.mission = 'guard';
+    var f16 = D.newUnit(c8.sim, 'f16', 'player', { x: f8.x + 8, y: f8.y }, crewOf(c8, f8, 1), bar8.id);
+    f16.state = 'READY'; f16.mission = 'guard';
+    var maxHp = D.TYPES.tank.hp;
+    tick(c8, 8);
+    if (foe7.hp < maxHp) throw new Error('unqualified pilot fired before practice');
+    var ab8 = build(c8, 'airbase', 110, 86, 0);
+    ab8.construction = null;
+    tick(c8, 40);
+    if (f16.flightQualified !== true) throw new Error('practice sortie did not qualify the pilot');
+    if (!(foe7.hp < maxHp)) throw new Error('qualified F-16 did not engage armor');
+    pass('I practice qualifies pilot, F-16 engages');
+    // J: motorpool hangars park new aircraft (6 per factory)
+    var mp = build(c7, 'motorpool', 60, 120, 0);
+    mp.construction = null;
+    var hang = D.hangarFree(c7.sim);
+    if (!hang || hang.id !== mp.id) throw new Error('hangar not offered by motorpool');
+    for (var hq = 0; hq < 6; hq++) {
+      var hu = D.newUnit(c7.sim, 'helicopter', 'player', { x: f7.x, y: f7.y }, crewOf(c7, f7, 2), bar7.id);
+      hu.hangarLotId = mp.id;
+    }
+    if (D.hangarFree(c7.sim) !== null) throw new Error('hangar overfilled beyond 6');
+    pass('J motorpool hangars park 6 aircraft');
     document.title = 'MUSTER-OK ' + out.length;
   } catch (e) {
     out.push('FAIL ' + (e && e.message || e));
