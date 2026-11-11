@@ -21,27 +21,67 @@ export function defenseVehicle(kind,hostile=false){
  const hull=(w,h,d,x,y,z)=>{const mesh=new THREE.Mesh(hullGeo(w,h,d),armor);mesh.position.set(x,y,z-d/2);g.add(mesh);return mesh;};
  const cylinder=(r,h,m,x,y,z,axis='y')=>{const o=new THREE.Mesh(cylGeo(r,h),m);if(axis==='x')o.rotation.z=Math.PI/2;if(axis==='z')o.rotation.x=Math.PI/2;o.position.set(x,y,z);g.add(o);return o;};
  const wheel=(side,z,r=.34)=>{wheels.push({x:side*.99,z,r});cylinder(r*.5,.205,steel,side*1.0,.38,z,'x');};
+ if(['patrolBoat','missileBoat','riverFrigate','landingShip'].includes(kind)){
+  const length=kind==='landingShip'?26:kind==='riverFrigate'?21:kind==='missileBoat'?15:11;
+  const width=kind==='landingShip'?6.8:kind==='riverFrigate'?4.8:3;
+  hull(width,1.25,length*.83,0,.65,-length*.06);
+  const bow=new THREE.Mesh(coneGeo(width*.57,length*.3,4),armor);
+  bow.rotation.x=Math.PI/2;bow.position.set(0,.8,length*.44);g.add(bow);
+  part(width*.9,.2,length*.8,dark,0,1.25,0);
+  part(width*.62,1.25,length*.23,steel,0,1.9,.5);
+  part(width*.6,.43,.12,glass,0,2.25,length*.12+.5);
+  part(.13,2,.13,steel,0,3.4,-.4);
+  part(width*.53,.1,.1,steel,0,3.9,-.4);
+  if(kind==='landingShip'){const ramp=part(width*.88,.18,4,steel,0,.68,length*.41);ramp.rotation.x=-.2;for(const side of [-1,1])part(.26,.75,length*.55,dark,side*width*.44,1.56,-2);}
+  if(kind==='missileBoat'){
+   for(const side of [-1,1])for(const z of [-3,-4.1])part(.76,.75,.8,dark,side*.8,1.65,z);
+  }else{
+   cylinder(.55,.44,armor,0,1.51,length*.28);
+   cylinder(.1,kind==='riverFrigate'?2.4:1.4,dark,0,1.75,length*.34,'z');
+  }
+  return g;
+ }
  if(kind==='drone'){
   hull(.6,.4,3,0,.8,0);part(5,.08,.8,armor,0,.8,-.2);part(1.7,.08,.45,armor,0,1,-1.3);part(.08,.65,.5,armor,0,1.25,-1.3);cylinder(.2,.3,glass,0,.45,.8);const rotor=new THREE.Group();rotor.position.set(0,.8,-1.65);rotor.rotation.x=Math.PI/2;const blade=new THREE.Mesh(boxGeo(1.4,.04,.1),dark);rotor.add(blade);g.add(rotor);g.userData.rotor=rotor;return g;
  }
- if(kind==='fighter'||kind==='bomber'||kind==='paraplane'||kind==='interceptor'||kind==='ucav'||kind==='f16'||kind==='f35'||kind==='a10'){const scale=kind==='bomber'?1.5:kind==='paraplane'?1.3:kind==='interceptor'?1.1:kind==='f35'?1.05:kind==='a10'?1.2:kind==='ucav'?.8:1;const body=new THREE.Mesh(cylGeo2(.7*scale,.45*scale,5.4*scale,12),armor);body.rotation.x=Math.PI/2;body.position.y=1.3;g.add(body);const nose=new THREE.Mesh(coneGeo(.7*scale,1.6*scale,12),armor);nose.rotation.x=Math.PI/2;nose.position.set(0,1.3,3.5*scale);g.add(nose);part(1.1*scale,.5,.4,glass,0,1.75,1.6*scale);for(const side of [-1,1]){const wing=new THREE.Mesh(boxGeo(4.6*scale,.12,1.5*scale),armor);wing.position.set(side*2.6*scale,1.25,-.4*scale);wing.rotation.y=-side*.38;g.add(wing);part(.12,.9,1.1*scale,dark,side*1.1,1.4,-2.6*scale);}part(2.2*scale,.12,.9,armor,0,1.9,-2.9*scale);part(.12,1.1,.7,armor,0,2.3,-2.9*scale);if(kind==='bomber'){for(const side of [-1,1])for(let i=0;i<2;i++)part(.5,.5,1.1,dark,side*(.9+i*.9),.7,-.6+i*1.2);}if(kind==='a10'){part(.45,.4,3.4,dark,0,.55,1.2);for(const side of [-1,1])part(.9,.5,.4,armor,side*1.5,.9,-2.4);}if(kind==='f35'){part(2.2,.14,.5,armor,0,1.7,-1.2);}if(kind==='paraplane'){part(2.6,.5,2.6,armor,0,1.35,-.5);for(const side of [-1,1])part(.06,.5,1,glass,side*1.32,1.4,.4);}for(const side of [-1,1]){part(.2,.13,.1,mat('#f3dfad'),side*.5,.9,3.2*scale);cylinder(.28,.28,.3,dark,side*1.2,.3,-.3,'x');}g.userData.wheels=wheels;return g;
+ if(kind==='fighter'||kind==='bomber'||kind==='paraplane'||kind==='interceptor'||kind==='ucav'||kind==='f16'||kind==='f35'||kind==='a10'||kind==='f15'||kind==='rafale'||kind==='su35'){const scale=kind==='bomber'?1.5:kind==='paraplane'?1.3:kind==='interceptor'?1.1:kind==='f35'?1.05:kind==='a10'||kind==='f15'||kind==='su35'?1.2:kind==='ucav'?.8:1;const body=new THREE.Mesh(cylGeo2(.7*scale,.45*scale,5.4*scale,12),armor);body.rotation.x=Math.PI/2;body.position.y=1.3;g.add(body);const nose=new THREE.Mesh(coneGeo(.7*scale,1.6*scale,12),armor);nose.rotation.x=Math.PI/2;nose.position.set(0,1.3,3.5*scale);g.add(nose);part(1.1*scale,.5,.4,glass,0,1.75,1.6*scale);for(const side of [-1,1]){const wing=new THREE.Mesh(boxGeo(4.6*scale,.12,1.5*scale),armor);wing.position.set(side*2.6*scale,1.25,-.4*scale);wing.rotation.y=-side*.38;g.add(wing);part(.12,.9,1.1*scale,dark,side*1.1,1.4,-2.6*scale);}part(2.2*scale,.12,.9,armor,0,1.9,-2.9*scale);part(.12,1.1,.7,armor,0,2.3,-2.9*scale);if(kind==='bomber'){for(const side of [-1,1])for(let i=0;i<2;i++)part(.5,.5,1.1,dark,side*(.9+i*.9),.7,-.6+i*1.2);}if(kind==='a10'){part(.45,.4,3.4,dark,0,.55,1.2);for(const side of [-1,1])part(.9,.5,.4,armor,side*1.5,.9,-2.4);}if(kind==='f15'||kind==='su35'){
+ for(const side of [-1,1]){cylinder(.35,.75,dark,side*.75,1.12,-3.05*scale,'z');part(.16,1.32,.84,armor,side*.88,2.2,-2.6*scale);}
+ }if(kind==='rafale'){for(const side of [-1,1]){const canard=part(1.4,.09,.55,armor,side*1.08,1.42,1.6);canard.rotation.y=-side*.46;}}
+ if(kind==='f35'){part(2.2,.14,.5,armor,0,1.7,-1.2);}if(kind==='paraplane'){part(2.6,.5,2.6,armor,0,1.35,-.5);for(const side of [-1,1])part(.06,.5,1,glass,side*1.32,1.4,.4);}for(const side of [-1,1]){part(.2,.13,.1,mat('#f3dfad'),side*.5,.9,3.2*scale);cylinder(.28,.3,dark,side*1.2,.3,-.3,'x');}g.userData.wheels=wheels;return g;
  }
- if(kind==='helicopter'||kind==='gunship'||kind==='scoutheli'||kind==='transportheli'||kind==='heavyheli'||kind==='heavygunship'||kind==='atgmheli'||kind==='armedscout'||kind==='medevacheli'||kind==='supplyheli'){const hs=kind==='scoutheli'?.72:kind==='transportheli'?1.22:kind==='heavyheli'?1.4:kind==='heavygunship'?1.12:kind==='armedscout'?.82:kind==='medevacheli'?1.18:kind==='supplyheli'?1.22:1;
+ if(kind==='helicopter'||kind==='gunship'||kind==='scoutheli'||kind==='transportheli'||kind==='heavyheli'||kind==='heavygunship'||kind==='atgmheli'||kind==='armedscout'||kind==='medevacheli'||kind==='supplyheli'||kind==='apache'||kind==='blackhawk'||kind==='chinook'){const hs=kind==='scoutheli'?.72:kind==='transportheli'?1.22:kind==='heavyheli'?1.4:kind==='heavygunship'?1.12:kind==='armedscout'?.82:kind==='medevacheli'?1.18:kind==='supplyheli'?1.22:1;
   const body=new THREE.Mesh(sphGeo(1,20,12),kind==='medevacheli'?mat('#e8ece4'):armor);body.scale.set(.9,.85,2.2);body.position.y=1.1;g.add(body);hull(1.2,.75,.7,0,1.3,1.55);part(1,.55,.08,glass,0,1.38,2);part(.2,.22,3,armor,0,1.2,-3);part(2.4,.12,.7,armor,0,1.1,-3.8);part(.18,1,.6,armor,0,1.6,-4.2);for(const side of [-1,1]){part(.09,.09,3,dark,side*.85,.1,0);part(.07,.7,.07,steel,side*.75,.48,.8);part(.07,.7,.07,steel,side*.75,.48,-.9);part(1.1,.1,.8,armor,side*1.2,.9,-.1);for(let i=0;i<3;i++)cylinder(.12,1.1,dark,side*(1+i*.23),.74,-.1,'z');}cylinder(.12,.65,steel,0,2.05*hs,0);if(kind==='gunship'){for(const side of [-1,1]){part(.5,.18,2.2,armor,side*1.5*hs,.8,0);}}
  if(kind==='heavygunship'){for(const side of [-1,1]){part(.6,.2,2.6,armor,side*1.55*hs,.85,0);for(let i=0;i<2;i++)part(.28,.22,1.1,dark,side*1.6*hs,.62,-.5+i*.9);}part(.4,.24,1.3,dark,0,1.9,1.15);}
  if(kind==='atgmheli'){for(const side of [-1,1])for(const z of [-.7,.5]){const tube=new THREE.Mesh(cylGeo(.13,1.5,8),armor);tube.rotation.x=Math.PI/2;tube.position.set(side*1.15*hs,.85,z);g.add(tube);}}
- if(kind==='armedscout'){part(.45,.2,1.4,armor,1.05,.82,-.2);part(.45,.2,1.4,armor,-1.05,.82,-.2);cylinder(.28,.28,.22,dark,0,1.35,2.05);}
+ if(kind==='armedscout'){part(.45,.2,1.4,armor,1.05,.82,-.2);part(.45,.2,1.4,armor,-1.05,.82,-.2);cylinder(.28,.22,dark,0,1.35,2.05);}
  if(kind==='medevacheli'){for(const x of [-.85,.85]){part(.7,.5,1.8,mat('#e8ece4'),x,1.1,-.9);part(.5,.14,.1,mat('#c14b3e'),x,1.35,-.9);}part(.14,.5,.5,mat('#c14b3e'),0,1.5,1.45);}
- if(kind==='supplyheli'){const load=new THREE.Mesh(boxGeo(1.9,.9,1.6),mat('#7c8968'));load.position.set(0,.35,-.4);g.add(load);for(const x of [-.85,.85])part(.07,1.1,.07,steel,x,.9,-.4);}if(kind==='transportheli'||kind==='heavyheli'){hull(1.5,.9,2.6,0,1.1,-.6);if(kind==='heavyheli'){body.scale.set(1.15,1.05,2.9);part(.5,1.5,.9,armor,0,2,-3.6);}}if(kind==='scoutheli'){part(.1,1.1,.1,steel,0,1.9,-.3);cylinder(.3,.3,.25,dark,0,2.5,-.3);}const rotor=new THREE.Group();rotor.position.set(0,2.4*hs,0);for(const angle of [0,Math.PI/2]){const blade=new THREE.Mesh(boxGeo(kind==='heavyheli'?8.5:7,.045,.14),dark);blade.rotation.y=angle;rotor.add(blade);}g.add(rotor);g.userData.rotor=rotor;return g;
+ if(kind==='supplyheli'){const load=new THREE.Mesh(boxGeo(1.9,.9,1.6),mat('#7c8968'));load.position.set(0,.35,-.4);g.add(load);for(const x of [-.85,.85])part(.07,1.1,.07,steel,x,.9,-.4);}if(kind==='transportheli'||kind==='heavyheli'){hull(1.5,.9,2.6,0,1.1,-.6);if(kind==='heavyheli'){body.scale.set(1.15,1.05,2.9);part(.5,1.5,.9,armor,0,2,-3.6);}}if(kind==='scoutheli'){part(.1,1.1,.1,steel,0,1.9,-.3);cylinder(.3,.25,dark,0,2.5,-.3);}if(kind==='apache'){cylinder(.3,.18,dark,0,.7,2.1);part(.7,.14,1.8,dark,1.5,.95,.2);part(.7,.14,1.8,dark,-1.5,.95,.2);}
+ if(kind==='blackhawk'||kind==='chinook'){hull(kind==='chinook'?2.4:1.8,1.12,kind==='chinook'?6.8:3.3,0,1.25,-.8);for(const side of [-1,1])part(.09,.45,1.45,glass,side*(kind==='chinook'?1.19:.89),1.43,.1);}
+ const rotor=new THREE.Group();rotor.position.set(0,2.4*hs,kind==='chinook'?2.15:0);for(const angle of [0,Math.PI/2]){const blade=new THREE.Mesh(boxGeo(kind==='heavyheli'?8.5:7,.045,.14),dark);blade.rotation.y=angle;rotor.add(blade);}g.add(rotor);g.userData.rotor=rotor;
+ if(kind==='chinook'){const rear=rotor.clone();rear.position.set(0,2.65,-3.1);g.add(rear);g.userData.rearRotor=rear;}
+ return g;
  }
- const tracked=['tank','assault','aa','lighttank','heavytank','howitzer','spaag','mortarcarrier','tankdestroyer','trackedapc'].includes(kind);hull(kind==='patrol'?1.65:2.0,.75,kind==='patrol'?3:4.2,0,.85,0);
+ const tracked=['tank','assault','aa','lighttank','heavytank','howitzer','spaag','mortarcarrier','tankdestroyer','trackedapc','abrams','leopard','t90'].includes(kind);hull(kind==='patrol'?1.65:2.0,.75,kind==='patrol'?3:4.2,0,.85,0);
  if(tracked){for(const side of [-1,1]){part(.3,.58,4.4,dark,side*1.07,.38,0);for(let i=0;i<6;i++)wheel(side,-1.7+i*.67,.27);for(let i=0;i<16;i++){part(.36,.1,.18,steel,side*1.07,.08,-2+i*.27);part(.36,.09,.18,steel,side*1.07,.69,-2+i*.27);}}}else for(const side of [-1,1])for(const z of(kind==='patrol'?[-1.0,1.0]:[-1.45,0,1.4]))wheel(side,z);
  const turret=new THREE.Group();turret.position.set(0,1.15,-.15);g.add(turret);g.userData.turret=turret;
- if(kind==='tank'||kind==='assault'||kind==='aa'||kind==='lighttank'||kind==='heavytank'||kind==='howitzer'||kind==='spaag'){
-  const dome=new THREE.Mesh(cylGeo2(.65,.9,.55,8),armor);dome.position.y=.28;turret.add(dome);const bigGun=(kind==='tank'||kind==='heavytank'||kind==='howitzer'),gunLen=kind==='howitzer'?3.2:bigGun?2.7:2.0;const n=(kind==='aa'||kind==='spaag')?2:1;for(let i=0;i<n;i++){const gun=new THREE.Mesh(cylGeo2(bigGun?.12:.065,bigGun?.14:.08,gunLen,12),dark);gun.rotation.x=Math.PI/2-(kind==='aa'?.45:0);gun.position.set(n===1?0:(i-.5)*.5,.55,1.35);turret.add(gun);}if(kind==='howitzer')part(1.1,.5,1.1,dark,-.7,1.5,-.6);part(.5,.09,.6,dark,.4,1.76,-.3);
+ if(kind==='tank'||kind==='assault'||kind==='aa'||kind==='lighttank'||kind==='heavytank'||kind==='howitzer'||kind==='spaag'||kind==='abrams'||kind==='leopard'||kind==='t90'){
+  const dome=new THREE.Mesh(cylGeo2(.65,.9,.55,8),armor);dome.position.y=.28;turret.add(dome);const bigGun=(['tank','heavytank','howitzer','abrams','leopard','t90'].includes(kind)),gunLen=kind==='howitzer'?3.2:bigGun?2.7:2.0;const n=(kind==='aa'||kind==='spaag')?2:1;for(let i=0;i<n;i++){const gun=new THREE.Mesh(cylGeo2(bigGun?.12:.065,bigGun?.14:.08,gunLen,12),dark);gun.rotation.x=Math.PI/2-(kind==='aa'?.45:0);gun.position.set(n===1?0:(i-.5)*.5,.55,1.35);turret.add(gun);}if(kind==='abrams'||kind==='leopard'||kind==='t90'){
+ const turretShape=new THREE.Mesh(hullGeo(kind==='t90'?1.35:1.82,.6,kind==='abrams'?2.4:1.8),armor);
+ turretShape.position.set(0,.35,kind==='abrams'?-1.45:-1);turret.add(turretShape);
+ for(const side of [-1,1])part(.13,.45,3.9,armor,side*1.18,.73,0);
+ if(kind==='t90')for(const side of [-1,1])part(.28,.35,.9,dark,side*.65,1.52,.67);
+ }if(kind==='howitzer')part(1.1,.5,1.1,dark,-.7,1.5,-.6);part(.5,.09,.6,dark,.4,1.76,-.3);
  }else if(kind==='tankdestroyer'){const case_=new THREE.Mesh(boxGeo(1.5,.55,2.2),armor);case_.position.set(0,.3,-.2);turret.add(case_);const gun=new THREE.Mesh(cylGeo2(.11,.13,3.1,12),dark);gun.rotation.x=Math.PI/2;gun.position.set(0,.42,1.4);turret.add(gun);part(.9,.35,.9,armor,0,1.55,-1.1);
  }else if(kind==='trackedapc'){part(1.9,.9,3.6,armor,0,1.35,-.3);part(1.5,.3,.06,glass,0,1.6,1.4);part(.9,.4,.9,armor,0,2,0);part(.12,.12,1.2,dark,0,2.15,.7);
  }else if(kind==='mrap'){hull(1.7,.9,3.2,0,1.1,-.1);part(1.4,.35,.05,glass,0,1.5,1.5);part(.7,.35,.7,armor,0,1.95,-.3);part(.09,.1,.9,dark,0,2.05,.5);
+ }else if(['patriot','coastalMissile','precisionMissile'].includes(kind)){
+  part(1.65,.53,.08,glass,0,1.38,1.8);
+  const tubeCount=kind==='precisionMissile'?2:4;
+  for(let i=0;i<tubeCount;i++){
+   const rack=new THREE.Mesh(boxGeo(.38,kind==='coastalMissile'?2.5:3.1,.42),armor);
+   rack.position.set((i-(tubeCount-1)/2)*.44,1.08,-.62);
+   rack.rotation.x=kind==='patriot'?.58:.9;turret.add(rack);
+  }
  }else if(kind==='missiletruck'){hull(1.8,.7,4.2,0,.95,.4);part(1.6,.5,.05,glass,0,1.5,2.45);const tube=new THREE.Mesh(cylGeo(.42,4.4,14),armor);tube.rotation.x=Math.PI/2;tube.position.set(0,1.9,-.7);turret.add(tube);part(.5,.3,1.2,steel,0,2.25,1.2);
  }else if(kind==='ammotruck'){hull(1.7,.8,1.5,0,1.2,1.3);part(1.5,.55,.06,glass,0,1.5,2.1);const bed=new THREE.Mesh(boxGeo(1.9,1,2.8),mat('#6f7d63'));bed.position.set(0,1.35,-1);g.add(bed);for(let i=0;i<3;i++)part(.55,.5,.55,mat('#c9a44a'),-.5+i*.5,2,-1.6);part(.5,.4,.5,mat('#7d94a3'),.55,1.95,-.4);
  }else if(kind==='recoverytruck'){hull(1.9,.9,3.8,0,1.05,0);part(1.6,.5,.05,glass,0,1.6,1.7);const boom=new THREE.Mesh(boxGeo(.3,.35,3),mat('#c9a44a'));boom.position.set(0,2.4,-1);boom.rotation.x=-.42;g.add(boom);part(.12,1.6,.12,steel,0,1.5,-2.3);part(.9,.3,.6,steel,0,.9,-2.4);
@@ -57,7 +97,7 @@ export function defenseVehicle(kind,hostile=false){
  }else if(kind==='engineer'){hull(1.8,.85,3.8,0,.95,0);part(.16,2.6,.5,steel,1,1.6,1.2);const arm=new THREE.Mesh(boxGeo(.3,.3,2.6),mat('#c9a44a'));arm.position.set(1,2.9,.2);arm.rotation.x=.5;g.add(arm);part(2.2,.5,.18,dark,0,.5,2.05);
  }else if(kind==='supplywagon'){hull(1.6,.8,1.6,0,1.2,1.2);part(1.4,.55,.06,glass,0,1.5,2.05);const bed=new THREE.Mesh(boxGeo(1.8,.9,2.6),mat('#7c8968'));bed.position.set(0,1.3,-.9);g.add(bed);for(const z of [-1.6,-.6])part(.6,.6,.6,mat('#c9a44a'),-.4,2,-.5+z);part(.6,.6,.6,mat('#7d94a3'),.4,2,-1.1);
  }else if(kind==='medicwagon'){hull(1.6,.8,1.6,0,1.2,1.2);part(1.4,.55,.06,glass,0,1.5,2.05);const cab=new THREE.Mesh(boxGeo(1.8,1.3,2.6),mat('#e8ece4'));cab.position.set(0,1.5,-.9);g.add(cab);part(.7,.2,.06,mat('#c14b3e'),0,1.8,.45);part(.2,.7,.06,mat('#c14b3e'),0,1.8,.45);
- }else if(kind==='scoutcar'){hull(1.4,.6,2.6,0,1,-.1);part(1.2,.4,.05,glass,0,1.4,1.25);part(.08,1.4,.08,steel,0,1.9,-.5);cylinder(.28,.28,.2,dark,0,2.7,-.5);part(.5,.3,.5,dark,0,2.1,.9);
+ }else if(kind==='scoutcar'){hull(1.4,.6,2.6,0,1,-.1);part(1.2,.4,.05,glass,0,1.4,1.25);part(.08,1.4,.08,steel,0,1.9,-.5);cylinder(.28,.2,dark,0,2.7,-.5);part(.5,.3,.5,dark,0,2.1,.9);
  }else if(kind==='jammer'){hull(1.7,.8,3.4,0,1,-.1);part(1.5,.5,.05,glass,0,1.5,1.65);for(const x of [-.6,0,.6]){part(.08,2,.08,steel,x,2.4,-.6);}const jpanel=new THREE.Mesh(boxGeo(2,.9,.1),mat('#c1cbb6'));jpanel.position.set(0,2.6,.6);jpanel.rotation.x=-.25;g.add(jpanel);
  }else if(kind==='mortarcarrier'){hull(1.8,.7,3.4,0,.95,0);part(.9,.3,.9,steel,0,1.3,-.4);const mtube=new THREE.Mesh(cylGeo2(.16,.2,1.8,12),dark);mtube.position.set(0,1.9,-.4);mtube.rotation.x=.6;g.add(mtube);
  }else if(kind==='command'){hull(1.8,.85,3.6,0,1,-.1);part(1.6,.5,.05,glass,0,1.5,1.75);cylinder(.14,1.9,steel,0,1.75,-.8);const dish=new THREE.Mesh(boxGeo(2.2,.8,.12),mat('#c1cbb6'));dish.position.set(0,3.5,-.8);dish.rotation.x=-.3;g.add(dish);part(1.5,.3,.9,armor,0,2.2,.9);part(.09,.09,1.1,dark,0,2.35,1.2);part(.5,.3,.5,dark,0,1.6,2.45);

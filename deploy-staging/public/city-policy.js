@@ -6,10 +6,33 @@ function ensure(sim){const s=D.ensure(sim);s.budget??={balance:0,allocated:0,spe
 function schoolOpen(sim){const phase=((sim.clock%720)+720)%720;return phase>=240&&phase<480;}
 function clockLabel(time){const minutes=Math.floor(((time%720+720)%720)*2);return String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');}
 GameCity.prototype.allocateMilitaryFunds=function(value){const amount=round(Number(value));if(!Number.isFinite(amount)||amount<=0)return {ok:false,reason:'請輸入大於零的撥款金額'};if(amount>this.s.funds)return {ok:false,reason:'市庫不足，尚未撥款'};const s=ensure(this.sim);this.s.funds=round(this.s.funds-amount);s.budget.balance=round(s.budget.balance+amount);s.budget.allocated=round(s.budget.allocated+amount);this.sim.log('MilitaryFundsAllocated',null,{amount});return {ok:true,amount};};
+GameCity.prototype.setMilitaryFundingRate=function(rate){
+ const value=Number(rate);
+ if(!Number.isFinite(value)||value<0||value>100)return false;
+ ensure(this.sim).budget.periodRate=value;
+ return true;
+};
+function militaryFundingRate(city){
+ return ensure(city.sim).budget.periodRate??(city.s.mode==='war'?25:0);
+}
+function allocatePeriodFunds(city,operatingNet){
+ if(city.s.mode==='city')return 0;
+ const budget=ensure(city.sim).budget;
+ const amount=Math.floor(Math.max(0,Math.min(city.s.funds,operatingNet*militaryFundingRate(city)/100))*100)/100;
+ budget.lastPeriod=amount;
+ if(amount>0)city.allocateMilitaryFunds(amount);
+ return amount;
+}
+GameCity.prototype.commissionDefenseUnit=function(depotId,kind){
+ const defense=ensure(this.sim);
+ defense.budgetPaying=true;
+ try{return this.deployDefenseUnit(depotId,kind);}
+ finally{delete defense.budgetPaying;}
+};
 GameCity.prototype.reclaimMilitaryFunds=function(){const b=ensure(this.sim).budget,amount=b.balance;this.s.funds=round(this.s.funds+amount);b.balance=0;this.sim.log('MilitaryFundsReclaimed',null,{amount});return amount;};
 // 缺什麼補什麼：每座軍營看全城缺口編組，不再每座都造一樣的固定序列。後勤支援類
 // 設上限（隨軍營數成長），作戰單位按敵情與缺口優先，戰役期間仍優先補裝甲。
-const ARMY_COMPOSITION=['infantry','armored','tank','supplywagon','medicwagon','recon','helicopter','gunship','scoutheli','aa','lighttank','assault','troopcarrier','ammotruck','medevactruck','atgm','tankdestroyer','mrap','trackedapc','mlrs','howitzer','heavytank','missile','sam','armedscout','heavygunship','atgmheli','spaag','sniper','mortar','stinger','mortarcarrier','engineer','command','rescueteam','recoverytruck','medevacheli','supplyheli','transport','transportheli','heavyheli','drone','radar','jammer','fighter','f16','f35','a10','interceptor','bomber','ucav','paraplane','scoutcar','cruise','missiletruck'];
+const ARMY_COMPOSITION=['infantry','armored','tank','supplywagon','medicwagon','recon','helicopter','gunship','scoutheli','aa','lighttank','assault','troopcarrier','ammotruck','medevactruck','atgm','tankdestroyer','mrap','trackedapc','mlrs','howitzer','heavytank','missile','sam','armedscout','heavygunship','atgmheli','spaag','sniper','mortar','stinger','mortarcarrier','engineer','command','rescueteam','recoverytruck','medevacheli','supplyheli','transport','transportheli','heavyheli','drone','radar','jammer','fighter','f16','f35','a10','interceptor','bomber','ucav','paraplane','scoutcar','cruise','missiletruck',...Object.keys(D.newUnits).filter(k=>!D.TYPES[k].naval)];
 const SUPPORT_KINDS=['supplywagon','medicwagon','ammotruck','medevactruck','supplyheli','medevacheli','recoverytruck','rescueteam'];
 const COMBAT_WANT={infantry:n=>n+2,tank:n=>n,assault:n=>Math.ceil(n/2),lighttank:n=>Math.ceil(n/2),heavytank:n=>Math.floor(n/3),tankdestroyer:n=>Math.floor(n/2),atgm:(n,a,ar)=>Math.floor(n/2)+(ar?1:0),atgmheli:(n,a,ar)=>Math.floor(n/3)+(ar?1:0),troopcarrier:n=>Math.ceil(n/2),armored:n=>Math.ceil(n/3),trackedapc:n=>Math.floor(n/3),mrap:()=>2,scoutcar:()=>2,recon:()=>2,drone:()=>2,scoutheli:()=>1,armedscout:()=>1,stinger:(n,a)=>Math.ceil(n/2)+a*2,aa:(n,a)=>1+Math.floor(n/3)+a,sam:(n,a)=>Math.floor(n/3)+a,missile:(n,a)=>Math.floor(n/4)+a,missiletruck:(n,a,ar)=>Math.floor(n/5)+((a||ar)?1:0),spaag:n=>Math.floor(n/3),mortar:n=>Math.max(1,Math.floor(n/3)),mortarcarrier:n=>Math.floor(n/3),mlrs:n=>Math.max(1,Math.floor(n/3)),howitzer:n=>Math.floor(n/3),sniper:n=>Math.max(1,Math.floor(n/3)),engineer:()=>2,radar:()=>1,jammer:()=>1,command:n=>Math.min(2,Math.ceil(n/2)),fighter:n=>1+Math.floor(n/4),f16:n=>1+Math.floor(n/4),f35:n=>Math.floor(n/5),a10:n=>Math.floor(n/4),interceptor:(n,a)=>Math.floor(n/5)+a,bomber:n=>Math.floor(n/4),ucav:n=>Math.floor(n/3),helicopter:n=>Math.ceil(n/3),gunship:n=>Math.floor(n/3),heavygunship:n=>Math.floor(n/4),transportheli:()=>1,heavyheli:n=>Math.floor(n/4),supplyheli:n=>Math.floor(n/4),medevacheli:()=>1,paraplane:n=>Math.floor(n/5),transport:n=>Math.max(1,Math.floor(n/3)),cruise:(n,a,ar)=>((a||ar)?1:0)};
 const MUSTER_PRIORITY=['tank','assault','lighttank','stinger','infantry','fighter','f16','f35','a10','interceptor','aa','heavytank','tankdestroyer','atgm','atgmheli','sam','ucav','missile','troopcarrier','armored','mortar','mlrs','howitzer','sniper','helicopter','gunship','heavygunship','bomber','trackedapc','mortarcarrier','spaag','missiletruck','scoutheli','armedscout','recon','scoutcar','mrap','drone','engineer','command','radar','jammer','transportheli','supplyheli','medevacheli','heavyheli','cruise','paraplane','transport','supplywagon','ammotruck','medicwagon','medevactruck','recoverytruck','rescueteam'];
@@ -31,7 +54,7 @@ function militaryPlan(sim,l,s){const active=s.units.filter(u=>u.side==='player'&
  for(const k of MUSTER_PRIORITY){if((counts.get(k)||0)>=2)continue;if(D.TYPES[k].air&&!airfieldOpen(sim))continue;const w=want(k);if(w>bestWant){bestWant=w;kind=k;}}
  // 進攻編隊缺裝甲時，軍營優先補裝甲（目標 8 輛），而不是照缺口慢慢排。
  const campaignActive=(D.ensure(sim).war||{}).campaign?.state==='ACTIVE';
- if(campaignActive){const armor=['tank','lighttank','heavytank','assault','tankdestroyer'],have=armor.reduce((a,k)=>a+(cityCounts.get(k)||0),0);if(have<8){const pick=armor.filter(k=>(counts.get(k)||0)<2&&!(D.TYPES[k].air&&!airfieldOpen(sim)));if(pick.length)kind=pick.sort((a,b)=>(cityCounts.get(a)||0)-(cityCounts.get(b)||0))[0];}}
+ if(campaignActive){const armor=['tank','lighttank','heavytank','assault','tankdestroyer','abrams','leopard','t90'],have=armor.reduce((a,k)=>a+(cityCounts.get(k)||0),0);if(have<8){const pick=armor.filter(k=>(counts.get(k)||0)<2&&!(D.TYPES[k].air&&!airfieldOpen(sim)));if(pick.length)kind=pick.sort((a,b)=>(cityCounts.get(a)||0)-(cityCounts.get(b)||0))[0];}}
  if(!kind&&slots>0){const pool=ARMY_COMPOSITION.filter(k=>!D.TYPES[k].air||airfieldOpen(sim));kind=pool.slice().sort((a,b)=>(cityCounts.get(a)||0)-(cityCounts.get(b)||0))[0]||null;}
  const available=availableMilitary(sim,l).length,plan={depotId:l.id,kind:kind||null,available,required:kind?D.TYPES[kind].crew:0,cost:kind?D.TYPES[kind].cost:0,status:'',capacity:cap,marshalling:slots};
 if(!kind){plan.status='混合編組已齊備'+(slots?'（車輛廠停放位 '+slots+' 個已滿）':'');return plan;}
@@ -56,5 +79,5 @@ const step=Simulation.prototype.step;Simulation.prototype.step=function(dt){this
 step.call(this,dt);automaticForces(this);};
 function attendanceStatus(sim,p,units){if(p.state==='HOME')return 'home';if(p.parkTrip||['shop','park'].includes(p.activity?.kind)||p.serviceVisit&&p.serviceVisit.kind!=='education')return 'leisure';if(p.combatWound||['MEDICAL_WAITING','DECEASED','DEFENSE_RECOVERY','DEFENSE_DETAINED','DEFENSE_SURRENDERED','IN_DEFENSE_CUSTODY'].includes(p.state))return 'unavailable';if(p.serviceVisit?.kind==='education'||p.defenseTraining&&p.state!=='DEFENSE_TRAINING_WAIT_ROUTE'||p.state==='DEFENSE_CLASS')return 'study';const u=p.defenseUnitId&&(units||new Map((sim.s.defense?.units||[]).map(u=>[u.id,u]))).get(p.defenseUnitId);if(u&&u.side==='player'&&!['DISABLED','RETIRED','EXITED'].includes(u.state))return 'military';if(['WORKING','FARM_WORK','HARBOR_OPERATOR','OPS_WORK','BUS_DRIVER'].includes(p.state)||p.opsTask||p.civicTaskId||p.safetyTask||p.patrolTask||p.serviceIncidentId||p.freightOrderId||['deliver','port-pickup'].includes(p.activity?.kind))return 'work';if(p.jobId&&(p.state.startsWith('WALK_')||['IN_CAR','BOARDING','ALIGHTING','WAIT_BUS','BUS_BOARDING','BUS_ALIGHTING','IN_BUS'].includes(p.state)))return 'commuting';return 'other';}
 const summary=Simulation.prototype.summary;Simulation.prototype.summary=function(){const out=summary.call(this),counts={work:0,military:0,study:0,commuting:0,home:0,leisure:0,unavailable:0,other:0},units=new Map((this.s.defense?.units||[]).map(u=>[u.id,u]));for(const p of this.s.people)if(!p.external&&!p.deceased&&p.state!=='HOME_REMOVED'&&(!p.arrivalMode||p.settled))counts[attendanceStatus(this,p,units)]++;out.attendanceBreakdown=counts;out.attending=counts.work+counts.military+counts.study+counts.commuting;out.notAttending=out.population-out.attending;return out;};
-root.BayfrontCityPolicy={ensure,attendanceStatus,schoolOpen,clockLabel,automaticForces,musterPlan:militaryPlan,ARMY_COMPOSITION,SUPPORT_KINDS};if(typeof module!=='undefined')module.exports=root.BayfrontCityPolicy;
+root.BayfrontCityPolicy={ensure,militaryFundingRate,allocatePeriodFunds,attendanceStatus,schoolOpen,clockLabel,automaticForces,musterPlan:militaryPlan,ARMY_COMPOSITION,SUPPORT_KINDS};if(typeof module!=='undefined')module.exports=root.BayfrontCityPolicy;
 })(typeof globalThis!=='undefined'?globalThis:this);
