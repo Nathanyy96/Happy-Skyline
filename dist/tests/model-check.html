@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>model check</title></head>
+<body><pre id="out">running…</pre>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { defenseFacility, defenseVehicle } from '../defense-models.js';
+const out = [];
+const pass = (m) => out.push('PASS ' + m);
+try {
+  globalThis.Bayfront = { CAT: { motorpool: { name: 'm' }, airbase: { name: 'a' }, barracks: { name: 'b' } } };
+  const mat = (c) => new THREE.MeshBasicMaterial({ color: c });
+  const H = {
+    box: (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c)); m.position.set(x || 0, y || 0, z || 0); return m; },
+    plane: (w, h, c) => new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat(c)),
+    line: (pts, c) => { const g = new THREE.BufferGeometry().setFromPoints(pts.map(p => new THREE.Vector3(p.x, 0.1, p.y))); return new THREE.Line(g, new THREE.LineBasicMaterial({ color: c })); },
+    asset: (k, w, h) => new THREE.Group(),
+    label: (t, c, s) => new THREE.Group(),
+    tree: () => new THREE.Group()
+  };
+  const count = (g) => { let n = 0; g.traverse(() => n++); return n - 1; };
+  const ab = defenseFacility({ type: 'airbase', w: 40, h: 34 }, H);
+  if (!ab) throw new Error('airbase has no model (falls back to houses)');
+  const abN = count(ab);
+  if (abN < 15) throw new Error('airbase model too empty: ' + abN + ' parts');
+  pass('airbase model built with ' + abN + ' parts (runway+tower+hangars, not houses)');
+  const mp = defenseFacility({ type: 'motorpool', w: 26, h: 22 }, H);
+  if (!mp) throw new Error('motorpool has no model (falls back to houses)');
+  const mpN = count(mp);
+  if (mpN < 10) throw new Error('motorpool model too empty: ' + mpN + ' parts');
+  pass('motorpool model built with ' + mpN + ' parts (shed+bays+tower+tank)');
+  const bk = defenseFacility({ type: 'barracks', w: 26, h: 22 }, H);
+  if (!bk || count(bk) < 10) throw new Error('barracks model regressed');
+  pass('barracks model unchanged');
+  for (const k of ['f16', 'f35', 'a10', 'command', 'interceptor', 'ucav']) {
+    const v = defenseVehicle(k, false);
+    if (!v || count(v) < 3) throw new Error(k + ' vehicle model missing');
+  }
+  pass('new vehicle models (f16/f35/a10/command/interceptor/ucav) all built');
+  document.title = 'MODEL-OK ' + out.length;
+} catch (e) {
+  out.push('FAIL ' + (e && e.message || e));
+  document.title = 'MODEL-FAIL';
+}
+document.getElementById('out').textContent = out.join('\n') + '\n' + document.title;
+</script>
+</body>
+</html>
