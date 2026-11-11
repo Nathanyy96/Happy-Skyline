@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>手動存檔自動淘汰檢查</title></head>
+<body><pre id="out">running…</pre>
+<script src="../engine.js"></script>
+<script src="../fine-engine.js"></script>
+<script>window.__bayfrontSaveDbName='bayfront-save-test-'+Math.random().toString(36).slice(2);</script>
+<script src="../save-manager.js"></script>
+<script>
+(function(){
+  var out=[], pass=function(m){out.push('PASS '+m);};
+  var S=window.BayfrontSaves;
+  function state(n){ return { n:n, time:n, lots:[], roads:[], people:[], vehicles:[] }; }
+  (async function(){
+    try{
+      if(!S) throw new Error('save manager missing');
+      for(var i=1;i<=7;i++) await S.localSave('存檔'+i, state(i));
+      var list=await S.listLocal();
+      var manual=list.filter(function(s){return s.kind==='manual';});
+      if(manual.length!==5) throw new Error('manual saves were not pruned to 5 (got '+manual.length+')');
+      pass('手動存檔超過 5 份會自動淘汰到 5 份');
+      var titles=manual.map(function(s){return s.title;}).sort();
+      if(titles[0]!=='存檔3') throw new Error('the oldest saves were not the ones removed: '+titles.join(','));
+      pass('被刪掉的是最舊的手動存檔');
+      await S.autosave({s:state(99), revision:1}, true);
+      var auto=(await S.listLocal()).filter(function(s){return s.kind==='auto';});
+      if(!auto.length) throw new Error('autosave was not written');
+      pass('自動備份不受手動存檔淘汰影響');
+      var again=await S.localSave('存檔8', state(8));
+      if(!(again.pruned && again.pruned.length===1)) throw new Error('no prune notice was reported: '+JSON.stringify(again.pruned));
+      pass('淘汰時回報被刪除的存檔名稱');
+    }catch(e){ out.push('FAIL '+(e&&e.stack?e.stack.split('\n').slice(0,3).join('\n'):e)); }
+    document.getElementById('out').textContent=out.join('\n');
+    document.title=out.some(function(l){return l.indexOf('FAIL')===0;})?'SAVEPRUNE-FAIL':'SAVEPRUNE-OK '+out.filter(function(l){return l.indexOf('PASS')===0;}).length;
+  })();
+})();
+</script>
+</body></html>

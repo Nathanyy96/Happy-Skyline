@@ -6,7 +6,7 @@
 (function(root){
 'use strict';
 var WAR_HIDDEN={com:1,food:1,entertainment:1,office:1};
-var CITY_HIDDEN={academy:1,barracks:1,securitypost:1,detention:1,arsenal:1,chemicalplant:1,gunfactory:1,motorpool:1};
+var CITY_HIDDEN={academy:1,barracks:1,securitypost:1,detention:1,arsenal:1,chemicalplant:1,gunfactory:1,motorpool:1,airbase:1};
 var CITY_HIDDEN_CATS={defense:1};
 var WAR_HIDDEN_ZONES={com:1};
 var NAMES={war:'戰爭模式',city:'城市模式',classic:'自由模式'};

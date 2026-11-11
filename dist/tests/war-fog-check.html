@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>戰爭迷霧與部隊反應檢查</title></head>
+<body><pre id="out">running…</pre>
+<script src="../engine.js"></script>
+<script src="../fine-engine.js"></script>
+<script src="../network.js"></script>
+<script src="../traffic-control.js"></script>
+<script src="../simulation.js"></script>
+<script src="../research.js"></script>
+<script src="../rescue.js"></script>
+<script src="../civic.js"></script>
+<script src="../transit-routing.js"></script>
+<script src="../transit.js"></script>
+<script src="../development.js"></script>
+<script src="../terrain.js"></script>
+<script src="../municipal.js"></script>
+<script src="../sites.js"></script>
+<script src="../rural.js"></script>
+<script src="../safety.js"></script>
+<script src="../harbor.js"></script>
+<script src="../facilities.js"></script>
+<script src="../operations.js"></script>
+<script src="../logistics.js"></script>
+<script src="../demand.js"></script>
+<script src="../population.js"></script>
+<script src="../defense.js"></script>
+<script src="../war-industry.js"></script>
+<script src="../mobility.js"></script>
+<script src="../regional-network.js"></script>
+<script src="../neighbor-city.js"></script>
+<script src="../city-policy.js"></script>
+<script src="../war.js"></script>
+<script>
+(function(){
+  var out = [];
+  var pass = function(m){ out.push('PASS ' + m); };
+  var M = window.BayfrontMunicipal, D = window.BayfrontDefense, N = window.BayfrontNeighbor, W = window.BayfrontWar;
+  function tick(c, secs){ for (var i = 0; i < Math.round(secs * 20); i++) c.step(0.05); }
+  function build(c, type, x, y, r){
+    var p = c.planLot(type, x, y, r || 0);
+    if (!p.ok) throw new Error('planLot ' + type + ': ' + p.reason);
+    var b = c.buildLot(p);
+    if (!b.ok) throw new Error('buildLot ' + type + ': ' + (b.reason || ''));
+    return b.lot;
+  }
+  function person(c, at, job, state){
+    var p = { id: c.sim.s.nextPerson++, homeId: null, jobId: job ? job.id : null, state: state || 'HOME', heading: 0,
+      worker: true, ageYears: 30, birthTime: c.s.time - 30 * 1440, settled: true, education: 2, schoolCredits: {},
+      x: at.x, y: at.y, route: [], index: 0, d: 0, nextDeparture: c.s.time + 2, workCompleted: 0,
+      wallet: { cash: 100 }, securityCertificates: { military: true, police: true } };
+    c.sim.s.people.push(p);
+    return p;
+  }
+  function quiet(seed){
+    var c = M.createNew(seed || 31);
+    c.setDefensePolicy('attacks', false);
+    c.s.development.nextArrival = 1e9;
+    return c;
+  }
+  try {
+    // 1. 開局的情報不含市政府：敵方不是天生就知道設施位置
+    var c1 = quiet(31), hall1 = build(c1, 'barracks', 30, 86, 2);
+    var known1 = N.knownLots(c1.sim);
+    if (known1.some(function(l){ return l.id === hall1.id; })) throw new Error('the barracks is known before any scouting');
+    N.markIntel(c1.sim, hall1);
+    if (!N.knownLots(c1.sim).some(function(l){ return l.id === hall1.id; })) throw new Error('scouting did not record the target');
+    pass('開局不知設施位置，偵察或實際接觸後才記進情報');
+
+    // 2. 邊境警戒站沒有人到班也要看得見城外敵軍（之前要 staff 才算，站就變裝飾品）
+    var c2 = quiet(32), s2 = D.ensure(c2.sim), post2 = build(c2, 'securitypost', 50, 100, 0);
+    var crew2 = [person(c2, { x: -60, y: 100 }), person(c2, { x: -60, y: 100 })];
+    var raider2 = D.newUnit(c2.sim, 'tank', 'neighbor', { x: -60, y: 100 }, [crew2[0].id, crew2[1].id]);
+    tick(c2, 3);
+    if (!(s2.detectedUnitIds || []).includes(raider2.unitId || raider2.id)) throw new Error('an enemy at the border was not detected by the watch station (detected=' + JSON.stringify(s2.detectedUnitIds) + ')');
+    if (!s2.threat || !s2.threat.count) throw new Error('no integrated threat record was produced');
+    pass('邊境警戒站無人值班也能偵測敵軍並產生威脅紀錄');
+
+    // 3. 補給車不得越過裝甲衝進敵火
+    var c3 = quiet(33), s3 = D.ensure(c3.sim), depot3 = build(c3, 'barracks', 30, 86, 2);
+    var p3 = person(c3, { x: 60, y: 86 }, null, 'WORKING');
+    var supply3 = D.newUnit(c3.sim, 'supplywagon', 'player', { x: 60, y: 86 }, [p3.id], depot3.id);
+    var foeP = [person(c3, { x: 100, y: 86 }), person(c3, { x: 100, y: 86 })];
+    var foe3 = D.newUnit(c3.sim, 'tank', 'neighbor', { x: 100, y: 86 }, [foeP[0].id, foeP[1].id]);
+    var goal3 = { x: 86, y: 86 };
+    if (W.supportSafeToAdvance(c3.sim, supply3, goal3)) throw new Error('the supply wagon was cleared to drive into enemy fire');
+    D.applyCombatDamage(c3.sim, foe3, 9999);
+    if (!W.supportSafeToAdvance(c3.sim, supply3, goal3)) throw new Error('the supply wagon still refuses to advance after the threat is gone');
+    pass('敵火未清時補給車留在後方，清場後才前進');
+
+    // 4. 偵察車沒有護衛不得單獨前出
+    var c4 = quiet(34), s4 = D.ensure(c4.sim), depot4 = build(c4, 'barracks', 30, 86, 2);
+    var p4 = person(c4, { x: 60, y: 86 }, null, 'WORKING');
+    var scout4 = D.newUnit(c4.sim, 'recon', 'player', { x: 60, y: 86 }, [p4.id], depot4.id);
+    var goal4 = { x: 120, y: 60 };
+    if (W.supportSafeToAdvance(c4.sim, scout4, goal4)) throw new Error('an unescorted scout was allowed to advance alone');
+    var p4b = person(c4, { x: 64, y: 86 }, null, 'WORKING');
+    var escort4 = D.newUnit(c4.sim, 'tank', 'player', { x: 64, y: 86 }, [p4b.id], depot4.id);
+    if (!W.supportSafeToAdvance(c4.sim, scout4, goal4)) throw new Error('the scout still refuses to advance with an armoured escort');
+    pass('偵察車無護衛不前出，有裝甲護衛才前進');
+
+    // 5. 軍用車輛廠提供集結停放位，讓軍營編滿後繼續生產
+    var c5 = quiet(35), s5 = D.ensure(c5.sim), bar5 = build(c5, 'barracks', 30, 86, 2);
+    tick(c5, 2);
+    var plan5 = (s5.automatic.plans || [])[0];
+    if (!plan5) throw new Error('no army plan was produced');
+    var base5 = plan5.capacity;
+    var mp5 = build(c5, 'motorpool', 60, 40, 0);
+    mp5.construction = null;
+    tick(c5, 7);
+    var plan5b = (D.ensure(c5.sim).automatic.plans || [])[0];
+    if (!(plan5b && plan5b.marshalling >= 12)) throw new Error('the vehicle plant did not add marshalling slots (' + JSON.stringify(plan5b) + ')');
+    if (!(plan5b.capacity >= base5 + 12)) throw new Error('the vehicle plant did not raise the army cap (' + base5 + ' -> ' + plan5b.capacity + ')');
+    pass('軍用車輛廠提供 12 個集結停放位，軍營編滿後仍可繼續生產');
+
+    // 6. 軍用機場已進入遊戲，飛機需要機場才能編組
+    if (!(window.Bayfront.CAT.airbase && window.BayfrontFine.LOTS.airbase)) throw new Error('the air base is not registered as a buildable');
+    var c6 = quiet(36), air6 = build(c6, 'airbase', 60, 40, 0);
+    if (!air6 || air6.type !== 'airbase') throw new Error('the air base could not be built');
+    pass('軍用機場已可建造');
+  } catch (e) {
+    out.push('FAIL ' + (e && e.stack ? e.stack.split('\n').slice(0, 3).join('\n') : e));
+  }
+  var pre = document.getElementById('out');
+  pre.textContent = out.join('\n');
+  document.title = out.some(function(l){ return l.indexOf('FAIL') === 0; }) ? 'WARFOG-FAIL' : 'WARFOG-OK ' + out.length;
+})();
+</script>
+</body></html>

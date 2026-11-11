@@ -12,13 +12,22 @@ GameCity.prototype.reclaimMilitaryFunds=function(){const b=ensure(this.sim).budg
 const ARMY_COMPOSITION=['infantry','armored','tank','supplywagon','medicwagon','recon','helicopter','gunship','scoutheli','aa','lighttank','assault','troopcarrier','ammotruck','medevactruck','atgm','tankdestroyer','mrap','trackedapc','mlrs','howitzer','heavytank','missile','sam','armedscout','heavygunship','atgmheli','spaag','sniper','mortar','stinger','mortarcarrier','engineer','rescueteam','recoverytruck','medevacheli','supplyheli','transport','transportheli','heavyheli','drone','radar','jammer','fighter','bomber','paraplane','scoutcar','cruise','missiletruck'];
 if(root.BayfrontDefense)root.BayfrontDefense.ARMY_COMPOSITION=ARMY_COMPOSITION;
 function availableMilitary(sim,l){return sim.s.people.filter(p=>p.jobId===l.id&&p.state==='WORKING'&&!p.defenseUnitId&&!p.civicTaskId&&!p.patrolTask&&!p.safetyTask&&!p.opsTask&&!p.serviceIncidentId&&!p.veteran&&p.securityCertificates?.military&&!p.combatWound&&root.BayfrontPopulation.canWork(p));}
-function militaryPlan(sim,l,s){const active=s.units.filter(u=>u.side==='player'&&u.depotId===l.id&&!['DISABLED','RETIRED'].includes(u.state)),serving=active.filter(u=>u.mission!=='retire'),kind=ARMY_COMPOSITION.find(k=>!serving.some(u=>u.kind===k)),available=availableMilitary(sim,l).length,plan={depotId:l.id,kind:kind||null,available,required:kind?D.TYPES[kind].crew:0,cost:kind?D.TYPES[kind].cost:0,status:''};
-if(!kind){plan.status='混合編組已齊備';return plan;}const spec=D.TYPES[kind],name=spec.name;
+// 軍用車輛廠 = 集結停放場：每座 12 個停放位，讓軍營編滿基本編制後仍能繼續生產，
+// 多出來的部隊與車輛停在廠裡待命（不再「編滿就停線」）。
+const MARSHALL_SLOTS=12;
+function marshallingSlots(sim){let slots=0;for(const l of sim.city.s.lots)if(l.type==='motorpool'&&open(l))slots+=MARSHALL_SLOTS;return slots;}
+function airfieldOpen(sim){return sim.city.s.lots.some(l=>l.type==='airbase'&&open(l));}
+function militaryPlan(sim,l,s){const active=s.units.filter(u=>u.side==='player'&&u.depotId===l.id&&!['DISABLED','RETIRED'].includes(u.state)),serving=active.filter(u=>u.mission!=='retire'),counts=new Map();for(const u of serving)counts.set(u.kind,(counts.get(u.kind)||0)+1);const slots=marshallingSlots(sim),cap=ARMY_COMPOSITION.length+slots;
+ let kind=ARMY_COMPOSITION.find(k=>!serving.some(u=>u.kind===k));
+ if(!kind&&slots>0){const pool=ARMY_COMPOSITION.filter(k=>!D.TYPES[k].air||airfieldOpen(sim));kind=pool.slice().sort((a,b)=>(counts.get(a)||0)-(counts.get(b)||0))[0]||null;}
+ const available=availableMilitary(sim,l).length,plan={depotId:l.id,kind:kind||null,available,required:kind?D.TYPES[kind].crew:0,cost:kind?D.TYPES[kind].cost:0,status:'',capacity:cap,marshalling:slots};
+if(!kind){plan.status='混合編組已齊備'+(slots?'（車輛廠停放位 '+slots+' 個已滿）':'');return plan;}
+if(D.TYPES[kind].air&&!airfieldOpen(sim)){plan.status='需要軍用機場才能編組'+D.TYPES[kind].name;return plan;}const spec=D.TYPES[kind],name=spec.name;
 if(s.budget.balance<spec.cost){plan.status='準備'+name+'：軍備專款尚差 $'+round(spec.cost-s.budget.balance);return plan;}
 const retiring=active.filter(u=>u.reorganizing&&u.mission==='retire').reduce((n,u)=>n+u.crewIds.filter(id=>!sim.person(id)?.deceased).length,0)+sim.s.people.filter(p=>p.jobId===l.id&&p.reorganizingFromUnit&&!p.defenseUnitId&&!p.deceased&&!p.combatWound&&p.state!=='WORKING').length;
 const threat=s.units.some(u=>u.side==='neighbor'&&u.hp>0&&!['DISABLED','EXITED','RETIRED'].includes(u.state)&&(D.actor(sim,u)?.x>=0||(s.detectedUnitIds||[]).includes(u.id)));
-if((available<spec.crew||active.length>=ARMY_COMPOSITION.length)&&!threat&&retiring<Math.max(1,spec.crew-available)){const extra=serving.filter(u=>u.kind==='infantry').slice(1).find(u=>['READY','MOVING','WAIT_ROUTE'].includes(u.state)&&u.mission==='guard'&&!u.prisonerId&&!D.actor(sim,u)?.held);if(extra){const result=sim.city.retireDefenseUnit(extra.id);if(result.ok){extra.reorganizing=true;sim.log('InfantryReorganizationStarted',null,{unitId:extra.id,depotId:l.id,nextKind:kind});plan.status='多餘步兵正實際返營，準備改編'+name;return plan;}}}
-if(active.length>=ARMY_COMPOSITION.length){plan.status=retiring?'等待返營與編組名額釋出':'軍營混合編隊已滿，保留現有單位';return plan;}
+if((available<spec.crew||active.length>=cap)&&!threat&&retiring<Math.max(1,spec.crew-available)){const extra=serving.filter(u=>u.kind==='infantry').slice(1).find(u=>['READY','MOVING','WAIT_ROUTE'].includes(u.state)&&u.mission==='guard'&&!u.prisonerId&&!D.actor(sim,u)?.held);if(extra){const result=sim.city.retireDefenseUnit(extra.id);if(result.ok){extra.reorganizing=true;sim.log('InfantryReorganizationStarted',null,{unitId:extra.id,depotId:l.id,nextKind:kind});plan.status='多餘步兵正實際返營，準備改編'+name;return plan;}}}
+if(active.length>=cap){plan.status=retiring?'等待返營與編組名額釋出':'軍營混合編隊已滿（'+(slots?'含車輛廠停放位 '+slots+' 個':'未建車輛廠，無法加產')+'），保留現有單位';return plan;}
 if(available<spec.crew){plan.status='準備'+name+'：需 '+spec.crew+' 位合格到班人員，目前 '+available+' 位'+(retiring?'，另有人員正在返營':'');return plan;}
 s.budgetPaying=true;let result;try{result=sim.city.deployDefenseUnit(l.id,kind);}finally{delete s.budgetPaying;}plan.status=result.ok?'已編組'+name+'，等待實際登車':result.reason;return plan;}
 function automaticForces(sim){const s=ensure(sim);if(sim.clock<s.automatic.nextCheck)return;s.automatic.nextCheck=sim.clock+5;s.policy.autoDefense=true;
