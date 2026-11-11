@@ -181,3 +181,9 @@ RESCUE-OK 4、MONEY-OK 3、GOV-OK 8、DEMAND-OK 6、VEHICLE-OK 7。
 - 新增 3 種單位：指揮通訊車（偵察 170＋45 公尺內友軍傷害＋15%、命中＋8，兼運兵 2 人）、高空攔截戰鬥機（只打空，60 傷）、武裝無人攻擊機（穿甲反裝甲）。
 - 地雷：傷害 62→95 穿甲、壓中延遲開火 10 秒、不再炸到直升機；反坦克拒馬改攔截一切地面車輛（傷害 14→30、延遲開火 8 秒）；地雷上限 12→20、拒馬 10→16；自動佈設新增「施工單位離設防點太遠」狀態提示。
 - 全迴歸仍綠：LIVERAID-OK 8、WARFOG-OK 8、WARREPORT-OK 7、WARCREW-OK 8、BATTLE-OK 2、MODE-OK 7、TOUR-OK 4、RESCUE-OK 4、MONEY-OK 3、GOV-OK 8、DEMAND-OK 6、VEHICLE-OK 7。
+
+【敵我新武器入列＋戰役帶指揮車 MUSTER-OK 8】
+- 敵軍（西嶺市）也會建造新武器：SAM、刺針、反坦克飛彈、驅逐戰車、雙管高射炮、攔截戰鬥機、武裝無人機、指揮車等 13 種加入敵軍編組表，空戰與反裝甲變成雙向的。
+- 戰役必帶指揮車：指揮車不再被分到偵察組，隨裝甲主力出擊（可載步兵、可吃前線加成）；市政府留守新增 SAM／刺針。
+- 殘骸回收補上新單位估值（指揮車 360、攔截機 380、無人機 260 等）。
+- 全迴歸仍綠：LIVERAID-OK 8、WARFOG-OK 8、WARREPORT-OK 7、WARCREW-OK 8、BATTLE-OK 2、MODE-OK 7、TOUR-OK 4、RESCUE-OK 4、MONEY-OK 3、GOV-OK 8、DEMAND-OK 6、VEHICLE-OK 7。

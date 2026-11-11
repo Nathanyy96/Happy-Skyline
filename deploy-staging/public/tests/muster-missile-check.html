@@ -34,7 +34,7 @@
 (function(){
   var out = [];
   var pass = function(m){ out.push('PASS ' + m); };
-  var M = window.BayfrontMunicipal, D = window.BayfrontDefense, P = window.BayfrontCityPolicy;
+  var M = window.BayfrontMunicipal, D = window.BayfrontDefense, P = window.BayfrontCityPolicy, N = window.BayfrontNeighbor, W = window.BayfrontWar;
   function tick(c, secs){ for (var i = 0; i < Math.round(secs * 20); i++) c.step(0.05); }
   function build(c, type, x, y, r){
     var p = c.planLot(type, x, y, r || 0);
@@ -140,6 +140,35 @@
     tick(c3, 4);
     if (!((s3.commandPosts || []).length)) throw new Error('no command post registered');
     pass('E command post online');
+    // F: enemy builds the new weapons too (two-sided air war)
+    var kinds = N.ENEMY_BUILD_KINDS || [];
+    var need = ['sam','stinger','atgm','interceptor','command','ucav'];
+    for (var fi = 0; fi < need.length; fi++)
+      if (kinds.indexOf(need[fi]) < 0) throw new Error('enemy roster missing ' + need[fi]);
+    pass('F enemy builds sam/stinger/atgm/interceptor/command/ucav');
+    // G: campaign takes the command vehicle with the main body
+    var c6 = M.createNew(47);
+    c6.setDefensePolicy('attacks', false);
+    c6.s.development.nextArrival = 1e9;
+    var s6 = P.ensure(c6.sim);
+    N.ensure(c6.sim).ceasefireUntil = 0;
+    var bar6 = build(c6, 'barracks', 60, 86, 2);
+    bar6.construction = null;
+    var f6 = simFront(bar6);
+    var t6 = D.newUnit(c6.sim, 'tank', 'player', { x: f6.x + 10, y: f6.y }, crewOf(c6, f6, 2), bar6.id);
+    t6.state = 'READY';
+    var cmd6 = D.newUnit(c6.sim, 'command', 'player', { x: f6.x - 8, y: f6.y + 4 }, crewOf(c6, f6, 3), bar6.id);
+    cmd6.state = 'READY';
+    var r6 = c6.startCampaign();
+    if (!r6.ok) throw new Error('startCampaign: ' + r6.reason);
+    var n6 = N.ensure(c6.sim);
+    var tgt = n6.buildings.filter(function(l){ return (l.integrity == null || l.integrity > 0) && !l.construction; })[0];
+    W.warIntel(c6.sim)[tgt.id] = c6.sim.clock;
+    tick(c6, 12);
+    var cmdAfter = s6.units.filter(function(u){ return u.id === cmd6.id; })[0];
+    if (!cmdAfter.campaignId) throw new Error('command vehicle left out of the campaign');
+    if (cmdAfter.campaignSupport) throw new Error('command misclassified as ' + cmdAfter.campaignSupport);
+    pass('G campaign brings command with main body');
     document.title = 'MUSTER-OK ' + out.length;
   } catch (e) {
     out.push('FAIL ' + (e && e.message || e));
