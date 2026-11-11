@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>perf anim check</title></head>
+<body><pre id="out">running…</pre>
+<script src="../engine.js"></script>
+<script src="../fine-engine.js"></script>
+<script src="../network.js"></script>
+<script src="../traffic-control.js"></script>
+<script src="../simulation.js"></script>
+<script src="../research.js"></script>
+<script src="../rescue.js"></script>
+<script src="../civic.js"></script>
+<script src="../transit-routing.js"></script>
+<script src="../transit.js"></script>
+<script src="../development.js"></script>
+<script src="../terrain.js"></script>
+<script src="../municipal.js"></script>
+<script src="../sites.js"></script>
+<script src="../rural.js"></script>
+<script src="../safety.js"></script>
+<script src="../harbor.js"></script>
+<script src="../facilities.js"></script>
+<script src="../operations.js"></script>
+<script src="../logistics.js"></script>
+<script src="../demand.js"></script>
+<script src="../population.js"></script>
+<script src="../defense.js"></script>
+<script src="../war-industry.js"></script>
+<script src="../mobility.js"></script>
+<script src="../regional-network.js"></script>
+<script src="../neighbor-city.js"></script>
+<script src="../city-policy.js"></script>
+<script src="../war.js"></script>
+<script type="module">
+import { PerfGovernor } from '../perf-governor.js';
+(function(){
+  var out = [];
+  var pass = function(m){ out.push('PASS ' + m); };
+  var M = window.BayfrontMunicipal, D = window.BayfrontDefense;
+  function build(c, type, x, y, r){
+    var p = c.planLot(type, x, y, r || 0);
+    if (!p.ok) throw new Error('planLot ' + type + ': ' + p.reason);
+    var b = c.buildLot(p);
+    if (!b.ok) throw new Error('buildLot ' + type + ': ' + (b.reason || ''));
+    return b.lot;
+  }
+  function person(c, at){
+    var p = { id: c.sim.s.nextPerson++, homeId: null, jobId: null, state: 'HOME', heading: 0,
+      worker: true, ageYears: 30, birthTime: c.s.time - 30 * 1440, settled: true, education: 2, schoolCredits: {},
+      x: at.x, y: at.y, route: [], index: 0, d: 0, nextDeparture: c.s.time + 2, workCompleted: 0,
+      wallet: { cash: 100 }, securityCertificates: { military: true, police: true } };
+    c.sim.s.people.push(p);
+    return p;
+  }
+  function crewOf(c, at, n){
+    var ids = [];
+    for (var i = 0; i < n; i++) ids.push(person(c, at).id);
+    return ids;
+  }
+  try {
+    var c = M.createNew(60);
+    c.setDefensePolicy('attacks', false);
+    c.s.development.nextArrival = 1e9;
+    var bar = build(c, 'barracks', 60, 86, 2);
+    bar.construction = null;
+    var f = { x: bar.x, y: bar.y };
+    var i, qi, ids, u;
+    // 60 輛戰車：非留守任務，全部是重要載具
+    for (i = 0; i < 60; i++) {
+      ids = crewOf(c, f, 2);
+      u = D.newUnit(c.sim, 'tank', 'player', { x: f.x + 4 + (i % 20) * 3, y: f.y + 6 + Math.floor(i / 20) * 3 }, ids, bar.id);
+      u.state = 'READY'; u.mission = 'defend';
+      for (qi = 0; qi < ids.length; qi++) c.sim.person(ids[qi]).state = 'HOME';
+    }
+    // 20 步兵班 x 3 人：徒步兵員，全部 HOME（排除其他取樣器的附帶夾帶）
+    var footSet = {};
+    for (i = 0; i < 20; i++) {
+      ids = crewOf(c, f, 3);
+      u = D.newUnit(c.sim, 'infantry', 'player', { x: f.x - 30 + (i % 10) * 3, y: f.y - 20 + Math.floor(i / 10) * 3 }, ids, bar.id);
+      u.state = 'READY'; u.mission = 'defend';
+      for (qi = 0; qi < ids.length; qi++) { c.sim.person(ids[qi]).state = 'HOME'; footSet[ids[qi]] = 1; }
+    }
+    // A: 不限縮時 60 輛戰車全顯示、60 步兵全顯示
+    var v1 = c.sim.view({ cars: 100, people: 100 });
+    if (v1.cars.length < 60) throw new Error('baseline lost tanks: ' + v1.cars.length);
+    var foot1 = v1.people.filter(function(p){ return footSet[p.id]; }).length;
+    if (foot1 !== 60) throw new Error('baseline lost foot soldiers: ' + foot1);
+    pass('A full budget shows all 60 tanks + 60 foot soldiers');
+    // B: 效能吃緊（troopCap=24）時載具總數壓到 40，步兵只顯示 24
+    var v2 = c.sim.view({ cars: 40, people: 40, troopCap: 24 });
+    if (v2.cars.length !== 40) throw new Error('troopCap did not hold cars at 40: ' + v2.cars.length);
+    if (!v2.cars.every(function(veh){ return veh.role === 'defense'; })) throw new Error('non-troop vehicle crowded out troops');
+    var foot2 = v2.people.filter(function(p){ return footSet[p.id]; }).length;
+    if (foot2 !== 24) throw new Error('foot soldiers not capped at 24: ' + foot2);
+    pass('B troopCap holds 40 vehicles (all troops) + 24 foot soldiers');
+    // C: 不傳 troopCap 時行為與以前一致（重要載具不截斷）
+    var v3 = c.sim.view({ cars: 40, people: 40 });
+    if (v3.cars.length < 60) throw new Error('legacy path truncated troops: ' + v3.cars.length);
+    pass('C legacy path without troopCap keeps all important vehicles');
+    // D: 攔截器升到 L2 以上時預算收緊且狀態列說明凍結動畫
+    var now = 1000, g = new PerfGovernor();
+    var feed = function(ms, n){ for (var k = 0; k < n; k++) { now += 16; g.beginFrame(now, ms); } };
+    feed(16.6, 100); feed(50, 120);
+    if (!(g.level >= 2) || !(g.plan.budget <= 40)) throw new Error('governor did not tighten, L' + g.level);
+    if (!/凍結動畫/.test(g.statusSuffix())) throw new Error('status missing freeze note: ' + g.statusSuffix());
+    pass('D governor L' + g.level + ' tightens budget to ' + g.plan.budget + ' with freeze note');
+    document.title = 'PERF-OK ' + out.length;
+  } catch (e) {
+    out.push('FAIL ' + (e && e.message || e));
+    document.title = 'PERF-FAIL';
+  }
+  document.getElementById('out').textContent = out.join('\n') + '\n' + document.title;
+})();
+</script>
+</body>
+</html>

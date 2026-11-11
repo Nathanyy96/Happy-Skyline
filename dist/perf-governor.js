@@ -137,6 +137,7 @@ export class PerfGovernor {
     const p = this._plan;
     const sheds = [];
     if (p.budget < 100) sheds.push('人車≤' + p.budget);
+    if (this.level >= 2) sheds.push('凍結動畫＋軍隊限顯');
     if (p.deferSave) sheds.push('暫緩存檔');
     if (p.pixelRatio) sheds.push('降解析');
     if (p.steps < 8) sheds.push('慢動作×' + (8 / p.steps >= 2 ? (8 / p.steps).toFixed(0) : (8 / p.steps).toFixed(1)));
