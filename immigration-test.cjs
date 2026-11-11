@@ -1,5 +1,21 @@
 'use strict';const assert=require('node:assert/strict');require('./dist/demand.js');const M=BayfrontMunicipal;let count=0;function test(n,f){f();console.log('PASS '+n);count++;}function build(c,type,x=34,y=64){const p=c.planLot(type,x,y,0);assert(p.ok,p.reason);const r=c.buildLot(p);assert(r.ok);return r.lot;}function tick(c,seconds){for(let i=0;i<seconds*20;i++)c.step(.05);}const residents=c=>c.sim.s.people.filter(p=>!p.external&&!p.deceased);
 test('empty city coaches bring their own outside driver without a station or local employee',()=>{const c=M.createNew(11);build(c,'res');assert.equal(residents(c).length,0);c.sim.arrivals();const coach=c.sim.s.vehicles.find(v=>v.role==='coach');assert(coach);const driver=c.sim.person(coach.driver);assert(driver.external);assert.equal(driver.worker,false);assert.equal(driver.jobId,null);assert(coach.depotId==null);tick(c,150);assert(residents(c).some(p=>p.settled));assert.equal(driver.state,'OUTSIDE');});
+test('large arrival scans yield and resume after loading',()=>{
+ const c=M.createNew(11);
+ const homes=[34,46,58,70,82,94].map(x=>build(c,'res',x,64));
+ const unreachable=new Set(homes.slice(0,3).map(h=>h.id));
+ const plan=c.sim.plan;
+ c.sim.plan=function(a,b,mode,ids,...rest){
+  return ids?.some(id=>unreachable.has(id))?null:plan.call(this,a,b,mode,ids,...rest);
+ };
+ assert.equal(c.sim.arrivals(),true);
+ assert.equal(c.s.development.arrivalChecks.length,3);
+ assert.equal(c.s.development.arrivals,0);
+ const resumed=new BayfrontFine.FineCity(JSON.parse(c.serialize()));
+ resumed.sim.arrivals();
+ assert(residents(resumed).some(p=>homes.slice(3).some(h=>p.homeId===h.id)));
+ assert.equal(resumed.s.development.arrivalScan,undefined);
+});
 test('high-density housing admits both coaches and owner-driven cars with no bus employees',()=>{const c=M.createNew(11);const h=build(c,'highres');tick(c,240);const people=residents(c).filter(p=>p.homeId===h.id&&p.settled);assert(people.some(p=>p.arrivalMode==='coach'));const owner=people.find(p=>p.arrivalMode==='car');assert(owner);const car=c.sim.car(owner.vehicleId);assert.equal(car.homeId,h.id);assert.equal(car.origin,'移居自備車');assert(car.vin);assert.equal(car.state,'PARKED_HOME');assert(!c.s.lots.some(l=>['gateway','busdepot'].includes(l.type)));});
 test('unavailable coach walking transfer falls back to a real self-driving immigrant',()=>{const c=M.createNew(11);build(c,'res');const plan=c.sim.plan;c.sim.plan=function(a,b,mode,...rest){return mode==='walk'?null:plan.call(this,a,b,mode,...rest);};c.sim.arrivals();c.sim.plan=plan;const p=residents(c)[0];assert(p);assert.equal(p.arrivalMode,'car');const car=c.sim.car(p.vehicleId);assert.equal(car.driver,p.id);tick(c,150);assert(p.settled);assert.equal(car.state,'PARKED_HOME');});
 test('a completed but unreachable terminal disables curb fallback and still allows self-driving',()=>{const c=M.createNew(11);build(c,'res');const station=build(c,'gateway',80,50);c.s.development.entryStop={x:38,y:75.5};c.rebuild();assert.equal(c.s.development.entryStop,undefined);const plan=c.sim.plan;let rejected=0;c.sim.plan=function(a,b,mode,ids,...rest){if(ids?.includes(station.id)){rejected++;return null;}return plan.call(this,a,b,mode,ids,...rest);};c.sim.arrivals();c.sim.plan=plan;assert(rejected>0);assert(!c.sim.s.vehicles.some(v=>v.role==='coach'));assert.equal(residents(c)[0].arrivalMode,'car');assert.equal(c.s.development.entryStop,undefined);assert(c.s.development.coachStatus.includes('缺少'));tick(c,150);assert(residents(c)[0].settled);});

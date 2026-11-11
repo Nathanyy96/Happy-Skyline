@@ -108,6 +108,9 @@
     var hroad = c3.planRoad('twoway', {x:5, y:81}, {x:64, y:81});
     if (!hroad.ok) throw new Error('hroad: ' + hroad.reason);
     c3.buildRoad(hroad);
+    var isolated = c3.planRoad('twoway', {x:100, y:104}, {x:120, y:104});
+    if (!isolated.ok) throw new Error('isolated road: ' + isolated.reason);
+    var isolatedRoad = c3.buildRoad(isolated).road;
     var maint = build(c3, 'maintenance', 24, 86, 2);
     build(c3, 'res', 34, 64); build(c3, 'res', 94, 64);
     M.adopt(c3);
@@ -116,12 +119,14 @@
     if (!c3.sim.s.people.some(function(p){ return !p.external && p.jobId === maint.id; })) throw new Error('no maintenance staff in 1200s');
     var road = c3.s.roads.filter(function(r){ return !r.external; })[0];
     road.condition = 0.4;
+    isolatedRoad.condition = 0.25;
     waited = 0;
     while (waited < 900 && !((c3.s.operations.repairs || 0) > 0)) { stepSecs(c3, 20); waited += 20; }
     if (!((c3.s.operations.repairs || 0) > 0)) throw new Error('no repairs dispatched');
     while (waited < 900 && !(road.condition > 0.9)) { stepSecs(c3, 20); waited += 20; }
     if (!(road.condition > 0.9)) throw new Error('road not restored (condition=' + road.condition + ')');
-    pass('maintenance repairs worn road (repairs=' + c3.s.operations.repairs + ', condition=' + Math.round(road.condition * 100) / 100 + ')');
+    if (isolatedRoad.condition !== 0.25) throw new Error('isolated road should remain unreachable');
+    pass('maintenance repairs reachable road despite worse isolated road (repairs=' + c3.s.operations.repairs + ', condition=' + Math.round(road.condition * 100) / 100 + ')');
     document.title = 'RESCUE-OK ' + out.length;
   } catch (e) {
     document.title = 'RESCUE-FAIL';

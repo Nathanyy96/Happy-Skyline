@@ -134,6 +134,21 @@
     tick(c5, 3);
     if (!(tank3.hp <= before - 90)) throw new Error('mine did not cripple armor, hp ' + before + ' -> ' + tank3.hp);
     pass('D mine crippled armor ' + before + ' -> ' + Math.round(tank3.hp));
+
+    // A unit that cannot trigger the obstacle must not absorb it ahead of a tank.
+    var trapPoint = { x: f5.x + 20, y: f5.y };
+    var aircraft = D.newUnit(c5.sim, 'helicopter', 'neighbor', trapPoint, crewOf(c5, trapPoint, 2));
+    var infantry = D.newUnit(c5.sim, 'infantry', 'neighbor', trapPoint, crewOf(c5, trapPoint, 1));
+    var trapTank = D.newUnit(c5.sim, 'tank', 'neighbor', trapPoint, crewOf(c5, trapPoint, 2));
+    var airHP = aircraft.hp, footHP = infantry.hp, tankHP = trapTank.hp;
+    s5.fields.push({ id: 'F2', kind: 'tanktrap', side: 'player', x: trapPoint.x, y: trapPoint.y, hp: 40 });
+    D.fieldWork(c5.sim);
+    if (!(trapTank.hp < tankHP) || infantry.hp !== footHP || aircraft.hp !== airHP) throw new Error('tank trap did not select the ground vehicle');
+    s5.fields.push({ id: 'F3', kind: 'mine', side: 'player', x: trapPoint.x, y: trapPoint.y, hp: 40 });
+    s5.fields.push({ id: 'F4', kind: 'mine', side: 'player', x: trapPoint.x, y: trapPoint.y, hp: 40 });
+    D.fieldWork(c5.sim);
+    if (aircraft.hp !== airHP || s5.fields.some(function(f){ return f.id === 'F3' || f.id === 'F4'; })) throw new Error('mine splash hit aircraft or spent mines remained');
+    pass('ground traps prioritize eligible vehicles and mine blasts leave aircraft alone');
     // E: command post registers
     var cmd = D.newUnit(c3.sim, 'command', 'player', { x: f3.x - 8, y: f3.y + 4 }, crewOf(c3, f3, 3), bar3.id);
     cmd.state = 'READY'; cmd.mission = 'guard';

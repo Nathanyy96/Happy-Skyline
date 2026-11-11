@@ -13,6 +13,13 @@
   (async function(){
     try{
       if(!S) throw new Error('save manager missing');
+      var large=JSON.stringify({title:'large city',data:'x'.repeat(7*1024*1024)});
+      await S.putWorkingBackup(large);
+      if(await S.getWorkingBackup()!==large) throw new Error('large working backup was not restored');
+      if((await S.listLocal()).length!==0) throw new Error('working backup should not occupy a manual slot');
+      await S.clearWorkingBackup();
+      if(await S.getWorkingBackup()!==null) throw new Error('working backup was not cleared');
+      pass('大型工作備份可讀寫，且不占用手動存檔名額');
       for(var i=1;i<=7;i++) await S.localSave('存檔'+i, state(i));
       var list=await S.listLocal();
       var manual=list.filter(function(s){return s.kind==='manual';});
