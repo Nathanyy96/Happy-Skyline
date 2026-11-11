@@ -112,7 +112,26 @@
     if (!(plan5b.capacity >= base5 + 12)) throw new Error('the vehicle plant did not raise the army cap (' + base5 + ' -> ' + plan5b.capacity + ')');
     pass('軍用車輛廠提供 12 個集結停放位，軍營編滿後仍可繼續生產');
 
-    // 6. 軍用機場已進入遊戲，飛機需要機場才能編組
+    // 6. 進攻編制：守衛只留少數兵力，裝甲主力會編入進攻而不是留守建築
+    var c7 = quiet(37), s7 = D.ensure(c7.sim), depot7 = build(c7, 'barracks', 30, 86, 2);
+    N.ensure(c7.sim).ceasefireUntil = 0;
+    var tanks7 = [];
+    for (var ti = 0; ti < 5; ti++) {
+      var crewIds7 = [person(c7, { x: 60, y: 86 }, null, 'WORKING').id];
+      while (crewIds7.length < (D.TYPES.tank.crew || 3)) crewIds7.push(person(c7, { x: 60, y: 86 }, null, 'WORKING').id);
+      var tank7 = D.newUnit(c7.sim, 'tank', 'player', { x: 60 + ti * 2, y: 86 }, crewIds7, depot7.id);
+      tank7.state = 'READY'; tank7.mission = 'guard';
+      tanks7.push(tank7);
+    }
+    var started7 = c7.startCampaign();
+    if (!started7.ok) throw new Error('campaign did not start: ' + started7.reason);
+    tick(c7, 2);
+    var sent7 = tanks7.filter(function(u){ return !!u.campaignId; }).length;
+    if (sent7 < 3) throw new Error('only ' + sent7 + ' of 5 tanks joined the offensive; armour is still being kept at home ' + JSON.stringify(tanks7.map(function(u){ return [u.state, u.mission, !!u.campaignId, !!u.hallDefense]; })) + ' campaign=' + JSON.stringify((W.ensure(c7.sim).campaign || {}).state));
+    if (tanks7.some(function(u){ return !!u.hallDefense; })) throw new Error('a battle tank was assigned to hall defence instead of the offensive');
+    pass('五輛坦克有 ' + sent7 + ' 輛編入進攻，裝甲不被留守任務吸走');
+
+    // 7. 軍用機場已進入遊戲，飛機需要機場才能編組
     if (!(window.Bayfront.CAT.airbase && window.BayfrontFine.LOTS.airbase)) throw new Error('the air base is not registered as a buildable');
     var c6 = quiet(36), air6 = build(c6, 'airbase', 60, 40, 0);
     if (!air6 || air6.type !== 'airbase') throw new Error('the air base could not be built');
