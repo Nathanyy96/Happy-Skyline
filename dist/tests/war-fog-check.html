@@ -123,15 +123,35 @@
       tank7.state = 'READY'; tank7.mission = 'guard';
       tanks7.push(tank7);
     }
+    var inf7 = [];
+    for (var ii = 0; ii < 3; ii++) {
+      var ip = person(c7, { x: 70, y: 86 }, null, 'WORKING');
+      var inf = D.newUnit(c7.sim, 'infantry', 'player', { x: 70 + ii, y: 86 }, [ip.id], depot7.id);
+      inf.state = 'READY'; inf.mission = 'guard';
+      inf7.push(inf);
+    }
     var started7 = c7.startCampaign();
     if (!started7.ok) throw new Error('campaign did not start: ' + started7.reason);
     tick(c7, 2);
     var sent7 = tanks7.filter(function(u){ return !!u.campaignId; }).length;
+    if (sent7 !== 5) throw new Error('only ' + sent7 + '/5 tanks joined the offensive; the armour pool is being raided by guard duty');
     if (sent7 < 3) throw new Error('only ' + sent7 + ' of 5 tanks joined the offensive; armour is still being kept at home ' + JSON.stringify(tanks7.map(function(u){ return [u.state, u.mission, !!u.campaignId, !!u.hallDefense]; })) + ' campaign=' + JSON.stringify((W.ensure(c7.sim).campaign || {}).state));
     if (tanks7.some(function(u){ return !!u.hallDefense; })) throw new Error('a battle tank was assigned to hall defence instead of the offensive');
     pass('五輛坦克有 ' + sent7 + ' 輛編入進攻，裝甲不被留守任務吸走');
 
-    // 7. 軍用機場已進入遊戲，飛機需要機場才能編組
+    // 7. 我方對鄰城也要先偵察：情報只先給靠近我方的幾棟，其餘靠 front 部隊看到才解鎖
+    var c8 = quiet(38), intel8 = W.warIntel(c8.sim), n8 = N.ensure(c8.sim);
+    var total8 = n8.buildings.filter(function(l){ return !l.construction; }).length;
+    var known8 = Object.keys(intel8).length;
+    if (!(known8 > 0)) throw new Error('no bridgehead intel was seeded at all');
+    if (known8 >= total8) throw new Error('the whole enemy city is already known (' + known8 + '/' + total8 + ')');
+    var far8 = n8.buildings.filter(function(l){ return !l.construction && intel8[l.id] == null; })[0];
+    if (!far8) throw new Error('no unknown enemy building to scout');
+    W.revealAround(c8.sim, far8.x + far8.w / 2, far8.y + far8.h / 2, 20);
+    if (W.warIntel(c8.sim)[far8.id] == null) throw new Error('scouting did not unlock the enemy building');
+    pass('我方戰役目標也要先偵察解鎖（開局只知橋頭幾棟）');
+
+    // 8. 軍用機場已進入遊戲，飛機需要機場才能編組
     if (!(window.Bayfront.CAT.airbase && window.BayfrontFine.LOTS.airbase)) throw new Error('the air base is not registered as a buildable');
     var c6 = quiet(36), air6 = build(c6, 'airbase', 60, 40, 0);
     if (!air6 || air6.type !== 'airbase') throw new Error('the air base could not be built');

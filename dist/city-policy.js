@@ -19,6 +19,9 @@ function marshallingSlots(sim){let slots=0;for(const l of sim.city.s.lots)if(l.t
 function airfieldOpen(sim){return sim.city.s.lots.some(l=>l.type==='airbase'&&open(l));}
 function militaryPlan(sim,l,s){const active=s.units.filter(u=>u.side==='player'&&u.depotId===l.id&&!['DISABLED','RETIRED'].includes(u.state)),serving=active.filter(u=>u.mission!=='retire'),counts=new Map();for(const u of serving)counts.set(u.kind,(counts.get(u.kind)||0)+1);const slots=marshallingSlots(sim),cap=ARMY_COMPOSITION.length+slots;
  let kind=ARMY_COMPOSITION.find(k=>!serving.some(u=>u.kind===k));
+ // 進攻編隊缺裝甲時，軍營優先補裝甲（目標 8 輛），而不是照順序慢慢排。
+ const campaignActive=(D.ensure(sim).war||{}).campaign?.state==='ACTIVE';
+ if(campaignActive){const armor=['tank','lighttank','heavytank','assault','tankdestroyer'],have=D.ensure(sim).units.filter(u=>u.side==='player'&&!['DISABLED','RETIRED','EXITED'].includes(u.state)&&armor.includes(u.kind)).length;if(have<8)kind=armor.find(k=>!serving.some(u=>u.kind===k))||armor[have%armor.length];}
  if(!kind&&slots>0){const pool=ARMY_COMPOSITION.filter(k=>!D.TYPES[k].air||airfieldOpen(sim));kind=pool.slice().sort((a,b)=>(counts.get(a)||0)-(counts.get(b)||0))[0]||null;}
  const available=availableMilitary(sim,l).length,plan={depotId:l.id,kind:kind||null,available,required:kind?D.TYPES[kind].crew:0,cost:kind?D.TYPES[kind].cost:0,status:'',capacity:cap,marshalling:slots};
 if(!kind){plan.status='混合編組已齊備'+(slots?'（車輛廠停放位 '+slots+' 個已滿）':'');return plan;}
