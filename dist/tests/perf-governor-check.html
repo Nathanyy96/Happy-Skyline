@@ -37,6 +37,16 @@ try {
     feed(g, 16.6, 300);
     if (g.level !== 2) throw Error('expected L2, got L' + g.level);
     pass('recovery steps down one level per 300 good frames'); }
+  { const g = new PerfGovernor(); feed(g, 16.6, 100); feed(g, 50, 2);
+    if (g.level !== 0) throw Error('single-frame wobble escalated too fast, L' + g.level);
+    feed(g, 50, 1);
+    if (g.level !== 1) throw Error('confirmed pressure did not step to L1, L' + g.level);
+    pass('trend escalation waits for confirmation instead of jumping'); }
+  { const g = new PerfGovernor(); feed(g, 16.6, 100);
+    let prev = 0; const trace = [];
+    for (let i = 0; i < 200; i++) { now += 16; g.beginFrame(now, 50); const l = g.level; trace.push(l); if (l - prev > 1) throw Error('escalation jumped more than one level: ' + trace.join(',')); prev = l; }
+    if (g.level < 2) throw Error('never escalated under sustained load, L' + g.level);
+    pass('sustained load climbs one level at a time to L' + g.level); }
   { const seq = [16.6, 17.1, 22.4, 31.7, 28.2, 300, 16.6, 16.6, 45, 16.6];
     const run = () => { const g = new PerfGovernor(); const t = []; for (const ms of seq) { now += 16; g.beginFrame(now, ms); t.push(g.level); } return t.join(','); };
     if (run() !== run()) throw Error('non-deterministic');

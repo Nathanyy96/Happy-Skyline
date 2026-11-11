@@ -1,0 +1,64 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>效能攔截器檢查</title></head>
+<body><pre id="out">running…</pre>
+<script type="module">
+import { PerfGovernor } from '../perf-governor.js';
+const out = [];
+const pass = (m) => out.push('PASS ' + m);
+let now = 1000;
+const feed = (g, ms, n, heap) => { for (let i = 0; i < n; i++) { now += 16; g.beginFrame(now, ms, heap); } };
+try {
+  { const g = new PerfGovernor(); feed(g, 16.6, 700);
+    if (g.level !== 0 || g.plan.steps !== 8 || g.plan.budget !== 100 || g.plan.deferSave !== false || g.statusSuffix() !== '') throw Error('stable state wrong');
+    pass('stable frames stay at L0 with full budgets and empty status'); }
+  { const g = new PerfGovernor(); feed(g, 12, 120);
+    let at = -1, ema = 0;
+    for (let i = 0; i < 150; i++) { now += 16; g.beginFrame(now, 12 + (i * 20) / 150);
+      if (g.level >= 1 && at < 0) { at = i; ema = g.frameEma; } }
+    if (at < 0) throw Error('no escalation on ramp');
+    if (!(ema < 28)) throw Error('not pre-emptive, ema=' + ema);
+    pass('ramp escalates early at frame ' + at + ' while EMA=' + ema.toFixed(1) + 'ms'); }
+  { const g = new PerfGovernor(); feed(g, 16.6, 100); feed(g, 50, 120);
+    if (g.level !== 4 || g.plan.steps !== 2 || g.plan.budget !== 12 || g.plan.pixelRatio !== 0.7 || g.plan.stride !== 8 || g.plan.deferSave !== true) throw Error('L4 plan wrong, level=' + g.level);
+    if (!/L4/.test(g.statusSuffix())) throw Error('status missing');
+    pass('sustained 50ms frames reach L4 with full shed'); }
+  { const g = new PerfGovernor(); feed(g, 16.6, 120); now += 16; g.beginFrame(now, 300);
+    if (!(g.level >= 3)) throw Error('spike did not fuse, L' + g.level);
+    pass('single 300ms spike fuses to L' + g.level); }
+  { const g = new PerfGovernor(); feed(g, 16.6, 120); now += 16;
+    g.beginFrame(now, 16.6, { usedJSHeapSize: 900, jsHeapSizeLimit: 1000 });
+    if (!(g.level >= 3) || g.plan.deferSave !== true) throw Error('heap guard failed, L' + g.level);
+    pass('heap ratio 0.9 escalates and defers autosave'); }
+  { const g = new PerfGovernor({ recoverFrames: 300 }); feed(g, 16.6, 100); feed(g, 50, 120);
+    if (g.level !== 4) throw Error('did not reach L4');
+    feed(g, 16.6, 200);
+    if (g.level !== 4) throw Error('recovered too early');
+    feed(g, 16.6, 120);
+    if (g.level !== 3) throw Error('expected L3, got L' + g.level);
+    feed(g, 16.6, 300);
+    if (g.level !== 2) throw Error('expected L2, got L' + g.level);
+    pass('recovery steps down one level per 300 good frames'); }
+  { const g = new PerfGovernor(); feed(g, 16.6, 100); feed(g, 50, 2);
+    if (g.level !== 0) throw Error('single-frame wobble escalated too fast, L' + g.level);
+    feed(g, 50, 1);
+    if (g.level !== 1) throw Error('confirmed pressure did not step to L1, L' + g.level);
+    pass('trend escalation waits for confirmation instead of jumping'); }
+  { const g = new PerfGovernor(); feed(g, 16.6, 100);
+    let prev = 0; const trace = [];
+    for (let i = 0; i < 200; i++) { now += 16; g.beginFrame(now, 50); const l = g.level; trace.push(l); if (l - prev > 1) throw Error('escalation jumped more than one level: ' + trace.join(',')); prev = l; }
+    if (g.level < 2) throw Error('never escalated under sustained load, L' + g.level);
+    pass('sustained load climbs one level at a time to L' + g.level); }
+  { const seq = [16.6, 17.1, 22.4, 31.7, 28.2, 300, 16.6, 16.6, 45, 16.6];
+    const run = () => { const g = new PerfGovernor(); const t = []; for (const ms of seq) { now += 16; g.beginFrame(now, ms); t.push(g.level); } return t.join(','); };
+    if (run() !== run()) throw Error('non-deterministic');
+    pass('identical input sequences produce identical level traces'); }
+  { const g = new PerfGovernor(); feed(g, 50, 120);
+    if ('dt' in g.plan || 'stepDt' in g.plan || 'skipSim' in g.plan) throw Error('plan touches sim semantics');
+    pass('plan only paces frames/HUD/saves; sim-hash safe'); }
+  document.title = 'GOV-OK ' + out.length;
+} catch (e) {
+  out.push('FAIL ' + (e && e.stack || e));
+  document.title = 'GOV-FAIL';
+}
+document.getElementById('out').textContent = out.join('\n');
+</script>
+</body></html>

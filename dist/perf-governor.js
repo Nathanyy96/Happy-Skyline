@@ -9,6 +9,8 @@
 // 4. 記憶體守衛：堆積使用率過高時暫緩自動儲存（存檔字串一次配置數 MB，
 //    正是分頁崩潰最常見的最後一根稻草）。
 // 5. 恢復用遲滯：連續 N 幀良好才降一級，避免在臨界點上下震盪。
+// 6. 上升也分級：單幀尖刺／堆積超限才熔斷跳級；預測趨勢逐級升、每級連續確認，
+//    避免預測抖動讓渲染預算、車輛顯隱、解析度忽上忽下（降載器自己變成卡頓源）。
 //
 // 本模組零依賴、無 DOM，可在 Node 直接單元測試。
 
@@ -36,12 +38,15 @@ export class PerfGovernor {
     this.heapUp = options.heapUp ?? [Infinity, Infinity, Infinity, 0.82, 0.92];
     this.warmupFrames = options.warmupFrames ?? 90;
     this.recoverFrames = options.recoverFrames ?? 300;
+    this.upConfirm = options.upConfirm ?? 3;
     this.window = options.window ?? 30;
     this.enabled = options.enabled ?? true;
     this.level = 0;
     this.frames = 0;
     this.goodStreak = 0;
     this.cappedStreak = 0;
+    this._upTarget = 0;
+    this._upStreak = 0;
     this._frameEma = 16.6;
     this._simEma = 0;
     this._renderEma = 0;
@@ -88,34 +93,50 @@ export class PerfGovernor {
       this._applyLevel(0);
       return this._plan;
     }
-    let target = 0;
+    // 硬觸發（單幀尖刺／堆積超限）：保命優先，立即跳級。
+    // 軟觸發（預測／EMA 趨勢）：逐級上升、每級連續確認 upConfirm 幀，
+    // 單幀預測抖動不再讓全城忽快忽慢、載具忽顯忽藏。
+    let hard = 0, soft = 0;
     if (this.frames > this.warmupFrames) {
+      for (let lv = 4; lv >= 1; lv--) {
+        if (f >= this.spikeFuse[lv] || this._heapRatio >= this.heapUp[lv]) { hard = lv; break; }
+      }
       for (let lv = 4; lv >= 1; lv--) {
         if (this._predicted >= this.upPredicted[lv] ||
             this._frameEma >= this.upFrameEma[lv] ||
-            this._simEma >= this.upSimEma[lv] ||
-            this._heapRatio >= this.heapUp[lv] ||
-            f >= this.spikeFuse[lv]) {
-          target = lv;
-          break;
-        }
+            this._simEma >= this.upSimEma[lv]) { soft = lv; break; }
       }
     } else if (this._heapRatio >= this.heapUp[4]) {
-      target = 4;
+      hard = 4;
     }
-    if (target > this.level) {
-      this._applyLevel(target);
+    const target = Math.max(hard, soft);
+    if (hard > this.level) {
+      this._applyLevel(hard);
       this.goodStreak = 0;
+      this._upTarget = 0;
+      this._upStreak = 0;
+    } else if (target > this.level) {
+      if (this._upTarget > 0 && target >= this._upTarget) this._upStreak++;
+      else { this._upTarget = target; this._upStreak = 1; }
+      if (this._upStreak >= this.upConfirm) {
+        this._applyLevel(this.level + 1);
+        this.goodStreak = 0;
+        this._upStreak = 0;
+      }
     } else if (target < this.level) {
       // 只有「預測值」回到遲滯線以下才累積恢復；尖刺/堆積觸發的不自動降級。
       const calm = this._predicted <= this.downPredicted[this.level] && f < this.spikeFuse[this.level];
       this.goodStreak = calm ? this.goodStreak + 1 : 0;
+      this._upTarget = 0;
+      this._upStreak = 0;
       if (this.goodStreak >= this.recoverFrames) {
         this._applyLevel(this.level - 1);
         this.goodStreak = 0;
       }
     } else {
       this.goodStreak = target === 0 ? this.recoverFrames : 0;
+      this._upTarget = 0;
+      this._upStreak = 0;
     }
     return this._plan;
   }
@@ -147,7 +168,7 @@ export class PerfGovernor {
 
   setEnabled(on) {
     this.enabled = !!on;
-    if (!this.enabled) { this._applyLevel(0); this.goodStreak = this.recoverFrames; }
+    if (!this.enabled) { this._applyLevel(0); this.goodStreak = this.recoverFrames; this._upTarget = 0; this._upStreak = 0; }
   }
 
   _applyLevel(lv) {
