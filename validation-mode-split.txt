@@ -154,3 +154,8 @@ TOUR-OK 4、RESCUE-OK 4、MODE-OK 7 迴歸通過；實際開 game.html 無 JS �
 【機場跑道起降】飛機加入高度動畫：靠近機場 14 公尺內逐步下降到地面（可整補），
 離場後爬升到巡航高度；搭配油料返航，飛機不會再永遠掛在空中。
 【驗證】WARFOG-OK 8、BATTLE-OK 2、WARREPORT-OK 7、WARCREW-OK 8 迴歸通過。
+
+【遺留特效實機驗證】在真實遊戲頁（THREE 渲染）連發 300 次重擊爆炸：數量被壓在上限（71 筆），
+並在約 2 個真實秒內（16 倍速）全部過期歸零（讀數 window.__dbg.impacts 從 71 降到 0）；
+同一時間效能攔截器進入 L1 預警。這證實焦土與煙塵不再永久堆在場上。
+【驗證】實機讀數：after300=71、after2s=0；BATTLE-OK 2、WARFOG-OK 8、WARREPORT-OK 7、WARCREW-OK 8 迴歸通過。
