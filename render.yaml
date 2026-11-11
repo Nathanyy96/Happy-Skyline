@@ -1,0 +1,14 @@
+# Render 部署藍圖（選用）。既有的 Render 服務不受影響，只有在 Render 以 Blueprint 建立服務時才會讀取。
+# 若要保留帳號與對局資料，請在 Render 加上持久磁碟並把 CITY_DATABASE 指向磁碟上的檔案
+#（免費方案不支援持久磁碟，重啟後資料可能重置）。
+services:
+  - type: web
+    name: happy-skyline
+    runtime: node
+    buildCommand: echo "no build step"
+    startCommand: node server.cjs
+    envVars:
+      - key: NODE_VERSION
+        value: 22.11.0
+      - key: CITY_DATABASE
+        value: /var/data/city.db

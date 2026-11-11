@@ -159,3 +159,8 @@ TOUR-OK 4、RESCUE-OK 4、MODE-OK 7 迴歸通過；實際開 game.html 無 JS �
 並在約 2 個真實秒內（16 倍速）全部過期歸零（讀數 window.__dbg.impacts 從 71 降到 0）；
 同一時間效能攔截器進入 L1 預警。這證實焦土與煙塵不再永久堆在場上。
 【驗證】實機讀數：after300=71、after2s=0；BATTLE-OK 2、WARFOG-OK 8、WARREPORT-OK 7、WARCREW-OK 8 迴歸通過。
+
+【情報面板與 Render 藍圖】防衛面板新增「我方對敵城情報 N／總棟數」與「敵方對我城情報 N 棟」，
+迷霧狀態直接看得見（開局實測：我方 4／78 棟、敵方 0 棟）。新增 render.yaml 藍圖
+（node 22、node server.cjs、CITY_DATABASE 指到 /var/data/city.db），讓 Render 有明確啟動指令；
+既有 Render 服務不受影響，只有以 Blueprint 建立時才會讀取。
