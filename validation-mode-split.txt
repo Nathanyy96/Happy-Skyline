@@ -193,3 +193,7 @@ RESCUE-OK 4、MONEY-OK 3、GOV-OK 8、DEMAND-OK 6、VEHICLE-OK 7。
 - 飛行員完訓制度：有人機出廠後 flightQualified=false，未完訓不能開火；每 6 秒自動派往最近營運機場練習起降一次（手動飛到機場上空也算），完訓才上戰場；無人機免訓；面板顯示未完訓數與訓練狀態。
 - 軍用車輛廠機庫：每座 6 個飛機機庫位，新出廠飛機自動飛往車庫停放（停放中慢慢修好）；面板顯示機庫使用量。
 - 全迴歸仍綠：MUSTER-OK 11、LIVERAID-OK 8、WARFOG-OK 8、WARREPORT-OK 7、WARCREW-OK 8、BATTLE-OK 2、MODE-OK 7、TOUR-OK 4、RESCUE-OK 4、MONEY-OK 3、GOV-OK 8、DEMAND-OK 6、VEHICLE-OK 7。
+
+【車輛進車庫停放＋機場車輛廠專屬建模 MUSTER-OK 12】
+- 地面車輛不再堆在軍營角落：登車完成後自動開往有空位的軍用車輛廠（每座 12 位），無路或無位才留在軍營；有威脅、戰役、演習照常調度。
+- 機場／車輛廠不再是 generic 房子：defenseFacility 新增專屬建模——車輛廠有維修大棚、6 格停車格線、調度塔、油罐、吊臂；機場有跑道＋中線、塔台＋玻璃指揮室、天線、2 座機庫＋停機坪、油庫。

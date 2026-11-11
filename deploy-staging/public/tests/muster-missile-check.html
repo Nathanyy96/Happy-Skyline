@@ -221,6 +221,41 @@
     }
     if (D.hangarFree(c7.sim) !== null) throw new Error('hangar overfilled beyond 6');
     pass('J motorpool hangars park 6 aircraft');
+    // K: ground vehicles leave the barracks corner for motorpool staging
+    var c9 = M.createNew(50);
+    c9.setDefensePolicy('attacks', false);
+    c9.s.development.nextArrival = 1e9;
+    var s9 = P.ensure(c9.sim);
+    var bar9 = build(c9, 'barracks', 60, 86, 2);
+    bar9.construction = null;
+    var mp9 = build(c9, 'motorpool', 60, 120, 0);
+    mp9.construction = null;
+    var f9 = simFront(bar9);
+    if (D.parkFree(c9.sim).id !== mp9.id) throw new Error('staging not offered by motorpool');
+    for (var pq = 0; pq < 12; pq++) {
+      var pu = D.newUnit(c9.sim, 'mrap', 'player', { x: f9.x, y: f9.y }, crewOf(c9, f9, 1), bar9.id);
+      pu.parkLotId = mp9.id;
+    }
+    if (D.parkFree(c9.sim) !== null) throw new Error('staging overfilled beyond 12');
+    // full flow: deploy a real unit, crew boards, it must be sent to the motorpool
+    var c10 = M.createNew(51);
+    c10.setDefensePolicy('attacks', false);
+    c10.s.development.nextArrival = 1e9;
+    P.ensure(c10.sim);
+    var bar10 = build(c10, 'barracks', 60, 86, 2);
+    bar10.construction = null;
+    var mp10 = build(c10, 'motorpool', 60, 120, 0);
+    mp10.construction = null;
+    var f10 = simFront(bar10);
+    var crew = person(c10, f10);
+    crew.state = 'WORKING'; crew.jobId = bar10.id;
+    var dep = c10.deployDefenseUnit(bar10.id, 'mrap');
+    if (!dep.ok) throw new Error('deploy failed: ' + dep.reason);
+    tick(c10, 150);
+    var du = dep.unit;
+    if (!du.parkLotId) throw new Error('vehicle never sent to motorpool staging');
+    if (du.parkLotId !== mp10.id) throw new Error('vehicle parked at wrong lot');
+    pass('K vehicles park at motorpool, not the barracks corner');
     document.title = 'MUSTER-OK ' + out.length;
   } catch (e) {
     out.push('FAIL ' + (e && e.message || e));
