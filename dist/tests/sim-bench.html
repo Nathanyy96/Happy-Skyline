@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>sim bench</title></head>
+<body><pre id="out">running</pre>
+<script src="../engine.js"></script>
+<script src="../fine-engine.js"></script>
+<script src="../network.js"></script>
+<script src="../traffic-control.js"></script>
+<script src="../simulation.js"></script>
+<script src="../research.js"></script>
+<script src="../rescue.js"></script>
+<script src="../civic.js"></script>
+<script src="../transit-routing.js"></script>
+<script src="../transit.js"></script>
+<script src="../development.js"></script>
+<script src="../terrain.js"></script>
+<script src="../municipal.js"></script>
+<script src="../sites.js"></script>
+<script src="../rural.js"></script>
+<script src="../safety.js"></script>
+<script src="../harbor.js"></script>
+<script src="../facilities.js"></script>
+<script src="../operations.js"></script>
+<script src="../logistics.js"></script>
+<script src="../demand.js"></script>
+<script src="../population.js"></script>
+<script src="../defense.js"></script>
+<script src="../war-industry.js"></script>
+<script src="../mobility.js"></script>
+<script src="../regional-network.js"></script>
+<script src="../neighbor-city.js"></script>
+<script src="../city-policy.js"></script>
+<script src="../war.js"></script>
+<script>
+(function(){
+  var out = [];
+  function oldSummary(sim){
+    var s = sim.s;
+    var local = s.people.filter(function(p){ return !p.external&&!p.deceased&&p.state!=='HOME_REMOVED'&&(!p.arrivalMode||p.settled); });
+    var workers = local.filter(function(p){ return window.BayfrontPopulation?window.BayfrontPopulation.canWork(p):p.worker; });
+    var duty = function(p){ return p.state==='WORKING'||p.state==='FARM_WORK'||p.state==='HARBOR_OPERATOR'||p.state==='OPS_WORK'||!!(p.opsTask||p.civicTaskId||p.safetyTask||p.patrolTask||p.serviceIncidentId||p.defenseUnitId||p.freightOrderId)||p.state==='BUS_DRIVER'; };
+    return {
+      population: local.length,
+      working: workers.filter(duty).length,
+      onSite: workers.filter(function(p){return p.state==='WORKING';}).length,
+      workforce: workers.length,
+      employed: workers.filter(function(p){return p.jobId||p.defenseUnitId;}).length,
+      unemployed: workers.filter(function(p){return !p.jobId&&!p.defenseUnitId;}).length,
+      commuting: workers.filter(function(p){return !duty(p)&&(p.state==='IN_CAR'||['WALK_TO_WORK','WALK_TO_CAR','BOARDING'].includes(p.state));}).length,
+      students: local.filter(function(p){return p.serviceVisit&&p.serviceVisit.kind==='education';}).length,
+      walking: local.filter(function(p){return p.state.startsWith('WALK_');}).length,
+      driving: s.vehicles.filter(function(c){return !c.neighborCoach&&!c.defenseEnemy&&c.state.startsWith('DRIVING');}).length,
+      incidents: s.incidents.filter(function(i){return ['CLOSED','REPAIRED'].indexOf(i.state)<0;}).length,
+      coachArrivals: s.people.filter(function(p){return p.arrivalMode==='coach'&&p.settled&&!p.deceased;}).length,
+      carArrivals: s.people.filter(function(p){return p.arrivalMode==='car'&&p.settled&&!p.deceased;}).length
+    };
+  }
+  function bench(fn, n){ fn(); var t=performance.now(); for(var i=0;i<n;i++) fn(); return (performance.now()-t)/n; }
+  try{
+    var M = window.BayfrontMunicipal;
+    var city = M.createNew(60);
+    city.setDefensePolicy('attacks', false);
+    for (var step=0; step<6000; step++) city.step(.05);
+    var sim = city.sim;
+    // 大型城市才有代表性：再塞入 3000 名與既有同構的居民。
+    for (var i = 0; i < 3000; i++) {
+      sim.s.people.push({
+        id: 900000 + i, homeId: null, jobId: i % 5 ? 1 : null, state: ['WORKING','IN_CAR','HOME','WALK_TO_WORK'][i % 4],
+        worker: true, ageYears: 30, birthTime: sim.s.time - 30 * 1440, settled: true, education: 2, schoolCredits: {},
+        x: 60, y: 90, route: [], index: 0, d: 0, nextDeparture: sim.s.time + 2, workCompleted: 0,
+        wallet: { cash: 100 }, external: false, deceased: false
+      });
+    }
+    var people = sim.s.people.length;
+    if (people < 1000) throw new Error('population too small to benchmark: ' + people);
+    var a = sim.summary(), b = oldSummary(sim);
+    ['population','working','workforce','employed','unemployed','commuting','students','walking','incidents','coachArrivals','carArrivals'].forEach(function(k){
+      if (a[k] !== b[k]) throw new Error('summary mismatch on ' + k + ': new ' + a[k] + ' vs old ' + b[k]);
+    });
+    out.push('PASS single-pass base summary matches the old 12-pass base result (driving is re-counted downstream by operations.js)');
+    var tNew = bench(function(){ sim.summary(); }, 200);
+    var tOld = bench(function(){ oldSummary(sim); }, 200);
+    out.push('people=' + people + ' old=' + tOld.toFixed(3) + 'ms new=' + tNew.toFixed(3) + 'ms speedup=' + (tOld/tNew).toFixed(2) + 'x');
+    var tChain = bench(function(){ sim.summary(); }, 120);
+    out.push('composed summary chain in game=' + tChain.toFixed(3) + 'ms');
+    var tView = bench(function(){ sim.view({cars:100,people:100,troopCap:40}); }, 120);
+    out.push('view(cars100,people100,troopCap40)=' + tView.toFixed(3) + 'ms');
+    var tStep = bench(function(){ city.step(.05); }, 60);
+    out.push('city.step(.05)=' + tStep.toFixed(3) + 'ms');
+    var tSave = bench(function(){ city.serializeCompact(); }, 6);
+    out.push('serializeCompact=' + tSave.toFixed(2) + 'ms (' + (city.serializeCompact().length/1024).toFixed(0) + ' KiB)');
+    out.push('PASS');
+    document.title = 'BENCH-OK ' + people;
+  }catch(e){
+    out.push('FAIL ' + (e && e.message || e));
+    document.title = 'BENCH-FAIL';
+  }
+  document.getElementById('out').textContent = out.join(' || ');
+})();
+</script>
+</body></html>

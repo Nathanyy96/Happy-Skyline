@@ -208,3 +208,7 @@ RESCUE-OK 4、MONEY-OK 3、GOV-OK 8、DEMAND-OK 6、VEHICLE-OK 7。
 【存檔同步＋效能 SAVE/PERF】原因：(1)讀取/儲存/刪除只動存檔庫（IndexedDB），開機讀的 localStorage 工作備份沒同步，所以刷新回到舊檔、刪了也回來；(2)summary 每秒做 12 次全員掃描＋HUD 再加 2 次，mobility 取樣每幀有大量一次性陣列配置。
 改動：讀檔/存新檔/覆寫/匯入/新城市後立即同步工作備份並記 slot；刪檔時若工作進度沒動過一併清除工作備份；summary 改單次遍歷並附帶客運/自駕移居計數（HUD 直接取用不再重掃）；取樣與事件判斷改直接比較不配一次性陣列；主迴圈向量改共用。
 驗證：GOV-OK 10、PERF-OK 4、MUSTER-OK 12、LIVERAID-OK 8、DEMAND-OK 6、WARCREW-OK 8、VEHICLE-OK 7、WARFOG-OK 8、WARREPORT-OK 7、MONEY-OK 3、BATTLE-OK 2、MODE-OK 7、MODEL-OK 4、RESCUE-OK 4、TOUR-OK 4；SAVEPRUNE 在 headless 下跑不完（pristine 碼亦同，環境問題，localSave/localAuto 未動）。
+
+【人車網格回收＋每幀配置 PERF-CHURN】原因：預算每秒調整、鏡頭遠近、降載分級都會讓同一批人車暫時離開顯示集合，舊碼立刻 remove＋dispose＋重下一次又重建模型烘焙，是「每隔一兩秒卡一下」的主因；另外閘門／火焰／事件判斷每幀都在配置一次性陣列。
+改動：人車網格改「先隱藏、寬限 900 幀後才釋放」（上限 420／320 防爆量），重建成本不再隨顯隱次數發生；火焰動畫降到 0.1 秒節奏；閘門相位判斷與側別清單改常數比較；工作備份存檔間隔 5s→12s。
+量測（3113 人民、sim-bench.html）：summary 舊 0.525ms → 新 0.421ms（1.25x）；遊戲實際 summary 鏈 0.420ms；view(100/100/troopCap40) 0.993ms；city.step(.05) 2.325ms；serializeCompact 10.97ms／1094 KiB。
