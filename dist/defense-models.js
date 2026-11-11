@@ -15,12 +15,68 @@ const hullGeo=(w,h,d)=>geo('h'+w+','+h+','+d,()=>{const shape=new THREE.Shape();
 const _wm4=new THREE.Matrix4();
 export function buildWheelRig(g,specs,makeGeo,material){if(!specs.length)return[];const byR=new Map();for(const s of specs){if(!byR.has(s.r))byR.set(s.r,[]);byR.get(s.r).push(s);}const rig=[],proxies=[];for(const [r,list]of byR){const mesh=new THREE.InstancedMesh(makeGeo(r),material||mat('#26352f'),list.length);mesh.name='wheel-tires';const ps=list.map(s=>{const p=new THREE.Object3D();p.position.set(s.x,.38,s.z);p.rotation.z=Math.PI/2;g.add(p);return p;});ps.forEach((p,i)=>{p.updateMatrix();mesh.setMatrixAt(i,p.matrix);});mesh.instanceMatrix.needsUpdate=true;mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.computeBoundingSphere();g.add(mesh);rig.push({mesh,proxies:ps});proxies.push(...ps);}g.userData.wheelRig=rig;return proxies;}
 export function syncWheelRig(model){const rig=model.userData.wheelRig;if(!rig)return;for(const t of rig){for(let i=0;i<t.proxies.length;i++){t.proxies[i].updateMatrix();t.mesh.setMatrixAt(i,t.proxies[i].matrix);}t.mesh.instanceMatrix.needsUpdate=true;}}
+const WARSHIP_DIMENSIONS={
+ arleighBurke:[31,5.6],zumwalt:[33,6.2],ticonderoga:[35,6],independence:[24,6.8]
+};
 export function defenseVehicle(kind,hostile=false){
  const g=new THREE.Group(),armor=mat(hostile?'#92564e':'#667c54'),dark=mat('#26352f'),glass=mat('#24424c'),steel=mat('#a7b4aa'),wheels=[];
  const part=(w,h,d,m,x,y,z)=>{const o=new THREE.Mesh(boxGeo(w,h,d),m);o.position.set(x,y,z);g.add(o);return o;};
  const hull=(w,h,d,x,y,z)=>{const mesh=new THREE.Mesh(hullGeo(w,h,d),armor);mesh.position.set(x,y,z-d/2);g.add(mesh);return mesh;};
  const cylinder=(r,h,m,x,y,z,axis='y')=>{const o=new THREE.Mesh(cylGeo(r,h),m);if(axis==='x')o.rotation.z=Math.PI/2;if(axis==='z')o.rotation.x=Math.PI/2;o.position.set(x,y,z);g.add(o);return o;};
  const wheel=(side,z,r=.34)=>{wheels.push({x:side*.99,z,r});cylinder(r*.5,.205,steel,side*1.0,.38,z,'x');};
+ const warship=WARSHIP_DIMENSIONS[kind];
+ if(warship){
+  const [length,width]=warship;
+  const trimaran=kind==='independence',stealth=kind==='zumwalt',cruiser=kind==='ticonderoga';
+  const gray=mat(hostile?'#815857':'#7d8c96'),deck=mat('#465661');
+  const shipHull=(w,h,d,x,z)=>{
+   const profile=geo('warship'+[w,h,d,stealth].join(','),()=>{
+    const shape=new THREE.Shape();
+    shape.moveTo(-w*.44,d*.5);shape.lineTo(-w*.5,d*.24);
+    shape.lineTo(-w*.5,-d*.20);shape.lineTo(0,-d*(stealth?.46:.52));
+    shape.lineTo(w*.5,-d*.20);shape.lineTo(w*.5,d*.24);shape.lineTo(w*.44,d*.5);shape.closePath();
+    return new THREE.ExtrudeGeometry(shape,{depth:h,bevelEnabled:false,steps:1});
+   });
+   const mesh=new THREE.Mesh(profile,gray);
+   mesh.rotation.x=-Math.PI/2;mesh.position.set(x,.12,z);g.add(mesh);
+  };
+  shipHull(trimaran?width*.48:width,1.48,length,0,0);
+  if(trimaran){
+   for(const side of [-1,1])shipHull(width*.22,1.16,length*.58,side*width*.37,-length*.13);
+   part(width,.35,length*.54,gray,0,1.5,-length*.12);
+  }
+  part(width*(trimaran?.9:.77),.13,length*.23,deck,0,1.69,-length*.34);
+  const deckhouseLength=length*(stealth?.39:trimaran?.28:.33);
+  const sides=new THREE.Mesh(cylGeo2(width*(stealth?.24:.34),width*.58,2.1,4),gray);
+  sides.scale.z=deckhouseLength/width;sides.rotation.y=Math.PI/4;sides.position.set(0,2.63,length*.045);g.add(sides);
+  part(width*.45,.3,.15,glass,0,3.23,length*.045+deckhouseLength*.44);
+  const gun=new THREE.Group();gun.position.set(0,1.68,length*.31);g.add(gun);
+  const turret=new THREE.Mesh(boxGeo(trimaran?.92:1.25,.64,1.15),gray);
+  turret.position.y=.38;gun.add(turret);
+  const barrel=new THREE.Mesh(cylGeo(.11,trimaran?1.15:1.85),deck);
+  barrel.rotation.x=Math.PI/2;barrel.position.set(0,.52,1);gun.add(barrel);g.userData.turret=gun;
+  if(stealth){
+   part(width*.24,1.16,1.3,gray,0,4.18,length*.08);
+   for(const side of [-1,1])part(.7,.17,length*.34,deck,side*width*.36,1.69,-length*.045);
+  }else{
+   const mastX=trimaran?-.42:0;
+   part(.29,1.95,.29,gray,mastX,4.28,.32);
+   part(cruiser?2.8:2.05,.15,.72,deck,mastX,5.2,.32);
+   if(cruiser||!trimaran){
+    for(const z of [length*.22,-length*.22]){
+     part(width*.43,.16,2.35,deck,0,1.7,z);
+     for(const dz of [-.67,0,.67])part(width*.38,.06,.08,gray,0,1.8,z+dz);
+    }
+   }
+   if(cruiser){
+    part(1.12,1.4,1.52,gray,0,3.4,-length*.11);
+    part(.25,1.65,.25,deck,0,4.2,-length*.17);
+   }
+  }
+  for(const side of [-1,1])part(.09,.065,length*.12,steel,side*.81,1.79,-length*.34);
+  part(1.7,.065,.09,steel,0,1.79,-length*.34);
+  return g;
+ }
  if(['patrolBoat','missileBoat','riverFrigate','landingShip'].includes(kind)){
   const length=kind==='landingShip'?26:kind==='riverFrigate'?21:kind==='missileBoat'?15:11;
   const width=kind==='landingShip'?6.8:kind==='riverFrigate'?4.8:3;

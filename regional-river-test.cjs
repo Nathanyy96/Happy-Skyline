@@ -178,3 +178,57 @@ function staff(city, lot, count) {
   assert(defender.airborne && defender.mission === 'air-patrol');
   console.log('PASS qualified fighters on both sides patrol, player fighters return when ordered, and a ground SAM engages an intruder');
 }
+{
+  const cases = [
+    ['arleighBurke', 'su35'],
+    ['zumwalt', 'abrams'],
+    ['ticonderoga', 'su35'],
+    ['independence', 'patrolBoat']
+  ];
+  for (const [kind, targetKind] of cases) {
+    const city = riverCity();
+    BayfrontMode.set(city, 'war');
+    assert(city.buildRoad(city.planRoad('twoway', {x: 25, y: 80}, {x: 25, y: 245})).ok);
+    const dock = build(city, 'navalbase', 170);
+    const spec = D.TYPES[kind];
+    staff(city, dock, spec.crew + 4);
+    assert(city.allocateMilitaryFunds(50000).ok);
+    const commissioned = city.commissionDefenseUnit(dock.id, kind);
+    assert(commissioned.ok, commissioned.reason);
+    const ship = commissioned.unit;
+    tick(city, 30);
+    assert.equal(ship.state, 'READY');
+    assert(city.sim.view({cars: 0, people: 0}).cars.some(car => car.id === ship.vehicleId));
+    assert(city.orderDefenseUnit(ship.id, {x: -28, y: 45}).ok);
+    tick(city, 50);
+    const at = D.actor(city.sim, ship);
+    assert.equal(at.y, 45);
+    assert(T.inRiver(city.s, at.x, at.y));
+
+    const reserve = city.sim.s.people.filter(p => p.jobId === dock.id && !p.defenseUnitId);
+    const makeTarget = (targetType, point, offset = 0) => {
+      const crew = reserve.slice(offset, offset + D.TYPES[targetType].crew);
+      const target = D.newUnit(city.sim, targetType, 'neighbor', point, crew.map(p => p.id));
+      target.ammo = 0;
+      target.airborne = !!D.TYPES[targetType].air;
+      return target;
+    };
+    if (spec.escort) makeTarget('patrolBoat', {x: -28, y: 52}, 1);
+    const point = {x: targetKind === 'abrams' ? 12 : -28, y: 65};
+    const target = makeTarget(targetKind, point);
+    tick(city, 1);
+    const shot = D.ensure(city.sim).shots.find(s => s.kind === kind);
+    assert.equal(shot?.targetId, target.id, kind);
+    assert.equal(ship.ammo, spec.ammo - 1);
+
+    for (const hostile of D.ensure(city.sim).units.filter(u => u.side === 'neighbor')) {
+      hostile.state = 'EXITED';
+    }
+    const balance = D.ensure(city.sim).budget.balance;
+    assert(city.returnWarshipToDock(ship.id).ok);
+    tick(city, 55);
+    assert.equal(ship.ammo, spec.ammo);
+    assert(D.ensure(city.sim).budget.balance < balance);
+  }
+  console.log('PASS all four US Navy inspired warships deploy, navigate under the bridge, engage their intended targets and reload at the dock');
+}
