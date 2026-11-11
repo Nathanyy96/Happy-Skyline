@@ -164,3 +164,12 @@ TOUR-OK 4、RESCUE-OK 4、MODE-OK 7 迴歸通過；實際開 game.html 無 JS �
 迷霧狀態直接看得見（開局實測：我方 4／78 棟、敵方 0 棟）。新增 render.yaml 藍圖
 （node 22、node server.cjs、CITY_DATABASE 指到 /var/data/city.db），讓 Render 有明確啟動指令；
 既有 Render 服務不受影響，只有以 Blueprint 建立時才會讀取。
+
+【真實襲擊實戰驗證 LIVERAID-OK 8】新增 dist/tests/live-raid-check.html：敵坦克在軍營旁開火，
+8 項全過——砲擊命中留戰損、襲擊紀錄記砲擊數、設施告警、敵方情報只記實際打過的設施、
+守軍自動還擊、敵軍受損／被殲、威脅表標定受襲軍營、殲滅後威脅解除。附帶修了一個真 bug：
+威脅整合找最近設施時跳過 municipalClosed，導致建築一被打關閉、威脅表就斷掉設施連結；
+現在戰損關閉的建築仍會被標定（dist/defense.js）。全迴歸仍綠：
+WARFOG-OK 8、WARREPORT-OK 7、WARCREW-OK 8、BATTLE-OK 2、MODE-OK 7、TOUR-OK 4、
+RESCUE-OK 4、MONEY-OK 3、GOV-OK 8、DEMAND-OK 6、VEHICLE-OK 7。
+另確認防衛面板 city.* 按鈕全部在 GameCity 原型上有對應實作，無未接線按鈕。

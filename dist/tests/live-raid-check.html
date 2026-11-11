@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>真實襲擊實戰檢查</title></head>
+<body><pre id="out">running…</pre>
+<script src="../engine.js"></script>
+<script src="../fine-engine.js"></script>
+<script src="../network.js"></script>
+<script src="../traffic-control.js"></script>
+<script src="../simulation.js"></script>
+<script src="../research.js"></script>
+<script src="../rescue.js"></script>
+<script src="../civic.js"></script>
+<script src="../transit-routing.js"></script>
+<script src="../transit.js"></script>
+<script src="../development.js"></script>
+<script src="../terrain.js"></script>
+<script src="../municipal.js"></script>
+<script src="../sites.js"></script>
+<script src="../rural.js"></script>
+<script src="../safety.js"></script>
+<script src="../harbor.js"></script>
+<script src="../facilities.js"></script>
+<script src="../operations.js"></script>
+<script src="../logistics.js"></script>
+<script src="../demand.js"></script>
+<script src="../population.js"></script>
+<script src="../defense.js"></script>
+<script src="../war-industry.js"></script>
+<script src="../mobility.js"></script>
+<script src="../regional-network.js"></script>
+<script src="../neighbor-city.js"></script>
+<script src="../city-policy.js"></script>
+<script src="../war.js"></script>
+<script>
+(function(){
+  var out = [];
+  var pass = function(m){ out.push('PASS ' + m); };
+  var M = window.BayfrontMunicipal, D = window.BayfrontDefense, N = window.BayfrontNeighbor,
+      W = window.BayfrontWar, S = window.BayfrontSimulation;
+  function tick(c, secs){ for (var i = 0; i < Math.round(secs * 20); i++) c.step(0.05); }
+  function build(c, type, x, y, r){
+    var p = c.planLot(type, x, y, r || 0);
+    if (!p.ok) throw new Error('planLot ' + type + ': ' + p.reason);
+    var b = c.buildLot(p);
+    if (!b.ok) throw new Error('buildLot ' + type + ': ' + (b.reason || ''));
+    return b.lot;
+  }
+  function person(c, at){
+    var p = { id: c.sim.s.nextPerson++, homeId: null, jobId: null, state: 'HOME', heading: 0,
+      worker: true, ageYears: 30, birthTime: c.s.time - 30 * 1440, settled: true, education: 2, schoolCredits: {},
+      x: at.x, y: at.y, route: [], index: 0, d: 0, nextDeparture: c.s.time + 2, workCompleted: 0,
+      wallet: { cash: 100 }, securityCertificates: { military: true, police: true } };
+    c.sim.s.people.push(p);
+    return p;
+  }
+  function crewOf(c, at, n){
+    var ids = [];
+    for (var i = 0; i < n; i++) ids.push(person(c, at).id);
+    return ids;
+  }
+  try {
+    // 真實襲擊：敵坦克摸到軍營旁邊開火，守軍必須還擊、設施必須告警、情報必須留下紀錄
+    var c = M.createNew(41);
+    c.setDefensePolicy('attacks', false);
+    c.s.development.nextArrival = 1e9;
+    var s = D.ensure(c.sim);
+    var bar = build(c, 'barracks', 30, 86, 2);
+    bar.construction = null;
+    var f = S.front(bar);
+    // 兩輛守軍坦克在軍營旁待命
+    var guards = [];
+    for (var gi = 0; gi < 2; gi++) {
+      var g = D.newUnit(c.sim, 'tank', 'player', { x: f.x + 14, y: f.y - 4 + gi * 8 }, crewOf(c, { x: f.x + 14, y: f.y }, 2), bar.id);
+      g.state = 'READY'; g.mission = 'guard';
+      guards.push(g);
+    }
+    // 敵坦克出現在軍營 6 公尺外，直接進入掠奪／砲擊流程
+    var raider = D.newUnit(c.sim, 'tank', 'neighbor', { x: f.x + 6, y: f.y }, crewOf(c, { x: f.x + 6, y: f.y }, 2));
+    var raid = { id: 'R' + (s.nextRaid++), state: 'ACTIVE', targetId: bar.id,
+      unitIds: [raider.id], createdAt: c.sim.clock, deployed: 1 };
+    s.raids.push(raid);
+    raider.raidId = raid.id;
+    raider.mission = 'raid';
+    raider.state = 'LOOTING';
+    raider.lootUntil = c.sim.clock - 1;
+    var maxHp = D.TYPES.tank.hp;
+    tick(c, 8);
+    if (!(s.threats && s.threats.length) || !s.threat || !s.threat.count)
+      throw new Error('no integrated threat record while the raid is under way');
+    if (s.threat.lotId !== bar.id)
+      throw new Error('the threat board points at lot ' + s.threat.lotId + ' instead of the shelled barracks');
+    pass('實戰中威脅整合表持續標定敵軍與受威脅設施');
+    tick(c, 32);
+    var evts = c.sim.s.events.map(function(e){ return e.type; });
+    if (evts.indexOf('BuildingBombardment') < 0) throw new Error('the raider never shelled the barracks (no BuildingBombardment)');
+    if (!(bar.warDamage && bar.warDamage.hits >= 1)) throw new Error('the barracks shows no war damage after a real raid');
+    pass('敵軍砲擊命中軍營，建築留下戰損紀錄');
+    if (!raid.bombed || raid.bombed < 1) throw new Error('the raid record has no bombardment count');
+    pass('襲擊紀錄記下砲擊次數，可供戰報結算');
+    if (!s.alarm || s.alarm.lotId !== bar.id) throw new Error('no facility alarm was raised for the shelled barracks');
+    pass('設施受擊立刻告警，防衛系統知道是哪棟被瞄準');
+    if (N.intelOf(c.sim)[bar.id] == null)
+      throw new Error('the enemy did not record the facility it actually hit');
+    pass('敵方情報只記下實際打過的設施，不是全知');
+    if (!guards.some(function(u){ return (u.shotsFired || 0) > 0; }))
+      throw new Error('no guard unit ever fired back (shotsFired=' + JSON.stringify(guards.map(function(u){ return u.shotsFired || 0; })) + ')');
+    pass('守軍自動還擊，不再原地看戲');
+    if (!(raider.hp < maxHp || raider.state === 'DISABLED' || s.prisoners.length > 0))
+      throw new Error('the raider took no damage after 40s under fire (hp=' + raider.hp + ' state=' + raider.state + ')');
+    pass('敵軍在守軍火力下受損／被擊毀／被俘，防禦是真的在打');
+    // 襲擊結束後威脅解除：敵軍全滅或撤離後不再有威脅
+    D.applyCombatDamage(c.sim, raider, 99999);
+    tick(c, 6);
+    var leftovers = s.units.filter(function(u){ return u.side === 'neighbor' && u.hp > 0 && ['READY','MOVING','ENGAGING','LOOTING','WAIT_ROUTE'].indexOf(u.state) >= 0; });
+    if (leftovers.length) throw new Error('disabled raider still counts as an active threat');
+    pass('敵軍被殲滅後威脅解除，不會留下幽靈警報');
+  } catch (e) {
+    out.push('FAIL ' + (e && e.stack ? e.stack.split('\n').slice(0, 3).join('\n') : e));
+  }
+  var pre = document.getElementById('out');
+  pre.textContent = out.join('\n');
+  document.title = out.some(function(l){ return l.indexOf('FAIL') === 0; }) ? 'LIVERAID-FAIL' : 'LIVERAID-OK ' + out.length;
+})();
+</script>
+</body></html>

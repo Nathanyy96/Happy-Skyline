@@ -140,7 +140,7 @@ function think(sim,dt){const s=ensure(sim);if(!s.units.length&&!s.shots.length&&
 // 威脅整合：把「已偵測到的敵軍」與最近的受威脅設施綁在一起，讓防禦部隊知道要往哪裡展開，
 // 而不是各自守在自己的行程上。每 2 秒重算一次（與偵測同節奏）。
 const threats=[];
-for(const v of sim._autoTargets){const vp=posOf(v);if(!vp)continue;root.BayfrontNeighbor?.markIntelNear?.(sim,vp.x,vp.y,TYPES[v.kind].recon?80:45);let best=null,bd=Infinity;for(const l of sim.city.s.lots){if(l.construction||l.municipalClosed)continue;const f=front(l),dx=f.x-vp.x,dy=f.y-vp.y,d2=dx*dx+dy*dy;if(d2<bd){bd=d2;best=l;}}threats.push({unitId:v.id,x:vp.x,y:vp.y,lotId:best?.id??null,lotDist:Math.sqrt(bd)});}
+for(const v of sim._autoTargets){const vp=posOf(v);if(!vp)continue;root.BayfrontNeighbor?.markIntelNear?.(sim,vp.x,vp.y,TYPES[v.kind].recon?80:45);let best=null,bd=Infinity;for(const l of sim.city.s.lots){if(l.construction)continue;const f=front(l),dx=f.x-vp.x,dy=f.y-vp.y,d2=dx*dx+dy*dy;if(d2<bd){bd=d2;best=l;}}threats.push({unitId:v.id,x:vp.x,y:vp.y,lotId:best?.id??null,lotDist:Math.sqrt(bd)});}
 threats.sort((a,b)=>a.lotDist-b.lotDist);
 s.postCount=postFronts.length;s.threats=threats;s.threat=threats.length?{count:threats.length,x:threats[0].x,y:threats[0].y,lotId:threats[0].lotId,inside:threats[0].x>=0}:null;}
 // 邊境警戒站：只要有敵軍進入警戒圈就通報，建築本身受擊或被鎖定時也升級為威脅（不需人員到班才看得見）。
