@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>muster check</title></head>
+<body><pre id="out">running…</pre>
+<script src="../engine.js"></script>
+<script src="../fine-engine.js"></script>
+<script src="../network.js"></script>
+<script src="../traffic-control.js"></script>
+<script src="../simulation.js"></script>
+<script src="../research.js"></script>
+<script src="../rescue.js"></script>
+<script src="../civic.js"></script>
+<script src="../transit-routing.js"></script>
+<script src="../transit.js"></script>
+<script src="../development.js"></script>
+<script src="../terrain.js"></script>
+<script src="../municipal.js"></script>
+<script src="../sites.js"></script>
+<script src="../rural.js"></script>
+<script src="../safety.js"></script>
+<script src="../harbor.js"></script>
+<script src="../facilities.js"></script>
+<script src="../operations.js"></script>
+<script src="../logistics.js"></script>
+<script src="../demand.js"></script>
+<script src="../population.js"></script>
+<script src="../defense.js"></script>
+<script src="../war-industry.js"></script>
+<script src="../mobility.js"></script>
+<script src="../regional-network.js"></script>
+<script src="../neighbor-city.js"></script>
+<script src="../city-policy.js"></script>
+<script src="../war.js"></script>
+<script>
+(function(){
+  var out = [];
+  var pass = function(m){ out.push('PASS ' + m); };
+  var M = window.BayfrontMunicipal, D = window.BayfrontDefense, P = window.BayfrontCityPolicy;
+  function tick(c, secs){ for (var i = 0; i < Math.round(secs * 20); i++) c.step(0.05); }
+  function build(c, type, x, y, r){
+    var p = c.planLot(type, x, y, r || 0);
+    if (!p.ok) throw new Error('planLot ' + type + ': ' + p.reason);
+    var b = c.buildLot(p);
+    if (!b.ok) throw new Error('buildLot ' + type + ': ' + (b.reason || ''));
+    return b.lot;
+  }
+  function person(c, at){
+    var p = { id: c.sim.s.nextPerson++, homeId: null, jobId: null, state: 'HOME', heading: 0,
+      worker: true, ageYears: 30, birthTime: c.s.time - 30 * 1440, settled: true, education: 2, schoolCredits: {},
+      x: at.x, y: at.y, route: [], index: 0, d: 0, nextDeparture: c.s.time + 2, workCompleted: 0,
+      wallet: { cash: 100 }, securityCertificates: { military: true, police: true } };
+    c.sim.s.people.push(p);
+    return p;
+  }
+  function crewOf(c, at, n){
+    var ids = [];
+    for (var i = 0; i < n; i++) ids.push(person(c, at).id);
+    return ids;
+  }
+  try {
+    // A1: support saturated -> muster picks combat, never another support wagon
+    var c = M.createNew(42);
+    c.setDefensePolicy('attacks', false);
+    c.s.development.nextArrival = 1e9;
+    var s = P.ensure(c.sim);
+    s.budget.balance = 1000000;
+    var bar = build(c, 'barracks', 30, 86, 2);
+    bar.construction = null;
+    var simFront = window.BayfrontSimulation.front;
+    var f = { x: bar.x, y: bar.y };
+    for (var i = 0; i < 2; i++) D.newUnit(c.sim, 'supplywagon', 'player', { x: f.x + 4 + i * 3, y: f.y }, crewOf(c, f, 1), bar.id);
+    D.newUnit(c.sim, 'medicwagon', 'player', { x: f.x + 10, y: f.y }, crewOf(c, f, 1), bar.id);
+    var plan = P.musterPlan(c.sim, bar, s);
+    if (!plan || !plan.kind) throw new Error('muster produced no plan');
+    if (P.SUPPORT_KINDS.indexOf(plan.kind) >= 0)
+      throw new Error('support-saturated barracks still wants ' + plan.kind);
+    pass('A1 saturated-support picks combat: ' + plan.kind);
+    // A2: empty city first pick is infantry
+    var c2 = M.createNew(43);
+    c2.setDefensePolicy('attacks', false);
+    c2.s.development.nextArrival = 1e9;
+    var s2 = P.ensure(c2.sim);
+    s2.budget.balance = 1000000;
+    var bar2 = build(c2, 'barracks', 30, 86, 2);
+    bar2.construction = null;
+    var plan2 = P.musterPlan(c2.sim, bar2, s2);
+    if (!plan2 || plan2.kind !== 'infantry') throw new Error('empty-city first pick was ' + (plan2 && plan2.kind));
+    pass('A2 empty-city first pick infantry');
+    // B: 3 stinger teams kill a tank
+    var c3 = M.createNew(44);
+    c3.setDefensePolicy('attacks', false);
+    c3.s.development.nextArrival = 1e9;
+    var s3 = P.ensure(c3.sim);
+    var bar3 = build(c3, 'barracks', 60, 86, 2);
+    bar3.construction = null;
+    var f3 = simFront(bar3);
+    var tank = D.newUnit(c3.sim, 'tank', 'neighbor', { x: f3.x, y: f3.y }, crewOf(c3, f3, 2));
+    tank.state = 'READY'; tank.mission = 'guard';
+    for (var si = 0; si < 3; si++) {
+      var st = D.newUnit(c3.sim, 'stinger', 'player', { x: f3.x - 10, y: f3.y - 12 + si * 12 }, crewOf(c3, { x: f3.x - 10, y: f3.y }, 1), bar3.id);
+      st.state = 'READY'; st.mission = 'guard';
+    }
+    tick(c3, 25);
+    var foe = s3.units.filter(function(u){ return u.kind === 'tank' && u.side === 'neighbor'; })[0];
+    if (foe && foe.hp > 0) throw new Error('stingers failed to kill the tank, hp left ' + foe.hp);
+    pass('B stingers killed the tank');
+    // C: sam engages ground armor at range
+    var c4 = M.createNew(45);
+    c4.setDefensePolicy('attacks', false);
+    c4.s.development.nextArrival = 1e9;
+    var s4 = P.ensure(c4.sim);
+    var bar4 = build(c4, 'barracks', 60, 86, 2);
+    bar4.construction = null;
+    var f4 = simFront(bar4);
+    var tank2 = D.newUnit(c4.sim, 'tank', 'neighbor', { x: f4.x, y: f4.y }, crewOf(c4, f4, 2));
+    tank2.state = 'READY'; tank2.mission = 'guard';
+    var sam = D.newUnit(c4.sim, 'sam', 'player', { x: f4.x - 40, y: f4.y }, crewOf(c4, { x: f4.x - 40, y: f4.y }, 3), bar4.id);
+    sam.state = 'READY'; sam.mission = 'guard';
+    tick(c4, 30);
+    var foe2 = s4.units.filter(function(u){ return u.kind === 'tank' && u.side === 'neighbor'; })[0];
+    if (foe2 && foe2.hp >= D.TYPES.tank.hp - 50) throw new Error('sam did not engage ground armor, hp ' + (foe2 && foe2.hp));
+    pass('C sam crippled ground armor');
+    // D: mine armor-piercing
+    var c5 = M.createNew(46);
+    c5.setDefensePolicy('attacks', false);
+    c5.s.development.nextArrival = 1e9;
+    var s5 = P.ensure(c5.sim);
+    var bar5 = build(c5, 'barracks', 60, 86, 2);
+    bar5.construction = null;
+    var f5 = simFront(bar5);
+    var tank3 = D.newUnit(c5.sim, 'tank', 'neighbor', { x: f5.x, y: f5.y }, crewOf(c5, f5, 2));
+    tank3.state = 'READY'; tank3.mission = 'guard';
+    s5.fields.push({ id: 'F1', kind: 'mine', side: 'player', x: f5.x, y: f5.y, hp: 40, builders: [], laidAt: 0 });
+    var before = tank3.hp;
+    tick(c5, 3);
+    if (!(tank3.hp <= before - 90)) throw new Error('mine did not cripple armor, hp ' + before + ' -> ' + tank3.hp);
+    pass('D mine crippled armor ' + before + ' -> ' + Math.round(tank3.hp));
+    // E: command post registers
+    var cmd = D.newUnit(c3.sim, 'command', 'player', { x: f3.x - 8, y: f3.y + 4 }, crewOf(c3, f3, 3), bar3.id);
+    cmd.state = 'READY'; cmd.mission = 'guard';
+    tick(c3, 4);
+    if (!((s3.commandPosts || []).length)) throw new Error('no command post registered');
+    pass('E command post online');
+    document.title = 'MUSTER-OK ' + out.length;
+  } catch (e) {
+    out.push('FAIL ' + (e && e.message || e));
+    document.title = 'MUSTER-FAIL';
+  }
+  document.getElementById('out').textContent = out.join('\n') + '\n' + document.title;
+})();
+</script>
+</body>
+</html>
