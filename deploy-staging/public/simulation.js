@@ -9,6 +9,21 @@ const noClosures=new Set();const _movePosA={x:0,y:0,heading:0},_movePosB={x:0,y:
 // Hot move-loop membership tests: preallocated so no array is built per nearby vehicle.
 const goneVehicleStates=new Set(['OUTSIDE','RETIRED','TOWED','IN_REPAIR','STORED']),dutyDriveStates=new Set(['DRIVING_WORK','DRIVING_HOME','APPROACH_RESCUE','RESPONDING','DRIVING_RETURN','BUS_DRIVING']),dutyDriveStatesNoRescue=new Set(['DRIVING_WORK','DRIVING_HOME','RESPONDING','DRIVING_RETURN','BUS_DRIVING']);
 const door=l=>local(l,l.w/2,l.type==='res'?Math.min(l.h-.5,l.h*.43+2.5):l.h*.755),front=l=>local(l,l.w/2,l.h+.1),carHome=l=>local(l,l.w-1.4,l.h-2);
+// Select the same prefix as filter → focusFirst → slice without building a full filtered list.
+function selectVisible(items,limit,focus,eligible){
+ const cap=Math.trunc(Math.max(0,limit));
+ if(!cap)return [];
+ const visible=[];
+ let focused=null;
+ for(const item of items){
+  if(visible.length>=cap&&(focus==null||focused))break;
+  if(!eligible(item))continue;
+  if(focus!=null&&focused===null&&item.id===focus)focused=item;
+  else if(visible.length<cap)visible.push(item);
+ }
+ if(focused){if(visible.length===cap)visible.pop();visible.unshift(focused);}
+ return visible;
+}
 function focusFirst(list,focus){if(focus==null)return list;const i=list.findIndex(e=>e.id===focus);if(i>0){const item=list[i];list.splice(i,1);list.unshift(item);}return list;}
 function edge(points,mode='walk',tag='private',junction=null){return {id:'private:'+tag,...shape(points),mode,kind:'private',junction,private:true};}
 class LotAccessIndex{
@@ -113,7 +128,15 @@ class Simulation{
  }
  for(const p of this.s.people)if(p.state==='IN_CAR'){const c=this.car(p.vehicleId);if(c){p.x=c.x;p.y=c.y;}}
  }
- view({cars=80,people=100,focus=null}={}){const def=[],civ=[];let f=null;for(const c of this.s.vehicles){if(c.state==='IN_REPAIR'||c.state==='STORED')continue;if(focus!=null&&c.id===focus)f=c;if(c.role==='defense')def.push(c);else civ.push(c);}let carOut;if(cars===0){carOut=focusFirst(def,focus).slice(0,48);}else{const budget=Math.max(0,cars),capD=Math.min(def.length,Math.max(0,budget)),d=focusFirst(def,focus).slice(0,capD);let c=focusFirst(civ,focus).slice(0,Math.max(0,budget-d.length));if(f&&d.indexOf(f)<0&&c.indexOf(f)<0){if(f.role==='defense')d.unshift(f);else c.unshift(f);}carOut=c.concat(d);}return {cars:carOut,people:people===0?[]:focusFirst(this.s.people.filter(p=>p.state.startsWith('WALK_')||p.state==='BOARDING'||p.state==='ALIGHTING'||p.state==='SERVICE_WORK'),focus).slice(0,Math.max(0,people))};}
+ appendVisiblePeople(out,limit,eligible){
+  if(out.people.length>=limit)return;
+  for(const person of this.s.people){
+   if(!eligible(person)||out.people.includes(person))continue;
+   out.people.push(person);
+   if(out.people.length>=limit)break;
+  }
+ }
+ view({cars=80,people=100,focus=null,skipCars=false}={}){const def=[],civ=[];let f=null;for(const c of skipCars?[]:this.s.vehicles){if(c.state==='IN_REPAIR'||c.state==='STORED')continue;if(focus!=null&&c.id===focus)f=c;if(c.role==='defense')def.push(c);else civ.push(c);}let carOut;if(cars===0){carOut=focusFirst(def,focus).slice(0,48);}else{const budget=Math.max(0,cars),capD=Math.min(def.length,Math.max(0,budget)),d=focusFirst(def,focus).slice(0,capD);let c=focusFirst(civ,focus).slice(0,Math.max(0,budget-d.length));if(f&&d.indexOf(f)<0&&c.indexOf(f)<0){if(f.role==='defense')d.unshift(f);else c.unshift(f);}carOut=c.concat(d);}return {cars:carOut,people:selectVisible(this.s.people,people,focus,p=>p.state.startsWith('WALK_')||p.state==='BOARDING'||p.state==='ALIGHTING'||p.state==='SERVICE_WORK')};}
  summary(){let population=0,working=0,onSite=0,workforce=0,employed=0,unemployed=0,commuting=0,students=0,walking=0,driving=0,open=0,coachArrivals=0,carArrivals=0;const canWork=root.BayfrontPopulation?root.BayfrontPopulation.canWork:null;for(const p of this.s.people){if(p.deceased)continue;if(p.arrivalMode==='coach'){if(p.settled)coachArrivals++;}else if(p.arrivalMode==='car'){if(p.settled)carArrivals++;}if(p.external||p.state==='HOME_REMOVED'||(p.arrivalMode&&!p.settled))continue;population++;if(p.serviceVisit&&p.serviceVisit.kind==='education')students++;const st=p.state;if(st.indexOf('WALK_')===0)walking++;const worker=canWork?canWork(p):p.worker;if(!worker)continue;workforce++;const busy=st==='WORKING'||st==='FARM_WORK'||st==='HARBOR_OPERATOR'||st==='OPS_WORK'||st==='BUS_DRIVER'||p.opsTask||p.civicTaskId||p.safetyTask||p.patrolTask||p.serviceIncidentId||p.defenseUnitId||p.freightOrderId;if(busy)working++;else if(st==='IN_CAR'||st==='WALK_TO_WORK'||st==='WALK_TO_CAR'||st==='BOARDING')commuting++;if(st==='WORKING')onSite++;if(p.jobId||p.defenseUnitId)employed++;else unemployed++;}for(const c of this.s.vehicles){if(!c.neighborCoach&&!c.defenseEnemy&&c.state.indexOf('DRIVING')===0)driving++;}for(const i of this.s.incidents){if(i.state!=='CLOSED'&&i.state!=='REPAIRED')open++;}return {population:population,working:working,onSite:onSite,workforce:workforce,employed:employed,unemployed:unemployed,commuting:commuting,students:students,walking:walking,driving:driving,commutes:this.s.completedCommutes,workUnits:this.s.workUnits,incidents:open,coachArrivals:coachArrivals,carArrivals:carArrivals};}
 }
 class GameCity extends Base{
@@ -124,5 +147,5 @@ class GameCity extends Base{
  parkingStatus(l){const occupied=Object.keys(l.reservations||{}).length,capacity=parkingLayout(l.w,l.h,l).slots.length,entry=this.sim?.network.nearest(this.gates(l).entry,'car',12),exit=this.sim?.network.nearest(this.gates(l).exit,'car',12);return {entry:entry?.id??null,exit:exit?.id??null,capacity,occupied,demand:this.sim?.s.people.filter(p=>p.parkingId===l.id).length||0,status:!entry||!exit?'入口未接通車道':occupied>=capacity?'車位已滿':'可供實際行程使用'};}
  serialize(){return JSON.stringify(this.s);}
 }
-Fine.BaseFineCity=Base;Fine.FineCity=GameCity;root.BayfrontSimulation={Simulation,GameCity,door,front,carHome,edge,focusFirst};if(typeof module!=='undefined')module.exports=root.BayfrontSimulation;
+Fine.BaseFineCity=Base;Fine.FineCity=GameCity;root.BayfrontSimulation={Simulation,GameCity,door,front,carHome,edge,focusFirst,selectVisible};if(typeof module!=='undefined')module.exports=root.BayfrontSimulation;
 })(typeof globalThis!=='undefined'?globalThis:this);

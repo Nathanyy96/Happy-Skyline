@@ -55,6 +55,52 @@ const step=Simulation.prototype.step;Simulation.prototype.step=function(dt){this
  for(const m of [...this.s.vehicles,...this.s.people])if(m.route?.length&&m.index>=m.route.length&&!m.onArrival){m.lastJourney={distance:m.route.reduce((n,e)=>n+e.length,0),finishedAt:this.clock};m.route=[];m.index=0;m.d=0;}
  for(const i of this.s.incidents.filter(i=>i.kind==='gridlock'&&i.reversing&&this.clock>=i.controlUntil)){i.state='CLOSED';i.roadClearedAt=this.clock;i.closedAt=this.clock;}
 };
-const view=Simulation.prototype.view;Simulation.prototype.view=function(options={}){const out=view.call(this,{...options,cars:0});const units=(this.s.defense?.units||[]).filter(u=>u.state!=='EXITED'&&u.state!=='RETIRED'&&u.state!=='DISABLED'),warActive=(this.s.defense?.campaign?.state==='ACTIVE')||(this.s.defense?.exercise?.state==='ACTIVE')||(this.s.defense?.raids||[]).some(r=>r.state!=='CLOSED'&&r.state!=='CANCELED')||units.some(u=>u.state!=='READY');const garrison=new Set(warActive?[]:units.filter(u=>u.side==='player'&&u.state==='READY'&&!root.BayfrontDefense?.TYPES[u.kind]?.naval&&(u.mission==null||u.mission==='guard')&&!u.raidId&&!u.campaignId&&!u.exerciseId&&!u.repairLotId).map(u=>u.id));const cars=this.s.vehicles.filter(c=>c.state!=='OUTSIDE'&&c.state!=='STORED'&&c.state!=='IN_REPAIR'&&c.state!=='RETIRED'),focus=cars.find(c=>c.id===options.focus);if(focus){cars.splice(cars.indexOf(focus),1);cars.unshift(focus);}const important=new Set(units.map(u=>u.vehicleId).filter(Boolean));for(const c of cars)if(c.fieldMission)important.add(c.id);const visible=c=>!garrison.size||c.defenseUnitId==null||!garrison.has(c.defenseUnitId)||c.id===options.focus;const _tCap=options.troopCap,_total=_tCap!=null?Math.max(options.cars??80,_tCap):Infinity,_imp=cars.filter(c=>visible(c)&&important.has(c.id));out.cars=_imp.slice(0,_total);out.cars.push(...cars.filter(c=>visible(c)&&!important.has(c.id)).slice(0,Math.max(0,Math.min(options.cars??80,_total-out.cars.length))));const seenPeople=new Set(out.people.map(p=>p.id));let soldierShown=0;const soldierMax=options.troopCap!=null?Math.min(150,Math.max(0,options.troopCap)):150;for(const u of units){if(soldierShown>=soldierMax)break;if(u.vehicleId||garrison.has(u.id))continue;for(const id of u.crewIds||[]){if(soldierShown>=soldierMax)break;const p=this.person(id);if(p&&!seenPeople.has(p.id)){seenPeople.add(p.id);out.people.push(p);soldierShown++;}}}return out;};
+const view=Simulation.prototype.view;
+Simulation.prototype.view=function(options={}){
+ const out=view.call(this,{...options,cars:0,skipCars:true});
+ const defense=this.s.defense;
+ const units=(defense?.units||[]).filter(u=>u.state!=='EXITED'&&u.state!=='RETIRED'&&u.state!=='DISABLED');
+ const warActive=defense?.campaign?.state==='ACTIVE'||defense?.exercise?.state==='ACTIVE'||
+  (defense?.raids||[]).some(r=>r.state!=='CLOSED'&&r.state!=='CANCELED')||units.some(u=>u.state!=='READY');
+ const garrison=new Set(),militaryVehicles=new Set();
+ for(const u of units){
+  if(u.vehicleId)militaryVehicles.add(u.vehicleId);
+  if(!warActive&&u.side==='player'&&u.state==='READY'&&!root.BayfrontDefense?.TYPES[u.kind]?.naval&&
+   (u.mission==null||u.mission==='guard')&&!u.raidId&&!u.campaignId&&!u.exerciseId&&!u.repairLotId)garrison.add(u.id);
+ }
+ const budget=options.cars??80,cap=options.troopCap!=null?Math.max(budget,options.troopCap):Infinity;
+ const military=[],civilian=[];
+ let focusedMilitary,focusedCivilian;
+ for(const car of this.s.vehicles){
+  if(car.state==='OUTSIDE'||car.state==='STORED'||car.state==='IN_REPAIR'||car.state==='RETIRED')continue;
+  const focused=car.id===options.focus;
+  if(!focused&&garrison.has(car.defenseUnitId))continue;
+  if(car.fieldMission||militaryVehicles.has(car.id)){
+   if(focused)focusedMilitary=car;
+   else if(military.length<cap)military.push(car);
+  }else if(focused)focusedCivilian=car;
+  else if(civilian.length<budget)civilian.push(car);
+ }
+ if(focusedMilitary)military.unshift(focusedMilitary);
+ if(military.length>cap)military.length=Math.trunc(Math.max(0,cap));
+ if(focusedCivilian)civilian.unshift(focusedCivilian);
+ out.cars=military.concat(civilian.slice(0,Math.max(0,Math.min(budget,cap-military.length))));
+ const soldierMax=options.troopCap!=null?Math.min(150,Math.max(0,options.troopCap)):150;
+ let soldierShown=0,seenPeople;
+ for(const u of units){
+  if(soldierShown>=soldierMax)break;
+  if(u.vehicleId||garrison.has(u.id))continue;
+  seenPeople??=new Set(out.people.map(p=>p.id));
+  for(const id of u.crewIds||[]){
+   if(soldierShown>=soldierMax)break;
+   const person=this.person(id);
+   if(!person||seenPeople.has(person.id))continue;
+   seenPeople.add(person.id);
+   out.people.push(person);
+   soldierShown++;
+  }
+ }
+ return out;
+};
 root.BayfrontMobility={placementAccess,ensure};if(typeof module!=='undefined')module.exports=root.BayfrontMobility;
 })(typeof globalThis!=='undefined'?globalThis:this);
