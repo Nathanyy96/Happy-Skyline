@@ -103,7 +103,14 @@ GameCity.prototype.returnWarshipToDock=function(id){
  if(result.ok)u.mission='naval-return';
  return result;
 };
-function routeUnit(sim,u,goal,done,ignore=[]){const a=actor(sim,u);if(!a)return false;const spec=TYPES[u.kind];const foot=u.kind==='infantry'||spec.foot;let route;if(spec.air){u.airborne=true;route=[edge([a,goal],'car','defense-flight:'+u.id)];}else if(spec.naval){const path=root.BayfrontTerrain.riverRoute(sim.city.s,a,goal);if(path)route=[edge(path,'car','river-navy:'+u.id)];}else route=sim.plan(a,goal,foot?'walk':'car',[u.depotId,...ignore].filter(Boolean),'defense:'+u.id);if(!route)return false;u.state='MOVING';a.replanGoal=goal;a.accessLots=[u.depotId,...ignore].filter(Boolean);sim.start(a,route,u.vehicleId?'RESPONDING':'WALK_DEFENSE',done);return true;}
+function routeUnit(sim,u,goal,done,ignore=[]){const a=actor(sim,u);if(!a)return false;const spec=TYPES[u.kind];const foot=u.kind==='infantry'||spec.foot;let route;if(spec.air){u.airborne=true;route=[edge([a,goal],'car','defense-flight:'+u.id)];}else if(spec.naval){const path=root.BayfrontTerrain.riverRoute(sim.city.s,a,goal);if(path)route=[edge(path,'car','river-navy:'+u.id)];}else{
+ const parked=sim.lot(u.parkLotId);
+ if(parked){
+  const bounds=F.bounds(parked);
+  if(a.x>=bounds.x-1&&a.x<=bounds.x+bounds.w+1&&a.y>=bounds.y-1&&a.y<=bounds.y+bounds.h+1)ignore=[parked.id,...ignore];
+ }
+ route=sim.plan(a,goal,foot?'walk':'car',[u.depotId,...ignore].filter(Boolean),'defense:'+u.id);
+}if(!route)return false;u.state='MOVING';a.replanGoal=goal;a.accessLots=[u.depotId,...ignore].filter(Boolean);sim.start(a,route,u.vehicleId?'RESPONDING':'WALK_DEFENSE',done);return true;}
 GameCity.prototype.orderDefenseUnit=function(id,goal){const u=ensure(this.sim).units.find(u=>u.id===id&&u.side==='player');if(!u||!ACTIVEW.includes(u.state)||u.prisonerId)return {ok:false,reason:'單位目前無法接受移動命令'};if(!Number.isFinite(goal.x)||!Number.isFinite(goal.y))return {ok:false,reason:'目的地座標無效'};
  if(TYPES[u.kind].naval){
   if(!root.BayfrontTerrain.inRiver(this.s,goal.x,goal.y))return {ok:false,reason:'艦艇只能航行在河道內'};
@@ -520,7 +527,22 @@ function logistics(sim,dt){const s=ensure(sim);if(sim.clock<(s.nextLogistics||0)
    if(target&&target.d<=SUPPLY_REACH){const key=target.type==='missiles'?'cargoMissiles':'cargo',rate=target.type==='missiles'?SUPPLY_MISSILE_RATE:SUPPLY_AMMO_RATE,take=Math.min(u[key],target.deficit,rate);if(take>0){u[key]=round(u[key]-take);target.unit.ammo=round((target.unit.ammo||0)+take);delete target.unit.ammoShortage;u.mission='guard';u.guardPoint=null;log(sim,'FieldResupply',{unitId:target.unit.id,by:u.id,amount:take,ammoType:target.type});}u.logisticsStatus='正在補給'+(TYPES[target.unit.kind].name||'單位');continue;}
    if(target){if(u.mission!=='resupply'||!u.guardPoint||dist(u.guardPoint,target.at)>6){if(routeUnit(sim,u,{x:target.at.x,y:target.at.y},'defense_guard',[u.loadedAtLotId])){u.mission='resupply';u.guardPoint={x:target.at.x,y:target.at.y};u.logisticsStatus='前往補給'+(TYPES[target.unit.kind].name||'單位');}else u.logisticsStatus='找不到前往待補給單位的車道';}continue;}    const baseLot=sim.lot(u.depotId),baseMag=baseLot&&baseLot.type==='barracks'?magazineFor(baseLot):null,arsenalForBase=baseMag?(nearestArsenal(sim,a,'ammo',true)||nearestArsenal(sim,a,'missiles',true)):null;
     if(baseMag&&arsenalForBase){const room=baseMag.capacity.ammo-baseMag.ammo,loaded=(u.cargo||0)+(u.cargoMissiles||0);
-     if(loaded<1&&room>=1){const at=F.local(arsenalForBase,arsenalForBase.w-2,arsenalForBase.h-2),d=dist(a,at);if(d>SUPPLY_REACH){if(u.mission!=='resupply'||!u.guardPoint||dist(u.guardPoint,at)>6){if(routeUnit(sim,u,{x:at.x,y:at.y},'defense_guard',[arsenalForBase.id,u.loadedAtLotId])){u.mission='resupply';u.guardPoint={x:at.x,y:at.y};u.logisticsStatus='前往'+CAT[arsenalForBase.type].name+'載彈';}else u.logisticsStatus='找不到前往軍需彈藥庫的車道';}continue;}
+     if(loaded<1&&room>=1){const at=F.local(arsenalForBase,arsenalForBase.w-2,arsenalForBase.h-2),d=dist(a,at);if(d>SUPPLY_REACH){
+      if(sim.clock<(u.nextMunitionsRoute||0))continue;
+      const sources=munitionsLots(sim).filter(l=>availableMunitions(sim,l,'ammo')>=1||availableMunitions(sim,l,'missiles')>=1)
+       .map(l=>({lot:l,point:F.local(l,l.w-2,l.h-2)}));
+      sources.sort((first,second)=>dist(a,first.point)-dist(a,second.point));
+      const reachable=sources.find(source=>routeUnit(sim,u,source.point,'defense_guard',[source.lot.id,u.loadedAtLotId]));
+      if(reachable){
+       u.mission='resupply';
+       u.guardPoint=reachable.point;
+       u.logisticsStatus='前往'+CAT[reachable.lot.type].name+'載彈';
+      }else{
+       u.nextMunitionsRoute=sim.clock+10;
+       u.logisticsStatus='找不到往返有庫存供應點的車道';
+      }
+      continue;
+     }
       const takeAmmo=drawMunitions(sim,arsenalForBase,'ammo',Math.min(full,40)),takeMissiles=drawMunitions(sim,arsenalForBase,'missiles',Math.min(fullMissiles,6));if(takeAmmo<=0&&takeMissiles<=0){u.logisticsStatus='軍需彈藥庫尚無庫存：等軍需員到班與工業品送達';continue;}
       u.cargo=round((u.cargo||0)+takeAmmo);u.cargoMissiles=round((u.cargoMissiles||0)+takeMissiles);u.mission='guard';u.guardPoint=null;u.loadedAtLotId=arsenalForBase.id;u.logisticsStatus='已從'+CAT[arsenalForBase.type].name+'載彈';log(sim,'GarrisonSuppliesLoaded',{unitId:u.id,lotId:arsenalForBase.id,ammo:takeAmmo,missiles:takeMissiles});continue;}
      if(loaded>0&&room>=1){const at=F.local(baseLot,baseLot.w-2,baseLot.h-2),d=dist(a,at);if(d>SUPPLY_REACH){if(u.mission!=='resupply'||!u.guardPoint||dist(u.guardPoint,at)>6){if(routeUnit(sim,u,{x:at.x,y:at.y},'defense_guard',[baseLot.id,u.loadedAtLotId])){u.mission='resupply';u.guardPoint={x:at.x,y:at.y};u.logisticsStatus='返回軍營彈藥庫卸彈';}else u.logisticsStatus='找不到返回軍營彈藥庫的車道';}continue;}

@@ -150,6 +150,8 @@ test('motorpool mechanics repair only a vehicle that reaches the staffed shop', 
   tick(c, 7);
   assert.equal(tank.hp, D.TYPES.tank.hp);
   assert.equal(BayfrontOperations.op(yard).completed, 1);
+  const garage = F.local(barracks, barracks.w - 2, barracks.h - 2);
+  assert(D.routeUnit(c.sim, tank, garage, 'defense_guard'), 'the vehicle must be able to leave the motorpool');
 });
 
 console.log(passed + ' military branch checks passed');
