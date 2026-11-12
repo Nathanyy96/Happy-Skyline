@@ -1,7 +1,7 @@
 /* City schedules and automatic forces use real residents, routes and appropriated money. */
 (function(root){'use strict';if(typeof require==='function'&&!root.BayfrontNeighbor)require('./neighbor-city');
 const {Simulation,GameCity,door,front}=root.BayfrontSimulation,D=root.BayfrontDefense,O=root.BayfrontOperations,F=root.BayfrontFine;
-const round=n=>Math.round(n*100)/100,open=l=>l&&!l.construction&&!l.municipalClosed;
+const round=n=>Math.round(n*100)/100,open=l=>l&&!l.construction&&!l.municipalClosed&&!l.warDamage?.disabled;
 function ensure(sim){const s=D.ensure(sim);s.budget??={balance:0,allocated:0,spent:0};s.automatic??={nextCheck:0,nextPolice:0,status:'等待軍警設施與到班人員'};s.policy.autoDefense=true;return s;}
 function schoolOpen(sim){const phase=((sim.clock%720)+720)%720;return phase>=240&&phase<480;}
 function clockLabel(time){const minutes=Math.floor(((time%720+720)%720)*2);return String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');}
@@ -37,7 +37,7 @@ const SUPPORT_KINDS=['supplywagon','medicwagon','ammotruck','medevactruck','supp
 const COMBAT_WANT={infantry:n=>n+2,tank:n=>n,assault:n=>Math.ceil(n/2),lighttank:n=>Math.ceil(n/2),heavytank:n=>Math.floor(n/3),tankdestroyer:n=>Math.floor(n/2),atgm:(n,a,ar)=>Math.floor(n/2)+(ar?1:0),atgmheli:(n,a,ar)=>Math.floor(n/3)+(ar?1:0),troopcarrier:n=>Math.ceil(n/2),armored:n=>Math.ceil(n/3),trackedapc:n=>Math.floor(n/3),mrap:()=>2,scoutcar:()=>2,recon:()=>2,drone:()=>2,scoutheli:()=>1,armedscout:()=>1,stinger:(n,a)=>Math.ceil(n/2)+a*2,aa:(n,a)=>1+Math.floor(n/3)+a,sam:(n,a)=>Math.floor(n/3)+a,missile:(n,a)=>Math.floor(n/4)+a,missiletruck:(n,a,ar)=>Math.floor(n/5)+((a||ar)?1:0),spaag:n=>Math.floor(n/3),mortar:n=>Math.max(1,Math.floor(n/3)),mortarcarrier:n=>Math.floor(n/3),mlrs:n=>Math.max(1,Math.floor(n/3)),howitzer:n=>Math.floor(n/3),sniper:n=>Math.max(1,Math.floor(n/3)),engineer:()=>2,radar:()=>1,jammer:()=>1,command:n=>Math.min(2,Math.ceil(n/2)),fighter:n=>1+Math.floor(n/4),f16:n=>1+Math.floor(n/4),f35:n=>Math.floor(n/5),a10:n=>Math.floor(n/4),interceptor:(n,a)=>Math.floor(n/5)+a,bomber:n=>Math.floor(n/4),ucav:n=>Math.floor(n/3),helicopter:n=>Math.ceil(n/3),gunship:n=>Math.floor(n/3),heavygunship:n=>Math.floor(n/4),transportheli:()=>1,heavyheli:n=>Math.floor(n/4),supplyheli:n=>Math.floor(n/4),medevacheli:()=>1,paraplane:n=>Math.floor(n/5),transport:n=>Math.max(1,Math.floor(n/3)),cruise:(n,a,ar)=>((a||ar)?1:0)};
 const MUSTER_PRIORITY=['tank','assault','lighttank','stinger','infantry','fighter','f16','f35','a10','interceptor','aa','heavytank','tankdestroyer','atgm','atgmheli','sam','ucav','missile','troopcarrier','armored','mortar','mlrs','howitzer','sniper','helicopter','gunship','heavygunship','bomber','trackedapc','mortarcarrier','spaag','missiletruck','scoutheli','armedscout','recon','scoutcar','mrap','drone','engineer','command','radar','jammer','transportheli','supplyheli','medevacheli','heavyheli','cruise','paraplane','transport','supplywagon','ammotruck','medicwagon','medevactruck','recoverytruck','rescueteam'];
 if(root.BayfrontDefense)root.BayfrontDefense.ARMY_COMPOSITION=ARMY_COMPOSITION;
-function availableMilitary(sim,l){return sim.s.people.filter(p=>p.jobId===l.id&&p.state==='WORKING'&&!p.defenseUnitId&&!p.civicTaskId&&!p.patrolTask&&!p.safetyTask&&!p.opsTask&&!p.serviceIncidentId&&!p.veteran&&p.securityCertificates?.military&&!p.combatWound&&root.BayfrontPopulation.canWork(p));}
+function availableMilitary(sim,l){return sim.s.people.filter(p=>p.jobId===l.id&&p.state==='WORKING'&&!p.reserveBaseId&&!p.defenseUnitId&&!p.civicTaskId&&!p.patrolTask&&!p.safetyTask&&!p.opsTask&&!p.serviceIncidentId&&!p.veteran&&p.securityCertificates?.military&&!p.combatWound&&root.BayfrontPopulation.canWork(p));}
 // 軍用車輛廠 = 集結停放場：每座 12 個停放位，讓軍營編滿基本編制後仍能繼續生產，
 // 多出來的部隊與車輛停在廠裡待命（不再「編滿就停線」）。
 const MARSHALL_SLOTS=12;
@@ -73,8 +73,52 @@ if(available<spec.crew){
  return plan;
 }
 s.budgetPaying=true;let result;try{result=sim.city.deployDefenseUnit(l.id,kind);}finally{delete s.budgetPaying;}plan.status=result.ok?'已編組'+name+'，等待實際登車':result.reason;return plan;}
+function consolidateMilitaryCrew(sim,bases,plans,budget){
+ if(root.BayfrontMode?.get(sim.city)!=='war')return;
+ const staffing=new Map();
+ for(const base of bases){
+  const available=availableMilitary(sim,base);
+  const inbound=sim.peopleAtJob(base.id).filter(p=>!p.deceased&&!p.combatWound&&!p.defenseUnitId&&
+   p.securityCertificates?.military&&p.onArrival==='work'&&p.state!=='NEEDS_REPLAN'&&
+   (p.waitSince==null||sim.clock-p.waitSince<45)).length;
+  staffing.set(base.id,{available,inbound});
+ }
+ for(const plan of plans){
+  const target=sim.lot(plan.depotId),staff=staffing.get(plan.depotId);
+  if(!plan.kind||!staff.available.length||staff.available.length+staff.inbound>=plan.required||budget<plan.cost)continue;
+  const missing=plan.required-staff.available.length-staff.inbound;
+  const availableDonors=plans.filter(source=>{
+   if(source.depotId===target.id)return false;
+   const donor=staffing.get(source.depotId);
+   return donor.available.length&&donor.available.length+donor.inbound<source.required;
+  });
+  const transfers=[];
+  for(const source of availableDonors){
+   for(const person of staffing.get(source.depotId).available){
+    if(sim.clock<(person.nextMilitaryTransfer||0))continue;
+    const path=sim.plan(person,door(target),'walk',[source.depotId,target.id],'military-staff-transfer');
+    if(!path)continue;
+    const distance=path.reduce((sum,edge)=>sum+edge.length,0);
+    if(distance<=90)transfers.push({person,path,distance,from:source.depotId});
+   }
+  }
+  if(transfers.length<missing)continue;
+  transfers.sort((a,b)=>a.distance-b.distance||a.person.id-b.person.id);
+  for(const {person,path,from} of transfers.slice(0,missing)){
+   person.jobId=target.id;
+   person.nextMilitaryTransfer=sim.clock+240;
+   delete person.timer;
+   delete person.timerAction;
+   sim.start(person,path,'WALK_TO_WORK','work');
+   sim.log('MilitaryCrewTransferred',person,{fromLotId:from,toLotId:target.id});
+  }
+  sim.peopleGroupClock=-1;
+  plan.status='跨軍營調派 '+missing+' 人前往報到，抵達後編組'+D.TYPES[plan.kind].name;
+  return;
+ }
+}
 function automaticForces(sim){const s=ensure(sim);if(sim.clock<s.automatic.nextCheck)return;s.automatic.nextCheck=sim.clock+5;s.policy.autoDefense=true;
-const army=sim.city.s.lots.filter(l=>l.type==='barracks'&&open(l)),counts=new Map();for(const u of s.units)if(u.side==='player'&&!['DISABLED','RETIRED'].includes(u.state))counts.set(u.depotId,(counts.get(u.depotId)||0)+1);army.sort((a,b)=>(counts.get(a.id)||0)-(counts.get(b.id)||0)||a.id-b.id);s.automatic.plans=army.map(l=>militaryPlan(sim,l,s));s.automatic.status=army.length?s.automatic.plans.map(p=>{const l=sim.lot(p.depotId);return '軍營（'+l.x+'，'+l.y+'）：'+p.status;}).join('；'):'需先興建軍營';
+const army=sim.city.s.lots.filter(l=>l.type==='barracks'&&open(l)),counts=new Map();for(const u of s.units)if(u.side==='player'&&!['DISABLED','RETIRED'].includes(u.state))counts.set(u.depotId,(counts.get(u.depotId)||0)+1);army.sort((a,b)=>(counts.get(a.id)||0)-(counts.get(b.id)||0)||a.id-b.id);s.automatic.plans=army.map(l=>militaryPlan(sim,l,s));consolidateMilitaryCrew(sim,army,s.automatic.plans,s.budget.balance);s.automatic.status=army.length?s.automatic.plans.map(p=>{const l=sim.lot(p.depotId);return '軍營（'+l.x+'，'+l.y+'）：'+p.status;}).join('；'):'需先興建軍營';
 for(const l of sim.city.s.lots.filter(l=>l.type==='police'&&open(l))){for(let cars=s.units.filter(u=>u.side==='player'&&u.depotId===l.id&&u.kind==='patrol'&&!['DISABLED','RETIRED'].includes(u.state)).length;cars<3;cars++){const free=O.staff(sim,l).filter(p=>!p.defenseUnitId&&!p.civicTaskId&&!p.safetyTask&&!p.patrolTask&&!p.opsTask);if(free.length<cars+2)break;if(!sim.city.deployDefenseUnit(l.id,'patrol').ok)break;}}
 const enemies=s.units.some(u=>u.side==='neighbor'&&u.hp>0&&!['DISABLED','RETIRED','EXITED'].includes(u.state)&&D.actor(sim,u)?.x>=0);
 if(!enemies)for(const u of s.units.filter(u=>u.side==='player'&&u.kind==='patrol'&&u.state==='READY'&&!u.exerciseId&&!u.prisonerId&&sim.clock>=(u.nextRoutinePatrol||0))){const targets=sim.city.s.lots.filter(l=>open(l)&&l.id!==u.depotId);if(!targets.length)continue;const l=targets[(u.routineIndex||0)%targets.length];u.routineIndex=(u.routineIndex||0)+1;u.nextRoutinePatrol=sim.clock+120;if(D.routeUnit(sim,u,front(l),'policy_patrol',[l.id])){u.routineLotId=l.id;u.mission='guard';}}

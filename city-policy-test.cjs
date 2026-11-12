@@ -4,6 +4,32 @@ test('on-duty police count as working while children remain in the population de
 test('neighbor coaches cannot block local immigration to an available home',()=>{const c=M.createNew(11),h=build(c,'res',34,64);c.s.development.nextArrival=1e9;c.sim.s.vehicles.push({id:c.sim.s.nextVehicle++,role:'coach',neighborCoach:true,state:'RESPONDING',x:-100,y:80,route:[],index:0,d:0});c.sim.arrivals();assert(c.sim.s.people.some(p=>p.homeId===h.id&&p.arrivalMode==='coach'));assert(c.sim.s.vehicles.some(v=>!v.neighborCoach&&v.immigrantIds?.length));});
 test('a funded empty barracks cannot manufacture soldiers or vehicles',()=>{const c=M.createNew(11);build(c,'barracks',74,52);assert(c.allocateMilitaryFunds(3000).ok);P.automaticForces(c.sim);assert.equal(c.sim.s.defense.units.filter(u=>u.side==='player').length,0);assert.equal(c.sim.s.defense.budget.balance,3000);});
 test('military appropriation conserves money and rejects an unaffordable transfer',()=>{const c=M.createNew(11),funds=c.s.funds;assert(c.allocateMilitaryFunds(3000).ok);assert.equal(c.s.funds+P.ensure(c.sim).budget.balance,funds);assert(!c.allocateMilitaryFunds(c.s.funds+1).ok);assert(!c.allocateMilitaryFunds(NaN).ok);assert.equal(c.reclaimMilitaryFunds(),3000);assert.equal(c.s.funds,funds);});
+test('two understaffed war-mode barracks can combine qualified crew through a real walk before buying a tank',()=>{
+ require('./dist/game-mode');
+ const c=M.createNew(11),h=build(c,'res',34,64),a=build(c,'barracks',74,86,2),b=build(c,'barracks',42,86,2);
+ BayfrontMode.set(c,'war');
+ for(const l of [h,a,b])delete l.construction;
+ const first=person(c,h,a,'WORKING'),second=person(c,h,b,'WORKING');
+ c.sim.s.war??={};
+ c.sim.s.war.campaign={state:'ACTIVE'};
+ D.ensure(c.sim).war=c.sim.s.war;
+ assert(c.allocateMilitaryFunds(12000).ok);
+ P.automaticForces(c.sim);
+ const transfer=[first,second].find(p=>p.state==='WALK_TO_WORK');
+ assert(transfer?.route.length);
+ assert.equal(first.jobId,second.jobId);
+ assert.equal(D.ensure(c.sim).budget.balance,12000);
+ assert.equal(D.ensure(c.sim).units.filter(u=>u.side==='player').length,0);
+ for(let i=0;i<2000&&transfer.state==='WALK_TO_WORK';i++){
+  c.sim.clock+=.05;
+  c.sim.move(transfer,.05);
+ }
+ assert.equal(transfer.state,'WORKING');
+ P.automaticForces(c.sim);
+ const tank=D.ensure(c.sim).units.find(u=>u.kind==='tank'&&u.side==='player');
+ assert(tank);
+ assert.deepEqual(new Set(tank.crewIds),new Set([first.id,second.id]));
+});
 test('budget automatically deploys the same qualified on-site person and charges once',()=>{const c=M.createNew(11),h=build(c,'res',34,64),b=build(c,'barracks',74,52),p=person(c,h,b,'WORKING');c.s.development.nextArrival=1e9;const money=c.s.funds+c.s.development.externalCash;assert(c.allocateMilitaryFunds(350).ok);P.automaticForces(c.sim);const units=c.sim.s.defense.units.filter(u=>u.side==='player');assert.equal(units.length,1);assert.deepEqual(units[0].crewIds,[p.id]);assert.equal(units[0].state,'BOARDING');assert.equal(p.state,'WALK_DEFENSE_BOARD');assert.equal(c.sim.s.defense.budget.balance,0);assert.equal(c.sim.s.defense.budget.spent,350);assert.equal(c.s.funds+c.s.development.externalCash,money);P.automaticForces(c.sim);assert.equal(units.length,1);tick(c,20);assert.equal(units[0].state,'READY');});
 test('school starts at 08:00 and closes at 16:00 on a 720-second day',()=>{const c=M.createNew(11);for(const [t,expected]of [[0,false],[239,false],[240,true],[479,true],[480,false],[959,false],[960,true]]){c.sim.clock=t;assert.equal(P.schoolOpen(c.sim),expected);}assert.equal(P.clockLabel(240),'08:00');assert.equal(P.clockLabel(480),'16:00');});
 test('school closing sends a student home without granting unfinished credits',()=>{const c=M.createNew(11),h=build(c,'res',34,64),l=build(c,'school',74,64),p=person(c,h,null,'USING_SERVICE',8);p.education=0;p.x=S.door(l).x;p.y=S.door(l).y;p.serviceVisit={lotId:l.id,kind:'education',remaining:20,nextDeparture:0};c.s.time=480;c.s.development.nextArrival=1e9;tick(c,.05);assert.equal(p.state,'WALK_SERVICE_HOME');assert.equal(p.schoolCredits['0']||0,0);});
