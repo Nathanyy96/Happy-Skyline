@@ -6,4 +6,13 @@ test('save / load during towing and repair preserves the same eventual result',(
 test('hiding all rescue actors cannot affect dispatch, repair or payment',()=>{const a=town();report(a);const b=new GameCity(JSON.parse(a.serialize()));for(let n=0;n<8000;n++){a.step(.05);b.step(.05);const before=b.serialize();const view=b.sim.view({cars:0,people:0});assert.equal(view.cars.length,0);assert.equal(view.people.length,0);assert.equal(b.serialize(),before);}assert.deepEqual(result(a),result(b));assert.equal(a.sim.s.completedRescues,1);});
 test('one disabled vehicle cannot be reported or charged twice',()=>{const c=town(),i=report(c);assert(!c.sim.reportBreakdown(i.vehicleId).ok);assert.equal(c.sim.s.incidents.length,1);assert(run(c,()=>i.state==='CLOSED'));run(c,()=>false,180);assert.equal(c.sim.s.rescueReceipts.filter(r=>r.incidentId===i.id).length,1);});
 test('queued scenario triggers once only when a real road vehicle is eligible',()=>{const c=town(),r=c.sim.requestBreakdown();assert(r.queued);assert.equal(c.sim.s.incidents.length,0);assert(run(c,()=>c.sim.s.incidents.length>0,30));assert.equal(c.sim.s.settings.testBreakdownPending,false);run(c,()=>false,300);assert.equal(c.sim.s.incidents.length,1);});
+test('a resident-owned vehicle built by a local factory can break down automatically',()=>{
+ const c=town();
+ let car;
+ assert(run(c,()=>!!(car=c.cars.find(v=>c.sim.behindVehicle(v))),200));
+ car.manufacturerId=999;
+ car.ownerCompanyId=null;
+ car.condition=0;
+ assert(run(c,()=>c.sim.s.incidents.some(i=>i.kind==='breakdown'&&i.vehicleId===car.id),700));
+});
 console.log(count+' rescue checks passed');

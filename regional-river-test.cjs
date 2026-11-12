@@ -92,12 +92,12 @@ function staff(city, lot, count) {
   const period = city.financeStatus().last;
   assert(period.militaryAllocation > 4200);
   assert.equal(period.militaryAllocation, Math.floor(period.operatingNet * 25) / 100);
-  assert.equal(D.ensure(city.sim).budget.balance, period.militaryAllocation);
-  const commissioned = city.commissionDefenseUnit(dock.id, 'patrolBoat');
-  assert(commissioned.ok, commissioned.reason);
   tick(city, 30);
-  const ship = commissioned.unit;
+  const ship = D.ensure(city.sim).units.find(u => u.side === 'player' && u.kind === 'patrolBoat');
+  assert(ship, 'fiscal funding should commission a staffed patrol boat automatically');
+  assert.equal(D.ensure(city.sim).budget.balance, period.militaryAllocation - D.TYPES.patrolBoat.cost);
   assert.equal(ship.state, 'READY');
+  assert(ship.crewIds.every(id => city.sim.person(id).defenseUnitId === ship.id));
   assert(!city.orderDefenseUnit(ship.id, {x: 15, y: 80}).ok);
   assert(city.orderDefenseUnit(ship.id, {x: -28, y: 40}).ok);
   tick(city, 45);
@@ -107,7 +107,27 @@ function staff(city, lot, count) {
   BayfrontMode.set(city, 'city');
   assert.equal(BayfrontCityPolicy.allocatePeriodFunds(city, 24000), 0);
   assert.equal(D.ensure(city.sim).budget.balance, balance);
-  console.log('PASS fiscal surplus funds a staffed patrol boat that navigates the river and rejects land targets');
+  console.log('PASS fiscal surplus automatically funds a staffed patrol boat that navigates the river and rejects land targets');
+}
+
+{
+  const city = riverCity();
+  BayfrontMode.set(city, 'war');
+  const result = city.buildLot(city.planLot('airbase', 76, 30, 0));
+  assert(result.ok, result.reason);
+  delete result.lot.construction;
+  const barracks = city.buildLot(city.planLot('barracks', 20, 86, 2));
+  assert(barracks.ok, barracks.reason);
+  delete barracks.lot.construction;
+  staff(city, barracks.lot, 1);
+  city.allocateMilitaryFunds(9000);
+  tick(city, 80);
+  const jet = D.ensure(city.sim).units.find(u => u.side === 'player' && u.kind === 'fighter');
+  assert(jet && jet.flightQualified && jet.flightPracticeAt > 0);
+  assert.equal(city.sim.person(jet.crewIds[0]).defenseUnitId, jet.id);
+  assert(city.sim.s.events.some(e => e.type === 'FlightSchoolQualified' && e.unitId === jet.id));
+  assert(city.sim.s.events.some(e => e.type === 'AirPatrolLaunched' && e.unitId === jet.id));
+  console.log('PASS the first funded fighter boards a real pilot, qualifies at an airbase and starts patrol');
 }
 
 {
@@ -152,6 +172,7 @@ function staff(city, lot, count) {
   const crew = city.sim.s.people.filter(p => p.jobId === dock.id);
   const jet = D.newUnit(city.sim, 'rafale', 'player', {x: 95, y: 44}, [crew[0].id], dock.id);
   const sam = D.newUnit(city.sim, 'patriot', 'player', {x: 28, y: 80}, crew.slice(1, 4).map(p => p.id), dock.id);
+  D.ensure(city.sim).nextFlightSchool = Infinity;
   tick(city, 2);
   assert.notEqual(jet.mission, 'air-patrol');
   jet.flightQualified = true;
@@ -193,6 +214,7 @@ function staff(city, lot, count) {
     const spec = D.TYPES[kind];
     staff(city, dock, spec.crew + 4);
     assert(city.allocateMilitaryFunds(50000).ok);
+    BayfrontCityPolicy.ensure(city.sim).automatic.nextCheck = Infinity;
     const commissioned = city.commissionDefenseUnit(dock.id, kind);
     assert(commissioned.ok, commissioned.reason);
     const ship = commissioned.unit;
