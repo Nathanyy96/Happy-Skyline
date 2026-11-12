@@ -232,3 +232,53 @@ function staff(city, lot, count) {
   }
   console.log('PASS all four US Navy inspired warships deploy, navigate under the bridge, engage their intended targets and reload at the dock');
 }
+
+{
+  const city = riverCity();
+  assert(city.buildRoad(city.planRoad('twoway', {x: 25, y: 80}, {x: 25, y: 245})).ok);
+  const port = build(city, 'riverport', 112);
+  const plant = city.buildLot(city.planLot('autofactory', 74, 86, 2)).lot;
+  assert(plant);
+  delete plant.construction;
+  city.rebuild();
+  port.company.cash = 15000;
+  plant.company.cash = 10000;
+  const operations = BayfrontOperations.op(plant);
+  operations.inputs['parts:truck'] = 1;
+  operations.utility = {power: 1, water: 1, sewage: 1};
+  staff(city, plant, 1);
+  staff(city, port, 1);
+  city.sim.vehicleEconomy(40);
+  city.sim.vehicleEconomy(1);
+  const truck = city.sim.car(port.company.truckId);
+  assert(truck);
+  assert.equal(truck.origin, '本市製造');
+  assert.equal(truck.ownerCompanyId, port.id);
+  assert.equal(plant.company.line, 'sedan');
+  console.log('PASS a staffed factory makes and sells a truck to a river port before any passenger cars are stocked');
+}
+
+{
+  const city = riverCity();
+  assert(city.buildRoad(city.planRoad('twoway', {x: 25, y: 80}, {x: 25, y: 245})).ok);
+  const port = build(city, 'riverport', 112);
+  city.rebuild();
+  port.company.cash = 16000;
+  assert(!city.importEmergencyTruck(port.id).ok);
+  staff(city, port, 1);
+  const ordered = city.importEmergencyTruck(port.id);
+  assert(ordered.ok, ordered.reason);
+  assert.equal(port.company.cash, 8200);
+  assert(!city.importEmergencyTruck(port.id).ok);
+  assert(!port.company.truckId);
+  const restored = new BayfrontFine.FineCity(JSON.parse(city.serializeCompact()));
+  const truck = restored.sim.car(ordered.vehicleId);
+  for (let i = 0; i < 12000 && truck.state !== 'COMPANY_PARKED'; i++) {
+    restored.step(.05);
+  }
+  assert.equal(truck.state, 'COMPANY_PARKED');
+  assert.equal(restored.sim.lot(port.id).company.truckId, truck.id);
+  assert.equal(truck.ownerCompanyId, port.id);
+  assert.deepEqual({x: truck.x, y: truck.y}, BayfrontLogistics.dock(port));
+  console.log('PASS an emergency truck is paid for once, resumes delivery on load, and becomes company stock only at the dock');
+}
