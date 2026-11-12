@@ -2,6 +2,7 @@
 /* More branches: extra airframes, armour, missile trucks, supply columns and battlefield rescue. */
 const assert = require('node:assert/strict');
 require('./dist/war');
+require('./dist/war-industry');
 const D = BayfrontDefense, M = BayfrontMunicipal, F = BayfrontFine;
 let passed = 0;
 const test = (name, fn) => { fn(); passed++; console.log('PASS ' + name); };
@@ -120,6 +121,35 @@ test('the automatic order actually includes every new branch', () => {
   const supply = order.indexOf('ammotruck'), heavy = order.indexOf('heavytank'), air = order.indexOf('heavygunship');
   assert(supply > 0 && supply < heavy, 'the supply column should reach the front before the heavy tanks');
   assert(air > heavy, 'the extra gunships should come after the heavy armour');
+});
+
+test('motorpool mechanics repair only a vehicle that reaches the staffed shop', () => {
+  const c = fixture();
+  const barracks = build(c, 'barracks', 20, 86, 2);
+  const yard = build(c, 'motorpool', 72, 86, 2);
+  delete barracks.construction;
+  delete yard.construction;
+  c.rebuild();
+  const tank = unit(c, barracks, 'tank', F.local(barracks, barracks.w - 2, barracks.h - 2));
+  tank.hp = D.TYPES.tank.hp - 6;
+  const start = tank.hp;
+  tick(c, 7);
+  assert.equal(tank.hp, start);
+  const bay = F.local(yard, yard.w - 2, yard.h - 2);
+  tank.parkLotId = yard.id;
+  assert(D.routeUnit(c.sim, tank, bay, 'defense_motorpool', [yard.id]));
+  assert(until(c, () => tank.state === 'READY', 4000));
+  tick(c, 7);
+  assert.equal(tank.hp, start);
+  c.sim.s.people.push({
+    ...BayfrontSimulation.door(yard), id: c.sim.s.nextPerson++, ageYears: 30,
+    education: 2, worker: true, jobId: yard.id, state: 'WORKING', health: 100,
+    route: [], index: 0, d: 0
+  });
+  c.sim.peopleGroupClock = -1;
+  tick(c, 7);
+  assert.equal(tank.hp, D.TYPES.tank.hp);
+  assert.equal(BayfrontOperations.op(yard).completed, 1);
 });
 
 console.log(passed + ' military branch checks passed');

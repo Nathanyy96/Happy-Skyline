@@ -2,6 +2,9 @@
 /* Peacetime ammunition runs: trucks must fill barracks magazines without a war. */
 const assert = require('node:assert/strict');
 require('./dist/war');
+require('./dist/war-industry');
+require('./dist/logistics');
+require('./dist/game-mode');
 const D = BayfrontDefense, O = BayfrontOperations, M = BayfrontMunicipal, W = BayfrontWar;
 let passed = 0;
 const test = (name, fn) => { fn(); passed++; console.log('PASS ' + name); };
@@ -57,5 +60,27 @@ test('shut depots stop the run instead of inventing ammunition', () => {
   stock.ammo = 0; stock.missiles = 0;
   tick(c, 240);
   assert.equal(D.magazineFor(barracks).ammo, before, 'a closed depot must not add shells');
+});
+test('a cashless gun factory receives paid raw goods and its production reaches a barracks by truck', () => {
+  const c = fixture();
+  BayfrontMode.set(c, 'war');
+  const barracks = build(c, 'barracks', 20, 86), gun = build(c, 'gunfactory', 72, 86);
+  delete barracks.construction;
+  delete gun.construction;
+  c.rebuild();
+  c.step(.05);
+  staff(c, gun, 4);
+  for(const person of c.sim.s.people.filter(p=>p.jobId===gun.id))person.timer=1000;
+  gun.company.cash = 0;
+  assert(c.allocateMilitaryFunds(500).ok);
+  const truck = unit(c, 'ammotruck', barracks);
+  truck.cargo = 0;
+  truck.cargoMissiles = 0;
+  assert(until(c, () => D.magazineFor(barracks).ammo > 0, 10000), truck.logisticsStatus);
+  const purchase = c.sim.s.events.find(e => e.type === 'FactoryMunitionsPurchased' && e.lotId === gun.id);
+  assert(purchase && purchase.amount > 0);
+  assert.equal(purchase.cost, D.ensure(c.sim).budget.spent);
+  assert(Math.abs(O.op(gun).output - O.op(gun).stock.ammo - D.magazineFor(barracks).ammo - truck.cargo) < .02);
+  assert(c.sim.s.events.some(e => e.type === 'GarrisonSuppliesLoaded' && e.unitId === truck.id && e.lotId === gun.id));
 });
 console.log(passed + ' peacetime ammunition checks passed');

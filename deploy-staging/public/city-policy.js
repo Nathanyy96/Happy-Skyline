@@ -198,6 +198,7 @@ function automaticForces(sim){const s=ensure(sim);if(sim.clock<s.automatic.nextC
 const army=sim.city.s.lots.filter(l=>l.type==='barracks'&&open(l)),counts=new Map();for(const u of s.units)if(inService(u))counts.set(u.depotId,(counts.get(u.depotId)||0)+1);army.sort((a,b)=>(counts.get(a.id)||0)-(counts.get(b.id)||0)||a.id-b.id);
 const status=[];
 let airMuster;
+let supplyMuster;
 if(root.BayfrontMode?.get(sim.city)==='war'){
  const interceptors=s.units.filter(u=>inService(u)&&D.TYPES[u.kind]?.air&&D.TYPES[u.kind].antiAir);
  if(interceptors.length){
@@ -214,8 +215,22 @@ if(root.BayfrontMode?.get(sim.city)==='war'){
  assembleFirstNavalCrew(sim,navy,s);
  for(const base of navy)status.push('海軍基地（'+base.x+'，'+base.y+'）：'+navalPlan(sim,base,s));
  if(!navy.length&&sim.city.s.terrain?.regionalRiver)status.push('海軍：等待河防海軍基地完工開放');
+ const munitions=D.munitionsLots(sim);
+ if(munitions.length&&!s.units.some(u=>inService(u)&&D.TYPES[u.kind]?.support==='supply')){
+  const stocked=munitions.find(l=>(D.arsenalStock(l).ammo||0)>=1||(D.arsenalStock(l).missiles||0)>=1);
+  const base=army.find(l=>availableMilitary(sim,l).length);
+  if(stocked&&base){
+   supplyMuster=branchMuster(sim,base,'ammotruck',s);
+   if(supplyMuster.unit){
+    supplyMuster.unit.cargo=0;
+    supplyMuster.unit.cargoMissiles=0;
+   }
+  }
+  status.push('軍需補給：'+(supplyMuster?.status||(stocked?'等待軍營合格乘員':'等待彈藥供應點備貨')));
+ }
 }
-const remaining=army.filter(l=>l.id!==(airMuster?.unit&&airMuster.depotId));
+const commissioned=new Set([airMuster?.unit?.depotId,supplyMuster?.unit?.depotId]);
+const remaining=army.filter(l=>!commissioned.has(l.id));
 s.automatic.plans=remaining.map(l=>militaryPlan(sim,l,s));
 consolidateMilitaryCrew(sim,remaining,s.automatic.plans,s.budget.balance);
 for(const p of s.automatic.plans){const l=sim.lot(p.depotId);status.push('軍營（'+l.x+'，'+l.y+'）：'+p.status);}
