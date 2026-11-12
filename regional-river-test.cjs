@@ -254,7 +254,7 @@ function staff(city, lot, count) {
   assert(truck);
   assert.equal(truck.origin, '本市製造');
   assert.equal(truck.ownerCompanyId, port.id);
-  assert.equal(plant.company.line, 'sedan');
+  assert.equal(plant.company.activeLine, 'truck');
   console.log('PASS a staffed factory makes and sells a truck to a river port before any passenger cars are stocked');
 }
 
@@ -281,4 +281,63 @@ function staff(city, lot, count) {
   assert.equal(truck.ownerCompanyId, port.id);
   assert.deepEqual({x: truck.x, y: truck.y}, BayfrontLogistics.dock(port));
   console.log('PASS an emergency truck is paid for once, resumes delivery on load, and becomes company stock only at the dock');
+}
+
+for (const destination of ['neighbor', 'international']) {
+  const city = riverCity();
+  BayfrontMode.set(city, 'war');
+  const plant = city.buildLot(city.planLot('autofactory', 74, 86, 2)).lot;
+  assert(plant);
+  delete plant.construction;
+  city.rebuild();
+  const sim = city.sim, neighbor = BayfrontNeighbor.ensure(sim);
+  neighbor.cash = destination === 'neighbor' ? 20000 : 0;
+  const operations = BayfrontOperations.op(plant);
+  operations.inputs['parts:sedan'] = 1;
+  operations.utility = {power: 1, water: 1, sewage: 1};
+  staff(city, plant, 1);
+  plant.company.cash = 1000;
+  const initialCash = plant.company.cash;
+  sim.vehicleEconomy(22);
+  const car = sim.s.vehicles.find(v => v.manufacturerId === plant.id);
+  assert(car?.exportOrder);
+  assert.equal(!!car.exportOrder.neighborLotId, destination === 'neighbor');
+  assert.equal(plant.company.cash, initialCash);
+  assert.equal(city.s.development.exported || 0, 0);
+  const restored = new BayfrontFine.FineCity(JSON.parse(city.serializeCompact()));
+  const shipment = restored.sim.car(car.id);
+  for (let i = 0; i < 12000 && !shipment.exported; i++) restored.step(.05);
+  assert(shipment.exported);
+  assert.equal(restored.s.development.exported, 1);
+  assert(restored.sim.lot(plant.id).company.cash > initialCash);
+  assert.equal(BayfrontNeighbor.ensure(restored.sim).vehicleImports || 0, destination === 'neighbor' ? 1 : 0);
+  console.log('PASS manufactured VIN physically reaches ' + destination + ' buyer before export funds clear, including after reload');
+}
+
+{
+  const city = riverCity();
+  BayfrontMode.set(city, 'war');
+  const factory = city.buildLot(city.planLot('ind', 74, 86, 2)).lot;
+  assert(factory);
+  delete factory.construction;
+  city.rebuild();
+  const sim = city.sim, neighbor = BayfrontNeighbor.ensure(sim);
+  neighbor.cash = 30000;
+  neighbor.nextEconomy = 0;
+  BayfrontOperations.op(factory).stock.goods = 20;
+  BayfrontOperations.op(factory).inputs.raw = 100;
+  const initialCash = factory.company.cash;
+  tick(city, 1);
+  const convoy = sim.s.vehicles.find(v => v.tradeConvoy && v.tradeLotId === factory.id);
+  assert(convoy?.tradeDepotId && convoy.x < 0);
+  assert.equal(factory.company.cash, initialCash);
+  let cashBeforeTrade;
+  for (let i = 0; i < 16000 && !neighbor.tradeSold; i++) { cashBeforeTrade = factory.company.cash; city.step(.05); }
+  assert.equal(neighbor.tradeSold, 20);
+  assert.equal(factory.company.cash, cashBeforeTrade + 220);
+  for (let i = 0; i < 16000 && !neighbor.tradeBought; i++) { cashBeforeTrade = factory.company.cash; city.step(.05); }
+  assert.equal(neighbor.tradeBought, 20);
+  assert.equal(factory.company.cash, cashBeforeTrade - 220);
+  assert.equal(BayfrontOperations.op(factory).stock.goods, 20);
+  console.log('PASS wartime-mode neighbors drive across the border and settle both goods exports and imports in company cash');
 }

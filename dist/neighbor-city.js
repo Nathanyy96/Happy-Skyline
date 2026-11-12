@@ -59,43 +59,94 @@ function patrolRiver(sim,n,s){
  }
 }
 function tradeStatus(sim,n){if(!tradeCity(sim))return;const enroute=sim.s.vehicles.filter(v=>v.tradeConvoy&&v.state!=='OUTSIDE').length;n.militaryStatus='貿易城市：在途車船 '+enroute+' 艘／輛 · 已完成 '+(n.tradeRuns||0)+' 趟 · 累計售出 '+Math.round(n.tradeSold||0)+' 單位 · 累計購入 '+Math.round(n.tradeBought||0)+' 單位';}
+function tradeAccount(sim,lot){
+ const city=sim.city;
+ return lot?.company||{get cash(){return city.s.funds;},set cash(value){city.s.funds=value;}};
+}
+function tradeInventory(lot){return lot?.port?.stock||lot?.operations?.stock;}
+function tradeAllowed(sim){
+ const campaign=sim.s.war?.campaign;
+ return !sim.city.s.multiplayerMap&&!underAttack(sim)&&!['ACTIVE','WITHDRAWING'].includes(campaign?.state)&&
+  !D.ensure(sim).raids.some(raid=>['WARNING','ACTIVE'].includes(raid.state));
+}
 function tradeBuy(sim,n,riverOnly=false){const city=sim.city;tradeStatus(sim,n);if(!riverOnly&&(n.cash||0)<800){n.militaryStatus='貿易城市：現金不足，等待出口入帳後再採購';return;}const port=city.s.development&&city.s.development.port;if(!port||!port.entry||!port.exit)return;if(sim.s.vehicles.filter(v=>v.tradeConvoy&&v.state!=='OUTSIDE').length>=3)return;const lots=city.s.lots.filter(l=>!l.construction&&!l.municipalClosed&&(l.type==='riverport'
  ?n.riverDock&&root.BayfrontOperations.staff(sim,l).length>0
  :!riverOnly&&['market','com','food','ind','harbor'].includes(l.type)));
- lots.sort((a,b)=>Number(b.type==='riverport')-Number(a.type==='riverport'));if(!lots.length)return;for(const l of lots){const o=l.operations;if(!o||!o.stock)continue;for(const key of ['meals','goods']){if(l.type==='riverport'&&l.riverTradeDirection==='import')continue;const have=Math.floor(o.stock[key]||0);if(have<5)continue;const qty=Math.min(have,20,Math.floor(n.cash/11));if(qty<5)continue;if(!tradeDispatch(sim,n,l,{key,qty,dir:'export',price:qty*11})){n.militaryStatus+=' · 本期通路不佳，等待路網恢復';return;}o.stock[key]=round((o.stock[key]||0)-qty);n.revision=(n.revision||0)+1;tradeStatus(sim,n);return;}}for(const l of lots){const o=l.operations;if(!o||!o.stock)continue;for(const key of ['meals','goods']){if(l.type==='riverport'&&l.riverTradeDirection!=='import')continue;if((o.stock[key]||0)>=5)continue;const surplus=key==='meals'?(n.food||0):(n.goods||0);if(surplus<10)continue;const qty=Math.min(20,surplus,Math.floor(city.s.funds/11));if(qty<5)continue;if(!tradeDispatch(sim,n,l,{key,qty,dir:'import',price:qty*11})){n.militaryStatus+=' · 本期通路不佳，等待路網恢復';return;}n[key==='meals'?'food':'goods']=round((n[key==='meals'?'food':'goods']||0)-qty);n.revision=(n.revision||0)+1;tradeStatus(sim,n);return;}}}
+ lots.sort((a,b)=>Number(b.type==='riverport')-Number(a.type==='riverport'));if(!lots.length)return;for(const l of lots){const stock=tradeInventory(l);if(!stock)continue;for(const key of ['meals','goods']){if(l.type==='riverport'&&l.riverTradeDirection==='import')continue;const have=Math.floor(stock[key]||0);if(have<5)continue;const qty=Math.min(have,20,Math.floor(n.cash/11));if(qty<5)continue;if(!tradeDispatch(sim,n,l,{key,qty,dir:'export',price:qty*11})){continue;}stock[key]=round((stock[key]||0)-qty);n.revision=(n.revision||0)+1;tradeStatus(sim,n);return;}}for(const l of lots){const stock=tradeInventory(l);if(!stock)continue;for(const key of ['meals','goods']){if(l.type==='riverport'&&l.riverTradeDirection!=='import')continue;if((stock[key]||0)>=5)continue;const surplus=key==='meals'?(n.food||0):(n.goods||0);if(surplus<10)continue;const qty=Math.min(20,surplus,Math.floor(tradeAccount(sim,l).cash/11));if(qty<5)continue;if(!tradeDispatch(sim,n,l,{key,qty,dir:'import',price:qty*11})){continue;}n[key==='meals'?'food':'goods']=round((n[key==='meals'?'food':'goods']||0)-qty);n.revision=(n.revision||0)+1;tradeStatus(sim,n);return;}}}
 function tradeDispatch(sim,n,lot,cargo){
  const city=sim.city,riverTrade=lot.type==='riverport',terrain=root.BayfrontTerrain;
  const riverPort=riverTrade&&{entry:n.riverDock,exit:n.riverDock};
- if(riverTrade&&sim.s.vehicles.some(v=>v.riverTrade&&v.tradeLotId===lot.id&&v.state!=='OUTSIDE'))return false;
- const port=riverPort||(n.regionalRiverReady?gates(sim)[0]:city.s.development.port);
+ if(sim.s.vehicles.some(v=>v.tradeConvoy&&v.tradeLotId===lot.id&&v.state!=='OUTSIDE'))return false;
+ const port=riverPort||city.s.development.port;
  if(!port?.entry)return false;
  const goal=riverTrade?terrain.riverBerth(lot):front(lot);
  const waterPath=riverTrade?terrain.riverRoute(city.s,port.entry,goal):null;
- const first=riverTrade?(waterPath&&[edge(waterPath,'car','river-trade-in:'+lot.id)]):sim.plan(port.entry,goal,'car',[lot.id],'neighbor-trade-in');
- if(!first)return false;const driver={id:sim.s.nextPerson++,external:true,health:100,state:'IN_EXTERNAL_VEHICLE',x:port.entry.x,y:port.entry.y,route:[],index:0,d:0,origin:'境外貿易市'},c={id:sim.s.nextVehicle++,role:riverTrade?'river_freighter':'truck',modelKey:'truck',vehicleType:'truck',riverTrade,tradeGate:port,tradeConvoy:true,tradeLotId:lot.id,tradeCargo:cargo,externalDriver:driver.id,state:'RESPONDING',x:port.entry.x,y:port.entry.y,heading:0,route:[],index:0,d:0,length:3.8,condition:100,origin:'境外貿易市'};sim.s.people.push(driver);sim.s.vehicles.push(c);if(riverTrade){c.maxSpeed=4;c.length=13;}else c.replanGoal=goal;c.accessLots=[lot.id];sim.start(c,first,'RESPONDING','neighbor_trade_unload');sim.log('NeighborTradeConvoyDeparted',c,{lotId:lot.id,cargo});return true;}
+ let first,tradeDepotId,tradeOrigin=port.entry,tradeDestination=port.exit;
+ if(riverTrade)first=waterPath&&[edge(waterPath,'car','river-trade-in:'+lot.id)];
+ else {
+  const depots=n.buildings.filter(l=>['ind','office','hall'].includes(l.type)&&active(l));
+  for(const depot of depots){
+   const point=front(depot),ignore=[lot.id,depot.id];
+   const out=root.BayfrontWar?.worldRoute(sim,point,goal,'car',ignore);
+   const home=out&&root.BayfrontWar.worldRoute(sim,goal,point,'car',ignore);
+   if(!home)continue;
+   first=out;tradeDepotId=depot.id;tradeOrigin=point;tradeDestination=point;
+   break;
+  }
+ }
+ if(!first)return false;const driver={id:sim.s.nextPerson++,external:true,health:100,state:'IN_EXTERNAL_VEHICLE',x:tradeOrigin.x,y:tradeOrigin.y,route:[],index:0,d:0,origin:'境外貿易市'},c={id:sim.s.nextVehicle++,role:riverTrade?'river_freighter':'truck',modelKey:'truck',vehicleType:'truck',riverTrade,tradeGate:{entry:tradeOrigin,exit:tradeDestination},tradeDepotId,tradeConvoy:true,tradeLotId:lot.id,tradeCargo:cargo,externalDriver:driver.id,state:'RESPONDING',x:tradeOrigin.x,y:tradeOrigin.y,heading:0,route:[],index:0,d:0,length:3.8,condition:100,origin:'境外貿易市'};sim.s.people.push(driver);sim.s.vehicles.push(c);if(riverTrade){c.maxSpeed=4;c.length=13;}else c.replanGoal=goal;c.accessLots=[lot.id];sim.start(c,first,'RESPONDING','neighbor_trade_unload');sim.log('NeighborTradeConvoyDeparted',c,{lotId:lot.id,cargo});return true;}
 const openRiverPort=l=>l&&!l.construction&&!l.municipalClosed&&!l.warDamage?.disabled;
 function tradeLoad(sim,m){const lot=sim.lot(m.tradeLotId),port=m.tradeGate||sim.city.s.development?.port;if(!lot||!port?.exit||!m.tradeCargo||m.riverTrade&&!openRiverPort(lot)){tradeLost(sim,m,'裝卸點已拆除或港口關閉');return;}m.state='TRADE_LOADING';m.timer=3;m.timerAction='neighbor_trade_load';}
-function tradeDepart(sim,m){const lot=sim.lot(m.tradeLotId),port=m.tradeGate||sim.city.s.development?.port,cargo=m.tradeCargo||{};if(!lot||!port?.exit||m.riverTrade&&!openRiverPort(lot)){tradeLost(sim,m,'裝卸點已拆除或港口關閉');return;}const n=ensure(sim);if(cargo.dir==='import'){const city=sim.city,o=lot.operations;
- if(m.riverTrade){
-  const paidQty=Math.min(cargo.qty,Math.floor(city.s.funds/11));
-  const stock=cargo.key==='meals'?'food':'goods';
+function tradeDepart(sim,m){
+ const lot=sim.lot(m.tradeLotId),gate=m.tradeGate||sim.city.s.development?.port,cargo=m.tradeCargo||{};
+ if(!openRiverPort(lot)||!gate?.exit){tradeLost(sim,m,'裝卸點已拆除或港口關閉');return;}
+ const n=ensure(sim),inventory=tradeInventory(lot);
+ if(!inventory){tradeLost(sim,m,'裝卸點缺少庫存帳戶');return;}
+ if(cargo.dir==='import'){
+  const buyer=tradeAccount(sim,lot),paidQty=Math.min(cargo.qty,Math.floor(buyer.cash/11)),stock=cargo.key==='meals'?'food':'goods';
   n[stock]=round((n[stock]||0)+cargo.qty-paidQty);
   cargo.qty=paidQty;cargo.price=paidQty*11;
+  transfer(sim,buyer,n,cargo.price,'鄰城貿易進口交貨');
+  inventory[cargo.key]=round((inventory[cargo.key]||0)+paidQty);
+  m.tradeDelivered=true;
+  n.tradeBought=round((n.tradeBought||0)+paidQty);
+  sim.log('NeighborTradeImportDelivered',m,{lotId:lot.id,cargo});
  }
- m.tradeDelivered=true;o.stock=o.stock||{};o.stock[cargo.key]=round((o.stock[cargo.key]||0)+cargo.qty);const funds={get cash(){return city.s.funds;},set cash(v){city.s.funds=v;}};transfer(sim,funds,n,Math.min(cargo.price||0,city.s.funds),'鄰城貿易進口交貨');n.tradeBought=round((n.tradeBought||0)+cargo.qty);sim.log('NeighborTradeImportDelivered',m,{lotId:lot.id,cargo});}const waterPath=m.riverTrade?root.BayfrontTerrain.riverRoute(sim.city.s,m,port.exit):null;
- const back=m.riverTrade?(waterPath&&[edge(waterPath,'car','river-trade-out:'+m.id)]):sim.plan(front(lot),port.exit,'car',[lot.id],'neighbor-trade-out');if(!back){tradeLost(sim,m,'離境通路中斷');return;}if(!m.riverTrade)m.replanGoal={x:port.exit.x,y:port.exit.y};m.accessLots=[lot.id];sim.start(m,back,'DRIVING_RETURN','neighbor_trade_exit');}
-function tradeSettle(sim,m){const n=ensure(sim),cargo=m.tradeCargo||{},city=sim.city;if(cargo.dir==='export'&&cargo.qty>0){
- if(m.riverTrade){
-  const paidQty=Math.min(cargo.qty,Math.floor(n.cash/11)),lot=sim.lot(m.tradeLotId);
-  if(lot?.operations)lot.operations.stock[cargo.key]=round((lot.operations.stock[cargo.key]||0)+cargo.qty-paidQty);
+ const waterPath=m.riverTrade&&root.BayfrontTerrain.riverRoute(sim.city.s,m,gate.exit);
+ const back=m.riverTrade?(waterPath&&[edge(waterPath,'car','river-trade-out:'+m.id)]):
+  m.tradeDepotId?root.BayfrontWar?.worldRoute(sim,m,gate.exit,'car',[lot.id,m.tradeDepotId]):
+  m.tradeReturnRoute||sim.plan(front(lot),gate.exit,'car',[lot.id],'neighbor-trade-out');
+ if(!back){tradeLost(sim,m,'離境通路中斷');return;}
+ if(!m.riverTrade)m.replanGoal={x:gate.exit.x,y:gate.exit.y};
+ m.accessLots=[lot.id,m.tradeDepotId].filter(Boolean);
+ sim.start(m,back,'DRIVING_RETURN','neighbor_trade_exit');
+}
+function tradeSettle(sim,m){
+ const n=ensure(sim),cargo=m.tradeCargo||{};
+ if(cargo.dir==='export'&&cargo.qty>0){
+  const lot=sim.lot(m.tradeLotId),inventory=tradeInventory(lot),paidQty=Math.min(cargo.qty,Math.floor(n.cash/11));
+  if(inventory)inventory[cargo.key]=round((inventory[cargo.key]||0)+cargo.qty-paidQty);
   cargo.qty=paidQty;cargo.price=paidQty*11;
+  transfer(sim,n,tradeAccount(sim,lot),cargo.price,'鄰城貿易採購');
+  const stock=cargo.key==='meals'?'food':'goods';
+  n[stock]=round((n[stock]||0)+paidQty);
+  n.imported=round((n.imported||0)+paidQty);
+  n.tradeSold=round((n.tradeSold||0)+paidQty);
+  m.tradeDelivered=true;
  }
- n[cargo.key==='meals'?'food':'goods']=round((n[cargo.key==='meals'?'food':'goods']||0)+cargo.qty);const funds={get cash(){return city.s.funds;},set cash(v){city.s.funds=v;}};transfer(sim,n,funds,cargo.price||0,'鄰城貿易採購');M.entry(city,Math.round((cargo.price||0)*.06),'income','鄰城貿易採購稅');n.imported=round((n.imported||0)+cargo.qty);n.tradeSold=round((n.tradeSold||0)+cargo.qty);}if(cargo.qty>0)n.tradeRuns=(n.tradeRuns||0)+1;n.revision=(n.revision||0)+1;sim.log('NeighborTradeRunCompleted',m,{cargo});tradeStatus(sim,n);const driver=sim.person(m.externalDriver);m.state='OUTSIDE';m.route=[];m.driver=null;if(driver)driver.state='OUTSIDE';}
+ if(cargo.qty>0)n.tradeRuns=(n.tradeRuns||0)+1;
+ n.revision=(n.revision||0)+1;
+ sim.log('NeighborTradeRunCompleted',m,{cargo});
+ tradeStatus(sim,n);
+ const driver=sim.person(m.externalDriver);
+ m.state='OUTSIDE';m.route=[];m.driver=null;delete m.tradeReturnRoute;
+ if(driver)driver.state='OUTSIDE';
+}
 function tradeLost(sim,m,reason){
- if(m.riverTrade&&!m.tradeDelivered&&m.tradeCargo){
+ if(!m.tradeDelivered&&m.tradeCargo){
   const {dir,key,qty}=m.tradeCargo;
   if(dir==='import'){const n=ensure(sim),stock=key==='meals'?'food':'goods';n[stock]=round((n[stock]||0)+qty);}
-  else {const stock=sim.lot(m.tradeLotId)?.operations?.stock;if(stock)stock[key]=round((stock[key]||0)+qty);}
+  else {const stock=tradeInventory(sim.lot(m.tradeLotId));if(stock)stock[key]=round((stock[key]||0)+qty);}
  }
  sim.log('NeighborTradeConvoyLost',m,{reason,lotId:m.tradeLotId,cargo:m.tradeCargo});const driver=sim.person(m.externalDriver);m.state='OUTSIDE';m.route=[];m.driver=null;if(driver)driver.state='OUTSIDE';tradeStatus(sim,ensure(sim));}
 function build(sim){const n=ensure(sim),trade=tradeCity(sim),barracksNeeded=()=>!trade&&n.buildings.filter(l=>l.type==='barracks'&&(active(l)||l.construction)).length<BARRACKS_TARGET;for(const site of n.buildings.filter(l=>l.construction)){if(citizens(sim).some(p=>p.neighborBuild===site.id&&(p.state==='NEIGHBOR_BUILD'||p.state==='WALK_NEIGHBOR'&&p.onArrival==='neighbor_build')))continue;for(const p of citizens(sim).filter(p=>!p.defenseUnitId&&['NEIGHBOR_HOME','NEIGHBOR_WORK'].includes(p.state))){if(walk(sim,p,front(site),'neighbor_build',[p.neighborHome,p.neighborJob,site.id].filter(Boolean))){p.neighborBuild=site.id;n.revision++;sim.log('NeighborConstructionResumed',p,{neighborLotId:site.id});return;}}}const ruined=n.buildings.find(l=>(l.integrity<100||l.warDamage?.disabled)&&!l.construction),repairer=citizens(sim).find(p=>['NEIGHBOR_HOME','NEIGHBOR_WORK'].includes(p.state)&&!p.defenseUnitId);if(ruined&&repairer&&n.cash>(costs[ruined.type]||2500)*.35+300&&n.buildings.filter(l=>l.construction).length<(barracksNeeded()?6:5)){const route=path(sim,repairer,front(ruined),'walk',[repairer.neighborHome,repairer.neighborJob,ruined.id].filter(Boolean));if(route){transfer(sim,n,outside(sim),(costs[ruined.type]||2500)*.25,'鄰城戰損重建');ruined.construction={remaining:12,total:12};repairer.neighborBuild=ruined.id;sim.start(repairer,route,'WALK_NEIGHBOR','neighbor_build');n.revision++;return;}}if(n.buildings.filter(l=>l.construction).length>=(barracksNeeded()?6:5))return;if(n.buildings.length>=MAX_NEIGHBOR_BUILDINGS&&!barracksNeeded())return;
@@ -139,12 +190,12 @@ const timed=Simulation.prototype.timed;Simulation.prototype.timed=function(m,don
 const world=Simulation.prototype.updateWorld;Simulation.prototype.updateWorld=function(){world.call(this);ensure(this);};
 const step=Simulation.prototype.step;Simulation.prototype.step=function(dt){step.call(this,dt);if(this.city.s.multiplayerMap)return;const n=ensure(this),s=D.ensure(this);for(const bus of this.s.vehicles){if(!(bus.neighborCoach&&bus.state==='NEIGHBOR_COACH_WAIT_ROUTE'&&this.clock>=(bus.neighborRetry||0)))continue;bus.neighborRetry=this.clock+5;const port=n.portal?.exit||this.city.s.development.port.exit,first=path(this,bus,port,'car'),back=this.plan(port,this.city.s.development.port.exit,'car',[],'neighbor-coach-exit');if(first&&back){bus.replanGoal=this.city.s.development.port.exit;this.start(bus,[...first,...back],'DRIVING_RETURN','neighbor_coach_exit');}}for(const bus of this.s.vehicles){if(!((bus.neighborCoach||bus.tradeConvoy)&&bus.state!=='OUTSIDE'))continue;for(const id of [...(bus.passengers||[]),bus.externalDriver].filter(Boolean)){const p=this.person(id);if(p&&['IN_NEIGHBOR_COACH','IN_EXTERNAL_VEHICLE'].includes(p.state)){p.x=bus.x;p.y=bus.y;}}}educateAndWork(this,dt);for(const u of s.units.filter(u=>u.side==='player'&&u.mission==='offensive'&&!u.campaignId&&u.hp>0)){const target=lotById(this).get(u.neighborTarget),a=D.actor(this,u);if(!target||target.integrity<=0){playerReturn(this,u);continue;}if(D.TYPES[u.kind].damage<=0)continue;if(u.state==='READY'&&dist(a,front(target))<12){u.siegeProgress=(u.siegeProgress||0)+dt;if(u.siegeProgress>=25){target.integrity=Math.max(0,target.integrity-40);n.revision++;const loot=Math.min(350,n.cash);n.cash=round(n.cash-loot);u.cash=round(u.cash+loot);this.log('PlayerNeighborRaidSucceeded',null,{unitId:u.id,neighborLotId:target.id,amount:loot});playerReturn(this,u);}}else if(u.state==='READY'&&this.clock>=(u.nextOffensiveOrder||0)){u.nextOffensiveOrder=this.clock+5;this.city.attackNeighbor(u.id,u.neighborTarget);}}
  if(this.clock<(n.nextTick||0))return;n.nextTick=this.clock+1;patrolRiver(this,n,s);continueRaidLaunch(this);settlePeople(this);for(const p of citizens(this)){if(p.state!=='WALK_NEIGHBOR'||p.defenseUnitId)continue;if(!p.neighborLastPos||dist(p,p.neighborLastPos)>.25){p.neighborLastPos={x:p.x,y:p.y};p.neighborMovedAt=this.clock;p.neighborStalls=0;continue;}if(this.clock-(p.neighborMovedAt??this.clock)<=14)continue;p.neighborLastPos={x:p.x,y:p.y};p.neighborMovedAt=this.clock;p.neighborStalls=(p.neighborStalls||0)+1;if(p.neighborStalls<2&&p.neighborGoal&&walk(this,p,p.neighborGoal,p.onArrival||'neighbor_home',p.neighborIgnore||[]))continue;const home=lotById(this).get(p.neighborHome);delete p.neighborBuild;p.neighborStalls=0;if(home)walk(this,p,door(home),'neighbor_home',[home.id]);else{p.state='NEIGHBOR_HOME';p.route=[];p.index=0;p.d=0;p.onArrival=null;}}for(const p of citizens(this)){if(!(['NEIGHBOR_HOME','NEIGHBOR_DISPLACED'].includes(p.state)&&this.clock>=(p.neighborRestUntil||0)))continue;assignment(this,p);}
- if(this.clock>=n.nextEconomy){n.nextEconomy=this.clock+45;develop(this);const residents=citizens(this);for(const p of residents){if(p.neighborWage){const paid=transfer(this,n,p.wallet,p.neighborWage,'鄰城實際工作薪資');p.neighborWage=round(p.neighborWage-paid);}transfer(this,p.wallet,n,Math.min(6,p.wallet.cash),'鄰城居民稅');}const playerPop=this.s.people.filter(p=>!p.external&&!p.deceased&&p.settled).length;if(tradeCity(this)){transfer(this,outside(this),n,round(300+residents.length*5),'貿易市區域發展撥款');tradeBuy(this,n);}else{const targetUnits=Math.max(4,Math.ceil(residents.length*.18)),builtUnits=D.ensure(this).units.filter(u=>u.side==='neighbor'&&u.hp>0&&u.state!=='EXITED').length;n.militaryReserve=builtUnits<targetUnits?600:0;const grant=round(800+residents.length*40+playerPop*20);const militaryIncome=round(grant*ENEMY_FUNDING_RATE);n.militaryCash=round(Math.min(120000,n.militaryCash+militaryIncome));n.militaryGranted=round((n.militaryGranted||0)+militaryIncome);if(builtUnits>=targetUnits)n.militaryStatus='現役部隊 '+builtUnits+' 組（已達目標）';transfer(this,outside(this),n,round(300+residents.length*5),'鄰城上級區域發展撥款');if(n.riverDock&&!underAttack(this)&&!s.raids.some(r=>['WARNING','ACTIVE'].includes(r.state)))tradeBuy(this,n,true);}if(n.cash<900&&n.goods>0){const sold=Math.min(n.goods,20);n.goods-=sold;transfer(this,outside(this),n,sold*10,'鄰城戰損後緊急出口存貨');}if(n.cash<600&&n.raw>0){const sold=Math.min(n.raw,20);n.raw-=sold;transfer(this,outside(this),n,sold*6,'鄰城戰損後緊急出售原料');}if(n.raw<10&&n.cash>1000){transfer(this,n,outside(this),40,'鄰城工廠原料');n.raw+=40;}if(n.goods>=10){const company=n.buildings.find(l=>l.type==='ind'&&active(l)&&workers(this,l).length);if(company){n.goods-=10;n.exported+=10;transfer(this,outside(this),n,110,'鄰城工廠實際產出銷售');}}transfer(this,n,outside(this),2+residents.length*.05,'鄰城實際人口水電供應');}
+ if(this.clock>=n.nextEconomy){n.nextEconomy=this.clock+45;develop(this);const residents=citizens(this);for(const p of residents){if(p.neighborWage){const paid=transfer(this,n,p.wallet,p.neighborWage,'鄰城實際工作薪資');p.neighborWage=round(p.neighborWage-paid);}transfer(this,p.wallet,n,Math.min(6,p.wallet.cash),'鄰城居民稅');}const playerPop=this.s.people.filter(p=>!p.external&&!p.deceased&&p.settled).length;if(tradeCity(this)){transfer(this,outside(this),n,round(300+residents.length*5),'貿易市區域發展撥款');tradeBuy(this,n);}else{const targetUnits=Math.max(4,Math.ceil(residents.length*.18)),builtUnits=D.ensure(this).units.filter(u=>u.side==='neighbor'&&u.hp>0&&u.state!=='EXITED').length;n.militaryReserve=builtUnits<targetUnits?600:0;const grant=round(800+residents.length*40+playerPop*20);const militaryIncome=round(grant*ENEMY_FUNDING_RATE);n.militaryCash=round(Math.min(120000,n.militaryCash+militaryIncome));n.militaryGranted=round((n.militaryGranted||0)+militaryIncome);if(builtUnits>=targetUnits)n.militaryStatus='現役部隊 '+builtUnits+' 組（已達目標）';transfer(this,outside(this),n,round(300+residents.length*5),'鄰城上級區域發展撥款');if(tradeAllowed(this)&&(root.BayfrontMode?.get(this.city)==='war'||n.riverDock))tradeBuy(this,n,root.BayfrontMode?.get(this.city)!=='war');}if(n.cash<900&&n.goods>0){const sold=Math.min(n.goods,20);n.goods-=sold;transfer(this,outside(this),n,sold*10,'鄰城戰損後緊急出口存貨');}if(n.cash<600&&n.raw>0){const sold=Math.min(n.raw,20);n.raw-=sold;transfer(this,outside(this),n,sold*6,'鄰城戰損後緊急出售原料');}if(n.raw<10&&n.cash>1000){transfer(this,n,outside(this),40,'鄰城工廠原料');n.raw+=40;}if(n.goods>=10){const company=n.buildings.find(l=>l.type==='ind'&&active(l)&&workers(this,l).length);if(company){n.goods-=10;n.exported+=10;transfer(this,outside(this),n,110,'鄰城工廠實際產出銷售');}}transfer(this,n,outside(this),2+residents.length*.05,'鄰城實際人口水電供應');}
  if(this.clock>=n.nextDecision){n.nextDecision=this.clock+6;build(this);}if(this.clock>=n.nextDeployment){n.nextDeployment=this.clock+5;deploy(this);}const incursion=D.ensure(this).units.some(u=>u.side==='player'&&u.hp>0&&!['DISABLED','EXITED','RETIRED'].includes(u.state)&&(D.actor(this,u)?.x??1)<0);if(incursion){defendHome(this);if(underAttack(this)&&this.clock>=(n.nextCounter||0)&&!D.ensure(this).raids.some(r=>!['CLOSED','CANCELED'].includes(r.state))){const counter=prepareRaid(this);n.nextCounter=this.clock+(counter.ok?30:15);}}const tickAll=citizens(this);let settled=0,incoming=0,reserve=0;const outsideList=[];for(const p of tickAll){if(p.neighborSettled)settled++;else incoming++;if(p.securityCertificates.military&&!p.combatWound&&!p.defenseUnitId&&!['DEFENSE_DETAINED','DEFENSE_SURRENDERED','IN_DEFENSE_CUSTODY'].includes(p.state))reserve++;if(p.state==='OUTSIDE'&&!p.defenseUnitId)outsideList.push(p);}n.settledPopulation=settled;n.incomingPopulation=incoming;n.reserve=reserve;
  for(const p of outsideList){const home=lotById(this).get(p.neighborHome);if(home)walk(this,p,door(home),'neighbor_home',[home.id]);}
  for(const r of s.raids.filter(r=>r.state==='CLOSED'&&!r.cooldownRecorded)){r.cooldownRecorded=true;n.ceasefireUntil=Math.max(n.ceasefireUntil,this.clock+n.attackCooldown);s.nextAttack=n.ceasefireUntil;}
 };
 const view=Simulation.prototype.view;Simulation.prototype.view=function(options={}){const out=view.call(this,options);for(const p of citizens(this).filter(p=>CLASS3.includes(p.state)))if(out.people.length<(options.people??100))out.people.push(p);return out;};
 const ENEMY_BUILD_KINDS=['infantry','armored','tank','gunship','aa','sam','stinger','helicopter','assault','missile','recon','drone','troopcarrier','scoutheli','transportheli','heavyheli','spaag','atgm','tankdestroyer','mortarcarrier','armedscout','heavygunship','atgmheli','mrap','interceptor','ucav','command','f16','a10',...Object.keys(D.newUnits).filter(k=>!D.TYPES[k].naval)];
-root.BayfrontNeighbor= {ensure,path,cityGate,gates,nearestGates,readiness,prepareRaid,launchRaid,armyReturn,returned,workers,intelOf,markIntel,markIntelNear,knownLots,ENEMY_BUILD_KINDS};if(typeof module!=='undefined')module.exports=root.BayfrontNeighbor;
+root.BayfrontNeighbor= {ensure,tradeAllowed,path,cityGate,gates,nearestGates,readiness,prepareRaid,launchRaid,armyReturn,returned,workers,intelOf,markIntel,markIntelNear,knownLots,ENEMY_BUILD_KINDS};if(typeof module!=='undefined')module.exports=root.BayfrontNeighbor;
 })(typeof globalThis!=='undefined'?globalThis:this);

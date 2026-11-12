@@ -21,7 +21,7 @@ function bay(l,index=0){return local(l,l.type==='cardealer'?3+index*4:3+index*4,
 function stock(sim,l){return sim.s.vehicles.filter(c=>c.stockLotId===l.id&&c.state==='FOR_SALE');}
 function body(l){if(l.type==='autofactory')l.bodyRects=[{x:2,y:2,w:12,h:10},{x:15,y:3,w:3,h:7}];if(l.type==='cardealer')l.bodyRects=[{x:3,y:2,w:12,h:6}];if(l.type==='gateway')l.bodyRects=[{x:2,y:2,w:8,h:6}];}
 GameCity.prototype.planZone=function(type,a,b){if(!TYPES[type])return {ok:false,reason:'未知分區'};const rect={x:Math.floor(Math.min(a.x,b.x)),y:Math.floor(Math.min(a.y,b.y)),w:Math.abs(Math.floor(a.x)-Math.floor(b.x))+1,h:Math.abs(Math.floor(a.y)-Math.floor(b.y))+1};const ok=type==='erase'?rect.x>=0&&rect.y>=0&&rect.x+rect.w<=this.s.n&&rect.y+rect.h<=this.s.n:this.validRect(rect);const size=LOTS[type],fits=!size||rect.w>=size[0]&&rect.h>=size[1]||size&&rect.w>=size[1]&&rect.h>=size[0],warning=type!=='erase'&&!fits?'分區已保留，但太窄，無法容納完整基地；'+CAT[type].name+'至少需 '+size[0]*1.5+' × '+size[1]*1.5+' m（可旋轉）':'';return {ok,reason:ok?'':'分區必須在已開放的可建土地',rect,type,cost:0,warning};};
-GameCity.prototype.paintZone=function(plan){if(!this.s.development?.port){if(root.BayfrontMunicipal)root.BayfrontMunicipal.adopt(this);else return {ok:false,reason:'尚未連接對外道路'};}const p=this.planZone(plan.type,{x:plan.rect.x,y:plan.rect.y},{x:plan.rect.x+plan.rect.w-1,y:plan.rect.y+plan.rect.h-1});if(!p.ok)return p;const d=ensure(this);d.enabled=true;d.zoneUndo??=[];d.zoneUndo.push(copy(d.zones));if(d.zoneUndo.length>20)d.zoneUndo.shift();d.zones.push({id:d.nextZone++,...p.rect,type:p.type});this.revision++;return {ok:true,warning:p.warning};}; GameCity.prototype.setProduction=function(id,type){const l=this.sim.lot(id);if(l?.type!=='autofactory'||!CATALOG[type])return false;const d=ensure(this);company(l,d);if(l.company.progress>0)return false;l.company.line=type;l.company.autoTruck=false;return true;};
+GameCity.prototype.paintZone=function(plan){if(!this.s.development?.port){if(root.BayfrontMunicipal)root.BayfrontMunicipal.adopt(this);else return {ok:false,reason:'尚未連接對外道路'};}const p=this.planZone(plan.type,{x:plan.rect.x,y:plan.rect.y},{x:plan.rect.x+plan.rect.w-1,y:plan.rect.y+plan.rect.h-1});if(!p.ok)return p;const d=ensure(this);d.enabled=true;d.zoneUndo??=[];d.zoneUndo.push(copy(d.zones));if(d.zoneUndo.length>20)d.zoneUndo.shift();d.zones.push({id:d.nextZone++,...p.rect,type:p.type});this.revision++;return {ok:true,warning:p.warning};}; GameCity.prototype.setProduction=function(id,type){const l=this.sim.lot(id);if(l?.type!=='autofactory'||!CATALOG[type])return false;const d=ensure(this);company(l,d);if(l.company.progress>0)return false;l.company.line=type;l.company.requestedLine=type;l.company.autoTruck=false;return true;};
 function plantStatus(city,l){const d=ensure(city),co=company(l,d),assigned=city.sim.s.people.filter(p=>p.jobId===l.id&&!p.deceased).length,stock=city.sim.s.vehicles.filter(c=>c.stockLotId===l.id&&c.state==='FOR_SALE').length;let status;if(l.construction||l.municipalClosed)status='停工中';else if(!assigned)status='缺到班員工：等待人力分派，先確認住宅步行可達';else if(l.type==='autofactory'){const parts=city.s.operations&&root.BayfrontOperations?root.BayfrontOperations.op(l).inputs['parts:'+co.line]||0:null,util=city.s.operations&&root.BayfrontOperations?root.BayfrontOperations.op(l).utility||{power:1,water:1,sewage:1}:{power:1,water:1,sewage:1};if(Math.min(util.power??1,util.water??1,util.sewage??1)<.1)status='水電／污水供應不足';else if(co.progress>0)status='生產中（'+co.line+'）';else if(parts!==null&&!(parts>=1)&&co.cash<CATALOG[co.line].material)status='缺零件與資金：等待原料配送';else if(stock>=4)status='庫存待售：等車商提貨或外銷';else status='備料中';}else{if(co.cash<CATALOG.sedan.price*.6)status='資金不足：等售車回款再收車';else if(stock>=4)status='庫存充足待售';else status='收車中';}return {id:l.id,line:co.line,assigned,stock,cash:Math.round(co.cash),status};}
 GameCity.prototype.developmentStatus=function(){const d=ensure(this);return {zones:d.zones.filter(z=>z.type!=='erase').length,arrivals:d.arrivals,produced:d.produced,sold:d.sold,delivered:d.delivered,exported:d.exported||0,plants:this.s.lots.filter(l=>l.type==='autofactory').map(l=>plantStatus(this,l)),dealers:this.s.lots.filter(l=>l.type==='cardealer').map(l=>plantStatus(this,l)),ledger:d.ledger.filter(e=>e.reason!=='工作薪資').slice(-12)};};
 const oldWorld=Simulation.prototype.updateWorld,oldStep=Simulation.prototype.step,oldArrive=Simulation.prototype.arrive,oldTimed=Simulation.prototype.timed,oldView=Simulation.prototype.view,oldSummary=Simulation.prototype.summary;
@@ -81,6 +81,24 @@ Simulation.prototype.arrive=function(m){const action=m.onArrival;if(!action?.sta
 if(action==='development_home'){m.state='HOME';m.settled=true;m.nextDeparture=this.clock+4;if(this.batchingSettlements)this.settlementWorldDirty=true;else this.updateWorld();if(!m.settlementLogged){this.log('ImmigrantSettled',m,{arrivalMode:m.arrivalMode});m.settlementLogged=true;}return;}
 if(action==='development_car_arrived'){m.state='PARKED_HOME';m.driver=null;m.passengers=[];for(const id of m.immigrantIds||[m.immigrantId]){const p=this.person(id),h=this.lot(p.homeId);p.x=m.x;p.y=m.y;this.start(p,[edge([p,door(h)],'walk','immigration-home')],'WALK_TO_NEW_HOME','development_home');}return;}
 if(action==='development_coach_arrived'){m.state='COACH_UNLOADING';m.doorOpen=true;m.timer=2;m.timerAction='development_unload';return;}
+if(action==='development_vehicle_export'){
+ const order=m.exportOrder,plant=order&&this.lot(order.plantId),city=this.city;
+ if(!order||!m.escrow)return;
+ const price=m.escrow.cash,tax=Math.round(price*(city.s.municipal?.tax.business??5))/100;
+ transfer(city,m.escrow,plant?.company||treasury(city),price-tax,'車輛外銷收入',{vin:m.vin,lotId:order.plantId});
+ transfer(city,m.escrow,treasury(city),tax,'車輛銷售稅',{vin:m.vin,lotId:order.plantId});
+ if(order.neighborLotId){
+  const neighbor=root.BayfrontNeighbor.ensure(this);
+  neighbor.vehicleImports=(neighbor.vehicleImports||0)+1;
+  m.neighborFleetLotId=order.neighborLotId;
+ }
+ m.state='OUTSIDE';
+ m.exported=true;
+ delete m.exportOrder;delete m.escrow;delete m.replanGoal;delete m.accessLots;
+ d.exported=(d.exported||0)+1;
+ this.log('VehicleExported',m,{vin:m.vin,lotId:order.plantId,price,neighbor:!!order.neighborLotId});
+ return;
+}
 if(action==='development_import_truck'){
  const destination=this.lot(m.importFleetLotId),order=destination?.company?.truckOrder;
  if(order?.vehicleId===m.id&&!destination.company.truckId){
@@ -142,15 +160,106 @@ GameCity.prototype.importEmergencyTruck=function(id){
  sim.log('EmergencyTruckOrdered',vehicle,{lotId:id,vin:vehicle.vin,price:EMERGENCY_TRUCK_PRICE});
  return {ok:true,vehicleId:vehicle.id};
 };
-Simulation.prototype.vehicleEconomy=function(dt){const d=ensure(this.city),workersByJob=new Map(),homeVehicleCount=new Map(),sellable=[],trucks=[];for(const p of this.s.people){if(p.state==='WORKING'&&p.jobId!=null){const list=workersByJob.get(p.jobId);if(list)list.push(p);else workersByJob.set(p.jobId,[p]);}if(p.vehicleId)homeVehicleCount.set(p.homeId,(homeVehicleCount.get(p.homeId)||0)+1);}const workersAt=id=>workersByJob.get(id)||[],factories=this.city.s.lots.filter(l=>l.type==='autofactory'&&!l.construction&&!l.municipalClosed),dealers=this.city.s.lots.filter(l=>l.type==='cardealer'&&!l.construction&&!l.municipalClosed&&(!root.BayfrontOperations||workersAt(l.id).length)),dealerIds=new Set(dealers.map(l=>l.id));for(const c of this.s.vehicles)if(c.state==='FOR_SALE'){if(c.vehicleType==='truck'&&(dealerIds.has(c.stockLotId)||factories.some(l=>l.id===c.stockLotId)))trucks.push(c);else if(dealerIds.has(c.stockLotId)&&(c.vehicleType==='sedan'||c.vehicleType==='suv'||c.vehicleType==='van'))sellable.push(c);} {const truckForSale=trucks.some(c=>!c.reservedBy),needy=this.city.s.lots.filter(l=>needsFleetTruck(l)&&l.company.cash>=CATALOG.truck.price&&workersAt(l.id).length),auto=factories.find(f=>company(f,d).autoTruck);if(needy.length&&!truckForSale&&!auto){const idle=factories.find(f=>{const co=company(f,d);return !co.autoTruck&&co.line==='sedan'&&co.progress<=0&&this.clock>=(co.nextAutoTruckAt||0)&&workersAt(f.id).length&&stock(this,f).length<4&&(root.BayfrontOperations?.op(f).inputs['parts:truck']>=1||co.cash>=CATALOG.truck.material);});if(idle){idle.company.line='truck';idle.company.autoTruck=true;this.log('FactoryLineAutoSwitched',null,{lotId:idle.id,line:'truck',reason:'補足公司貨車缺口，貨車才會實際出廠'});}}else if(auto&&(!needy.length||truckForSale)&&company(auto,d).progress<=0){company(auto,d).line='sedan';company(auto,d).autoTruck=false;this.log('FactoryLineAutoSwitched',null,{lotId:auto.id,line:'sedan',reason:'公司貨車缺口已補足，恢復居民車款生產'});}}
- for(const l of factories){const co=company(l,d),workers=workersAt(l.id),spec=CATALOG[co.line];if(!workers.length||stock(this,l).length>=4||l.operations&&Math.min(...Object.values(l.operations.utility||{power:1,water:1,sewage:1}))<.1)continue;if(!co.progress){if(root.BayfrontOperations&&this.city.s.operations){const inputs=root.BayfrontOperations.op(l).inputs,key='parts:'+co.line;if(!(inputs[key]>=1))continue;inputs[key]--;}else if(!transfer(this.city,co,outside(d),spec.material,'購買外部原料批次',{lotId:l.id,type:co.line}))continue;co.materials++;co.activeLine=co.line;}co.progress+=workers.length*dt;if(co.progress>=CATALOG[co.activeLine].labor){const occupied=this.s.vehicles.filter(c=>c.stockLotId===l.id||c.ownerCompanyId===l.id),i=[0,1,2,3].find(i=>!occupied.some(c=>distance(c,bay(l,i))<2));if(i==null)continue;const c=newVehicle(this,co.activeLine,bay(l,i),'FOR_SALE');c.origin='本市製造';c.stockLotId=l.id;c.manufacturerId=l.id;c.heading=-(l.rotation||0)*Math.PI/2;co.materials--;co.progress=0;d.produced++;this.log('VehicleManufactured',c,{vin:c.vin,lotId:l.id,vehicleType:c.vehicleType});if(co.autoTruck&&c.vehicleType==='truck'){co.line='sedan';co.autoTruck=false;co.nextAutoTruckAt=this.clock+30;}}}
+Simulation.prototype.dispatchVehicleExport=function(plant,vehicle){
+ const city=this.city,d=ensure(city),neighborAPI=root.BayfrontNeighbor;
+ const neighbor=neighborAPI?.ensure(this);
+ const peaceful=neighbor&&neighborAPI.tradeAllowed(this);
+ const price=Math.round(CATALOG[vehicle.vehicleType].price*.8*100)/100;
+ const pending=this.s.vehicles.filter(v=>v.exportOrder);
+ if(pending.some(v=>v.exportOrder.plantId===plant.id))return false;
+ let destination=d.port.exit,buyer=outside(d),neighborLot=null,route;
+ const fleetLimit=Math.max(2,Math.floor((neighbor?.settledPopulation||0)/20));
+ if(peaceful&&neighbor.cash>=price+800&&(neighbor.vehicleImports||0)+pending.filter(v=>v.exportOrder.neighborLotId).length<fleetLimit){
+  const depots=neighbor.buildings.filter(l=>['ind','office','hall'].includes(l.type)&&
+   l.integrity>0&&!l.construction&&!l.municipalClosed&&!l.warDamage?.disabled);
+  for(const depot of depots){
+   const point=root.BayfrontSimulation.front(depot);
+   route=root.BayfrontWar?.worldRoute(this,vehicle,point,'car',[plant.id,depot.id]);
+   if(route){
+    destination=point;buyer=neighbor;neighborLot=depot;
+    break;
+   }
+  }
+ }
+ route??=this.plan(vehicle,destination,'car',[plant.id],'vehicle-export');
+ if(!route?.length)return false;
+ const escrow={cash:0};
+ if(!transfer(city,buyer,escrow,price,'外銷車輛訂單託管',{vin:vehicle.vin,lotId:plant.id}))return false;
+ vehicle.escrow=escrow;
+ vehicle.exportOrder={plantId:plant.id,neighborLotId:neighborLot?.id||null};
+ vehicle.stockLotId=null;
+ vehicle.replanGoal=destination;
+ vehicle.accessLots=[plant.id,neighborLot?.id].filter(Boolean);
+ this.start(vehicle,route,'RESPONDING','development_vehicle_export');
+ this.log('VehicleExportDispatched',vehicle,{vin:vehicle.vin,lotId:plant.id,neighbor:!!neighborLot});
+ return true;
+};
+Simulation.prototype.vehicleEconomy=function(dt){const d=ensure(this.city),workersByJob=new Map(),homeVehicleCount=new Map(),sellable=[],trucks=[];for(const p of this.s.people){if(p.state==='WORKING'&&p.jobId!=null){const list=workersByJob.get(p.jobId);if(list)list.push(p);else workersByJob.set(p.jobId,[p]);}if(p.vehicleId)homeVehicleCount.set(p.homeId,(homeVehicleCount.get(p.homeId)||0)+1);}const workersAt=id=>workersByJob.get(id)||[],factories=this.city.s.lots.filter(l=>l.type==='autofactory'&&!l.construction&&!l.municipalClosed),dealers=this.city.s.lots.filter(l=>l.type==='cardealer'&&!l.construction&&!l.municipalClosed&&(!root.BayfrontOperations||workersAt(l.id).length)),dealerIds=new Set(dealers.map(l=>l.id));for(const c of this.s.vehicles)if(c.state==='FOR_SALE'){if(c.vehicleType==='truck'&&(dealerIds.has(c.stockLotId)||factories.some(l=>l.id===c.stockLotId)))trucks.push(c);else if(dealerIds.has(c.stockLotId)&&(c.vehicleType==='sedan'||c.vehicleType==='suv'||c.vehicleType==='van'))sellable.push(c);};
+ const fleetDemand=this.city.s.lots.filter(l=>needsFleetTruck(l)&&l.company.cash>=CATALOG.truck.price&&workersAt(l.id).length).length;
+ const unservedHouseholds=new Set();
+ for(const person of this.s.people){
+  if(person.external||person.deceased||person.vehicleId||person.purchaseVehicleId||person.homeId==null||
+   (homeVehicleCount.get(person.homeId)||0)>=2||!(person.wallet?.cash>=CATALOG.sedan.price+1200))continue;
+  unservedHouseholds.add(person.homeId);
+ }
+ const passengerTypes=new Set(['sedan','suv','van']);
+ let stockedPassenger=0,stockedTrucks=0;
+ for(const vehicle of this.s.vehicles){
+  if(vehicle.reservedBy||!['FOR_SALE','AWAITING_DELIVERY_DRIVER'].includes(vehicle.state)&&!vehicle.deliveryTo)continue;
+  if(passengerTypes.has(vehicle.vehicleType))stockedPassenger++;
+  else if(vehicle.vehicleType==='truck')stockedTrucks++;
+ }
+ for(const plant of factories){
+  const account=company(plant,d);
+  if(!(account.progress>0))continue;
+  if(account.activeLine==='truck')stockedTrucks++;
+  else if(passengerTypes.has(account.activeLine))stockedPassenger++;
+ }
+ for(const plant of factories){
+  const account=company(plant,d);
+  if(account.progress>0||!workersAt(plant.id).length||stock(this,plant).length>=4)continue;
+  const inputs=root.BayfrontOperations?.op(plant).inputs;
+  const ready=kind=>inputs?.['parts:'+kind]>=1;
+  const affordable=kind=>ready(kind)||account.cash>=CATALOG[kind].material;
+  const truckGap=fleetDemand-stockedTrucks,passengerGap=unservedHouseholds.size-stockedPassenger;
+  let kind=account.requestedLine;
+  let reason=kind?'已排定的生產訂單':'';
+  if(!kind&&truckGap>0&&ready('truck')){kind='truck';reason='公司缺貨車';}
+  if(!kind&&passengerGap>0){kind=['sedan','suv','van'].find(ready)||['sedan','suv','van'].find(affordable)||'sedan';reason='居民購車需求';}
+  if(!kind&&truckGap>0&&!['sedan','suv','van'].some(ready)){kind='truck';reason='公司缺貨車，等待零件';}
+  if(!kind&&d.port){
+   kind=['sedan','truck','suv','van'].filter(affordable).sort((a,b)=>Number(ready(b))-Number(ready(a))).find(type=>!this.s.vehicles.some(v=>v.stockLotId===plant.id&&v.vehicleType===type&&v.state==='FOR_SALE'));
+   if(kind)reason='外銷備貨';
+  }
+  if(!kind){account.productionReason='等候訂單或原料';continue;}
+  account.line=kind;
+  account.productionReason=reason;
+  if(kind==='truck')stockedTrucks++;
+  if(passengerTypes.has(kind))stockedPassenger++;
+ }
+
+ for(const l of factories){const co=company(l,d),workers=workersAt(l.id),spec=CATALOG[co.line];if(!co.progress&&(!co.productionReason||co.productionReason==='等候訂單或原料'))continue;if(!workers.length||stock(this,l).length>=4||l.operations&&Math.min(...Object.values(l.operations.utility||{power:1,water:1,sewage:1}))<.1)continue;if(!co.progress){if(root.BayfrontOperations&&this.city.s.operations){const inputs=root.BayfrontOperations.op(l).inputs,key='parts:'+co.line;if(!(inputs[key]>=1))continue;inputs[key]--;}else if(!transfer(this.city,co,outside(d),spec.material,'購買外部原料批次',{lotId:l.id,type:co.line}))continue;co.materials++;co.activeLine=co.line;delete co.requestedLine;delete co.autoTruck;}co.progress+=workers.length*dt;if(co.progress>=CATALOG[co.activeLine].labor){const occupied=this.s.vehicles.filter(c=>c.stockLotId===l.id||c.ownerCompanyId===l.id),i=[0,1,2,3].find(i=>!occupied.some(c=>distance(c,bay(l,i))<2));if(i==null)continue;const c=newVehicle(this,co.activeLine,bay(l,i),'FOR_SALE');c.origin='本市製造';c.stockLotId=l.id;c.manufacturerId=l.id;c.heading=-(l.rotation||0)*Math.PI/2;co.materials--;co.progress=0;d.produced++;this.log('VehicleManufactured',c,{vin:c.vin,lotId:l.id,vehicleType:c.vehicleType});}}
 // Drivers are real on-site factory workers. They walk to the VIN before driving it.
 for(const dealer of dealers){if(this.s.vehicles.filter(c=>c.stockLotId===dealer.id||c.deliveryTo===dealer.id).length>=4)continue;const available=this.s.vehicles.find(c=>c.state==='FOR_SALE'&&factories.some(l=>l.id===c.stockLotId)&&!c.reservedBy);if(!available)continue;const plant=this.lot(available.stockLotId),p=this.s.people.find(p=>p.jobId===plant.id&&p.state==='WORKING'),price=CATALOG[available.vehicleType].price*.6;if(!p||dealer.company.cash<price)continue;const occupied=this.s.vehicles.filter(c=>c.stockLotId===dealer.id||c.deliveryTo===dealer.id),i=[0,1,2,3].find(i=>!occupied.some(c=>c.deliverySlot===i||distance(c,bay(dealer,i))<2));if(i==null)continue;const target=bay(dealer,i),route=this.plan(available,target,'car',[plant.id,dealer.id]);if(!route)continue;available.deliveryFrom=plant.id;available.deliveryTo=dealer.id;available.deliverySlot=i;available.wholesale=price;available.escrow={cash:0};if(!transfer(this.city,dealer.company,available.escrow,price,'車商交車託管',{vin:available.vin}))continue;available.pendingDeliveryRoute=route;available.replanGoal=target;available.accessLots=[plant.id,dealer.id];available.state='AWAITING_DELIVERY_DRIVER';available.stockLotId=null;p.savedDevelopmentTimer=p.timer;delete p.timer;delete p.timerAction;p.developmentVehicleId=available.id;p.developmentAccess=[plant.id,dealer.id];this.start(p,[edge([p,available],'walk','factory-pickup')],'WALK_TO_DELIVERY_VEHICLE','development_delivery_board');}
 // A home has one driveway; additional adults continue walking or taking the bus.
 for(const p of this.s.people){if(p.external||p.purchaseVehicleId||p.vehicleId||p.state!=='HOME'||!p.wallet)continue;if((homeVehicleCount.get(p.homeId)||0)>=2)continue;const c=sellable.find(c=>!c.reservedBy&&c.state==='FOR_SALE'&&p.wallet.cash>=CATALOG[c.vehicleType].price+1200);if(!c)continue;const dealer=this.lot(c.stockLotId),route=this.plan(p,door(dealer),'walk',[p.homeId,dealer.id]);if(!route)continue;p.purchaseVehicleId=c.id;p.developmentAccess=[dealer.id,p.homeId];c.reservedBy=p.id;homeVehicleCount.set(p.homeId,(homeVehicleCount.get(p.homeId)||0)+1);this.start(p,route,'WALK_TO_CAR_DEALER','development_purchase_arrival');}
 for(const l of this.city.s.lots.filter(needsFleetTruck)){const c=trucks.find(c=>!c.reservedBy&&c.state==='FOR_SALE'&&c.stockLotId!==l.id);if(!c||!workersAt(l.id).length||l.company.cash<CATALOG.truck.price)continue;const seller=this.lot(c.stockLotId);if(!seller?.company)continue;const price=CATALOG.truck.price,tax=(this.city.s.municipal?.tax.business??5)/100;if(!transfer(this.city,l.company,seller.company,price*(1-tax),'公司貨車採購',{vin:c.vin,lotId:l.id}))continue;transfer(this.city,l.company,treasury(this.city),price*tax,'車輛銷售稅',{vin:c.vin,lotId:l.id});const at=root.BayfrontLogistics?.dock(l)||local(l,1.5,l.h-2);c.stockLotId=null;c.ownerCompanyId=l.id;c.personId=null;c.driver=null;c.reservedBy=null;c.homeId=null;c.state='COMPANY_PARKED';c.x=at.x;c.y=at.y;c.velocity=0;c.route=[];c.index=0;c.d=0;this.updateWorld();l.company.truckId=c.id;this.log('VehiclePurchased',null,{vin:c.vin,vehicleId:c.id,price,companyId:l.id,personId:null,delivery:'direct-fleet'});}
-// Domestic dealers, residents and company fleets had first pick above: surplus factory stock is exported for cash.
-if(d.port)for(const l of factories){const co=company(l,d),stock=this.s.vehicles.filter(c=>c.state==='FOR_SALE'&&c.stockLotId===l.id&&!c.reservedBy);if(stock.length<2)continue;const c=stock[0],px=Math.round(CATALOG[c.vehicleType].price*.8*100)/100,tax=px*(this.city.s.municipal?.tax.business??5)/100;transfer(this.city,outside(d),co,px-tax,'車輛外銷收入',{vin:c.vin,lotId:l.id});transfer(this.city,outside(d),treasury(this.city),tax,'車輛銷售稅',{vin:c.vin,lotId:l.id});c.stockLotId=null;c.reservedBy=null;c.ownerCompanyId=null;c.personId=null;c.driver=null;c.homeId=null;c.state='OUTSIDE';c.exported=true;d.exported=(d.exported||0)+1;this.log('VehicleExported',c,{vin:c.vin,lotId:l.id,price:px});}
+// Domestic buyers reserve inventory before surplus units are offered to external buyers.
+ if(d.port&&this.clock>=(d.nextVehicleExport||0)){
+  d.nextVehicleExport=this.clock+5;
+  for(const vehicle of this.s.vehicles){
+   if(vehicle.state!=='NEEDS_REPLAN'||!vehicle.exportOrder?.neighborLotId||!vehicle.replanGoal)continue;
+   const route=root.BayfrontWar?.worldRoute(this,vehicle,vehicle.replanGoal,'car',vehicle.accessLots||[]);
+   if(route)this.start(vehicle,route,'RESPONDING','development_vehicle_export');
+  }
+  for(const plant of factories){
+   const surplus=stock(this,plant).filter(v=>!v.reservedBy);
+   if(!surplus.length||surplus.length<2&&dealers.length)continue;
+   const vehicle=surplus.find(v=>v.vehicleType==='truck'?fleetDemand===0:unservedHouseholds.size===0||!dealers.length||surplus.length>=3);
+   if(!vehicle)continue;
+   if(this.dispatchVehicleExport(plant,vehicle))break;
+  }
+ }
 };
 Simulation.prototype.step=function(dt){
  // A coach or family car can deliver several residents in one movement step.
