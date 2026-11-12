@@ -21,4 +21,32 @@ test('walkers waiting on invalid routes release old crossings and leave the queu
  assert(walking.d>0);
  assert.equal(sim.locks.get(e.junction),'P32');
 });
+test('a pedestrian crosses after 12 seconds and waits normally at the next occupied crossing',()=>{
+ const c=city(),sim=c.sim;
+ const crossing=(id,x)=>({id,mode:'walk',kind:'crosswalk',junction:id,...shape([{x,y:0},{x:x+14,y:0}])});
+ const first=crossing('first-crossing',0),next=crossing('second-crossing',14);
+ const pedestrian={...car(81,[first,next]),role:undefined,state:'WALK_TEST'};
+ const owners=[car(82,[first],2),car(83,[next],2)];
+ for(const [i,owner] of owners.entries()){
+  const key=[first,next][i].junction;
+  owner.held=key;owner.junctionClaims={[key]:Infinity};
+ }
+ sim.s.people=[pedestrian];
+ sim.s.vehicles=owners;
+ sim.restoreLocks();
+ sim.move(pedestrian,.05);
+ sim.clock=11.95;
+ sim.move(pedestrian,.05);
+ assert.equal(pedestrian.d,0);
+ sim.clock=12;
+ sim.move(pedestrian,8);
+ assert(pedestrian.d>8&&pedestrian.index===0);
+ assert.equal(sim.locks.get(first.junction),'C82');
+ sim.clock=20;
+ sim.move(pedestrian,8);
+ assert.equal(pedestrian.index,1);
+ assert.equal(pedestrian.d,0);
+ assert.equal(pedestrian.waitSince,20);
+ assert(!Object.hasOwn(pedestrian.junctionClaims,first.junction));
+});
 console.log(total+' congestion recovery, junction fairness and spatial query checks passed');
