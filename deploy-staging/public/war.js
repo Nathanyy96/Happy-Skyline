@@ -14,7 +14,7 @@ function worldRoute(sim,a,b,mode='car',ignore=[]){if(!a||!b)return null;const ga
 function militaryPlan(sim,a,fn){const u=a?.defenseUnitId&&D.ensure(sim).units.find(u=>u.id===a.defenseUnitId);if(!u||D.TYPES[u.kind].police||D.TYPES[u.kind].air)return fn();const net=sim.network,old=net.route,cache=sim.routeCache;net.route=function(from,to,mode,blocked,penalties){return mode==='car'?net.militaryRoute(from,to,mode,blocked):old.call(net,from,to,mode,blocked,penalties);};sim.routeCache=sim.militaryRouteCache??=new Map();try{return fn();}finally{net.route=old;sim.routeCache=cache;}}
 Simulation.prototype.plan=function(a,b,mode='walk',ignore=[],tag='access',...rest){return militaryPlan(this,a,()=>{if(tag.startsWith('civic-home:')&&(a.x<0||b.x<0))return worldRoute(this,a,b,mode,ignore);return originalPlan.call(this,a,b,mode,ignore,tag,...rest);});};
 function route(sim,u,goal,done,ignore=[]){const a=D.actor(sim,u);if(!a)return false;const spec=D.TYPES[u.kind],foot=u.kind==='infantry'||spec.foot,path=spec.air?[edge([a,goal],'car','campaign-flight')]:militaryPlan(sim,a,()=>worldRoute(sim,a,goal,foot?'walk':'car',[u.depotId,...ignore].filter(Boolean)));if(!path)return false;u.airborne=!!spec.air;u.state='MOVING';a.replanGoal={x:goal.x,y:goal.y};a.accessLots=[u.depotId,...ignore].filter(Boolean);sim.start(a,path,u.vehicleId?'RESPONDING':'WALK_DEFENSE',done);return true;}
-function returnUnit(sim,u){if(u.transportUnitId||u.boardingCarrierId){u.warReturnPending=true;return false;}if(u.troopUnitIds?.length)D.unloadTroops(sim,u);const base=sim.lot(u.depotId)||sim.city.s.lots.find(l=>l.type==='barracks'&&open(l));u.mission='offensive-return';delete u.repairLotId;delete u.exerciseId;delete u.exerciseTeam;delete u.exercisePostId;delete u.exerciseBattleAllowed;if(!base||!route(sim,u,F.local(base,base.w-2,base.h-2),'war_home',[base.id])){u.state='WAIT_ROUTE';u.warReturnPending=true;return false;}delete u.warReturnPending;return true;}
+function returnUnit(sim,u){if(u.transportUnitId||u.boardingCarrierId){u.warReturnPending=true;return false;}if(u.troopUnitIds?.length)D.unloadTroops(sim,u);const own=sim.lot(u.depotId),base=open(own)?own:sim.city.s.lots.find(l=>l.type==='barracks'&&open(l));if(u.mission!=='reserve-return')u.mission='offensive-return';delete u.repairLotId;delete u.exerciseId;delete u.exerciseTeam;delete u.exercisePostId;delete u.exerciseBattleAllowed;if(!base||!route(sim,u,F.local(base,base.w-2,base.h-2),u.rotationBaseId?'war_rotation':u.mission==='reserve-return'?'war_reserve_release':'war_home',[base.id])){u.state='WAIT_ROUTE';u.warReturnPending=true;return false;}if(u.rotationBaseId)u.rotationBaseId=base.id;delete u.warReturnPending;return true;}
 GameCity.prototype.startCampaign=function(){if(this.s.multiplayerMap)return {ok:false,reason:'雙人戰爭同步尚未完成，目前可建設及演習'};const s=ensure(this.sim),n=N.ensure(this.sim);if(s.campaign.state==='ACTIVE')return {ok:false,reason:'自動戰役已在進行'};if(this.s.time<n.ceasefireUntil)return {ok:false,reason:'停戰緩衝尚未結束'};if(!D.ensure(this.sim).units.some(u=>u.side==='player'&&live(u)&&!D.TYPES[u.kind].police&&!D.TYPES[u.kind].naval&&u.flightQualified!==false&&D.TYPES[u.kind].damage>0&&u.state==='READY'))return {ok:false,reason:'需要至少一組已登車就緒的實際軍隊'};this.endMilitaryExercise();s.campaign={id:'W'+s.nextId++,state:'ACTIVE',startedAt:this.s.time,unitIds:[],destroyed:[],nextOrder:0,status:'自動選擇敵方軍營與重要設施；新成軍部隊將持續增援'};log(this.sim,'CampaignStarted',{campaignId:s.campaign.id});return {ok:true};};
 GameCity.prototype.withdrawCampaign=function(){const s=ensure(this.sim);s.campaign.state='WITHDRAWING';s.campaign.status='已停止增援，現有部隊沿實際路線撤回';for(const u of D.ensure(this.sim).units.filter(u=>u.campaignId&&live(u)))returnUnit(this.sim,u);log(this.sim,'CampaignWithdrawalOrdered');return {ok:true};};
 function targetPriority(l){return ({barracks:0,power:1,water:2,sewage:3,hall:4,academy:5,ind:6,office:7,res:9,highres:9})[l.type]??8;}
@@ -34,6 +34,116 @@ function enemyAssault(sim,u){const raid=D.ensure(sim).raids.find(r=>r.id===u.rai
 // 我方也有戰爭迷霧：敵城設施要實際偵察到（或打到）才會成為戰役目標，不是一開始就全圖鎖定。
 function warIntel(sim){const s=ensure(sim);if(!s.intel||typeof s.intel!=='object')s.intel={};if(!s.intelSeeded){s.intelSeeded=true;const bs=N.ensure(sim).buildings.filter(l=>!l.construction).slice().sort((a,b)=>b.x-a.x).slice(0,4);for(const l of bs)s.intel[l.id]=sim.clock;}return s.intel;}
 function revealAround(sim,x,y,r){const intel=warIntel(sim),r2=r*r;for(const l of N.ensure(sim).buildings){const dx=l.x+l.w/2-x,dy=l.y+l.h/2-y;if(dx*dx+dy*dy<r2)intel[l.id]=sim.clock;}}
+function rotateDamagedForces(sim,army,campaignId){
+ const bases=sim.city.s.lots.filter(l=>l.type==='barracks'&&open(l));
+ if(!bases.length)return;
+ const support=army.some(u=>['supply','repair','medic'].includes(D.TYPES[u.kind].support))||
+  sim.city.s.lots.some(l=>['motorpool','arsenal','hospital'].includes(l.type)&&open(l)&&sim.peopleAtJob(l.id).some(p=>p.state==='WORKING'&&!p.deceased))||
+  bases.some(base=>sim.peopleAtJob(base.id).some(p=>p.state==='WORKING'&&!p.defenseUnitId&&p.securityCertificates?.military));
+ if(!support)return;
+ for(const unit of army){
+  const spec=D.TYPES[unit.kind];
+  if(unit.campaignId!==campaignId||unit.rotationBaseId||unit.mission==='offensive-return'||sim.clock<(unit.nextRotationAttempt||0)||unit.transportUnitId||unit.boardingCarrierId||unit.troopUnitIds?.length||unit.boardingTroopIds?.length||
+   !['READY','MOVING','ENGAGING'].includes(unit.state)||unit.hp>spec.hp*.45&&!(spec.ammo>0&&unit.ammo<=0))continue;
+  const base=bases.find(l=>l.id===unit.depotId)||bases[0];
+  const previousMission=unit.mission,previousState=unit.state;
+  unit.rotationBaseId=base.id;
+  if(returnUnit(sim,unit)){
+   log(sim,'FieldRotationOrdered',{unitId:unit.id,lotId:base.id});
+  }else{
+   delete unit.rotationBaseId;delete unit.warReturnPending;
+   unit.mission=previousMission;unit.state=previousState;unit.nextRotationAttempt=sim.clock+8;
+  }
+ }
+}
+function serviceRotatedForces(sim){
+ for(const unit of D.ensure(sim).units){
+  if(unit.mission!=='rotation-service'||!live(unit))continue;
+  const base=sim.lot(unit.rotationBaseId),spec=D.TYPES[unit.kind];
+  if(!open(base)){
+   unit.warReturnPending=true;
+   continue;
+  }
+  const repair=Math.min(10,spec.hp-unit.hp),ammo=Math.min(4,spec.ammo-unit.ammo);
+  if(repair>0&&pay(sim,repair))unit.hp+=repair;
+  if(ammo>0&&pay(sim,ammo*(spec.ammoType==='missiles'?3:1)))unit.ammo+=ammo;
+  if(unit.hp<spec.hp||unit.ammo<spec.ammo)continue;
+  unit.depotId=base.id;delete unit.rotationBaseId;delete unit.needsAmmo;delete unit.needsFieldSupply;delete unit.needsRations;
+  delete unit.nextSupply;unit.rations=6;if(spec.air)unit.fuel=100;
+  unit.mission='guard';
+  log(sim,'FieldRotationCompleted',{unitId:unit.id,lotId:base.id});
+ }
+}
+function reserveDuty(sim,war){
+ if(root.BayfrontMode?.get(sim.city)!=='war'&&!sim.s.people.some(p=>p.reserveBaseId))return;
+ const defense=D.ensure(sim),mobilized=root.BayfrontMode?.get(sim.city)==='war'&&
+  (war.campaign.state==='ACTIVE'||defense.raids.some(r=>r.state==='WARNING'||r.state==='ACTIVE'));
+ const bases=sim.city.s.lots.filter(l=>l.type==='barracks'&&open(l));
+ const active=defense.units.filter(u=>u.reserveMuster&&live(u));
+ for(const unit of active){
+  if(mobilized||unit.campaignId||unit.mission==='reserve-return'||unit.state==='BOARDING'||unit.rotationBaseId)continue;
+  unit.mission='reserve-return';
+  returnUnit(sim,unit);
+ }
+ for(const person of sim.s.people){
+  if(!person.reserveBaseId||person.defenseUnitId)continue;
+  if(!mobilized||!bases.some(base=>base.id===person.reserveBaseId))releaseReservist(sim,person);
+ }
+ if(!mobilized||!bases.length||sim.clock<(war.nextReserveCheck||0))return;
+ war.nextReserveCheck=sim.clock+5;
+ const assigned=new Map();
+ for(const person of sim.s.people)if(person.reserveBaseId&&!person.deceased&&!person.combatWound){
+  assigned.set(person.reserveBaseId,(assigned.get(person.reserveBaseId)||0)+1);
+ }
+ for(const person of sim.s.people){
+  if(person.external||!person.settled||!person.securityCertificates?.military||person.reserveBaseId||person.defenseUnitId||
+   person.combatWound||person.veteran||!root.BayfrontPopulation.canWork(person)||
+   !['HOME','WORKING'].includes(person.state)||person.activity||person.civicTaskId||person.opsTask||person.freightOrderId||
+   person.patrolTask||person.safetyTask||person.serviceIncidentId||person.wreckUnitId)continue;
+  const job=sim.lot(person.jobId);
+  if(job?.type==='barracks'||job?.type==='navalbase'||person.state==='WORKING'&&sim.car(person.carId)?.state==='PARKED_WORK')continue;
+  let path;
+  const base=bases.find(l=>{
+   if((assigned.get(l.id)||0)>=4)return false;
+   path=sim.plan(person,door(l),'walk',[person.homeId,person.jobId,l.id].filter(Boolean),'reserve-muster');
+   return !!path;
+  });
+  if(!base)continue;
+  assigned.set(base.id,(assigned.get(base.id)||0)+1);
+  person.reserveBaseId=base.id;
+  delete person.timer;delete person.timerAction;
+  sim.start(person,path,'WALK_MILITARY_RESERVE','war_reserve_muster');
+ }
+ if(war.campaign.state!=='ACTIVE'&&!defense.raids.some(r=>r.state==='ACTIVE'))return;
+ const campaign=war.campaign;
+ const frontline=defense.units.filter(u=>live(u)&&u.campaignId===campaign.id&&!u.rotationBaseId&&u.mission!=='offensive-return'&&D.TYPES[u.kind].damage>0).length;
+ campaign.frontStrength=Math.max(2,campaign.frontStrength||0,frontline);
+ let vacancies=campaign.state==='ACTIVE'?campaign.frontStrength-frontline:Infinity;
+ vacancies-=active.filter(u=>!u.campaignId&&!u.rotationBaseId).length;
+ for(const base of bases){
+  if(vacancies<=0)break;
+  const ready=sim.s.people.filter(p=>p.reserveBaseId===base.id&&p.state==='MILITARY_RESERVE_READY').length;
+  if(!ready)continue;
+  const kind=ready>=D.TYPES.tank.crew&&defense.budget.balance>=D.TYPES.tank.cost?'tank':'infantry';
+  if(defense.budget.balance<D.TYPES[kind].cost)continue;
+  defense.budgetPaying=true;
+  try{
+   const result=sim.city.deployDefenseUnit(base.id,kind,true);
+   if(result.ok){vacancies--;log(sim,'ReserveUnitActivated',{unitId:result.unit.id,lotId:base.id});}
+  }finally{delete defense.budgetPaying;}
+ }
+}
+function releaseReservist(sim,person){
+ const baseId=person.reserveBaseId;
+ delete person.reserveBaseId;
+ if(person.deceased||person.combatWound)return;
+ const home=sim.lot(person.homeId);
+ if(!home){sim.free(person);person.state='HOME';person.nextDeparture=sim.clock+15;return;}
+ const goal=door(home),ignore=[home.id,baseId,person.jobId].filter(Boolean);
+ const path=sim.plan(person,goal,'walk',ignore,'reserve-home');
+ if(path)sim.start(person,path,'WALK_HOME','war_reserve_home');
+ else sim.waitForWalk(person,goal,'WALK_HOME','war_reserve_home',ignore);
+}
 function campaign(sim){const s=ensure(sim),c=s.campaign,units=D.ensure(sim).units;if(c.state==='WITHDRAWING'){for(const u of units.filter(u=>u.hallDefense)){delete u.hallDefense;u.mission='guard';}if(!units.some(u=>u.campaignId&&live(u))){c.state='IDLE';c.status=c.objectiveComplete?'所有目標已失能，部隊已返城':'撤兵完成，已停止後續增援';if(D.sweepMinefields)D.sweepMinefields(sim,'campaign-withdrawn');}return;}if(c.state!=='ACTIVE')return;const n=N.ensure(sim),intel=warIntel(sim);
  // 戰場上看到的敵城設施寫進情報：前線部隊與偵察範圍內的建築才會被解鎖。
  if(sim.clock>=(c.nextIntelAt||0)){c.nextIntelAt=sim.clock+2;for(const u of units)if(u.side==='player'&&live(u)){const at=D.actor(sim,u);if(at)revealAround(sim,at.x,at.y,D.TYPES[u.kind]?.recon?80:45);}}
@@ -41,7 +151,8 @@ function campaign(sim){const s=ensure(sim),c=s.campaign,units=D.ensure(sim).unit
 const army=units.filter(u=>u.side==='player'&&live(u)&&!D.TYPES[u.kind].police&&!D.TYPES[u.kind].naval&&u.flightQualified!==false&&!u.repairLotId&&!u.exerciseId&&!u.prisonerId),hall=sim.city.s.lots.find(l=>l.type==='hall'&&open(l));let defenders=army.filter(u=>u.hallDefense&&live(u));if(hall){const guards=D.hallGuardCount?D.hallGuardCount(sim,hall):0;if(guards>=2){for(const u of defenders){delete u.hallDefense;if(u.mission==='hall-defense')u.mission='guard';}defenders=[];}else for(const kind of ['aa','sam','missile','stinger','atgm','infantry']){if(defenders.some(u=>u.kind===kind))continue;const u=army.find(u=>u.kind===kind&&!u.campaignId&&!u.warReturnPending&&u.state==='READY');if(u){u.hallDefense=true;u.mission='hall-defense';defenders.push(u);}}for(const u of defenders)if(u.state==='READY'&&dist(D.actor(sim,u),front(hall))>12&&sim.clock>=(u.nextHallOrder||0)){u.nextHallOrder=sim.clock+10;route(sim,u,front(hall),'defense_guard',[hall.id]);u.mission='hall-defense';}}// 進攻編隊是獨立的池：裝甲固定保留 6～8 輛先出門，守衛任務不會把它們抽走；
 // 留守只從非裝甲部隊裡留（步兵、防空），所以不會為了守建築讓前線沒坦克。
 const ARMOR_KINDS=new Set(['tank','lighttank','heavytank','assault','tankdestroyer','mlrs','howitzer','mrap','trackedapc','atgm','abrams','leopard','t90']);
-const pool=army.filter(u=>!u.hallDefense&&!u.campaignId&&!u.warReturnPending&&u.state==='READY'&&['guard','defense_guard'].includes(u.mission));
+rotateDamagedForces(sim,army,c.id);
+const pool=army.filter(u=>!u.rotationBaseId&&!u.hallDefense&&!u.campaignId&&!u.warReturnPending&&u.state==='READY'&&['guard','defense_guard'].includes(u.mission));
 const armoredPool=pool.filter(u=>ARMOR_KINDS.has(u.kind)).sort((a,b)=>a.id.localeCompare(b.id));
 const otherPool=pool.filter(u=>!ARMOR_KINDS.has(u.kind));
 const keep=Math.max(1,Math.min(4,Math.floor(army.length*.15)));
@@ -107,7 +218,7 @@ function visibleCrews(sim){return sim.warVisibleCrewIds??=new Set(sim.s.people.f
 const fleetCost={police:3500,fire:18000,ambulance:9500};function fieldVehicle(sim,role){if(sim.s.civic.tasks.some(t=>t.role===role&&t.state==='WAITING'&&!t.exerciseId&&!t.fieldSupport&&!t.combatUnitId))return null;const vehicles=sim.s.vehicles.filter(c=>c.role===role&&open(sim.lot(c.depotId)));for(const c of vehicles.filter(c=>c.state==='CIVIC_IDLE')){const home=sim.lot(c.depotId),staff=O.staff(sim,home).filter(p=>p.state==='WORKING'&&!p.civicTaskId&&!p.defenseUnitId&&!p.opsTask&&!p.safetyTask&&!p.activity),reserve=vehicles.some(v=>v!==c&&v.state==='CIVIC_IDLE'&&O.staff(sim,sim.lot(v.depotId)).some(p=>p.state==='WORKING'&&!p.civicTaskId&&!p.defenseUnitId));if(reserve&&staff.length>=2)return {c,p:staff[0]};if(!reserve&&staff.length>=2&&sim.city.s.funds>=fleetCost[role]+2000){const cost=fleetCost[role];sim.city.s.funds=round(sim.city.s.funds-cost);sim.city.s.development.externalCash=round(sim.city.s.development.externalCash+cost);root.BayfrontMunicipal.entry(sim.city,cost,'expense','戰場與演習支援備用車採購',{lotId:home.id});const v={...c,id:sim.s.nextVehicle++,route:[],passengers:[],taskId:null,driver:null,personId:null,fieldReserve:true};sim.s.vehicles.push(v);log(sim,'FieldVehicleProcured',{vehicleId:v.id,role,cost});return {c:v,p:staff[0]};}}return null;}
 function dispatchField(sim,t){if(sim.clock<(t.nextDispatchAt||0))return;t.nextDispatchAt=sim.clock+5;let pair=null;if(t.patientId&&t.role==='ambulance'){const c=sim.s.vehicles.find(v=>v.role==='ambulance'&&v.state==='FIELD_STAGED');const old=c&&sim.civicTask(c.taskId),p=old&&sim.person(old.workerId);if(old?.fieldSupport&&p){old.state='CLOSED';old.closedAt=sim.clock;delete p.timer;delete p.timerAction;pair={c,p};log(sim,'FieldAmbulanceRedeployed',{vehicleId:c.id,patientId:t.patientId});}}pair??=fieldVehicle(sim,t.role);if(!pair){t.reason='保留城市值勤車組：需要額外到班人員、可用車輛與採購資金，並保留 $2,000 市政營運金';return;}const {c,p}=pair,depot=sim.lot(c.depotId),patient=sim.person(t.patientId),goal=t.fieldPoint||t.scenePoint||patient,access=[depot.id,t.targetLotId,...(t.accessLots||[])].filter(Boolean),workPoint=patient||goal,drive=worldRoute(sim,c,goal,'car',access),walk=worldRoute(sim,goal,workPoint,'walk',access),back=worldRoute(sim,goal,F.local(depot,depot.w-1,depot.h-2.2),'car',access);if(!drive||!walk||!back){t.reason='支援車組沒有完整往返戰場通路';return;}Object.assign(t,{state:'DISPATCHED',vehicleId:c.id,workerId:p.id,depotId:depot.id,workPoint:{x:workPoint.x,y:workPoint.y},workWalk:walk,dispatchedAt:sim.clock,reason:null});c.fieldMission=true;p.fieldMission=true;visibleCrews(sim).add(p.id);c.taskId=t.id;c.state='CIVIC_PREPARING';c.personId=p.id;c.pendingCivicRoute=drive;c.replanGoal=goal;c.accessLots=access;p.civicTaskId=t.id;p.civicVehicleId=c.id;p.savedCivicTimer??=p.timer;delete p.timer;delete p.timerAction;sim.start(p,[edge([p,c],'walk','field-board')],'WALK_CIVIC_BOARD','civic_board_out');log(sim,'FieldCivicDispatched',{taskId:t.id,role:t.role,workerId:p.id,vehicleId:c.id});}
 const dispatch=Simulation.prototype.dispatchCivic;Simulation.prototype.dispatchCivic=function(t){if(t.exerciseId||t.fieldSupport||t.scenePoint?.x<0){if(t.exerciseId&&ensure(this).exercise.state!=='ACTIVE'){t.state='CANCELED';return;}return dispatchField(this,t);}return dispatch.call(this,t);};
-const arrive=Simulation.prototype.arrive;Simulation.prototype.arrive=function(m){const done=m.onArrival;if(done==='war_engineer_arrive'){m.onArrival=null;this.free(m);m.state='WAR_REPAIRING';return;}if(done==='war_engineer_board'){m.onArrival=null;this.free(m);const u=D.ensure(this).units.find(u=>u.id===m.repairUnitId);if(u){u.mission='guard';delete u.repairLotId;delete u.repairCrewId;delete u.repairReturnGoal;}m.state=u?.vehicleId?'IN_DEFENSE_VEHICLE':'DEFENSE_DUTY';delete m.repairUnitId;delete m.fieldMission;visibleCrews(this).delete(m.id);return;}if(done?.startsWith('war_')){m.onArrival=null;this.free(m);const u=D.ensure(this).units.find(u=>u.id===m.defenseUnitId);if(!u)return;u.state='READY';m.state=u.vehicleId?'DEFENSE_IDLE':'DEFENSE_DUTY';if(done==='war_support_base')delete u.supplyReturning;if(done==='war_home'){delete u.campaignId;delete u.campaignSupport;delete u.exerciseId;delete u.exerciseTeam;u.mission='guard';u.airborne=false;}return;}const t=this.civicTask(m.role?m.taskId:m.civicTaskId);if(done==='civic_work'&&t?.exerciseId&&ensure(this).exercise.state!=='ACTIVE'){m.onArrival=null;this.free(m);t.exerciseCanceled=true;this.returnCivic(t);return;}if(done==='civic_work'&&t&&(t.exerciseId||t.fieldSupport)&&!t.patientId){m.onArrival=null;this.free(m);m.state=t.fieldSupport?'FIELD_MEDIC_STANDBY':'CIVIC_WORK';if(t.fieldSupport){const c=this.car(t.vehicleId);if(c)c.state='FIELD_STAGED';}m.timer=t.fieldSupport?120:10;m.timerAction='war_field_complete';t.state=t.fieldSupport?'STAGED':'WORKING';return;}if(done==='civic_resume'&&t&&(t.exerciseId||t.fieldSupport)&&!t.patientId){m.onArrival=null;this.free(m);const before=this.s.civic.completed[t.role]||0;this.resumeCivicWorker(t);this.s.civic.completed[t.role]=before;t.state='CLOSED';t.closedAt=this.clock;const e=ensure(this).exercise;if(t.exerciseId===e.id&&!t.exerciseCanceled){e.servicesCompleted??={};e.servicesCompleted[t.role]=(e.servicesCompleted[t.role]||0)+1;}log(this,'FieldExerciseServiceCompleted',{taskId:t.id,role:t.role,exerciseId:t.exerciseId});return;}return arrive.call(this,m);};
+const arrive=Simulation.prototype.arrive;Simulation.prototype.arrive=function(m){const done=m.onArrival;if(done==='war_engineer_arrive'){m.onArrival=null;this.free(m);m.state='WAR_REPAIRING';return;}if(done==='war_engineer_board'){m.onArrival=null;this.free(m);const u=D.ensure(this).units.find(u=>u.id===m.repairUnitId);if(u){u.mission='guard';delete u.repairLotId;delete u.repairCrewId;delete u.repairReturnGoal;}m.state=u?.vehicleId?'IN_DEFENSE_VEHICLE':'DEFENSE_DUTY';delete m.repairUnitId;delete m.fieldMission;visibleCrews(this).delete(m.id);return;}if(done==='war_reserve_muster'||done==='war_reserve_home'){m.onArrival=null;this.free(m);m.state=done==='war_reserve_muster'?'MILITARY_RESERVE_READY':'HOME';if(done==='war_reserve_home')m.nextDeparture=this.clock+15;return;}if(done?.startsWith('war_')){m.onArrival=null;this.free(m);const u=D.ensure(this).units.find(u=>u.id===m.defenseUnitId);if(!u)return;u.state='READY';m.state=u.vehicleId?'DEFENSE_IDLE':'DEFENSE_DUTY';if(done==='war_support_base')delete u.supplyReturning;if(done==='war_reserve_release'){u.state='RETIRED';m.state=u.vehicleId?'STORED':'HOME';for(const id of u.crewIds){const person=this.person(id);if(!person||person.defenseUnitId!==u.id)continue;delete person.defenseUnitId;releaseReservist(this,person);}return;}if(done==='war_rotation'){delete u.campaignId;delete u.campaignSupport;delete u.neighborTarget;u.airborne=false;u.mission='rotation-service';return;}if(done==='war_home'){delete u.campaignId;delete u.campaignSupport;delete u.exerciseId;delete u.exerciseTeam;u.mission='guard';u.airborne=false;}return;}const t=this.civicTask(m.role?m.taskId:m.civicTaskId);if(done==='civic_work'&&t?.exerciseId&&ensure(this).exercise.state!=='ACTIVE'){m.onArrival=null;this.free(m);t.exerciseCanceled=true;this.returnCivic(t);return;}if(done==='civic_work'&&t&&(t.exerciseId||t.fieldSupport)&&!t.patientId){m.onArrival=null;this.free(m);m.state=t.fieldSupport?'FIELD_MEDIC_STANDBY':'CIVIC_WORK';if(t.fieldSupport){const c=this.car(t.vehicleId);if(c)c.state='FIELD_STAGED';}m.timer=t.fieldSupport?120:10;m.timerAction='war_field_complete';t.state=t.fieldSupport?'STAGED':'WORKING';return;}if(done==='civic_resume'&&t&&(t.exerciseId||t.fieldSupport)&&!t.patientId){m.onArrival=null;this.free(m);const before=this.s.civic.completed[t.role]||0;this.resumeCivicWorker(t);this.s.civic.completed[t.role]=before;t.state='CLOSED';t.closedAt=this.clock;const e=ensure(this).exercise;if(t.exerciseId===e.id&&!t.exerciseCanceled){e.servicesCompleted??={};e.servicesCompleted[t.role]=(e.servicesCompleted[t.role]||0)+1;}log(this,'FieldExerciseServiceCompleted',{taskId:t.id,role:t.role,exerciseId:t.exerciseId});return;}return arrive.call(this,m);};
 const timed=Simulation.prototype.timed;Simulation.prototype.timed=function(m,action){if(action==='war_field_complete'){const t=this.civicTask(m.civicTaskId);if(t)this.returnCivic(t);return;}return timed.call(this,m,action);};
 const resume=Simulation.prototype.resumeCivicWorker;Simulation.prototype.resumeCivicWorker=function(t){const c=this.car(t.vehicleId),p=this.person(t.workerId);const result=resume.call(this,t);if(c)delete c.fieldMission;if(p){delete p.fieldMission;visibleCrews(this).delete(p.id);}return result;};
 const view=Simulation.prototype.view;Simulation.prototype.view=function(options={}){const out=view.call(this,options),ids=visibleCrews(this);if(!ids.size)return out;const visible=new Set(out.people.map(p=>p.id));for(const id of ids){const p=this.person(id);if(p&&!visible.has(id)&&(p.state.startsWith('WALK_')||['CIVIC_WORK','FIELD_MEDIC_STANDBY','CIVIC_ALIGHTING','CIVIC_TREATMENT','WAR_REPAIRING'].includes(p.state))){out.people.push(p);visible.add(id);}}return out;};
@@ -116,7 +227,7 @@ function dispatchWreck(sim,u){for(const role of ['tow','garbage'])for(const truc
 function wreckRecovery(sim){const s=D.ensure(sim);for(const u of s.units.filter(u=>u.state==='DISABLED')){u.crewIds=(u.crewIds||[]).filter(id=>{const p=sim.person(id);return p&&!p.deceased;});const at=D.actor(sim,u);if(at&&!u.wreckPoint)u.wreckPoint={x:at.x,y:at.y};u.wreckSince??=sim.clock;if(!u.wreckPoint){removeWreck(sim,u);continue;}if(u.side==='neighbor'){if(sim.clock-u.wreckSince>=45)removeWreck(sim,u);continue;}if(u.crewIds.some(id=>sim.person(id)?.defenseUnitId===u.id))continue;if(u.wreckHaulId!=null)continue;if(sim.clock-u.wreckSince>=12&&dispatchWreck(sim,u))continue;if(sim.clock-u.wreckSince>=180){u.wreckScrap=0;removeWreck(sim,u);}}
 for(const truck of sim.s.vehicles.filter(v=>v.state==='WRECK_LOADING'&&v.wreckUnitId!=null)){if(sim.clock<(truck.wreckReadyAt||0))continue;const u=D.ensure(sim).units.find(x=>x.id===truck.wreckUnitId&&x.state==='DISABLED');if(u){u.wreckScrap={tank:420,armored:340,missile:380,aa:320,sam:360,stinger:120,helicopter:300,gunship:320,scoutheli:180,transportheli:280,heavyheli:340,drone:140,assault:300,troopcarrier:280,recon:180,command:360,interceptor:380,ucav:260,atgmheli:340,tankdestroyer:360,spaag:240,armedscout:200,heavygunship:380,mortarcarrier:240,mrap:220,f16:420,f35:520,a10:400}[u.kind]||200;sim.city.s.funds=round(sim.city.s.funds+u.wreckScrap);removeWreck(sim,u);}const worker=sim.person(truck.wreckWorkerId);if(worker){worker.x=truck.x;worker.y=truck.y;worker.state='IN_CIVIC';}truck.wreckUnitId=null;truck.state='DRIVING_RETURN';sim.start(truck,truck.wreckBack||[],'DRIVING_RETURN','wreck_return');}}
 const warArrive=Simulation.prototype.arrive;Simulation.prototype.arrive=function(m){const done=m.onArrival;if(done!=='wreck_board'&&done!=='wreck_arrive'&&done!=='wreck_return')return warArrive.call(this,m);m.onArrival=null;this.free(m);m.velocity=0;if(done==='wreck_board'){const truck=this.car(m.wreckTruckId);if(!truck||truck.wreckUnitId==null){m.state='WORKING';m.timer=m.savedWreckTimer??240;m.timerAction=m.savedWreckTimerAction||'finish_work';delete m.savedWreckTimer;delete m.savedWreckTimerAction;return;}m.state='IN_CIVIC';truck.driver=m.id;truck.state='RESPONDING';this.start(truck,truck.wreckRoute||[],'RESPONDING','wreck_arrive');return;}if(done==='wreck_arrive'){m.state='WRECK_LOADING';m.wreckReadyAt=this.clock+8;m.driver=null;return;}const worker=this.person(m.wreckWorkerId);m.state=m.role==='tow'?'SERVICE_IDLE':m.role==='garbage'?'CIVIC_IDLE':'READY';m.driver=null;delete m.wreckWorkerId;delete m.wreckRoute;delete m.wreckBack;if(worker){worker.x=m.x;worker.y=m.y;delete worker.wreckTruckId;delete worker.wreckUnitId;worker.state='WORKING';worker.timer=worker.savedWreckTimer??240;worker.timerAction=worker.savedWreckTimerAction||'finish_work';delete worker.savedWreckTimer;delete worker.savedWreckTimerAction;}}
-const step=Simulation.prototype.step;Simulation.prototype.step=function(dt){step.call(this,dt);const s=ensure(this);if(this.clock<s.nextTick)return;s.nextTick=this.clock+1;for(const u of D.ensure(this).units.filter(u=>live(u)&&u.warReturnPending))returnUnit(this,u);wreckRecovery(this);repairs(this);campaign(this);exercise(this);};
-GameCity.prototype.warStatus=function(){const s=ensure(this.sim),dd=D.ensure(this.sim);return {campaign:JSON.parse(JSON.stringify(s.campaign)),exercise:JSON.parse(JSON.stringify(s.exercise)),damaged:this.s.lots.filter(l=>l.warDamage?.disabled).map(l=>({id:l.id,type:l.type,integrity:l.integrity,repair:l.warDamage.repairProgress||0,civilianRepairers:l.warDamage.civilianRepairers||0,civilianStatus:l.warDamage.civilianStatus||null})),services:this.sim.s.civic.tasks.filter(t=>(t.exerciseId||t.fieldSupport||t.warIncident||t.combatUnitId)&&!['CLOSED','CANCELED'].includes(t.state)).map(t=>({role:t.role,state:t.state,reason:t.reason||null})),casualties:dd.casualties||null,raid:dd.lastRaidReport||null,raids:dd.raids.filter(r=>r.state==='WARNING'||r.state==='ACTIVE').map(r=>({id:r.id,state:r.state,targetId:r.targetId||null,departAt:r.departAt||0,units:(r.unitIds||[]).length,deployed:r.deployed||0,lost:r.lost||0})),neighbor:{ready:dd.units.filter(u=>u.side==='neighbor'&&u.state==='READY'&&u.hp>0).length}};};
+const step=Simulation.prototype.step;Simulation.prototype.step=function(dt){step.call(this,dt);const s=ensure(this);if(this.clock<s.nextTick)return;s.nextTick=this.clock+1;for(const u of D.ensure(this).units.filter(u=>live(u)&&u.warReturnPending))returnUnit(this,u);wreckRecovery(this);repairs(this);serviceRotatedForces(this);campaign(this);reserveDuty(this,s);exercise(this);};
+GameCity.prototype.warStatus=function(){const s=ensure(this.sim),dd=D.ensure(this.sim);return {reserves:this.sim.s.people.filter(p=>p.reserveBaseId&&!p.deceased).length,rotating:dd.units.filter(u=>u.rotationBaseId&&live(u)).length,campaign:JSON.parse(JSON.stringify(s.campaign)),exercise:JSON.parse(JSON.stringify(s.exercise)),damaged:this.s.lots.filter(l=>l.warDamage?.disabled).map(l=>({id:l.id,type:l.type,integrity:l.integrity,repair:l.warDamage.repairProgress||0,civilianRepairers:l.warDamage.civilianRepairers||0,civilianStatus:l.warDamage.civilianStatus||null})),services:this.sim.s.civic.tasks.filter(t=>(t.exerciseId||t.fieldSupport||t.warIncident||t.combatUnitId)&&!['CLOSED','CANCELED'].includes(t.state)).map(t=>({role:t.role,state:t.state,reason:t.reason||null})),casualties:dd.casualties||null,raid:dd.lastRaidReport||null,raids:dd.raids.filter(r=>r.state==='WARNING'||r.state==='ACTIVE').map(r=>({id:r.id,state:r.state,targetId:r.targetId||null,departAt:r.departAt||0,units:(r.unitIds||[]).length,deployed:r.deployed||0,lost:r.lost||0})),neighbor:{ready:dd.units.filter(u=>u.side==='neighbor'&&u.state==='READY'&&u.hp>0).length}};};
 root.BayfrontWar={ensure,warIntel,revealAround,worldRoute,damageBuilding,bombardBuilding,applyBuildingShot,recordHit,enemyAssault,opponents,trainingHit,route,supply,repairs,dispatchField,supportSafeToAdvance,supportMove,enemyNearPoint};if(typeof module!=='undefined')module.exports=root.BayfrontWar;
 })(typeof globalThis!=='undefined'?globalThis:this);

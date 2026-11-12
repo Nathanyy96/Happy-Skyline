@@ -1,4 +1,35 @@
 'use strict';const assert=require('assert/strict');require('./dist/war');const M=BayfrontMunicipal,D=BayfrontDefense,W=BayfrontWar,F=BayfrontFine,S=BayfrontSimulation;let count=0;function test(n,f){f();count++;console.log('PASS '+n);}const tick=(c,t)=>{for(let i=0;i<t*20;i++)c.step(.05);};function build(c,t,x,y,r=0){const p=c.planLot(t,x,y,r);assert(p.ok,t+': '+p.reason);const b=c.buildLot(p);assert(b.ok);return b.lot;}function person(c,h,job,state='WORKING'){const at=S.door(job||h),p={id:c.sim.s.nextPerson++,homeId:h.id,jobId:job?.id,state,settled:true,worker:true,ageYears:30,birthTime:-30*1440,education:2,health:100,x:at.x,y:at.y,route:[],index:0,d:0,wallet:{cash:1000},nextDeparture:1e9,timer:10000,timerAction:'finish_work',securityCertificates:{military:true,police:true},securityCredits:{military:4,police:4},workCompleted:0};const pop=BayfrontPopulation.ensure(c);p.familyId=pop.nextFamily++;pop.families.push({id:p.familyId,homeId:h.id,members:[p.id],guardianIds:[p.id],nextBirthAt:1e9});c.sim.s.people.push(p);return p;}function fixture(kinds=['infantry','infantry']){const c=M.createNew(11);c.setDefensePolicy('attacks',false);const h=build(c,'highres',34,64),b=build(c,'barracks',20,86,2),b2=build(c,'barracks',74,86,2);c.s.development.nextArrival=1e9;const n=c.sim.s.defense.neighbor;n.nextArrival=n.nextDecision=n.nextDeployment=1e9;n.ceasefireUntil=0;const units=kinds.map((kind,i)=>{const base=i%2?b2:b,crew=Array.from({length:D.TYPES[kind].crew},()=>person(c,h,base).id);return D.newUnit(c.sim,kind,'player',F.local(base,base.w-2,base.h-2),crew,base.id);});return {c,h,b,b2,n,units};}
+test('damaged forces withdraw and recover while trained civilian reservists reinforce and retain their jobs',()=>{
+ require('./dist/game-mode');
+ const {c,h,b,b2,units}=fixture(['tank','supplywagon']);
+ BayfrontMode.set(c,'war');
+ c.s.funds=500000;
+ assert(c.allocateMilitaryFunds(100000).ok);
+ for(const lot of [h,b,b2])delete lot.construction;
+ const work=build(c,'ind',110,86,2);
+ delete work.construction;
+ const reserves=Array.from({length:4},()=>person(c,h,work,'HOME'));
+ tick(c,8);
+ assert(reserves.every(p=>!p.reserveBaseId&&p.jobId===work.id));
+ assert(c.startCampaign().ok);
+ tick(c,2);
+ const tank=units[0],war=W.ensure(c.sim);
+ assert.equal(tank.campaignId,war.campaign.id);
+ tank.hp=55;
+ tank.ammo=0;
+ tick(c,4);
+ assert(tank.rotationBaseId&&tank.hp>0);
+ const saved=new F.FineCity(JSON.parse(c.serialize()));
+ assert(saved.sim.s.defense.units.find(u=>u.id===tank.id).rotationBaseId);
+ tick(c,180);
+ assert(c.sim.s.events.some(e=>e.type==='FieldRotationCompleted'));
+ assert(c.sim.s.events.some(e=>e.type==='ReserveUnitActivated'));
+ assert(D.ensure(c.sim).units.some(u=>u.reserveMuster&&u.campaignId===war.campaign.id));
+ assert(reserves.every(p=>p.jobId===work.id));
+ c.withdrawCampaign();
+ tick(c,200);
+ assert(reserves.every(p=>!p.reserveBaseId&&!p.defenseUnitId&&p.jobId===work.id));
+});
 test('starter bay supports coastal foundations and automatic seaward orientation without allowing inland ports',()=>{const c=M.createNew(11),before=c.serialize();let coastal=null;for(let y=180;y<=215&&!coastal;y++)for(let x=100;x<=155&&!coastal;x++){const p=c.planLot('harbor',x,y,0);if(p.ok){let wet=false;for(let yy=0;yy<6;yy++)for(let xx=0;xx<28;xx++){const q=F.local(p.lot,xx+.5,yy+.5);if(c.water(q.x,q.y))wet=true;}if(wet)coastal=p;}}assert(coastal);assert.equal(c.serialize(),before);assert(!c.planLot('harbor',30,30).ok);const path=BayfrontHarbor.seaPath(c,coastal.lot);assert(path&&path.length>20);for(let i=1;i<path.length;i++){const a=path[i-1],b=path[i],steps=Math.ceil(Math.hypot(a.x-b.x,a.y-b.y));for(let j=0;j<=steps;j++)assert(BayfrontHarbor.depth(c,a.x+(b.x-a.x)*j/steps,a.y+(b.y-a.y)*j/steps)>=2);}assert(c.buildLot(coastal).ok);});
 test('two actual barracks and crews run nonlethal city exercises without consuming combat ammunition',()=>{const fresh=M.createNew(11);assert(!fresh.startMilitaryExercise().ok);const {c,units}=fixture(),hp=units.map(u=>u.hp),ammo=units.map(u=>u.ammo);assert(c.startMilitaryExercise().ok);tick(c,550);assert(W.ensure(c.sim).exercise.hits>0);assert.deepEqual(units.map(u=>u.hp),hp);assert.deepEqual(units.map(u=>u.ammo),ammo);assert(c.sim.s.people.every(p=>!p.combatWound&&!p.deceased));assert(W.ensure(c.sim).exercise.phase>=3);assert(['RETURNING','COMPLETE'].includes(W.ensure(c.sim).exercise.state));});
 test('severe building hits disable a facility, create real casualties and require a routed, funded military repair',()=>{const {c,h,b,units}=fixture(['tank']),power=build(c,'power',74,46),p=person(c,h,power);c.allocateMilitaryFunds(500);W.damageBuilding(c.sim,power,40,'player');W.damageBuilding(c.sim,power,40,'player');assert(power.municipalClosed&&power.warDamage.disabled);assert.equal(c.setFacilityOpen(power.id,true),false);assert.equal(p.state,'MEDICAL_WAITING');assert(p.combatWound);assert(c.sim.civicTask(p.medicalTaskId));tick(c,1);assert.equal(power.operations.outputNow,0);const at={x:D.actor(c.sim,units[0]).x,y:D.actor(c.sim,units[0]).y};tick(c,300);assert.equal(power.integrity,100);assert.equal(power.municipalClosed,false);assert(c.sim.s.events.some(e=>e.type==='MilitaryBuildingRepairCompleted'));assert(c.sim.s.defense.budget.spent>0);assert(!p.deceased);W.damageBuilding(c.sim,h,100,'player');const victim=person(c,h,null,'HOME');W.damageBuilding(c.sim,h,100,'player');assert(victim.deceased);assert(c.sim.s.defense.casualties.player.killed>0);});
