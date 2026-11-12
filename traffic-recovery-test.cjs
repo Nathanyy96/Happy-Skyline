@@ -9,4 +9,16 @@ test('a stopped queued lane changer does not mutually reserve an otherwise empty
 test('unrelated private access paths with the same tag cannot create phantom front cars',()=>{const c=city(),s=c.sim,a=car(1,[edge([{x:0,y:0},{x:10,y:0}],'car','access')]),b=car(2,[edge([{x:100,y:100},{x:110,y:100}],'car','access')],.1);s.s.vehicles=[a,b];s.move(a,.05);assert(a.d>0);});
 test('the spatial index updates positions immediately for later vehicles in the same fixed step',()=>{const c=city(),s=c.sim,a=car(1,[edge([{x:0,y:0},{x:50,y:0}],'car','moving')],15.95);s.s.vehicles=[a,...Array.from({length:25},(_,i)=>car(i+2,[edge([{x:100+i*20,y:100},{x:110+i*20,y:100}],'car','dummy'+i)]))];s.trafficFrameActive=true;T.candidates(s,a,10);s.move(a,.1);assert(a.x>16);assert(T.candidates(s,{x:20,y:0},4).includes(a));s.trafficFrameActive=false;});
 test('multi-destination congestion routing matches separate weighted searches exactly',()=>{const c=city(),n=c.sim.network,nodes=[...n.nodes.values()].filter(n=>n.mode==='car'),edges=[...n.edges.keys()];for(let i=0;i<20;i++){const from=nodes[i*7%nodes.length].id,targets=Array.from({length:6},(_,k)=>nodes[(i*11+k*17)%nodes.length].id),blocked=new Set(i%2?[edges[i%edges.length]]:[]),penalties={[edges[(i*13)%edges.length]]:48};const many=n.routesFrom(from,targets,'car',blocked,penalties);for(const to of targets)assert.deepEqual(many.get(to),n.routeUncached(from,to,'car',blocked,penalties));}});
+test('walkers waiting on invalid routes release old crossings and leave the queue on load',()=>{
+ const c=city(),sim=c.sim,e={...turn('stale'),mode:'walk',kind:'crosswalk'};
+ const waiting={...car(31,[e],1),role:undefined,state:'NEEDS_REPLAN',held:e.junction,junctionClaims:{[e.junction]:Infinity},
+  junctionWait:{id:e.junction,ticket:1,since:0}};
+ const walking={...car(32,[e]),role:undefined,state:'WALK_TEST',junctionWait:{id:e.junction,ticket:2,since:0}};
+ sim.s.people=[waiting,walking];
+ sim.restoreLocks();
+ assert.equal(sim.locks.has(e.junction),false);
+ sim.move(walking,.05);
+ assert(walking.d>0);
+ assert.equal(sim.locks.get(e.junction),'P32');
+});
 console.log(total+' congestion recovery, junction fairness and spatial query checks passed');
