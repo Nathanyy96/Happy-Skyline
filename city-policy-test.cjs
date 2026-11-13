@@ -44,4 +44,19 @@ test('students really depart during school hours and earn no midnight lesson',()
 
 test('one broken inbound car cannot prevent a different empty home receiving a coach',()=>{const c=M.createNew(11),a=build(c,'res',34,64),b=build(c,'res',94,64),p=person(c,a);p.arrivalMode='car';p.settled=false;p.state='IN_CAR';const car={id:c.sim.s.nextVehicle++,role:'car',origin:'移居自備車',state:'BROKEN',immigrantIds:[p.id],homeId:a.id,personId:p.id,x:10,y:81,route:[],index:0,d:0};p.vehicleId=car.id;c.sim.s.vehicles.push(car);c.sim.arrivals();assert(c.sim.s.people.some(q=>q.homeId===b.id&&q.arrivalMode==='coach'));assert.equal(car.state,'BROKEN');assert.equal(car.x,10);});
 test('teachers schedule the real commute before 08:00 and finish duty at 16:00',()=>{const c=M.createNew(11),h=build(c,'res',34,64),l=build(c,'school',74,64),p=person(c,h,l);p.securityCertificates={};c.s.development.nextArrival=1e9;tick(c,1);assert.equal(p.state,'HOME');tick(c,250);assert.equal(p.state,'WORKING');assert(Math.abs(p.timer-(480-c.s.time))<.1);tick(c,240);assert.notEqual(p.state,'WORKING');assert(p.nextDeparture>800);});
+test('raid warning sends a parked tank to defend even when road planning fails',()=>{
+ const c=M.createNew(11),h=build(c,'res',34,64),base=build(c,'barracks',74,52);
+ c.s.development.nextArrival=1e9;
+ const start={x:86,y:70};
+ const crew=Array.from({length:D.TYPES.tank.crew},()=>person(c,h,base,'WORKING'));
+ const tank=D.newUnit(c.sim,'tank','player',start,crew.map(p=>p.id),base.id);
+ tank.parkLotId=base.id;
+ const realPlan=c.sim.plan;
+ c.sim.plan=function(a,b,mode,...args){return a===D.actor(this,tank)?null:realPlan.call(this,a,b,mode,...args);};
+ c.sim.s.defense.raids.push({id:'test-warning',state:'WARNING',targetId:h.id,departAt:1000,unitIds:[]});
+ tick(c,1);
+ assert.equal(tank.state,'MOVING');
+ assert.equal(D.actor(c.sim,tank).route[0].id,'private:emergency-passage');
+ assert(c.sim.s.events.some(e=>e.type==='DefenseResponseStarted'&&e.unitId===tank.id));
+});
 console.log(count+' city policy and automatic defense checks passed');

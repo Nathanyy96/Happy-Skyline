@@ -29,7 +29,7 @@ if(!road){d.connectionStatus='沒有可保留既有建築的聯外走廊；請�
 // Older halls were planned on a 12x10 m parcel. Give them the current civic footprint
 // once, centred on the same block, but only when no lot or road occupies the extra land.
 function expandHall(city){const want=F.LOTS.hall;for(const l of city.s.lots.filter(l=>l.type==='hall')){if((l.rotation||0)%2)continue;if(l.w>=want[0]&&l.h>=want[1])continue;const rect={x:Math.round(l.x+(l.w-want[0])/2),y:Math.round(l.y+(l.h-want[1])/2),w:want[0],h:want[1]};const fits=city.validRect(rect)&&!city.s.lots.some(q=>q!==l&&F.overlap(rect,F.bounds(q)))&&!city.s.roads.some(r=>F.overlap(rect,city.roadRect(r)));if(!fits)continue;l.x=rect.x;l.y=rect.y;l.w=want[0];l.h=want[1];l.layoutVersion=3;l.modelVersion=3;city.rebuild();}}
-function adopt(city){T.expand(city);expandHall(city);const fresh=!city.s.municipal,m=ensure(city),d=D.ensure(city);d.enabled=true;privateAccounts(city);if(fresh||!d.port||!city.s.roads.some(r=>r.external))connectOutside(city);city.sim.updateWorld();m.enabled=true;correctExternalRoadCharges(city);debtSources(city);return city;}
+function adopt(city){T.expand(city);expandHall(city);const fresh=!city.s.municipal,m=ensure(city),d=D.ensure(city);d.enabled=true;privateAccounts(city);for(const person of city.sim.s.people)rememberWageEmployer(city,person);if(fresh||!d.port||!city.s.roads.some(r=>r.external))connectOutside(city);city.sim.updateWorld();m.enabled=true;correctExternalRoadCharges(city);debtSources(city);return city;}
 const Base=F.FineCity;
 class UnifiedCity extends Base{constructor(saved){super(saved);adopt(this);}}
 F.FineCity=UnifiedCity;
@@ -52,11 +52,62 @@ function residentialValue(city,l){const count=residents(city,l).length;return !c
 function meterUtilities(city,l,usage){if(!city.s.municipal?.enabled||(!l.company&&!['res','highres'].includes(l.type)))return;const m=ensure(city),meter=m.utilityMeters[l.id]??={power:0,water:0,sewage:0};for(const key of ['power','water','sewage'])meter[key]+=Math.max(0,usage[key]||0);}
 function utilityBills(city){const m=ensure(city);for(const [id,usage]of Object.entries(m.utilityMeters)){const l=city.sim.lot(Number(id));if(!l)continue;const due=cents(Object.entries(usage).reduce((n,[key,units])=>n+units*m.utilityTariff[key],0));const paid=l.company?collect(city,l.company,due,'工商水電污水費',{lotId:l.id}):householdBill(city,l,due,'住宅水電污水費');m.current.utilityBilled=cents((m.current.utilityBilled||0)+due);m.current.utilityUncollected=cents((m.current.utilityUncollected||0)+due-paid);}m.utilityMeters={};}
 function wageRate(city,l){return (!l||l.company?.cash!=null)?.8:ensure(city).publicWageRate;}
-function unpaidWages(city){return cents(city.sim.s.people.filter(p=>!p.external&&p.jobId&&!city.sim.lot(p.jobId)?.company).reduce((n,p)=>n+(p.wageAccrued||0),0));}
+function publicWages(city,person){
+ const accrued=person.wageAccrued||0;
+ const employer=person.wageEmployerId??person.jobId??person.previousJobId;
+ return employer!=null&&(person.wageEmployerPublic??!city.sim.lot(employer)?.company)?accrued:0;
+}
+function unpaidWages(city){
+ return cents(city.sim.s.people.reduce((sum,p)=>sum+(!p.external?publicWages(city,p)+(p.priorWages||[]).reduce((amount,debt)=>amount+(debt.public?debt.amount:0),0):0),0));
+}
+function rememberWageEmployer(city,person){
+ if(person.wageEmployerId!==undefined||!(person.wageAccrued>0))return;
+ const id=person.jobId??person.previousJobId??null;
+ if(id==null)return;
+ const employer=city.sim.lot(id);
+ person.wageEmployerId=id;
+ person.wageEmployerPublic=!!employer&&!employer.company;
+}
+function earnWage(city,person,employer,amount){
+ rememberWageEmployer(city,person);
+ const employerId=employer?.id??null,isPublic=!employer?.company;
+ if(person.wageEmployerId!==undefined&&(person.wageEmployerId!==employerId||person.wageEmployerPublic!==isPublic)&&person.wageAccrued>0){
+  const debts=person.priorWages??=[];
+  let debt=debts.find(record=>record.employerId===person.wageEmployerId&&record.public===person.wageEmployerPublic);
+  if(!debt){debt={employerId:person.wageEmployerId,public:person.wageEmployerPublic,amount:0};debts.push(debt);}
+  debt.amount+=person.wageAccrued;
+  person.wageAccrued=0;
+ }
+ person.wageEmployerId=employerId;
+ person.wageEmployerPublic=isPublic;
+ person.wageAccrued=(person.wageAccrued||0)+amount;
+}
+function payWages(city,sim,person,publicOnly){
+ if(person.external||!person.wallet)return;
+ const employerId=person.wageEmployerId??person.jobId??person.previousJobId;
+ const accrued={employerId,public:person.wageEmployerPublic??!sim.lot(employerId)?.company,amount:person.wageAccrued||0};
+ for(const debt of [...(person.priorWages||[]),accrued]){
+  if(debt.public!==publicOnly||debt.employerId==null||debt.amount<.01)continue;
+  const lot=sim.lot(debt.employerId);
+  const balance=publicOnly?city.s.funds:lot?.company?.cash||0;
+  const amount=Math.floor((Math.min(debt.amount,balance)+1e-9)*100)/100;
+  if(amount<=0)continue;
+  if(publicOnly){
+   city.s.funds=cents(city.s.funds-amount);
+   entry(city,amount,'expense',lot?.type==='maintenance'?'道路養護出勤薪資':'公共人員薪資',{lotId:debt.employerId,personId:person.id});
+   if(lot?.type==='maintenance')lot.operations.paidWages=cents((lot.operations.paidWages||0)+amount);
+  }else lot.company.cash=cents(lot.company.cash-amount);
+  person.wallet.cash=cents(person.wallet.cash+amount);
+  debt.amount=Math.max(0,debt.amount-amount);
+  withholdIncomeTax(city,person.wallet,amount,{lotId:debt.employerId,personId:person.id});
+ }
+ if(person.priorWages)person.priorWages=person.priorWages.filter(debt=>debt.amount>=.01);
+ person.wageAccrued=accrued.amount;
+}
 function settle(city){const m=ensure(city);utilityBills(city);for(const l of city.s.lots){if(l.construction)continue;const residential=['res','highres'].includes(l.type),tax=cents((residential?residentialValue(city,l):assessed(l))*m.tax.property/100);if(!tax)continue;const paid=l.company?collect(city,l.company,tax,'工商房產稅',{lotId:l.id}):householdBill(city,l,tax,'住宅房產稅');m.current.propertyAssessed=cents((m.current.propertyAssessed||0)+tax);m.current.propertyUncollected=cents((m.current.propertyUncollected||0)+tax-paid);}
 
 if(m.arrears>0&&city.s.funds>0){const repaid=Math.min(city.s.funds,m.arrears);city.s.funds=cents(city.s.funds-repaid);repayArrears(city,repaid);entry(city,repaid,'expense','清償營運欠款');const supplier=outside(city);supplier.cash=cents(supplier.cash+repaid);}const costs=[];for(const l of city.s.lots.filter(l=>(PUBLIC.has(l.type)||l.type==='harbor')&&l.type!=='maintenance'&&!l.construction&&!l.municipalClosed)){const cost=l.type==='gateway'?12:(CAT[l.type]?.upkeep||0)*.12;costs.push([CAT[l.type].name+'營運',cost,l.id]);}if(!city.s.lots.some(l=>l.type==='hall'&&!l.municipalClosed))costs.push(['臨時行政費',8]);for(const [label,cost,lotId]of costs){const due=cents(cost),paid=Math.min(Math.max(0,city.s.funds),due);city.s.funds=cents(city.s.funds-paid);entry(city,paid,'expense',label);const supplier=outside(city);supplier.cash=cents(supplier.cash+paid);accrueArrears(city,due-paid,label,{lotId,due,paid});}
-const result={time:city.s.time,income:cents(m.current.income),expense:cents(m.current.expense),net:cents(m.current.income-m.current.expense),items:copy(m.current.items),funds:city.s.funds,arrears:m.arrears,arrearsAdded:cents(m.current.arrearsAdded||0),arrearsRepaid:cents(m.current.arrearsRepaid||0),utilityBilled:cents(m.current.utilityBilled||0),utilityUncollected:cents(m.current.utilityUncollected||0),propertyAssessed:cents(m.current.propertyAssessed||0),propertyUncollected:cents(m.current.propertyUncollected||0)};result.unpaidPublicWages=unpaidWages(city);result.wageLiabilityChange=cents(result.unpaidPublicWages-(m.lastUnpaidPublicWages||0));m.lastUnpaidPublicWages=result.unpaidPublicWages;result.recurringIncome=cents(Object.entries(result.items).filter(([key])=>key.startsWith('income:')&&!['income:建築許可費','income:車輛銷售稅'].includes(key)).reduce((n,[,v])=>n+v,0));result.recurringExpense=cents(result.expense-(result.items['expense:清償營運欠款']||0)+result.arrearsAdded+result.wageLiabilityChange);result.operatingNet=cents(result.recurringIncome-result.recurringExpense);result.militaryAllocation=root.BayfrontCityPolicy?.allocatePeriodFunds(city,result.operatingNet)||0;result.funds=city.s.funds;m.history.push(result);if(m.history.length>24)m.history.shift();m.current={income:0,expense:0,items:{}};city.sim.log('MunicipalSettlement',null,result);
+const result={time:city.s.time,income:cents(m.current.income),expense:cents(m.current.expense),net:cents(m.current.income-m.current.expense),items:copy(m.current.items),funds:city.s.funds,arrears:m.arrears,arrearsAdded:cents(m.current.arrearsAdded||0),arrearsRepaid:cents(m.current.arrearsRepaid||0),utilityBilled:cents(m.current.utilityBilled||0),utilityUncollected:cents(m.current.utilityUncollected||0),propertyAssessed:cents(m.current.propertyAssessed||0),propertyUncollected:cents(m.current.propertyUncollected||0)};result.unpaidPublicWages=unpaidWages(city);result.wageLiabilityChange=cents(result.unpaidPublicWages-(m.lastUnpaidPublicWages||0));m.lastUnpaidPublicWages=result.unpaidPublicWages;result.recurringIncome=cents(Object.entries(result.items).filter(([key])=>key.startsWith('income:')&&!['income:建築許可費','income:車輛銷售稅'].includes(key)).reduce((n,[,v])=>n+v,0));result.recurringExpense=cents(result.expense-(result.items['expense:清償營運欠款']||0)-(result.items['expense:市政服務增購車輛']||0)+result.arrearsAdded+result.wageLiabilityChange);result.operatingNet=cents(result.recurringIncome-result.recurringExpense);result.militaryAllocation=root.BayfrontCityPolicy?.allocatePeriodFunds(city,result.operatingNet)||0;result.funds=city.s.funds;m.history.push(result);if(m.history.length>24)m.history.shift();m.current={income:0,expense:0,items:{}};city.sim.log('MunicipalSettlement',null,result);
 }
 const routePlan=Simulation.prototype.plan;Simulation.prototype.plan=function(a,b,mode='walk',ignore=[],tag='access',blocked=null,limit){return routePlan.call(this,a,b,mode,ignore,tag,blocked,limit??(this.city.s.municipal&&mode==='car'?24:8));};
 const checkout=Simulation.prototype.checkout;
@@ -71,5 +122,5 @@ for(const r of converted.roads){if(c.s.roads.some(q=>q.a.x===r.a.x&&q.a.y===r.a.
 for(const lot of converted.lots){if(c.s.lots.some(l=>l.type===lot.type&&l.x===lot.x&&l.y===lot.y))continue;const fits=l=>{const b=F.bounds(l);return c.validRect(b)&&!c.s.lots.some(q=>overlap(b,F.bounds(q)))&&!c.s.roads.some(r=>overlap(b,c.roadRect(r)));};let next={...lot,id:c.s.nextId};if(!fits(next)){let found=null;for(let radius=3;radius<=36&&!found;radius+=3)for(let dy=-radius;dy<=radius&&!found;dy+=3)for(let dx=-radius;dx<=radius;dx+=3){const p={...next,x:lot.x+dx,y:lot.y+dy};if(fits(p)){found=p;break;}}if(!found){report.pending.push({type:lot.type,x:lot.x,y:lot.y});continue;}next=found;report.relocated++;}c.s.nextId++;c.s.lots.push(next);report.lots++;}c.rebuild();privateAccounts(c);ensure(c).migration=report;connectOutside(c);return c;}
 function load(storage,options){const canonical=storage.getItem('bayfront-city');if(canonical){try{return new UnifiedCity(JSON.parse(canonical));}catch(e){storage.setItem('bayfront-city-recovery',canonical);throw e;}}const fine=storage.getItem('bayfront-fine-v3'),old=storage.getItem('bayfront-v2');const c=fine||old?mergeSaved(fine?JSON.parse(fine):null,old?JSON.parse(old):null):createNew(undefined,options);if(fine||old)storage.setItem('bayfront-city',F?.compactSave?F.compactSave(c.serialize()):c.serialize());return c;}
 function createNew(seed,options){return new UnifiedCity(T.blankState(seed,options));}
-root.BayfrontMunicipal={ensureCompany,PUBLIC,createNew,UnifiedCity,adopt,ensure,connectOutside,recordTransfer,load,mergeSaved,settle,assessed,entry,accrueArrears,meterUtilities,wageRate,residentialValue,withholdIncomeTax};if(typeof module!=='undefined')module.exports=root.BayfrontMunicipal;
+root.BayfrontMunicipal={ensureCompany,PUBLIC,createNew,UnifiedCity,adopt,ensure,connectOutside,recordTransfer,load,mergeSaved,settle,assessed,entry,accrueArrears,meterUtilities,wageRate,rememberWageEmployer,earnWage,payWages,residentialValue,withholdIncomeTax};if(typeof module!=='undefined')module.exports=root.BayfrontMunicipal;
 })(typeof globalThis!=='undefined'?globalThis:this);

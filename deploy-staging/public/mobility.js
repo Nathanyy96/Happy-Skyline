@@ -62,9 +62,9 @@ Simulation.prototype.view=function(options={}){
  const units=(defense?.units||[]).filter(u=>u.state!=='EXITED'&&u.state!=='RETIRED'&&u.state!=='DISABLED');
  const warActive=defense?.campaign?.state==='ACTIVE'||defense?.exercise?.state==='ACTIVE'||
   (defense?.raids||[]).some(r=>r.state!=='CLOSED'&&r.state!=='CANCELED')||units.some(u=>u.state!=='READY');
- const garrison=new Set(),militaryVehicles=new Set();
+ const garrison=new Set(),militaryVehicles=new Map();
  for(const u of units){
-  if(u.vehicleId)militaryVehicles.add(u.vehicleId);
+  if(u.vehicleId)militaryVehicles.set(u.vehicleId,u);
   if(!warActive&&u.side==='player'&&u.state==='READY'&&!root.BayfrontDefense?.TYPES[u.kind]?.naval&&
    (u.mission==null||u.mission==='guard')&&!u.raidId&&!u.campaignId&&!u.exerciseId&&!u.repairLotId)garrison.add(u.id);
  }
@@ -77,9 +77,18 @@ Simulation.prototype.view=function(options={}){
   if(!focused&&garrison.has(car.defenseUnitId))continue;
   if(car.fieldMission||militaryVehicles.has(car.id)){
    if(focused)focusedMilitary=car;
-   else if(military.length<cap)military.push(car);
+   else military.push(car);
   }else if(focused)focusedCivilian=car;
   else if(civilian.length<budget)civilian.push(car);
+ }
+ if(Number.isFinite(cap)&&military.length>cap){
+  const priority=car=>{
+   const unit=militaryVehicles.get(car.id);
+   if(!unit)return 1;
+   if(car.x<0&&unit.side==='neighbor'&&!unit.raidId)return 0;
+   return (unit.side==='player'?2:1)+(['MOVING','ENGAGING','LOOTING'].includes(unit.state)?4:0);
+  };
+  military.sort((a,b)=>priority(b)-priority(a));
  }
  if(focusedMilitary)military.unshift(focusedMilitary);
  if(military.length>cap)military.length=Math.trunc(Math.max(0,cap));
