@@ -155,6 +155,48 @@ export function matchRival(s){
  const pick=allowed[Math.floor(Math.random()*allowed.length)];
  return {...pick,...{name:LAYOUTS[pick.variant].name}};
 }
+// CPU villagers are snapshots, not actual player accounts. Their loot pools
+// follow the same capped storage/collector categories as player villages.
+export function allocateRivalLoot(buildings,tier,variant=0){
+ const result={gold:0,aether:0,shadow:0};
+ const income=[0,800,1000,1300,1600,1900,2200,2500,2900,3500,4200,4700,5100,5400,5600,6300,7000,7857,8154];
+ const categories={
+  gold:{vault:'goldvault',collector:'goldmine',cap:GOLD_LOOT_CAP[tier],ratio:STORAGE_LOOT_PCT[tier]},
+  aether:{vault:'aethervault',collector:'well',cap:GOLD_LOOT_CAP[tier],ratio:STORAGE_LOOT_PCT[tier]},
+  shadow:{vault:'shadowvault',collector:'shadowwell',cap:SHADOW_LOOT_CAP[tier],ratio:SHADOW_LOOT_PCT[tier]}
+ };
+ for(const b of buildings)b.lootDrops={gold:0,aether:0,shadow:0};
+ const core=buildings.find(x=>x.type==='hearth');
+ for(const [kind,rule] of Object.entries(categories)){
+  if(kind==='shadow'&&tier<7)continue;
+  const vaults=buildings.filter(x=>x.type===rule.vault),collectors=buildings.filter(x=>x.type===rule.collector);
+  const vaultValue=kind==='shadow'?Math.round(2500+vaults.reduce((n,x)=>n+1500*Math.pow(1.6,x.level-1),0)):
+    CORE_CAPACITY[tier]+vaults.reduce((n,x)=>n+storageCapacity(Math.min(x.level,20)),0);
+  const fill=[.65,.8,.7,.93,.76,.85,.74,.9][variant%8];
+  const stored=Math.floor(Math.min(rule.cap,vaultValue*rule.ratio*fill));
+  const ground=collectors.reduce((sum,x)=>{
+   const hourly=kind==='shadow'?(35+9*x.level):income[Math.min(x.level,18)];
+   return sum+Math.min(hourly*4,Math.max(400,2500*x.level));
+  },0);
+  const exposed=Math.floor(ground*.5);
+  result[kind]=stored+exposed;
+  // Dynamic target-linked loot: a raider must destroy the actual stash
+  // containers to receive their shares.
+  const storageTargets=[...vaults];if(core)storageTargets.push(core);
+  const storageWeights=storageTargets.map(x=>x.type==='hearth'?.1:vaults.length?.9/vaults.length:0);
+  const weightSum=storageWeights.reduce((sum,x)=>sum+x,0)||1;
+  let assigned=0;
+  storageTargets.forEach((b,i)=>{
+   const amount=i===storageTargets.length-1?stored-assigned:Math.floor(stored*storageWeights[i]/weightSum);
+   b.lootDrops[kind]+=amount;assigned+=amount;
+  });
+  if(!storageTargets.length&&collectors.length)collectors[0].lootDrops[kind]+=stored;
+  let allocated=0;
+  collectors.forEach((b,i)=>{const amount=i===collectors.length-1?exposed-allocated:Math.floor(exposed/collectors.length);b.lootDrops[kind]+=amount;allocated+=amount;});
+  if(!collectors.length&&core)core.lootDrops[kind]+=exposed;
+ }
+ return result;
+}
 export function beginRaid(s,rival=null){
  if(s.battle)return '戰鬥已經開始';
  tick(s);
@@ -163,10 +205,10 @@ export function beginRaid(s,rival=null){
  if(!Number.isInteger(match.tier)||Math.abs(match.tier-s.core)>1||match.tier<1||match.tier>19)return '對手主堡不在配對範圍';
  if(!Number.isInteger(match.variant)||match.variant<0||match.variant>=8)return '對手陣形不存在';
  const layout=generateLayout(match.tier,match.variant),tier=match.tier,enemy=layout.buildings;
- const loot=(value)=>Math.round((2800*Math.pow(1.6,Math.max(0,tier-1)))*value);
+ const loot=allocateRivalLoot(enemy,tier,match.variant);
  s.battle={tier,variant:match.variant,layoutName:layout.name,enemy,original:enemy.length,
   units:[],available:copy(s.army),availableSquads:copy(s.squadArmy||{}),availableSpells:copy(s.spells||{}),availableHeroes:Object.keys(s.heroes||{}).filter(k=>!s.heroes[k].finish),spellsUsed:{},heroesUsed:[],squadsUsed:[],activeEffects:[],
-  time:0,scout:30,started:false,maxTime:180,loot:{gold:loot(1),aether:loot(.95),shadow:tier>=7?Math.round(loot(.025)):0},shots:[]};
+  time:0,scout:30,started:false,maxTime:180,loot,shots:[]};
  return null;
 }
 export function rerollRival(s){
@@ -266,7 +308,12 @@ export function finishRaid(s,retreat=false){
  const b=s.battle;if(!b)return null;
  const destroyed=b.original-b.enemy.filter(x=>x.hp>0).length,percent=Math.round(destroyed/b.original*100);
  const coreDestroyed=!b.enemy.some(x=>x.type==='hearth'&&x.hp>0),stars=(percent>=50?1:0)+(coreDestroyed?1:0)+(percent===100?1:0);
- const earned={gold:Math.floor(b.loot.gold*percent/100),aether:Math.floor(b.loot.aether*percent/100),shadow:Math.floor((b.loot.shadow||0)*percent/100)};
+ const hasLootDrops=b.enemy.some(x=>x.lootDrops);
+ const earned={gold:0,aether:0,shadow:0};
+ if(hasLootDrops){
+  for(const obj of b.enemy)if(obj.hp<=0&&obj.lootDrops)
+   for(const type of Object.keys(earned))earned[type]+=Math.floor(obj.lootDrops[type]||0);
+ }else for(const kind of Object.keys(earned))earned[kind]=Math.floor((b.loot[kind]||0)*percent/100);
  const st=stats(s);s.resources.gold=Math.min(st.goldCap,s.resources.gold+earned.gold);s.resources.aether=Math.min(st.aetherCap,s.resources.aether+earned.aether);s.resources.shadow=Math.min(st.shadowCap,s.resources.shadow+earned.shadow);
  if(stars>0){s.wins++;s.resources.crystal+=stars*2;}
  const summary={percent,stars,earned,retreat,at:Date.now(),tier:b.tier,variant:b.variant,layoutName:b.layoutName};
