@@ -562,7 +562,7 @@ test('An actual player can place, finance and upgrade all storages while going f
  assert.equal(stats(restored).goldCap,stats(s).goldCap);
 });
 test('Only live scoring buildings count toward stars, never walls or traps',()=>{
- const s=createGame();
+ const s=createGame();s.core=8;s.buildings.find(b=>b.type==='hearth').level=8;
  assert.equal(beginRaid(s,{tier:8,variant:0}),null);
  const b=s.battle,scoring=countedRaidBuildings(b);
  assert.ok(scoring.length>0&&scoring.length<b.enemy.length);
