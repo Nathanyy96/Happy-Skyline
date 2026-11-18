@@ -83,6 +83,19 @@ const assert=require('node:assert/strict');
   const questSave=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')));
   console.log('ACHIEVEMENT_CHECK',JSON.stringify({core:questSave.core,claimed:questSave.achievements,crystal:questSave.resources.crystal}));
   check('original achievements claim premium currency only once',questSave.achievements.includes('apprentice')&&questSave.resources.crystal===610);
+  // Real browser interaction: ask the AI to attack this player's existing
+  // village, verify the shared combat engine produces a defense report.
+  const beforeDefense=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')));
+  await page.locator('[data-defense]').click();
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')||'{}').defenseHistory?.length===1,{timeout:15000});
+  const afterDefense=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')));
+  check('player can launch a computer defense rehearsal from the real UI',afterDefense.defenseHistory.length===1);
+  check('defense practice does not damage player resources or army',
+    JSON.stringify(beforeDefense.resources)===JSON.stringify(afterDefense.resources)
+    &&JSON.stringify(beforeDefense.army)===JSON.stringify(afterDefense.army));
+  check('computer attack produces valid tactical result',
+    afterDefense.defenseHistory[0].percent>=0&&afterDefense.defenseHistory[0].percent<=100);
+  await page.screenshot({path:'/tmp/mistvale-defense.png',fullPage:true});
   await page.locator('#tabs [data-tab="build"]').click();
   await page.locator('[data-build="builderhut"]').click();
   const br=await page.locator('#world').boundingBox();
