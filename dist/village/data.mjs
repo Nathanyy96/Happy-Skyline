@@ -1,5 +1,7 @@
 // Mistvale Keep — original game rules, art and names. No third-party game assets.
-export const GAME_VERSION = 1;
+export const GAME_VERSION = 2;
+export const ECONOMY_FACTOR = 0.5;
+export const LAYOUTS_PER_TIER = 8;
 export const MAP_SIZE = 24;
 export const BUILDINGS = {
   hearth: {name:'星火主堡',emoji:'✦',size:3,unlock:1,limit:1,hp:1400,price:0,produces:null,category:'核心',color:'#dbad63',desc:'村莊的心臟。升級後解鎖更多建築與兵種。'},
@@ -14,6 +16,16 @@ export const BUILDINGS = {
   ballista: {name:'破甲弩台',emoji:'➶',size:2,unlock:2,limit:6,hp:730,price:480,defense:{damage:26,range:5.7,speed:1.75},category:'防禦',color:'#c68b61',desc:'對單體目標造成強力傷害。'},
   ember: {name:'熾焰法塔',emoji:'♨',size:2,unlock:4,limit:5,hp:650,price:1300,defense:{damage:17,range:4.3,speed:1.15,splash:1},category:'防禦',color:'#df8175',desc:'以火焰攻擊小範圍目標。'},
   prism: {name:'星稜光塔',emoji:'✶',size:2,unlock:7,limit:4,hp:920,price:4500,defense:{damage:45,range:6.3,speed:2.1},category:'防禦',color:'#9b92df',desc:'高階能量防禦。'},
+  shadowwell: {name:'夜霧蒸餾井',emoji:'☾',size:2,unlock:7,limit:4,hp:640,price:1600,produces:'shadow',rate:0.18,category:'資源',color:'#a391c9',desc:'收集珍稀的夜霧精華。'},
+  shadowvault: {name:'夜霧寶庫',emoji:'◐',size:2,unlock:7,limit:3,hp:840,price:2200,storage:'shadow',capacity:1300,category:'資源',color:'#b5a6d8',desc:'保存夜霧精華。'},
+  skyward: {name:'天穹弓台',emoji:'↟',size:2,unlock:5,limit:5,hp:660,price:1100,defense:{damage:32,range:6.0,speed:1.6,airOnly:true},category:'防禦',color:'#9fc5ca',desc:'專門攔截空中單位。'},
+  watchfire: {name:'流星哨炮',emoji:'☼',size:2,unlock:8,limit:4,hp:970,price:2600,defense:{damage:38,range:6.5,speed:1.7},category:'防禦',color:'#d1b17f',desc:'遠程高強度火力。'},
+  wardstone: {name:'巨岩法陣',emoji:'◎',size:3,unlock:11,limit:3,hp:1450,price:6800,defense:{damage:56,range:5.4,speed:2.2,splash:1.4},category:'防禦',color:'#d5a7da',desc:'範圍魔法防禦。'},
+  stormspire: {name:'雷雲尖塔',emoji:'ϟ',size:3,unlock:15,limit:2,hp:1720,price:13500,defense:{damage:86,range:7.1,speed:2.8},category:'防禦',color:'#8fcbea',desc:'釋放高壓雷鳴。'},
+  traps: {name:'隱石陷阱',emoji:'✳',size:1,unlock:3,limit:30,hp:200,price:190,defense:{damage:35,range:1.4,speed:1.8},category:'防禦',color:'#a8ac92',desc:'靠近時啟動的隱藏陷阱。'},
+  spellworks: {name:'秘術祭壇',emoji:'☽',size:3,unlock:4,limit:1,hp:730,price:900,category:'軍事',color:'#c8a7d9',desc:'釋放火雨、療癒與霜凝等原創法術。'},
+  sanctuary: {name:'遠征英雄殿',emoji:'♛',size:3,unlock:5,limit:1,hp:1100,price:1800,category:'軍事',color:'#d8b995',desc:'召集強大的英雄參與遠征。'},
+  guardian: {name:'巡星聖壇',emoji:'☯',size:3,unlock:12,limit:1,hp:1260,price:8500,category:'軍事',color:'#afbcde',desc:'召喚守護之力。'},
   wall: {name:'石脊城牆',emoji:'▥',size:1,unlock:2,limit:350,hp:300,price:95,category:'防禦',color:'#a3a8ad',desc:'阻擋地面部隊，形成防禦陣線。'}
 };
 export const TROOPS = {
@@ -25,13 +37,33 @@ export const TROOPS = {
   mystic: {name:'蒼燄術士',emoji:'☄',unlock:5,cost:180,space:4,hp:155,damage:65,speed:1.7,range:3.2,delay:1.7,color:'#dba8ff',desc:'遠距高傷害。'},
   healer: {name:'白露治癒師',emoji:'✚',unlock:6,cost:230,space:5,hp:230,damage:0,heal:32,speed:1.85,range:3.7,delay:1.0,color:'#dcf3b7',desc:'在戰場治療友方單位。'},
   gryphon: {name:'長空獅鷲',emoji:'❖',unlock:8,cost:340,space:8,hp:620,damage:85,speed:2.5,range:2.4,delay:1.7,flying:true,color:'#d3b1ff',desc:'飛行部隊，可以越過城牆。'},
+  lancer: {name:'銀槍騎士',emoji:'♞',unlock:7,cost:390,space:5,hp:420,damage:62,speed:2.75,range:.9,delay:1.1,color:'#b1d2e0',desc:'快速衝入敵陣的騎士。'},
+  bombard: {name:'星炮旅人',emoji:'✷',unlock:9,cost:530,space:6,hp:270,damage:135,speed:1.25,range:5.0,delay:2.0,color:'#e7c2a7',desc:'在遠處轟擊集中的防線。'},
+  druid: {name:'樹靈德魯伊',emoji:'❀',unlock:12,cost:740,space:8,hp:580,damage:66,speed:1.4,range:2.6,delay:1.25,color:'#addc9c',desc:'能攻能守的森林守護者。'},
+  comet: {name:'彗焰騎龍',emoji:'☄',unlock:15,cost:1100,space:12,hp:1100,damage:170,speed:2.2,range:2.8,delay:1.9,flying:true,color:'#e6a5a5',desc:'強力高階空戰單位。'},
+  celestial: {name:'黎明巨靈',emoji:'✺',unlock:19,cost:1800,space:16,hp:1950,damage:245,speed:1.4,range:1.6,delay:1.7,color:'#f1df9a',desc:'主堡十九級解鎖的神秘巨靈。'},
   shade: {name:'影刃斥候',emoji:'✧',unlock:10,cost:480,space:6,hp:280,damage:105,speed:3.0,range:0.85,delay:0.9,color:'#b5a5d6',desc:'高速突襲敵方核心。'}
+};
+export const SPELLS = {
+  meteor:{name:'火雨符咒',emoji:'☄',unlock:4,cost:160,damage:260,radius:2.6,desc:'對指定範圍的敵方建築造成爆發傷害。'},
+  bloom:{name:'春息祝禱',emoji:'✚',unlock:5,cost:210,heal:360,radius:3.1,desc:'治療指定範圍內的友方部隊。'},
+  haste:{name:'疾風誓約',emoji:'➶',unlock:6,cost:250,boost:1.6,radius:3.4,duration:12,desc:'短時間強化附近部隊。'},
+  frost:{name:'霜寂封印',emoji:'❄',unlock:8,cost:320,freeze:9,radius:2.8,desc:'使指定範圍防禦失效九秒。'},
+  quake:{name:'地脈震盪',emoji:'⌁',unlock:12,cost:510,damage:600,radius:3.1,desc:'強力震碎地面建築與城牆。'}
+};
+export const HEROES = {
+  aurora:{name:'曙光劍姬',emoji:'♛',unlock:5,hp:1250,damage:95,speed:1.8,range:1.0,delay:1.0,color:'#f2cf91',ability:'黎明斬',desc:'高生命近戰英雄，技能造成範圍傷害。'},
+  tempest:{name:'雲階獵手',emoji:'♜',unlock:9,hp:820,damage:130,speed:2.0,range:4.6,delay:1.25,color:'#a6c9e2',ability:'迅羽連射',desc:'遠程英雄，技能快速掃射周圍防禦。'},
+  oracle:{name:'星痕先知',emoji:'✧',unlock:14,hp:1050,damage:84,speed:1.8,range:3.9,delay:1.3,color:'#d9b3eb',ability:'眾星庇護',desc:'魔力英雄，技能治療隊伍。'}
 };
 export const FMT = n => Math.round(n).toLocaleString('zh-TW');
 export function buildingLimit(type,tier) {
   const d=BUILDINGS[type]; if(!d||tier<d.unlock)return 0;
   if(type==='hearth'||type==='archive')return 1;
   if(type==='wall')return Math.min(350,10+tier*18);
+  if(type==='shadowwell')return Math.min(4,1+Math.floor((tier-7)/4));
+  if(type==='shadowvault')return Math.min(3,1+Math.floor((tier-7)/5));
+  if(type==='traps')return Math.min(30,3+(tier-3)*2);
   if(type==='goldmine'||type==='well')return Math.min(6,1+Math.floor((tier+1)/2));
   if(type==='goldvault'||type==='aethervault')return Math.min(4,1+Math.floor((tier+1)/3));
   if(type==='barracks')return tier>=8?2:1;
@@ -40,13 +72,21 @@ export function buildingLimit(type,tier) {
   return Math.min(d.limit,1+Math.floor((tier-d.unlock)/2));
 }
 export function buildCost(type,level=1) {
-  const d=BUILDINGS[type]; return type==='hearth'?Math.round(500*Math.pow(1.55,Math.max(0,level-2))):Math.round(d.price*Math.pow(1.72,Math.max(0,level-1)));
+  const d=BUILDINGS[type];if(!d)throw Error('未知建築 '+type);
+  const base=type==='hearth'?(level<=1?0:1200*Math.pow(1.56,Math.max(0,level-2))):d.price*Math.pow(1.42,Math.max(0,level-1));
+  return Math.max(type==='hearth'&&level<=1?0:1,Math.round(base*ECONOMY_FACTOR));
 }
 export function buildTime(type,level=1) {
   if(type==='wall')return 0;
-  return Math.round(Math.min(900,8*Math.pow(1.55,level-1)+(type==='hearth'?18:0)));
+  const base=Math.min(86400,30*Math.pow(1.55,level-1)+(type==='hearth'?120:0));
+  return Math.max(1,Math.ceil(base*ECONOMY_FACTOR));
 }
 export function unitStats(type,level=1) {
   const d=TROOPS[type],mult=1+0.19*(level-1);
   return {...d,hp:Math.round(d.hp*mult),damage:Math.round(d.damage*mult),heal:Math.round((d.heal||0)*mult)};
 }
+
+export function researchCost(level){return Math.round((600*level*level)*ECONOMY_FACTOR);}
+export function researchTime(level){return Math.ceil((60+45*level)*ECONOMY_FACTOR);}
+export function heroCost(level){return Math.round((1200*Math.pow(1.48,Math.max(0,level-1)))*ECONOMY_FACTOR);}
+export function heroTime(level){return Math.ceil(Math.min(43200,90*Math.pow(1.6,Math.max(0,level-1)))*ECONOMY_FACTOR);}
