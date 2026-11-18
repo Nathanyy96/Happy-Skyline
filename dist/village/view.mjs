@@ -77,7 +77,7 @@ export function createRenderer(canvas,onTap){
   if(!width||!height)return;frame++;ground();
   const s=scene.state;if(s){
    const buildings=scene.mode==='raid'?(s.battle?.enemy||[]):s.buildings;
-   buildings.filter(b=>b.hp===undefined||b.hp>0).slice().sort((a,b)=>a.x+a.y+BUILDINGS[a.type].size-(b.x+b.y+BUILDINGS[b.type].size)).forEach(building);
+   buildings.filter(b=>(b.hp===undefined||b.hp>0)&&(scene.mode!=='raid'||b.type!=='traps')).slice().sort((a,b)=>a.x+a.y+BUILDINGS[a.type].size-(b.x+b.y+BUILDINGS[b.type].size)).forEach(building);
    if(scene.mode==='raid')drawUnits();
   }
   selection();animation=requestAnimationFrame(paint);
