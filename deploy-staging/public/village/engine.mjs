@@ -228,7 +228,7 @@ export function tickRaid(s,dt=0.05){
   }}
  }
  for(const obj of b.enemy){const def=BUILDINGS[obj.type].defense;if(!def||obj.hp<=0||obj.frozenUntil>b.time)continue;obj.cd=Math.max(0,(obj.cd||0)-dt);
-  const p=center(obj),u=b.units.filter(x=>x.hp>0&&distance(x,p)<=def.range&&(!def.airOnly||x.flying)).sort((a,c)=>distance(a,p)-distance(c,p))[0];
+  const p=center(obj),u=b.units.filter(x=>x.hp>0&&distance(x,p)<=def.range&&(!def.airOnly||x.flying)&&!(x.stealthEnd>b.time)).sort((a,c)=>distance(a,p)-distance(c,p))[0];
   if(u&&obj.cd<=0){const damage=Math.round(def.damage*Math.pow(1.08,Math.max(0,obj.level-1)));u.hp=Math.max(0,u.hp-damage);
    if(def.splash)for(const other of b.units)if(other!==u&&other.hp>0&&distance(other,u)<1.25)other.hp=Math.max(0,other.hp-Math.round(damage*0.5));
    obj.cd=def.speed;b.shots.push({a:p,b:{x:u.x,y:u.y},color:'#ffab81'});}
@@ -307,17 +307,52 @@ export function deployHero(s,type,x,y){
  if(b.heroesUsed.length>=4)return '每場遠征最多部署四名英雄';
  const margin=Math.min(x,y,MAP_SIZE-x,MAP_SIZE-y);if(margin>5.5)return '請在外圍部署英雄';
  const st=heroStats(type,h.level);
- b.units.push({id:b.units.length+1,type,x,y,hp:st.hp,maxHp:st.hp,cd:0,mode:'walk',hero:true,flying:false,abilityUsed:false});
+ b.units.push({id:b.units.length+1,type,x,y,hp:st.hp,maxHp:st.hp,cd:0,mode:'walk',hero:true,flying:!!st.flying,abilityUsed:false});
  b.heroesUsed.push(type);b.started=true;return null;
 }
+// Six distinct, once-per-battle original hero skills.
 export function heroAbility(s,type){
  const b=s.battle,d=HEROES[type];if(!b||!d)return '戰鬥尚未開始';
- const u=b.units.find(x=>x.type===type&&x.hp>0&&x.hero);if(!u)return '英雄尚未部署或已倒下';
- if(u.abilityUsed)return '技能已施放';u.abilityUsed=true;
- const level=s.heroes[type]?.level||1,damage=(90+level*20);
- for(const obj of b.enemy)if(obj.hp>0&&distance(u,center(obj))<4.8)obj.hp=Math.max(0,obj.hp-damage);
- for(const friend of b.units)if(friend.hp>0&&distance(u,friend)<4.5)friend.hp=Math.min(friend.maxHp,friend.hp+220+level*30);
- b.shots.push({a:{x:u.x,y:u.y},b:{x:u.x+2,y:u.y},color:'#ffed99'});
+ const u=b.units.find(x=>x.type===type&&x.hp>0&&x.hero);
+ if(!u)return '英雄尚未部署或已倒下';
+ if(u.abilityUsed)return '技能已施放';
+ u.abilityUsed=true;
+ const level=s.heroes[type]?.level||1;
+ const closeEnemies=(r)=>b.enemy.filter(x=>x.hp>0&&distance(u,center(x))<=r);
+ const friends=(r)=>b.units.filter(x=>x.hp>0&&distance(u,x)<=r);
+ const fire=(obj,damage)=>{obj.hp=Math.max(0,obj.hp-damage);b.shots.push({a:{x:u.x,y:u.y},b:center(obj),color:d.color});};
+ switch(type){
+  case 'aurora':{
+   for(const obj of closeEnemies(3.8))fire(obj,135+level*26);
+   u.hp=Math.min(u.maxHp,u.hp+320+level*18);
+   break;
+  }
+  case 'tempest':{
+   const targets=closeEnemies(8).filter(x=>BUILDINGS[x.type].defense)
+    .sort((x,y)=>distance(u,center(x))-distance(u,center(y))).slice(0,3);
+   for(const obj of targets)fire(obj,180+level*35);
+   u.hasteEnd=b.time+7;break;
+  }
+  case 'moonshade':{
+   u.stealthEnd=b.time+9;u.hasteEnd=b.time+12;
+   for(const obj of closeEnemies(2.5))fire(obj,100+level*20);
+   break;
+  }
+  case 'oracle':{
+   for(const v of friends(5.3)){v.hp=Math.min(v.maxHp,v.hp+300+level*24);v.hasteEnd=b.time+10;}
+   break;
+  }
+  case 'emberlord':{
+   for(const obj of closeEnemies(4.5))fire(obj,155+level*26);
+   for(const v of friends(5.0)){v.hasteEnd=b.time+12;v.hp=Math.min(v.maxHp,v.hp+90+level*12);}
+   break;
+  }
+  case 'zenith':{
+   for(const obj of closeEnemies(6.3)){fire(obj,230+level*36);obj.frozenUntil=b.time+4;}
+   u.hp=Math.min(u.maxHp,u.hp+220+level*35);
+   break;
+  }
+ }
  return null;
 }
 export function castSpell(s,type,x,y){
