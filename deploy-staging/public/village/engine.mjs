@@ -1,4 +1,4 @@
-import {GAME_VERSION,MAP_SIZE,BUILDINGS,TROOPS,SPELLS,HEROES,PETS,petCost,petTime,SQUADS,squadCost,squadTime,squadHousing,CORE_CAPACITY,STORAGE_CAPACITY,ACHIEVEMENTS,buildingLimit,buildCost,buildTime,unitStats,currencyOf,maxLevelFor,storageCapacity,researchCost,researchTime} from './data.mjs';
+import {GAME_VERSION,MAP_SIZE,BUILDINGS,TROOPS,SPELLS,HEROES,PETS,petCost,petTime,SQUADS,squadCost,squadTime,squadHousing,CORE_CAPACITY,STORAGE_CAPACITY,ACHIEVEMENTS,STORAGE_LOOT_PCT,GOLD_LOOT_CAP,SHADOW_LOOT_PCT,SHADOW_LOOT_CAP,MAGIC_SHIELD_MS,RAID_COOLDOWN_MS,NEW_VILLAGE_GRACE_MS,LOOT_CART_FRACTION,buildingLimit,buildCost,buildTime,unitStats,currencyOf,maxLevelFor,storageCapacity,researchCost,researchTime} from './data.mjs';
 import {generateLayout,LAYOUTS} from './layouts.mjs';
 const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -15,7 +15,7 @@ export function createGame(){
   {id:7,type:'aethervault',x:27,y:26,level:1},
   {id:8,type:'builderhut',x:9,y:26,level:1},
   {id:9,type:'builderhut',x:34,y:26,level:1}
- ],army:{warden:8,archer:6},squadArmy:{},research:{},researchJob:null,spellResearch:{},squadLevels:{},squadJob:null,petLevels:{},petJob:null,petAssignments:{},heroes:{},spells:{},achievements:[],battle:null,battleHistory:[],wins:0,mission:0,log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
+ ],army:{warden:8,archer:6},squadArmy:{},research:{},researchJob:null,spellResearch:{},squadLevels:{},squadJob:null,petLevels:{},petJob:null,petAssignments:{},heroes:{},spells:{},achievements:[],battle:null,battleHistory:[],wins:0,mission:0,shieldUntil:now+NEW_VILLAGE_GRACE_MS,nextDefenseAt:now+NEW_VILLAGE_GRACE_MS,lootCart:{gold:0,aether:0,shadow:0},collectorFloat:{gold:0,aether:0,shadow:0},realDefenseHistory:[],log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
 }
 export function normalize(raw){
  if(!raw||!Array.isArray(raw.buildings)||!raw.resources) return createGame();
@@ -32,7 +32,16 @@ export function normalize(raw){
  s.battle=s.battle&&Array.isArray(s.battle.enemy)&&Array.isArray(s.battle.units)?s.battle:null;
  s.battleHistory=s.battleHistory||[];s.log=s.log||[];s.heroes=s.heroes||{};s.spells=s.spells||{};s.achievements=Array.isArray(s.achievements)?s.achievements:[];s.lootStreak=s.lootStreak||0;
  s.resources.gold=Math.max(0,Number(s.resources.gold)||0);s.resources.aether=Math.max(0,Number(s.resources.aether)||0);
- s.resources.crystal=Math.max(0,Number(s.resources.crystal)||0);s.resources.shadow=Math.max(0,Number(s.resources.shadow)||0);
+  s.resources.crystal=Math.max(0,Number(s.resources.crystal)||0);s.resources.shadow=Math.max(0,Number(s.resources.shadow)||0);
+ s.shieldUntil=Number.isFinite(s.shieldUntil)?s.shieldUntil:(s.created||Date.now())+NEW_VILLAGE_GRACE_MS;
+ s.nextDefenseAt=Number.isFinite(s.nextDefenseAt)?s.nextDefenseAt:Date.now()+NEW_VILLAGE_GRACE_MS;
+ s.lootCart=s.lootCart&&typeof s.lootCart==='object'?s.lootCart:{gold:0,aether:0,shadow:0};
+ s.collectorFloat=s.collectorFloat&&typeof s.collectorFloat==='object'?s.collectorFloat:{gold:0,aether:0,shadow:0};
+ s.realDefenseHistory=Array.isArray(s.realDefenseHistory)?s.realDefenseHistory:[];
+ for(const type of ['gold','aether','shadow']){
+  s.lootCart[type]=Math.max(0,Math.floor(Number(s.lootCart[type])||0));
+  s.collectorFloat[type]=clamp(Math.max(0,Number(s.collectorFloat[type])||0),0,s.resources[type]);
+ }
  return s;
 }
 export function stats(s,now=Date.now()){
@@ -63,9 +72,15 @@ export function tick(s,now=Date.now()){
  if(s.squadJob&&s.squadJob.finish<=now){const job=s.squadJob;s.squadLevels[job.type]=(s.squadLevels[job.type]||1)+1;s.squadJob=null;log(s,SQUADS[job.type].name+'戰團研究完成');}
  if(s.petJob&&s.petJob.finish<=now){const job=s.petJob;s.petLevels[job.type]=(s.petLevels[job.type]||1)+1;s.petJob=null;log(s,PETS[job.type].name+'靈獸培育完成');}
  const st=stats(s,now);
- s.resources.gold=clamp(s.resources.gold+span*st.rateGold,0,st.goldCap);
- s.resources.aether=clamp(s.resources.aether+span*st.rateAether,0,st.aetherCap);
- s.resources.shadow=clamp(s.resources.shadow+span*st.rateShadow,0,st.shadowCap);
+ s.collectorFloat=s.collectorFloat||{gold:0,aether:0,shadow:0};
+ for(const [type,rate,cap] of [['gold',st.rateGold,st.goldCap],['aether',st.rateAether,st.aetherCap],['shadow',st.rateShadow,st.shadowCap]]){
+  const old=s.resources[type]||0;
+  s.resources[type]=clamp(old+span*rate,0,cap);
+  const gained=s.resources[type]-old;
+  // Auto-credit income for compatibility, but mark the uncollected portion as
+  // exposed in collectors until the player transfers it into protected storage.
+  s.collectorFloat[type]=clamp((s.collectorFloat[type]||0)+Math.max(0,gained),0,s.resources[type]);
+ }
  return s;
 }
 export function fits(s,type,x,y,ignoreId){
@@ -490,7 +505,8 @@ export function claimAchievement(s,id){
 // Optional original PvE defense rehearsal. Simulates computer attackers against
 // the player's current real village, without spending their resources or troops.
 // The same combat engine used for live offensive raids resolves every shot.
-export function defenseRehearsal(s,seed=1){
+function simulateDefense(s,seed=1,real=false,now=Date.now()){
+
  if(s.battle)return {error:'正在遠征中，請先結束攻擊'};
  if(!s.buildings.some(b=>b.type==='hearth'))return {error:'缺少主堡，無法演習'};
  const tier=clamp(s.core,1,19),random=(n)=>(((Math.imul(n+seed*601,1103515245)>>>0)%100003)/100003);
@@ -529,9 +545,98 @@ export function defenseRehearsal(s,seed=1){
  if(!outcome)return {error:'電腦攻擊無法結算'};
  const report={at:Date.now(),tier,units:count,percent:outcome.percent,stars:outcome.stars,standing:enemy.filter(x=>x.hp>0).length,
   total:enemy.length};
- if(!Array.isArray(s.defenseHistory))s.defenseHistory=[];
- s.defenseHistory.unshift(report);s.defenseHistory=s.defenseHistory.slice(0,12);
- log(s,'防禦演習：擋下 '+(100-report.percent)+'% 攻勢 · 電腦獲得 '+report.stars+' 星');
+ if(!real){
+  report.practice=true;
+  if(!Array.isArray(s.defenseHistory))s.defenseHistory=[];
+  s.defenseHistory.unshift(report);s.defenseHistory=s.defenseHistory.slice(0,12);
+  log(s,'防禦演習：擋下 '+(100-report.percent)+'% 攻勢 · 電腦獲得 '+report.stars+' 星（不扣資源）');
+  return report;
+ }
+ const available=availableDefenseLoot(s);
+ const destroyed=new Set(enemy.filter(x=>x.hp<=0).map(x=>x.id));
+ const coreDestroyed=enemy.some(x=>x.type==='hearth'&&destroyed.has(x.id));
+ const lost={gold:0,aether:0,shadow:0};
+ const resourceTypes={
+  gold:{vault:'goldvault',collector:'goldmine'},
+  aether:{vault:'aethervault',collector:'well'},
+  shadow:{vault:'shadowvault',collector:'shadowwell'}
+ };
+ for(const [kind,config] of Object.entries(resourceTypes)){
+  const vaults=enemy.filter(x=>x.type===config.vault),collectors=enemy.filter(x=>x.type===config.collector);
+  const vaultF=vaults.length?vaults.filter(x=>destroyed.has(x.id)).length/vaults.length:0;
+  const collectorF=collectors.length?collectors.filter(x=>destroyed.has(x.id)).length/collectors.length:0;
+  const storageF=vaults.length?.90*vaultF+(coreDestroyed?.10:0):coreDestroyed?1:0;
+  const raw=Math.round((available.storage[kind]||0)*storageF+
+    (available.collectors[kind]||0)*collectorF);
+  lost[kind]=Math.min(Math.floor(s.resources[kind]||0),Math.max(0,raw));
+  s.resources[kind]=Math.max(0,s.resources[kind]-lost[kind]);
+  // Collector inventories are stolen before the protected vault portion.
+  s.collectorFloat[kind]=Math.max(0,(s.collectorFloat[kind]||0)-
+    Math.min(lost[kind],(available.collectors[kind]||0)*collectorF));
+  s.collectorFloat[kind]=Math.min(s.collectorFloat[kind],s.resources[kind]);
+  s.lootCart[kind]=(s.lootCart[kind]||0)+Math.floor(lost[kind]*LOOT_CART_FRACTION);
+ }
+ const totalAvailable=Object.values(available.total).reduce((n,x)=>n+x,0);
+ const sumLost=Object.values(lost).reduce((n,x)=>n+x,0);
+ const lootFraction=totalAvailable?sumLost/totalAvailable:0;
+ const shieldActivated=lootFraction>=.30;
+ if(shieldActivated)s.shieldUntil=Math.max(s.shieldUntil||0,now+MAGIC_SHIELD_MS);
+ s.nextDefenseAt=Math.max(now+RAID_COOLDOWN_MS,s.shieldUntil||0);
+ Object.assign(report,{practice:false,at:now,lost,available:available.total,shieldActivated,shieldUntil:s.shieldUntil,lootFraction,attacker:'霧嶺敵方遠征軍'});
+ if(!Array.isArray(s.realDefenseHistory))s.realDefenseHistory=[];
+ s.realDefenseHistory.unshift(report);s.realDefenseHistory=s.realDefenseHistory.slice(0,30);
+ log(s,'村莊受襲：損失 ◆'+lost.gold+' ◈'+lost.aether+' ☾'+lost.shadow+(shieldActivated?' · 已啟動護盾':''));
  return report;
+}
+export function availableDefenseLoot(s){
+ const tier=clamp(s.core,1,19),available={storage:{},collectors:{},total:{}};
+ for(const type of ['gold','aether','shadow']){
+  const current=Math.max(0,s.resources[type]||0),float=clamp(s.collectorFloat?.[type]||0,0,current);
+  const percent=type==='shadow'?SHADOW_LOOT_PCT[tier]:STORAGE_LOOT_PCT[tier];
+  const cap=type==='shadow'?SHADOW_LOOT_CAP[tier]:GOLD_LOOT_CAP[tier];
+  available.storage[type]=Math.floor(Math.min(cap,(current-float)*percent));
+  available.collectors[type]=Math.floor(float*.5);
+  available.total[type]=available.storage[type]+available.collectors[type];
+ }
+ return available;
+}
+export function collectCollectors(s){
+ tick(s);
+ const transferred={gold:0,aether:0,shadow:0};
+ for(const kind of Object.keys(transferred)){
+  transferred[kind]=Math.floor(Math.min(s.resources[kind]||0,s.collectorFloat?.[kind]||0));
+  s.collectorFloat[kind]=0;
+ }
+ if(Object.values(transferred).some(Boolean))log(s,'採集器資源已移入庫房保護');
+ return transferred;
+}
+export function claimLootCart(s){
+ tick(s);
+ const st=stats(s),claimed={gold:0,aether:0,shadow:0};
+ for(const type of Object.keys(claimed)){
+  const room=Math.max(0,st[type+'Cap']-(s.resources[type]||0));
+  claimed[type]=Math.min(Math.floor(room),Math.floor(s.lootCart?.[type]||0));
+  s.resources[type]+=claimed[type];
+  s.lootCart[type]-=claimed[type];
+ }
+ if(Object.values(claimed).some(Boolean))log(s,'收取戰利補償車資源');
+ return claimed;
+}
+export function defenseRehearsal(s,seed=1){return simulateDefense(s,seed,false);}
+export function resolveDefenseAttack(s,seed=1,now=Date.now()){
+ if(now<(s.shieldUntil||0))return {error:'魔法護盾尚在保護村莊'};
+ if(now<(s.nextDefenseAt||0))return {error:'目前尚未有新的敵軍來襲'};
+ if(s.battle)return {error:'玩家正在遠征，暫不接受防守戰'};
+ tick(s,now);
+ return simulateDefense(s,seed,true,now);
+}
+// Only resolve a single encounter per login, after at least one hour offline.
+// The game is client-only for now: offline raids are simulated when loaded,
+// not claimed to be an authoritative server PvP notification.
+export function processOfflineDefense(s,now=Date.now()){
+ if(s.battle)return null;
+ if(now-(s.lastTick||now)<3600000)return null;
+ if(now<(s.shieldUntil||0)||now<(s.nextDefenseAt||0))return null;
+ return resolveDefenseAttack(s,Math.floor(now/7200000)+s.core*7919,now);
 }
 export function activeArmy(s){return Object.entries(s.army).filter(([k,v])=>TROOPS[k]&&v>0).map(([k,v])=>({type:k,count:v}));}
