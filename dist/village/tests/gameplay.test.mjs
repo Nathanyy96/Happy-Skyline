@@ -7,7 +7,7 @@ import {BUILDINGS,TROOPS,SPELLS,HEROES,SQUADS,squadCost,squadTime,squadHousing,P
 import {generateLayout} from '../layouts.mjs';
 import {createGame,normalize,stats,tick,fits,build,upgrade,recruit,researchTroop,enemyBase,
   beginRaid,matchRival,rerollRival,deploy,tickRaid,finishRaid,trainSquad,trainSpell,castSpell,unlockHero,
-  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense,allocateRivalLoot,beginRevenge,raidDestructionPercent,countedRaidBuildings,dismissTroop,dismissSpell,dismissSquad,dailyStarProgress,awardDailyStars} from '../engine.mjs';
+  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense,allocateRivalLoot,beginRevenge,raidDestructionPercent,countedRaidBuildings,dismissTroop,dismissSpell,dismissSquad,dailyStarProgress,awardDailyStars,saveVillageLayout,applyVillageLayout,move} from '../engine.mjs';
 test('Original data reference costs/times halve once, capacity never halves',()=>{
   assert.equal(buildCost('hearth',2),500);
   assert.equal(buildTime('hearth',2),5);
@@ -663,4 +663,25 @@ test('Daily original star bonuses award 2-star and 5-star once and persist',()=>
  assert.equal(dailyStarProgress(snapshot,t0).lastRewards.length,2);
  assert.equal(dailyStarProgress(snapshot,t0+24*60*60*1000).stars,0);
  assert.equal(snapshot.dailyStarBonus.claimed2,false);
+});
+
+test('Three editable village layout slots persist and reject overlapping or outdated positions',()=>{
+ const s=createGame(),b=s.buildings.find(x=>x.type==='sentry'),origin={x:b.x,y:b.y};
+ assert.equal(saveVillageLayout(s,1),null);
+ assert.equal(move(s,b.id,37,35),null);
+ assert.notDeepEqual({x:b.x,y:b.y},origin);
+ assert.equal(saveVillageLayout(s,2),null);
+ assert.equal(applyVillageLayout(s,1),null);
+ assert.deepEqual({x:b.x,y:b.y},origin);
+ assert.equal(applyVillageLayout(s,2),null);
+ assert.deepEqual({x:b.x,y:b.y},{x:37,y:35});
+ const restored=normalize(JSON.parse(JSON.stringify(s)));
+ assert.equal(restored.savedLayouts.length,2);
+ assert.equal(applyVillageLayout(restored,1),null);
+ const corrupt=restored.savedLayouts.find(x=>x.slot===1);
+ corrupt.positions[0].x=corrupt.positions[1].x;
+ corrupt.positions[0].y=corrupt.positions[1].y;
+ const before=restored.buildings.map(x=>[x.x,x.y]);
+ assert.match(applyVillageLayout(restored,1),/無效|重疊/);
+ assert.deepEqual(restored.buildings.map(x=>[x.x,x.y]),before,'Invalid formation must never partly modify player base');
 });

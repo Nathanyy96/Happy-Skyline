@@ -1,5 +1,5 @@
 import {BUILDINGS,TROOPS,SPELLS,HEROES,PETS,petCost,SQUADS,squadCost,squadHousing,ACHIEVEMENTS,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
-import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,trainSquad,upgradeSquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,processOfflineDefense,beginRevenge,raidDestructionPercent,dismissTroop,dismissSpell,dismissSquad,dailyStarProgress} from './engine.mjs';
+import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,trainSquad,upgradeSquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,processOfflineDefense,beginRevenge,raidDestructionPercent,dismissTroop,dismissSpell,dismissSquad,dailyStarProgress,saveVillageLayout,applyVillageLayout} from './engine.mjs';
 import {createRenderer} from './view.mjs';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='mistvale.keep.v1';let state,tab='build',selected=null,placing=null,moving=null,selectedTroop='warden',toastTimer=0,lastClock=performance.now(),lastUI=0,lastSave=0;
@@ -33,6 +33,12 @@ function buildPanel(){
  const st=stats(state);
  const types=Object.entries(BUILDINGS);
  let html='<div class="notice">選擇建築後點擊地圖上的空地。可隨時檢視、搬移、升級，城牆可立即建造。</div>';
+ html+='<div class="subheading" style="margin-top:14px"><b>我的村莊陣形</b><small>3 組可儲存／切換</small></div>';
+ for(let slot=1;slot<=3;slot++){
+  const saved=state.savedLayouts?.find(x=>x.slot===slot);
+  html+='<div class="detail-row"><span>陣形 '+slot+(saved?' · '+new Date(saved.at).toLocaleDateString('zh-TW'):' · 空白')+'</span><span class="quantity"><button class="minorbutton" data-save-layout="'+slot+'">儲存</button> <button class="minorbutton" data-load-layout="'+slot+'" '+(!saved?'disabled':'')+'>套用</button></span></div>';
+ }
+ html+='<hr>';
  for(const group of ['核心','資源','軍事','防禦']){
   const list=types.filter(([k,d])=>d.category===group);html+='<div class="subheading"><b>'+group+'</b><small>'+list.length+' 種設施</small></div>';
   for(const [key,d] of list){
@@ -229,6 +235,8 @@ $('#tabs').addEventListener('click',e=>{const btn=e.target.closest('[data-tab]')
 $('#panel').addEventListener('click',e=>{
  const btn=e.target.closest('button');if(!btn)return;
  if(btn.dataset.build)setPlacement(btn.dataset.build);
+ if(btn.dataset.saveLayout)doAction(()=>saveVillageLayout(state,Number(btn.dataset.saveLayout)));
+ if(btn.dataset.loadLayout){if(doAction(()=>applyVillageLayout(state,Number(btn.dataset.loadLayout)))){selected=null;placing=null;moving=null;}}
  if(btn.dataset.recruit)doAction(()=>recruit(state,btn.dataset.recruit,1));
  if(btn.dataset.dismissTroop)doAction(()=>dismissTroop(state,btn.dataset.dismissTroop));
  if(btn.dataset.dismissSpell)doAction(()=>dismissSpell(state,btn.dataset.dismissSpell));

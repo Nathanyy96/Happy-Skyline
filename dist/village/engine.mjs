@@ -15,7 +15,7 @@ export function createGame(){
   {id:7,type:'aethervault',x:27,y:26,level:1},
   {id:8,type:'builderhut',x:9,y:26,level:1},
   {id:9,type:'builderhut',x:34,y:26,level:1}
- ],army:{warden:8,archer:6},squadArmy:{},research:{},researchJob:null,spellResearch:{},squadLevels:{},squadJob:null,petLevels:{},petJob:null,petAssignments:{},heroes:{},spells:{},achievements:[],battle:null,battleHistory:[],wins:0,mission:0,dailyStarBonus:null,shieldUntil:now+NEW_VILLAGE_GRACE_MS,nextDefenseAt:now+NEW_VILLAGE_GRACE_MS,lootCart:{gold:0,aether:0,shadow:0},collectorFloat:{gold:0,aether:0,shadow:0},realDefenseHistory:[],log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
+ ],army:{warden:8,archer:6},squadArmy:{},research:{},researchJob:null,spellResearch:{},squadLevels:{},squadJob:null,petLevels:{},petJob:null,petAssignments:{},heroes:{},spells:{},achievements:[],battle:null,battleHistory:[],savedLayouts:[],wins:0,mission:0,dailyStarBonus:null,shieldUntil:now+NEW_VILLAGE_GRACE_MS,nextDefenseAt:now+NEW_VILLAGE_GRACE_MS,lootCart:{gold:0,aether:0,shadow:0},collectorFloat:{gold:0,aether:0,shadow:0},realDefenseHistory:[],log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
 }
 export function normalize(raw){
  if(!raw||!Array.isArray(raw.buildings)||!raw.resources) return createGame();
@@ -30,7 +30,7 @@ export function normalize(raw){
  }
  s.army=s.army||{};s.squadArmy=s.squadArmy||{};s.research=s.research||{};s.spellResearch=s.spellResearch||{};s.squadLevels=s.squadLevels||{};s.squadJob=s.squadJob||null;s.petLevels=s.petLevels||{};s.petJob=s.petJob||null;s.petAssignments=s.petAssignments||{};s.researchJob=s.researchJob||null;
  s.battle=s.battle&&Array.isArray(s.battle.enemy)&&Array.isArray(s.battle.units)?s.battle:null;
- s.battleHistory=s.battleHistory||[];s.log=s.log||[];s.heroes=s.heroes||{};s.spells=s.spells||{};s.achievements=Array.isArray(s.achievements)?s.achievements:[];s.lootStreak=s.lootStreak||0;
+ s.battleHistory=s.battleHistory||[];s.savedLayouts=Array.isArray(s.savedLayouts)?s.savedLayouts.slice(0,3):[];s.log=s.log||[];s.heroes=s.heroes||{};s.spells=s.spells||{};s.achievements=Array.isArray(s.achievements)?s.achievements:[];s.lootStreak=s.lootStreak||0;
  s.resources.gold=Math.max(0,Number(s.resources.gold)||0);s.resources.aether=Math.max(0,Number(s.resources.aether)||0);
   s.resources.crystal=Math.max(0,Number(s.resources.crystal)||0);s.resources.shadow=Math.max(0,Number(s.resources.shadow)||0);
  s.shieldUntil=Number.isFinite(s.shieldUntil)?s.shieldUntil:(s.created||Date.now())+NEW_VILLAGE_GRACE_MS;
@@ -101,6 +101,33 @@ export function build(s,type,x,y){
  s.resources[currency]-=cost;const obj={id:++s.seq,type,x,y,level:1};
  if(type!=='wall'&&type!=='builderhut'){obj.finish=Date.now()+buildTime(type,1)*1000;obj.newBuild=true;}
  s.buildings.push(obj);log(s,'興建：'+d.name);
+ return null;
+}
+// Preserve 3 separate village formation slots while sharing one building inventory.
+export function saveVillageLayout(s,slot){
+ if(s.battle)return '戰鬥中不能儲存陣形';
+ if(!Number.isInteger(slot)||slot<1||slot>3)return '陣形槽位不正確';
+ if(!Array.isArray(s.savedLayouts))s.savedLayouts=[];
+ const snapshot={slot,at:Date.now(),positions:s.buildings.map(b=>({id:b.id,type:b.type,x:b.x,y:b.y}))};
+ s.savedLayouts=s.savedLayouts.filter(x=>x.slot!==slot);
+ s.savedLayouts.push(snapshot);s.savedLayouts.sort((a,b)=>a.slot-b.slot);
+ log(s,'已儲存村莊陣形 '+slot);
+ return null;
+}
+export function applyVillageLayout(s,slot){
+ if(s.battle)return '戰鬥中不能更換陣形';
+ const snapshot=(s.savedLayouts||[]).find(x=>x.slot===slot);
+ if(!snapshot||!Array.isArray(snapshot.positions))return '此槽位尚未儲存陣形';
+ if(snapshot.positions.length!==s.buildings.length)return '建築數量已改變，請重新儲存此陣形';
+ const byId=new Map(s.buildings.map(b=>[b.id,b])),stage={buildings:[]};
+ for(const entry of snapshot.positions){
+  const original=byId.get(entry.id);
+  if(!original||original.type!==entry.type)return '建築已經變更，無法載入舊陣形';
+  if(!fits(stage,original.type,entry.x,entry.y))return '儲存陣形有無效或重疊的位置';
+  stage.buildings.push({...original,x:entry.x,y:entry.y});
+ }
+ for(const b of stage.buildings){const real=byId.get(b.id);real.x=b.x;real.y=b.y;}
+ log(s,'已載入村莊陣形 '+slot);
  return null;
 }
 export function move(s,id,x,y){
