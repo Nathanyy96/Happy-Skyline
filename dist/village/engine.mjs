@@ -322,10 +322,10 @@ export function tickRaid(s,dt=0.05){
  for(const u of b.units){if(u.hp<=0)continue;
   const d=u.pet?petStats(u.pet,s.petLevels?.[u.pet]||1):HEROES[u.type]?heroStats(u.type,(s.heroes[u.type]||{}).level||1):unitStats(u.type,s.research[u.type]||1),target=targetFor(b,u,d,living,walls);
   if(!target)continue;
-  const pos=target.type?center(target):target;
+  const pos=target.type&&BUILDINGS[target.type]?center(target):target;
   const dst=distance(u,pos);
   u.cd=Math.max(0,u.cd-dt);
-  const attackRange=d.range+(target.type?BUILDINGS[target.type].size*0.3:0);
+  const attackRange=d.range+(target.type&&BUILDINGS[target.type]?BUILDINGS[target.type].size*0.3:0);
   if(dst>attackRange){const pace=Math.min(dst-attackRange,d.speed*dt*(u.hasteEnd>b.time?1.6:1));u.x+=(pos.x-u.x)/dst*pace;u.y+=(pos.y-u.y)/dst*pace;u.mode='walk';}
   else{u.mode='attack';if(u.cd<=0){
    if(d.heal){target.hp=Math.min(target.maxHp,target.hp+d.heal);}
