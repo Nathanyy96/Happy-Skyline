@@ -685,3 +685,19 @@ test('Three editable village layout slots persist and reject overlapping or outd
  assert.match(applyVillageLayout(restored,1),/無效|重疊/);
  assert.deepEqual(restored.buildings.map(x=>[x.x,x.y]),before,'Invalid formation must never partly modify player base');
 });
+
+test('Traps are invisible to troop targeting and trigger exactly once',()=>{
+ const s=createGame();s.core=4;s.buildings.find(b=>b.type==='hearth').level=4;
+ s.army={warden:1};
+ assert.equal(beginRaid(s,{tier:4,variant:4}),null);
+ const trap=s.battle.enemy.find(x=>x.type==='traps');
+ assert.ok(trap,'TH4 AI base should contain a defensive trap');
+ trap.x=1;trap.y=1;trap.hp=BUILDINGS.traps.hp;trap.cd=0;
+ assert.equal(deploy(s,'warden',.5,.5),null);
+ tickRaid(s,.2);
+ assert.equal(trap.triggered,true);
+ assert.equal(trap.hp,0,'One-use trap disappears after its attack');
+ const alive=s.battle?.units[0];
+ assert.ok(alive.hp<alive.maxHp,'Trap should damage nearby deployed troops');
+ assert.equal(raidDestructionPercent(s.battle),0,'Triggering a trap does not count toward destruction stars');
+});

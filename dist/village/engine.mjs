@@ -345,10 +345,10 @@ export function tickRaid(s,dt=0.05){
  dt=clamp(dt,0,0.25);b.shots=[];
  if(!b.started){b.scout=Math.max(0,(b.scout??30)-dt);if(b.scout<=0)b.started=true;return {scouting:!b.started,time:b.time};}
  b.time+=dt;
- const living=b.enemy.filter(q=>q.hp>0),walls=new Map();
+ const living=b.enemy.filter(q=>q.hp>0),targetable=living.filter(q=>q.type!=='traps'),walls=new Map();
  for(const w of living)if(w.type==='wall')walls.set(w.x+','+w.y,w);
  for(const u of b.units){if(u.hp<=0)continue;
-  const d=u.pet?petStats(u.pet,s.petLevels?.[u.pet]||1):HEROES[u.type]?heroStats(u.type,(s.heroes[u.type]||{}).level||1):unitStats(u.type,s.research[u.type]||1),target=targetFor(b,u,d,living,walls);
+  const d=u.pet?petStats(u.pet,s.petLevels?.[u.pet]||1):HEROES[u.type]?heroStats(u.type,(s.heroes[u.type]||{}).level||1):unitStats(u.type,s.research[u.type]||1),target=targetFor(b,u,d,targetable,walls);
   if(!target)continue;
   const pos=target.type&&BUILDINGS[target.type]?center(target):target;
   const dst=distance(u,pos);
@@ -363,9 +363,14 @@ export function tickRaid(s,dt=0.05){
  }
  for(const obj of b.enemy){const def=BUILDINGS[obj.type].defense;if(!def||obj.hp<=0||obj.frozenUntil>b.time)continue;obj.cd=Math.max(0,(obj.cd||0)-dt);
   const p=center(obj),u=b.units.filter(x=>x.hp>0&&distance(x,p)<=def.range&&(!def.airOnly||x.flying)&&!(x.stealthEnd>b.time)).sort((a,c)=>distance(a,p)-distance(c,p))[0];
-  if(u&&obj.cd<=0){const damage=Math.round(def.damage*Math.pow(1.08,Math.max(0,obj.level-1)));u.hp=Math.max(0,u.hp-damage);
+  if(u&&obj.cd<=0){
+   const damage=Math.round(def.damage*Math.pow(1.08,Math.max(0,obj.level-1)));
+   u.hp=Math.max(0,u.hp-damage);
    if(def.splash)for(const other of b.units)if(other!==u&&other.hp>0&&distance(other,u)<1.25)other.hp=Math.max(0,other.hp-Math.round(damage*0.5));
-   obj.cd=def.speed;b.shots.push({a:p,b:{x:u.x,y:u.y},color:'#ffab81'});}
+   if(obj.type==='traps'){
+    obj.triggered=true;obj.hp=0; // Hidden proximity traps are one-use.
+   }else obj.cd=def.speed;
+   b.shots.push({a:p,b:{x:u.x,y:u.y},color:'#ffab81'});}
  }
  // Dawn spirit's once-per-raid rescue restores its paired Hero on defeat.
  for(const hero of b.units)if(hero.hero&&hero.hp<=0&&!hero.revived){
