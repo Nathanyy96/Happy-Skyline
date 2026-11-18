@@ -1,6 +1,6 @@
 import {BUILDINGS,MAP_SIZE,TROOPS,HEROES,SIEGES,PETS} from './data.mjs';
 import {fits} from './engine.mjs';
-import {paintUnit,paintDefense,paintVillageBuilding,paintSpellEffect,paintGrass} from './art.mjs';
+import {paintUnit,paintVillageBuilding,paintSpellEffect,paintGrass} from './art.mjs';
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 export function createRenderer(canvas,onTap,onBuildingDrop){
  const ctx=canvas.getContext('2d',{alpha:false});let width=800,height=550,dpr=1,frame=0,scene={state:null,mode:'home',selected:null,placing:null,selectedTroop:null};let camera={zoom:1,x:0,y:0};
@@ -12,7 +12,6 @@ export function createRenderer(canvas,onTap,onBuildingDrop){
  const inv=(x,y)=>{const {w,h}=tile(),a=(x-width/2-camera.x)/(w/2),b=(y-height/2-camera.y)/(h/2)+MAP_SIZE;return {x:(a+b)/2,y:(b-a)/2};};
  function resize(){const r=canvas.getBoundingClientRect();if(!r.width||!r.height)return;const oldW=width;width=r.width;height=r.height;dpr=clamp(window.devicePixelRatio||1,1,2);canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);if(oldW===800){camera.zoom=fitZoom();}}
  const polygon=(points,fill,stroke=null,lineWidth=1)=>{ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.lineWidth=lineWidth;ctx.strokeStyle=stroke;ctx.stroke();}};
- function diamond(x,y,z=0,color='#4d7b63',stroke=null){const c=proj(x+.5,y+.5),{w,h}=tile();polygon([{x:c.x,y:c.y-h/2-z},{x:c.x+w/2,y:c.y-z},{x:c.x,y:c.y+h/2-z},{x:c.x-w/2,y:c.y-z}],color,stroke);}
  function building(b){
   const d=BUILDINGS[b.type];if(!d)return;
   const height=(b.type==='wall'?13:b.type==='hearth'?47:b.type==='traps'?2:30)*camera.zoom;
@@ -20,8 +19,7 @@ export function createRenderer(canvas,onTap,onBuildingDrop){
   const p=proj(b.x+d.size/2,b.y+d.size/2);
   ctx.save();
   if(scene.selected===b.id){ctx.shadowColor='#f8e6ad';ctx.shadowBlur=16;}
-  if(d.defense&&b.type!=='traps')paintDefense(ctx,b.type,p.x,p.y,camera.zoom,frame,b.level);
-  else paintVillageBuilding(ctx,b.type,p.x,p.y,camera.zoom,b.level,frame);
+  paintVillageBuilding(ctx,b.type,p.x,p.y,camera.zoom,b.level);
   ctx.restore();
   if(b.hp!==undefined&&b.hp>0&&hpRatio<1){const p=proj(b.x+d.size/2,b.y+d.size/2);ctx.fillStyle='#4f2726';ctx.fillRect(p.x-18,p.y-height-20,36,4);ctx.fillStyle='#93e2ac';ctx.fillRect(p.x-18,p.y-height-20,36*hpRatio,4);}
   if(b.finish&&scene.mode==='home'){const p=proj(b.x+d.size/2,b.y+d.size/2);ctx.fillStyle='#f9d49b';ctx.font='bold 16px system-ui';ctx.textAlign='center';ctx.fillText('⚒',p.x,p.y-height-18*camera.zoom);}
@@ -47,12 +45,16 @@ export function createRenderer(canvas,onTap,onBuildingDrop){
   const corners=[proj(0,0),proj(MAP_SIZE,0),proj(MAP_SIZE,MAP_SIZE),proj(0,MAP_SIZE)];
   ctx.save();ctx.shadowColor='#0b2225';ctx.shadowBlur=35;ctx.shadowOffsetY=20;polygon(corners,'#31594c','#9fc092',1.8);ctx.restore();
   paintGrass(ctx,corners[0],camera.zoom,MAP_SIZE);
-  if(scene.placing||scene.moving||buildingDrag?.started){
-   for(let y=0;y<MAP_SIZE;y++)for(let x=0;x<MAP_SIZE;x++){
-    const mid=proj(x+.5,y+.5);if(mid.x<-35||mid.x>width+35||mid.y<-35||mid.y>height+35)continue;
-    diamond(x,y,0,'#17332a18','#a6b69155');
-   }
+  const editing=scene.placing||scene.moving||buildingDrag?.started;
+  ctx.beginPath();
+  for(let i=1;i<MAP_SIZE;i++){
+   const a=proj(i,0),b=proj(i,MAP_SIZE),c=proj(0,i),d=proj(MAP_SIZE,i);
+   ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);
+   ctx.moveTo(c.x,c.y);ctx.lineTo(d.x,d.y);
   }
+  ctx.lineWidth=editing?1:.65;
+  ctx.strokeStyle=editing?'#cfddb49c':'#d1e2b04d';
+  ctx.stroke();
  }
  function selection(){
   const moving=scene.state?.buildings.find(b=>b.id===scene.moving);

@@ -1,7 +1,7 @@
 import {BUILDINGS,TROOPS,SPELLS,HEROES,SIEGES,PETS,petCost,SQUADS,squadCost,squadHousing,ACHIEVEMENTS,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
 import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,heroUnlockRequirement,upgradeHero,setHeroFlight,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,trainSquad,upgradeSquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,processOfflineDefense,beginRevenge,raidDestructionPercent,raidStars,dismissTroop,dismissSpell,dismissSquad,trainSiege,dismissSiege,deploySiege,dailyStarProgress,saveVillageLayout,applyVillageLayout} from './engine.mjs';
 import {createRenderer} from './view.mjs';
-import {paintDefense,paintVillageBuilding,paintUnit,paintPotion,artReady} from './art.mjs';
+import {paintVillageBuilding,paintUnit,paintPotion,artReady} from './art.mjs';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='mistvale.keep.v1';let state,tab='build',selected=null,placing=null,moving=null,selectedTroop='warden',toastTimer=0,lastClock=performance.now(),lastUI=0,lastSave=0;
 try{state=normalize(JSON.parse(localStorage.getItem(KEY)));}catch{state=createGame();}
@@ -12,16 +12,14 @@ const renderer=createRenderer($('#world'),tap,dragBuilding);
 let artworkLoaded=false;
 artReady.then(()=>{artworkLoaded=true;update(true);});
 const portraits=new Map();
-function portrait(kind,type){
+function portrait(kind,type,level=1){
  if(!artworkLoaded)return '<div class="ico"></div>';
- const key=kind+':'+type;
+ const key=kind+':'+type+':'+level;
  if(!portraits.has(key)){
   const canvas=document.createElement('canvas');canvas.width=84;canvas.height=84;
-  const ctx=canvas.getContext('2d'),d=BUILDINGS[type];
-  if(kind==='building'){
-   if(d.defense&&type!=='traps')paintDefense(ctx,type,42,62,1,0,1);
-   else paintVillageBuilding(ctx,type,42,62,.94,1,0);
-  }else if(kind==='spell')paintPotion(ctx,type,42,69,1.48);
+  const ctx=canvas.getContext('2d');
+  if(kind==='building')paintVillageBuilding(ctx,type,42,67,.72,level);
+  else if(kind==='spell')paintPotion(ctx,type,42,69,1.48);
   else paintUnit(ctx,kind==='pet'?'pet:'+type:type,42,64,1.05,0);
   portraits.set(key,canvas.toDataURL());
  }
@@ -234,6 +232,8 @@ function selectedPanel(){
  if(state.battle||!b){panel.hidden=true;return;}
  panel.hidden=false;const d=BUILDINGS[b.type],upCost=buildCost(b.type,b.level+1),glyph=RESOURCE_GLYPH[currencyOf(b.type)],atMax=b.level>=maxLevelFor(b.type,state.core);
  panel.innerHTML='<header><h3>'+d.emoji+' '+d.name+'</h3><b>Lv. '+b.level+'</b></header><p>'+d.desc+'</p>'+
+ '<div class="building-looks"><div data-current-look>'+portrait('building',b.type,b.level)+'<span>目前 Lv. '+b.level+'</span></div>'+
+ (b.level<maxLevelFor(b.type,19)?'<div data-next-look>'+portrait('building',b.type,b.level+1)+'<span>升級後 Lv. '+(b.level+1)+'</span></div>':'')+'</div>'+
  (b.finish?'<div class="notice">⚒ 正在施工 · '+when((b.finish-Date.now())/1000)+'完成</div>':'<div class="row"><span>下一級升級費</span><b>'+glyph+' '+FMT(upCost)+'</b></div>')+
  '<div class="actions">'+(b.finish?'<button data-finish="'+b.id+'">✦ 星晶加速</button>':atMax?'<button disabled>等級已達上限</button>':'<button data-upgrade="'+b.id+'">升級 '+(b.level+1)+' 級</button>')+'<button data-move="'+b.id+'">移動位置</button></div>';
 }

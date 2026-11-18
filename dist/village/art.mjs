@@ -1,7 +1,8 @@
 import {BUILDINGS,TROOPS,HEROES,PETS,SIEGES,SPELLS} from './data.mjs';
+import {buildingAppearance,buildingUpgradeSprites} from './appearance.mjs';
 
 const sprites=new Map();
-const types=[...Object.keys({...BUILDINGS,...TROOPS,...HEROES,...PETS,...SIEGES,...SPELLS}),'grass'];
+const types=[...Object.keys({...BUILDINGS,...TROOPS,...HEROES,...PETS,...SIEGES,...SPELLS}),'grass',...buildingUpgradeSprites];
 export const artReady=Promise.all(types.map(async type=>{
  const image=new Image();
  image.src=new URL('sprites/'+type+'.webp',import.meta.url);
@@ -15,13 +16,24 @@ function sprite(ctx,type,x,y,maxWidth,maxHeight){
  const w=image.width*factor,h=image.height*factor;
  ctx.drawImage(image,x-w/2,y-h,w,h);
 }
-export function paintVillageBuilding(ctx,type,x,y,zoom){
+export function paintVillageBuilding(ctx,type,x,y,zoom,level=1){
  const size=BUILDINGS[type].size;
  const height=type==='wall'?23:type==='traps'?20:type==='hearth'?99:84;
- sprite(ctx,type,x,y+size*6*zoom,size*33*zoom,height*zoom);
+ const {body,stage,detail,position,low}=buildingAppearance(type,level);
+ const width=size*33*zoom;
+ const ground=y+size*6*zoom;
+ const boost=stage===1?1:stage===2?1.08:1.17;
+ const artHeight=height*boost*zoom;
+ sprite(ctx,sprites.has(body)?body:type,x,ground,width,artHeight);
+ if(!detail||!sprites.has(body))return;
+ const side=position===1?-1:1;
+ const dx=(position===2?.15:.33)*side*width;
+ const dy=ground-(low?.25:position===2?.46:.16)*artHeight;
+ const detailWidth=Math.min(width*.29,28*zoom);
+ sprite(ctx,detail,x+dx,dy,detailWidth,artHeight*(low?.42:.31));
 }
-export function paintDefense(ctx,type,x,y,zoom){
- paintVillageBuilding(ctx,type,x,y,zoom);
+export function paintDefense(ctx,type,x,y,zoom,frame,level=1){
+ paintVillageBuilding(ctx,type,x,y,zoom,level);
 }
 export function paintUnit(ctx,type,x,y,zoom,phase,attacking=false,flying){
  const key=type.startsWith('pet:')?type.slice(4):type;

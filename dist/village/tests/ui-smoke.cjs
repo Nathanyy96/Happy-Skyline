@@ -279,6 +279,27 @@ const baseURL=process.env.MISTVALE_BASE_URL||'http://127.0.0.1:4173';
   check('mobile layout has no horizontal overflow',widths.scroll<=widths.inner+2);
   await mp.screenshot({path:join(tmpdir(),'mistvale-mobile.png'),fullPage:true});
   await mobile.close();await desktop.close();
+
+  const appearanceContext=await browser.newContext({viewport:{width:1440,height:900}});
+  const appearancePage=await appearanceContext.newPage();
+  appearancePage.on('pageerror',e=>errors.push('appearance: '+e.message));
+  await appearancePage.goto(baseURL+'/village/',{waitUntil:'domcontentloaded'});
+  const map=appearancePage.locator('#world');
+  const box=await map.boundingBox();
+  await appearancePage.mouse.click(box.x+box.width/2,box.y+box.height/2);
+  const current=appearancePage.locator('[data-current-look] img');
+  const preview=appearancePage.locator('[data-next-look] img');
+  await current.waitFor();
+  const beforeArt=await current.getAttribute('src');
+  const promisedArt=await preview.getAttribute('src');
+  check('upgrade inspection shows a genuinely different next-level sprite',beforeArt!==promisedArt);
+  await map.screenshot({path:join(tmpdir(),'mistvale-grid-level-1.png')});
+  await appearancePage.locator('#selected [data-upgrade]').click();
+  check('current look remains during construction',(await current.getAttribute('src'))===beforeArt);
+  await appearancePage.locator('#selected [data-finish]').click();
+  check('finished upgrade applies the exact preview artwork',(await current.getAttribute('src'))===promisedArt);
+  await map.screenshot({path:join(tmpdir(),'mistvale-grid-level-2.png')});
+  await appearanceContext.close();
   check('no browser runtime exceptions',errors.length===0);
   console.log('ALL REAL-BROWSER SMOKE TESTS PASSED');
  }finally{await browser.close();}

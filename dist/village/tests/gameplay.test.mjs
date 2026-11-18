@@ -5,6 +5,7 @@ import {BUILDINGS,TROOPS,SPELLS,HEROES,SIEGES,SIEGE_WORKSHOP_COSTS,SIEGE_WORKSHO
   STORAGE_COUNT_BY_CORE,STORAGE_LEVEL_BY_CORE,STORAGE_CAPACITY,MINE_LEVEL_BY_CORE,
   LAYOUTS_PER_TIER,buildCost,buildTime,buildingLimit,currencyOf,maxLevelFor} from '../data.mjs';
 import {generateLayout} from '../layouts.mjs';
+import {buildingAppearance,buildingUpgradeSprites} from '../appearance.mjs';
 import {createGame,normalize,stats,tick,fits,build,upgrade,recruit,researchTroop,enemyBase,
   beginRaid,matchRival,rerollRival,deploy,tickRaid,finishRaid,trainSquad,trainSpell,castSpell,unlockHero,
   deployHero,heroAbility,setHeroFlight,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense,allocateRivalLoot,beginRevenge,raidDestructionPercent,countedRaidBuildings,dismissTroop,dismissSpell,dismissSquad,dailyStarProgress,awardDailyStars,saveVillageLayout,applyVillageLayout,move,defenseAuraMultiplier,trainSiege,dismissSiege,deploySiege} from '../engine.mjs';
@@ -174,11 +175,25 @@ test('A TH19 full well-researched army can three-star one of the strongest compu
  const result=s.lastRaid||(s.battle?finishRaid(s,true):null);
  assert.ok(result&&result.stars>=2,'Top-tier attacks must remain viable');
 });
+test('Each supported building level has a distinct artwork composition',()=>{
+ const assets=new Set(buildingUpgradeSprites);
+ for(const type of Object.keys(BUILDINGS)){
+  const cap=maxLevelFor(type,19);
+  const looks=new Set();
+  for(let level=1;level<=cap;level++){
+   const plan=buildingAppearance(type,level);
+   if(level>1)assert.ok(assets.has(plan.body),type+' '+level+' body');
+   if(plan.detail)assert.ok(assets.has(plan.detail),type+' '+level+' detail');
+   looks.add(JSON.stringify(plan));
+  }
+  assert.equal(looks.size,cap,'Duplicate rendered plan for '+type);
+ }
+});
 test('Static deployment remains byte-identical to validated game source',()=>{
- const assets=[...Object.keys({...BUILDINGS,...TROOPS,...HEROES,...PETS,...SIEGES,...SPELLS}),'grass'].sort();
- const names=assets.map(name=>name+'.webp');
+ const assets=[...Object.keys({...BUILDINGS,...TROOPS,...HEROES,...PETS,...SIEGES,...SPELLS}),'grass',...buildingUpgradeSprites];
+ const names=assets.map(name=>name+'.webp').sort();
  assert.deepEqual(readdirSync(new URL('../sprites/',import.meta.url)).sort(),names);
- const files=['index.html','style.css','data.mjs','engine.mjs','view.mjs','art.mjs','layouts.mjs','main.mjs',...names.map(name=>'sprites/'+name)];
+ const files=['index.html','style.css','data.mjs','engine.mjs','view.mjs','art.mjs','appearance.mjs','layouts.mjs','main.mjs',...names.map(name=>'sprites/'+name)];
  for(const file of files){
   const src=readFileSync(new URL('../'+file,import.meta.url));
   const copy=readFileSync(new URL('../../../deploy-staging/public/village/'+file,import.meta.url));

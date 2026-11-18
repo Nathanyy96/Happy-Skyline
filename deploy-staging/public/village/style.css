@@ -73,3 +73,8 @@ hr{border:0;border-top:1px solid #3d595d;margin:14px 0}
 .pet-actions select{min-width:0;max-width:100%;border-radius:8px;border:1px solid #6a8581;background:#20353e;color:#e9f1e5;padding:6px;font:11px system-ui}
 .pet-actions button{padding:7px 8px;font-size:10px}
 @media(max-width:450px){.pet-actions{grid-template-columns:minmax(0,1fr) auto}.pet-actions button:last-child{grid-column:2}}
+
+.building-looks{display:flex;gap:12px;margin:9px 0 12px}
+.building-looks>div{display:flex;flex:1;min-width:0;align-items:center;gap:5px;color:#dce7d9;font-size:11px}
+.building-looks .ico{display:grid;place-items:center;width:36px;height:36px;flex:none;border-radius:6px;background:#263d3e}
+.building-looks img{width:34px;height:34px}
