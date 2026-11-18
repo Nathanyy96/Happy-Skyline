@@ -7,7 +7,7 @@ import {BUILDINGS,TROOPS,SPELLS,HEROES,SQUADS,squadCost,squadTime,squadHousing,P
 import {generateLayout} from '../layouts.mjs';
 import {createGame,normalize,stats,tick,fits,build,upgrade,recruit,researchTroop,enemyBase,
   beginRaid,matchRival,rerollRival,deploy,tickRaid,finishRaid,trainSquad,trainSpell,castSpell,unlockHero,
-  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense,allocateRivalLoot,beginRevenge,raidDestructionPercent,countedRaidBuildings} from '../engine.mjs';
+  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense,allocateRivalLoot,beginRevenge,raidDestructionPercent,countedRaidBuildings,dismissTroop,dismissSpell,dismissSquad} from '../engine.mjs';
 test('Original data reference costs/times halve once, capacity never halves',()=>{
   assert.equal(buildCost('hearth',2),500);
   assert.equal(buildTime('hearth',2),5);
@@ -587,4 +587,39 @@ test('Players can still deploy unused heroes and spells after regular troops are
  assert.equal(deployHero(s,'aurora',.5,.5),null);
  assert.equal(castSpell(s,'meteor',21,21),null);
  finishRaid(s,true);
+});
+
+
+test('Free instant army training allows players to remove and replace troops, squads and spells',()=>{
+ const s=createGame();
+ const first=s.army.warden;
+ assert.equal(dismissTroop(s,'warden',1),null);
+ assert.equal(s.army.warden,first-1);
+ assert.equal(recruit(s,'warden',1),null);
+ assert.equal(s.army.warden,first);
+ assert.match(dismissTroop(s,'warden',first+100),/不足/);
+ assert.match(dismissTroop(s,'warden',0),/數量/);
+ assert.equal(s.army.warden,first);
+ s.spells={meteor:2};
+ assert.equal(dismissSpell(s,'meteor'),null);
+ assert.equal(s.spells.meteor,1);
+ assert.equal(dismissSpell(s,'meteor'),null);
+ assert.equal(s.spells.meteor,undefined);
+ s.squadArmy={granite:2};
+ assert.equal(dismissSquad(s,'granite'),null);
+ assert.equal(s.squadArmy.granite,1);
+ s.army={warden:1};
+ assert.equal(beginRaid(s,{tier:1,variant:0}),null);
+ assert.match(dismissTroop(s,'warden'),/戰鬥/);
+ assert.match(dismissSquad(s,'granite'),/戰鬥/);
+});
+test('Healers follow moving, healthy troops rather than being stranded at spawn',()=>{
+ const s=createGame();s.core=6;s.army={warden:1,healer:1};
+ assert.equal(beginRaid(s,{tier:6,variant:2}),null);
+ assert.equal(deploy(s,'warden',.5,.5),null);
+ assert.equal(deploy(s,'healer',.5,.5),null);
+ const healer=s.battle.units.find(u=>u.type==='healer');
+ const initial={x:healer.x,y:healer.y};
+ for(let n=0;n<45&&s.battle;n++)tickRaid(s,.2);
+ assert.ok(healer.x!==initial.x||healer.y!==initial.y,'The healer must track the front line even before injury');
 });
