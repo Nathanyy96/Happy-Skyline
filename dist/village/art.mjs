@@ -1,6 +1,6 @@
 // Procedural original 2D vector character and building models. No external sprites or borrowed designs.
 // Animated by phase, allowing every unit to run, attack and fly at any resolution.
-import {TROOPS,HEROES,PETS,BUILDINGS} from './data.mjs';
+import {TROOPS,HEROES,SIEGES,PETS,BUILDINGS} from './data.mjs';
 const colors={steel:'#435865',light:'#f5dfb6',shadow:'#202d36',leaf:'#89ac8b',magic:'#acb1f2'};
 function path(ctx,pts,fill,stroke){ctx.beginPath();pts.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1;ctx.stroke();}}
 function oval(ctx,x,y,rx,ry,color){ctx.fillStyle=color;ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2);ctx.fill();}
@@ -11,7 +11,26 @@ const arms={warden:'blade',archer:'bow',titan:'shield',sprite:'staff',breaker:'h
  moonshade:'bow',zenith:'staff'};
 export function paintUnit(ctx,type,x,y,zoom,phase,attacking=false){
  if(type.startsWith('pet:'))return paintPet(ctx,type.slice(4),x,y,zoom,phase,attacking);
- const d=TROOPS[type]||HEROES[type];if(!d)return;
+ const d=TROOPS[type]||HEROES[type]||SIEGES[type];if(!d)return;
+ if(SIEGES[type]){
+  const scale=Math.max(.46,zoom*1.2),jump=Math.sin(phase*1.3)*1.4;
+  ctx.save();ctx.translate(x,y-jump*scale);ctx.scale(scale,scale);
+  // Vehicle chassis, two articulating wheels, and one rotating turret.
+  oval(ctx,0,7,20,5,'#11293477');
+  for(const side of [-1,1]){
+   oval(ctx,side*12,3,5.8,6.4,'#273b41');
+   oval(ctx,side*12,3,2.9,3.4,'#c0b9aa');
+  }
+  path(ctx,[[-20,-3],[-14,-14],[11,-14],[20,-3],[15,5],[-15,5]],'#354a53','#263840');
+  path(ctx,[[-15,-13],[-8,-21],[9,-21],[16,-13]],d.color,'#455763');
+  line(ctx,-10,-12,10,-12,'#f3dfb6',2);
+  const swing=Math.sin(phase*1.8)*3;
+  line(ctx,0,-19,9+swing,-31,'#e7d39e',5);
+  path(ctx,[[5+swing,-31],[19+swing,-34],[17+swing,-27],[7+swing,-25]],'#bfcddd','#49606d');
+  if(d.flying){path(ctx,[[-18,-15],[-34,-29+jump],[-18,-24]],'#c7daeb','#425762');path(ctx,[[18,-15],[34,-29-jump],[18,-24]],'#c7daeb','#425762');}
+  oval(ctx,0,-21,3+Math.sin(phase)*.9,4,'#fff0cb');
+  ctx.restore();return;
+ }
  const hero=!!HEROES[type],heavy=['titan','celestial','zenith','emberlord','breaker'].includes(type),flight=!!d.flying;
  const scale=Math.max(.48,zoom*(hero?1.35:heavy?1.4:1.05));const walk=attacking?0:Math.sin(phase)*2.6,hop=flight?Math.sin(phase)*4:Math.abs(Math.sin(phase))*1.6;
  ctx.save();ctx.translate(x,y-hop*scale);ctx.scale(scale,scale);ctx.lineJoin='round';ctx.lineCap='round';
@@ -69,7 +88,7 @@ export function paintRoof(ctx,type,x,y,scale,phase,level=1){
   ctx.strokeStyle='#edf2df';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-8,0);ctx.lineTo(8,0);ctx.stroke();
   line(ctx,0,-2,0,-15,'#c9b7a4',4);
   oval(ctx,0,-16-star,4,4,['ember','watchfire'].includes(type)?'#ffac71':'#cce7ed');
- }else if(['camp','barracks','sanctuary','archive','spellworks','menagerie','squadforge'].includes(type)){
+ }else if(['camp','barracks','sanctuary','archive','spellworks','menagerie','squadforge','siegeworkshop'].includes(type)){
   path(ctx,[[-13,5],[0,-16],[13,5]],type==='camp'?'#a1c595':'#c8b58c','#536263');
   line(ctx,0,-16,0,-27,'#e1ce99',2);path(ctx,[[0,-27],[11,-22],[0,-18]],'#dcbf83');
  }else if(type==='guardian'){

@@ -1,13 +1,13 @@
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
-import {BUILDINGS,TROOPS,SPELLS,HEROES,SQUADS,squadCost,squadTime,squadHousing,PETS,petCost,petTime,ACHIEVEMENTS,MAP_SIZE,CORE_COSTS,CORE_TIMES,CORE_CAPACITY,
+import {BUILDINGS,TROOPS,SPELLS,HEROES,SIEGES,SIEGE_WORKSHOP_COSTS,SIEGE_WORKSHOP_LEVEL_CAP,SQUADS,squadCost,squadTime,squadHousing,PETS,petCost,petTime,ACHIEVEMENTS,MAP_SIZE,CORE_COSTS,CORE_TIMES,CORE_CAPACITY,
   STORAGE_COUNT_BY_CORE,STORAGE_LEVEL_BY_CORE,STORAGE_CAPACITY,MINE_LEVEL_BY_CORE,
   LAYOUTS_PER_TIER,buildCost,buildTime,buildingLimit,currencyOf,maxLevelFor} from '../data.mjs';
 import {generateLayout} from '../layouts.mjs';
 import {createGame,normalize,stats,tick,fits,build,upgrade,recruit,researchTroop,enemyBase,
   beginRaid,matchRival,rerollRival,deploy,tickRaid,finishRaid,trainSquad,trainSpell,castSpell,unlockHero,
-  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense,allocateRivalLoot,beginRevenge,raidDestructionPercent,countedRaidBuildings,dismissTroop,dismissSpell,dismissSquad,dailyStarProgress,awardDailyStars,saveVillageLayout,applyVillageLayout,move,defenseAuraMultiplier} from '../engine.mjs';
+  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense,allocateRivalLoot,beginRevenge,raidDestructionPercent,countedRaidBuildings,dismissTroop,dismissSpell,dismissSquad,dailyStarProgress,awardDailyStars,saveVillageLayout,applyVillageLayout,move,defenseAuraMultiplier,trainSiege,dismissSiege,deploySiege} from '../engine.mjs';
 test('Original data reference costs/times halve once, capacity never halves',()=>{
   assert.equal(buildCost('hearth',2),500);
   assert.equal(buildTime('hearth',2),5);
@@ -714,4 +714,41 @@ test('Guardian altar strengthens only nearby defenses and loses its bonus when d
  far.hp=BUILDINGS.guardian.hp;far.x=16;far.y=15;
  assert.ok(defenseAuraMultiplier(battle,tower)>1);
  assert.equal(defenseAuraMultiplier(battle,nearby),1,'Noncombat altar itself should not be a tower');
+});
+
+test('2026 siege workshop TH12–19 levels and upgrade prices/times are halved',()=>{
+ assert.equal(BUILDINGS.siegeworkshop.unlock,12);
+ assert.equal(Object.keys(SIEGES).length,9);
+ assert.equal(buildCost('siegeworkshop',1),1_200_000);
+ assert.equal(buildTime('siegeworkshop',1),86_400);
+ assert.equal(buildCost('siegeworkshop',9),9_250_000);
+ assert.equal(buildTime('siegeworkshop',9),453_600);
+ for(let th=12;th<=19;th++){
+  assert.equal(maxLevelFor('siegeworkshop',th),SIEGE_WORKSHOP_LEVEL_CAP[th]);
+  for(let lvl=1;lvl<=maxLevelFor('siegeworkshop',th);lvl++)
+   assert.ok(buildCost('siegeworkshop',lvl)<=CORE_CAPACITY[th]+STORAGE_COUNT_BY_CORE[th]*STORAGE_CAPACITY[STORAGE_LEVEL_BY_CORE[th]]);
+ }
+});
+test('Nine original siege machines are workshop-gated, can be edited, and only one deployed',()=>{
+ const s=createGame();s.core=12;s.buildings.find(b=>b.type==='hearth').level=12;
+ s.buildings.push({id:999,type:'siegeworkshop',x:35,y:35,level:3});
+ assert.equal(trainSiege(s,'ram'),null);
+ assert.equal(trainSiege(s,'airship'),null);
+ assert.match(trainSiege(s,'campwagon'),/需要完成或升級/);
+ assert.match(trainSiege(s,'ram',3),/最多容納/);
+ assert.equal(dismissSiege(s,'ram'),null);
+ assert.equal(trainSiege(s,'crusher'),null);
+ assert.deepEqual(s.sieges,{airship:1,crusher:1});
+ assert.equal(beginRaid(s,{tier:12,variant:0}),null);
+ assert.equal(deploySiege(s,'airship',.5,.5),null);
+ assert.equal(s.battle.siegeUsed,'airship');
+ assert.equal(s.battle.units.find(u=>u.siege).flying,true);
+ assert.match(deploySiege(s,'crusher',.5,.5),/只能使用一台/);
+ assert.match(dismissSiege(s,'crusher'),/戰鬥/);
+ const siege=s.battle.units.find(u=>u.siege);
+ siege.hp=0;tickRaid(s,.2);
+ assert.ok(s.battle.units.some(u=>u.type==='archer'&&u.payload),'Destruction must release an original payload');
+ const save=normalize(JSON.parse(JSON.stringify(s)));
+ assert.equal(save.sieges.crusher,1);
+ assert.equal(save.battle.siegeUsed,'airship');
 });

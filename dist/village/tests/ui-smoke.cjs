@@ -153,6 +153,7 @@ const assert=require('node:assert/strict');
   check('TH19 includes endgame original unit roster',await page.locator('[data-recruit="celestial"]').count()===1);
   check('TH19 includes twelve original squad cards',await page.locator('[data-squad-card]').count()===12);
   check('TH19 includes a twelve-pet companion roster',await page.locator('[data-pet-owner="emberfox"]').count()===1);
+  check('TH19 includes nine original siege machine options',await page.locator('[data-siege-card]').count()===9);
 
   await page.screenshot({path:'/tmp/mistvale-th19.png',fullPage:true});
   await page.locator('#raid-toggle').click();

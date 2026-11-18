@@ -29,6 +29,7 @@ export const BUILDINGS = {
   guardian: {name:'巡星聖壇',emoji:'☯',size:3,unlock:12,limit:1,hp:1260,price:8500,category:'軍事',color:'#afbcde',desc:'啟動守護結界，強化附近防禦塔的攻擊威力。'},
   menagerie: {name:'靈獸庭院',emoji:'❀',size:3,unlock:14,limit:1,hp:1050,price:1800000,category:'軍事',color:'#afcfa6',desc:'十四級解鎖的英雄寵物家園。升級庭院解鎖十二種原創靈獸。'},
   squadforge: {name:'星誓戰團營',emoji:'⚜',size:3,unlock:8,limit:1,hp:1380,price:2500000,category:'軍事',color:'#d0ad79',desc:'主堡八級解鎖，升級戰團營將逐步開放十二種協同戰團。'},
+  siegeworkshop: {name:'玄鐵機關坊',emoji:'⚙',size:4,unlock:12,limit:1,hp:1050,price:2400000,category:'軍事',color:'#b8a68f',desc:'打造九款原創攻城機關，單場遠征最多部署一台。'},
   wall: {name:'石脊城牆',emoji:'▥',size:1,unlock:2,limit:350,hp:300,price:95,category:'防禦',color:'#a3a8ad',desc:'阻擋地面部隊，形成防禦陣線。'}
 };
 export const TROOPS = {
@@ -47,6 +48,22 @@ export const TROOPS = {
   celestial: {name:'黎明巨靈',emoji:'✺',unlock:19,cost:1800,space:16,hp:1950,damage:245,speed:1.4,range:1.6,delay:1.7,color:'#f1df9a',desc:'主堡十九級解鎖的神秘巨靈。'},
   shade: {name:'影刃斥候',emoji:'✧',unlock:10,cost:480,space:6,hp:280,damage:105,speed:3.0,range:0.85,delay:0.9,color:'#b5a5d6',desc:'高速突襲敵方核心。'}
 };
+// Nine ORIGINAL siege vehicles. Workshop levels follow the 2026-11-16 game
+// data; every attack permits at most one siege vehicle.
+export const SIEGES={
+ ram:{name:'玄甲衝城車',emoji:'▣',workshop:1,unlock:12,hp:2600,damage:160,speed:1.1,range:1.1,delay:1.2,prefer:'wall',armor:1.25,desc:'沿直線突進，優先擊穿城牆。',color:'#cbb397'},
+ airship:{name:'蒼穹投送艦',emoji:'◇',workshop:2,unlock:12,hp:1800,damage:110,speed:2.5,range:2.7,delay:1.2,flying:true,prefer:'core',desc:'高空直取核心，摧毀後散出弓手。',color:'#b2c8ea',spawn:'archer'},
+ crusher:{name:'巨石震天錘',emoji:'⬟',workshop:3,unlock:12,hp:2850,damage:210,speed:1.2,range:1.5,delay:1.8,prefer:'defense',splash:1.4,desc:'震擊地面防線並造成濺射傷害。',color:'#baaba2'},
+ campwagon:{name:'行軍戰棚',emoji:'⚑',workshop:4,unlock:13,hp:2100,damage:95,speed:1.55,range:1.7,delay:1.6,spawn:'warden',desc:'破損後釋出三名盾刃衛士。',color:'#cfb584'},
+ logcaster:{name:'裂地滾木砲',emoji:'☷',workshop:5,unlock:13,hp:2700,damage:245,speed:1.15,range:4.5,delay:2.3,prefer:'wall',splash:1.8,desc:'遠距投射破牆滾木。',color:'#d6ab8d'},
+ firecrawler:{name:'赤焰履帶砲',emoji:'♨',workshop:6,unlock:14,hp:1750,damage:230,speed:1.1,range:6.2,delay:3.1,prefer:'defense',splash:1.6,desc:'在遠處持續燃燒防禦建築。',color:'#f2a581'},
+ drill:{name:'地脈鑽堡',emoji:'⟡',workshop:7,unlock:15,hp:2200,damage:175,speed:2.1,range:1.0,delay:1.0,prefer:'defense',armor:1.15,desc:'鑽入敵方防線，穿越城牆。',color:'#b9bcaa'},
+ troopcaster:{name:'星門投兵台',emoji:'✧',workshop:8,unlock:16,hp:2300,damage:100,speed:1.7,range:3.0,delay:1.5,spawn:'mystic',desc:'破損後釋出三名術士。',color:'#b7a7e3'},
+ skybarge:{name:'天翔風帆舟',emoji:'❖',workshop:9,unlock:17,hp:2900,damage:285,speed:2.0,range:2.9,delay:2.0,flying:true,prefer:'core',splash:1.4,spawn:'gryphon',desc:'高階飛空機關，毀壞後釋出獅鷲。',color:'#c3cbe9'}
+};
+export const SIEGE_WORKSHOP_COSTS=[0,2400000,3100000,3600000,6500000,8000000,8500000,9500000,13000000,18500000];
+export const SIEGE_WORKSHOP_TIMES=[0,172800,216000,237600,259200,388800,410400,432000,604800,907200];
+export const SIEGE_WORKSHOP_LEVEL_CAP=[0,0,0,0,0,0,0,0,0,0,0,0,3,5,6,7,8,9,9,9];
 export const SPELLS = {
   meteor:{name:'火雨符咒',emoji:'☄',unlock:4,cost:160,damage:260,radius:2.6,desc:'對指定範圍的敵方建築造成爆發傷害。'},
   bloom:{name:'春息祝禱',emoji:'✚',unlock:5,cost:210,heal:360,radius:3.1,desc:'治療指定範圍內的友方部隊。'},
@@ -137,7 +154,7 @@ export const RESOURCE_GLYPH={gold:'◆',aether:'◈',shadow:'☾',crystal:'✦'}
 export function storageCapacity(level){return STORAGE_CAPACITY[Math.min(20,Math.max(1,level))];}
 export function currencyOf(type){
  if(type==='builderhut')return 'crystal';
- if(['goldmine','goldvault','shadowwell','shadowvault','barracks','camp','archive','spellworks','sanctuary','guardian','menagerie','squadforge'].includes(type))return 'aether';
+ if(['goldmine','goldvault','shadowwell','shadowvault','barracks','camp','archive','spellworks','sanctuary','guardian','menagerie','squadforge','siegeworkshop'].includes(type))return 'aether';
  return 'gold';
 }
 // A purchasable upgrade always fits within four fully upgraded storages and the
@@ -148,6 +165,7 @@ export function maxLevelFor(type,tier){
  if(type==='builderhut')return 1;
  if(type==='menagerie')return PET_HOUSE_CAP_BY_TH[tier]||0;
  if(type==='squadforge')return tier>=8?Math.min(12,tier-7):0;
+ if(type==='siegeworkshop')return SIEGE_WORKSHOP_LEVEL_CAP[tier]||0;
  if(type==='goldmine'||type==='well')return MINE_LEVEL_BY_CORE[tier];
  if(type==='goldvault'||type==='aethervault')return STORAGE_LEVEL_BY_CORE[tier];
  if(type==='wall')return Math.min(20,tier+1);
@@ -183,6 +201,7 @@ export function buildCost(type,level=1) {
   if(type==='hearth')base=CORE_COSTS[Math.min(19,Math.max(1,level))];
   else if(type==='menagerie')base=PET_HOUSE_COSTS[Math.min(12,Math.max(1,level))];
   else if(type==='squadforge')base=SQUAD_FORGE_COSTS[Math.min(12,Math.max(1,level))];
+  else if(type==='siegeworkshop')base=SIEGE_WORKSHOP_COSTS[Math.min(9,Math.max(1,level))];
   else if(type==='goldmine'||type==='well')base=MINE_COSTS[Math.min(18,Math.max(1,level))];
   else if(type==='goldvault'||type==='aethervault')base=STORAGE_COSTS[Math.min(20,Math.max(1,level))];
   else base=d.price*Math.pow(1.5,Math.max(0,level-1));
@@ -194,6 +213,7 @@ export function buildTime(type,level=1) {
   if(type==='hearth')base=CORE_TIMES[Math.min(19,Math.max(1,level))];
   else if(type==='menagerie')base=PET_HOUSE_TIMES[Math.min(12,Math.max(1,level))];
   else if(type==='squadforge')base=SQUAD_FORGE_TIMES[Math.min(12,Math.max(1,level))];
+  else if(type==='siegeworkshop')base=SIEGE_WORKSHOP_TIMES[Math.min(9,Math.max(1,level))];
   else if(type==='goldmine'||type==='well')base=MINE_TIMES[Math.min(18,Math.max(1,level))];
   else if(type==='goldvault'||type==='aethervault')base=STORAGE_TIMES[Math.min(20,Math.max(1,level))];
   else base=Math.min(950400,60*Math.pow(1.65,level-1));

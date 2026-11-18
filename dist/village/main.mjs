@@ -1,5 +1,5 @@
-import {BUILDINGS,TROOPS,SPELLS,HEROES,PETS,petCost,SQUADS,squadCost,squadHousing,ACHIEVEMENTS,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
-import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,trainSquad,upgradeSquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,processOfflineDefense,beginRevenge,raidDestructionPercent,dismissTroop,dismissSpell,dismissSquad,dailyStarProgress,saveVillageLayout,applyVillageLayout} from './engine.mjs';
+import {BUILDINGS,TROOPS,SPELLS,HEROES,SIEGES,PETS,petCost,SQUADS,squadCost,squadHousing,ACHIEVEMENTS,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
+import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,trainSquad,upgradeSquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,processOfflineDefense,beginRevenge,raidDestructionPercent,dismissTroop,dismissSpell,dismissSquad,trainSiege,dismissSiege,deploySiege,dailyStarProgress,saveVillageLayout,applyVillageLayout} from './engine.mjs';
 import {createRenderer} from './view.mjs';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='mistvale.keep.v1';let state,tab='build',selected=null,placing=null,moving=null,selectedTroop='warden',toastTimer=0,lastClock=performance.now(),lastUI=0,lastSave=0;
@@ -18,7 +18,7 @@ function toggleRaid(){
 }
 function tap(pos){
  if(state.battle){const x=pos.x+.5,y=pos.y+.5;
- const err=selectedTroop.startsWith('squad:')?deploySquad(state,selectedTroop.slice(6),x,y):selectedTroop.startsWith('spell:')?castSpell(state,selectedTroop.slice(6),x,y):selectedTroop.startsWith('hero:')?deployHero(state,selectedTroop.slice(5),x,y):deploy(state,selectedTroop,x,y);
+ const err=selectedTroop.startsWith('siege:')?deploySiege(state,selectedTroop.slice(6),x,y):selectedTroop.startsWith('squad:')?deploySquad(state,selectedTroop.slice(6),x,y):selectedTroop.startsWith('spell:')?castSpell(state,selectedTroop.slice(6),x,y):selectedTroop.startsWith('hero:')?deployHero(state,selectedTroop.slice(5),x,y):deploy(state,selectedTroop,x,y);
  if(err)inform(err);else save();update(true);return;}
  if(moving){if(doAction(()=>move(state,moving,pos.x,pos.y))){selected=moving;moving=null;placing=null;inform('已移動建築');}return;}
  if(placing){if(doAction(()=>build(state,placing,pos.x,pos.y))){const remain=buildingLimit(placing,state.core)-state.buildings.filter(b=>b.type===placing).length;
@@ -109,6 +109,20 @@ function armyPanel(){
    html+='<article class="item" data-squad-card="'+key+'"><div class="ico" style="color:#d5c18c">'+unit.emoji+'</div><main><strong>'+unit.name+' Lv.'+level+'</strong><small>'+unit.troops.map(k=>TROOPS[k].name).join(' + ')+'</small><div class="meta">'+unit.desc+' · 容量 '+squadHousing(key)+' · '+(raid?'剩餘 '+available+' 隊':'已招募 '+available+' 隊')+'</div></main>';
    if(raid)html+='<button data-squad="'+key+'" '+(ready&&available>0?'':'disabled')+' class="'+(selectedTroop==='squad:'+key?'active':'')+'">協同部署</button>';
    else html+='<div class="quantity"><button aria-label="移除 '+unit.name+'" data-dismiss-squad="'+key+'" '+(!available?'disabled':'')+'>－</button><b>'+available+'</b><button data-recruit-squad="'+key+'" '+(ready?'':'disabled')+'>'+(ready?'＋':'未解鎖')+'</button></div>';
+   html+='</article>';
+  }
+ }
+ if(state.core>=12){
+  const workshop=state.buildings.find(b=>b.type==='siegeworkshop'&&!b.finish);
+  const prepared=Object.values(state.sieges||{}).reduce((n,v)=>n+v,0);
+  html+='<hr><div class="subheading"><b>玄鐵攻城機器 · TH12+</b><small>庫存 '+prepared+' / 3 · 每戰最多使用 1 台</small></div>';
+  if(!workshop)html+='<div class="notice">請先建成玄鐵機關坊，才能準備攻城機器。</div>';
+  for(const [key,d] of Object.entries(SIEGES)){
+   const ready=!!workshop&&workshop.level>=d.workshop&&state.core>=d.unlock;
+   const n=raid?(raid.availableSieges?.[key]||0):(state.sieges?.[key]||0);
+   html+='<article class="item" data-siege-card="'+key+'"><div class="ico" style="color:'+d.color+'">'+d.emoji+'</div><main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(ready?'已準備 '+n+' 台 · 機關坊 Lv.'+d.workshop:'主堡 '+d.unlock+' · 機關坊 Lv.'+d.workshop+' 解鎖')+'</div></main>';
+   if(raid)html+='<button data-siege="'+key+'" '+(!n||raid.siegeUsed?'disabled':'')+' class="'+(selectedTroop==='siege:'+key?'active':'')+'">部署</button>';
+   else html+='<div class="quantity"><button data-dismiss-siege="'+key+'" '+(!n?'disabled':'')+'>－</button><b>'+n+'</b><button data-train-siege="'+key+'" '+(!ready?'disabled':'')+'>＋</button></div>';
    html+='</article>';
   }
  }
@@ -241,6 +255,9 @@ $('#panel').addEventListener('click',e=>{
  if(btn.dataset.dismissTroop)doAction(()=>dismissTroop(state,btn.dataset.dismissTroop));
  if(btn.dataset.dismissSpell)doAction(()=>dismissSpell(state,btn.dataset.dismissSpell));
  if(btn.dataset.dismissSquad)doAction(()=>dismissSquad(state,btn.dataset.dismissSquad));
+ if(btn.dataset.trainSiege)doAction(()=>trainSiege(state,btn.dataset.trainSiege));
+ if(btn.dataset.dismissSiege)doAction(()=>dismissSiege(state,btn.dataset.dismissSiege));
+ if(btn.dataset.siege){selectedTroop='siege:'+btn.dataset.siege;update(true);}
  if(btn.dataset.research)doAction(()=>researchTroop(state,btn.dataset.research));
  if(btn.dataset.researchSpell)doAction(()=>researchSpell(state,btn.dataset.researchSpell));
  if(btn.dataset.researchSquad)doAction(()=>upgradeSquad(state,btn.dataset.researchSquad));

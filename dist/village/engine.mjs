@@ -1,4 +1,4 @@
-import {GAME_VERSION,MAP_SIZE,BUILDINGS,TROOPS,SPELLS,HEROES,PETS,petCost,petTime,SQUADS,squadCost,squadTime,squadHousing,CORE_CAPACITY,STORAGE_CAPACITY,ACHIEVEMENTS,STORAGE_LOOT_PCT,GOLD_LOOT_CAP,SHADOW_LOOT_PCT,SHADOW_LOOT_CAP,MAGIC_SHIELD_MS,RAID_COOLDOWN_MS,NEW_VILLAGE_GRACE_MS,LOOT_CART_FRACTION,buildingLimit,buildCost,buildTime,unitStats,currencyOf,maxLevelFor,storageCapacity,researchCost,researchTime} from './data.mjs';
+import {GAME_VERSION,MAP_SIZE,BUILDINGS,TROOPS,SPELLS,HEROES,PETS,petCost,petTime,SQUADS,squadCost,squadTime,squadHousing,SIEGES,CORE_CAPACITY,STORAGE_CAPACITY,ACHIEVEMENTS,STORAGE_LOOT_PCT,GOLD_LOOT_CAP,SHADOW_LOOT_PCT,SHADOW_LOOT_CAP,MAGIC_SHIELD_MS,RAID_COOLDOWN_MS,NEW_VILLAGE_GRACE_MS,LOOT_CART_FRACTION,buildingLimit,buildCost,buildTime,unitStats,currencyOf,maxLevelFor,storageCapacity,researchCost,researchTime} from './data.mjs';
 import {generateLayout,LAYOUTS} from './layouts.mjs';
 const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -15,7 +15,7 @@ export function createGame(){
   {id:7,type:'aethervault',x:27,y:26,level:1},
   {id:8,type:'builderhut',x:9,y:26,level:1},
   {id:9,type:'builderhut',x:34,y:26,level:1}
- ],army:{warden:8,archer:6},squadArmy:{},research:{},researchJob:null,spellResearch:{},squadLevels:{},squadJob:null,petLevels:{},petJob:null,petAssignments:{},heroes:{},spells:{},achievements:[],battle:null,battleHistory:[],savedLayouts:[],wins:0,mission:0,dailyStarBonus:null,shieldUntil:now+NEW_VILLAGE_GRACE_MS,nextDefenseAt:now+NEW_VILLAGE_GRACE_MS,lootCart:{gold:0,aether:0,shadow:0},collectorFloat:{gold:0,aether:0,shadow:0},realDefenseHistory:[],log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
+ ],army:{warden:8,archer:6},squadArmy:{},sieges:{},research:{},researchJob:null,spellResearch:{},squadLevels:{},squadJob:null,petLevels:{},petJob:null,petAssignments:{},heroes:{},spells:{},achievements:[],battle:null,battleHistory:[],savedLayouts:[],wins:0,mission:0,dailyStarBonus:null,shieldUntil:now+NEW_VILLAGE_GRACE_MS,nextDefenseAt:now+NEW_VILLAGE_GRACE_MS,lootCart:{gold:0,aether:0,shadow:0},collectorFloat:{gold:0,aether:0,shadow:0},realDefenseHistory:[],log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
 }
 export function normalize(raw){
  if(!raw||!Array.isArray(raw.buildings)||!raw.resources) return createGame();
@@ -28,7 +28,7 @@ export function normalize(raw){
    if(fits(s,'builderhut',x,y))s.buildings.push({id:++s.seq,type:'builderhut',x,y,level:1});
   }
  }
- s.army=s.army||{};s.squadArmy=s.squadArmy||{};s.research=s.research||{};s.spellResearch=s.spellResearch||{};s.squadLevels=s.squadLevels||{};s.squadJob=s.squadJob||null;s.petLevels=s.petLevels||{};s.petJob=s.petJob||null;s.petAssignments=s.petAssignments||{};s.researchJob=s.researchJob||null;
+ s.army=s.army||{};s.squadArmy=s.squadArmy||{};s.sieges=s.sieges||{};s.research=s.research||{};s.spellResearch=s.spellResearch||{};s.squadLevels=s.squadLevels||{};s.squadJob=s.squadJob||null;s.petLevels=s.petLevels||{};s.petJob=s.petJob||null;s.petAssignments=s.petAssignments||{};s.researchJob=s.researchJob||null;
  s.battle=s.battle&&Array.isArray(s.battle.enemy)&&Array.isArray(s.battle.units)?s.battle:null;
  s.battleHistory=s.battleHistory||[];s.savedLayouts=Array.isArray(s.savedLayouts)?s.savedLayouts.slice(0,3):[];s.log=s.log||[];s.heroes=s.heroes||{};s.spells=s.spells||{};s.achievements=Array.isArray(s.achievements)?s.achievements:[];s.lootStreak=s.lootStreak||0;
  s.resources.gold=Math.max(0,Number(s.resources.gold)||0);s.resources.aether=Math.max(0,Number(s.resources.aether)||0);
@@ -165,6 +165,34 @@ export function recruit(s,type,count=1){
 }
 // Instant training needs editable queues: players must be able to change a
 // full army without sacrificing troops in a battle.
+export function trainSiege(s,type,count=1){
+ tick(s);const machine=SIEGES[type];if(!machine)return '未知攻城機器';
+ if(s.core<machine.unlock)return '主堡等級不足';
+ const workshop=s.buildings.find(b=>b.type==='siegeworkshop'&&!b.finish);
+ if(!workshop||workshop.level<machine.workshop)return '需要完成或升級玄鐵機關坊';
+ const n=Number(count);if(!Number.isInteger(n)||n<1||n>3)return '一次最多準備三台';
+ const total=Object.values(s.sieges||{}).reduce((a,b)=>a+b,0);
+ if(total+n>3)return '攻城機器倉庫最多容納三台';
+ s.sieges[type]=(s.sieges[type]||0)+n;
+ return null;
+}
+export function dismissSiege(s,type,count=1){
+ if(s.battle)return '戰鬥中無法調整攻城機器';
+ if(!SIEGES[type])return '未知攻城機器';
+ const n=Number(count);if(!Number.isInteger(n)||n<1)return '數量不正確';
+ if((s.sieges?.[type]||0)<n)return '攻城機器庫存不足';
+ s.sieges[type]-=n;if(!s.sieges[type])delete s.sieges[type];return null;
+}
+export function deploySiege(s,type,x,y){
+ const b=s.battle,d=SIEGES[type];
+ if(!b)return '尚未開始遠征';
+ if(!d||(b.availableSieges?.[type]||0)<1)return '沒有可部署的攻城機器';
+ if(b.siegeUsed)return '單場遠征只能使用一台攻城機器';
+ if(x<0||y<0||x>=MAP_SIZE||y>=MAP_SIZE||Math.min(x,y,MAP_SIZE-x,MAP_SIZE-y)>5.5)return '請從地圖外圍部署攻城機器';
+ b.units.push({id:b.units.length+1,type,x,y,hp:d.hp,maxHp:d.hp,cd:0,mode:'walk',flying:!!d.flying,siege:true});
+ b.availableSieges[type]--;s.sieges[type]--;if(!s.sieges[type])delete s.sieges[type];
+ b.siegeUsed=type;b.started=true;return null;
+}
 export function dismissTroop(s,type,count=1){
  if(s.battle)return '戰鬥中無法調整預備軍隊';
  if(!TROOPS[type])return '未知兵種';
@@ -257,14 +285,14 @@ export function allocateRivalLoot(buildings,tier,variant=0){
 export function beginRaid(s,rival=null){
  if(s.battle)return '戰鬥已經開始';
  tick(s);
- if(!Object.values(s.army).some(x=>x>0)&&!Object.values(s.squadArmy||{}).some(x=>x>0))return '先招募軍隊或戰團';
+ if(!Object.values(s.army).some(x=>x>0)&&!Object.values(s.squadArmy||{}).some(x=>x>0)&&!Object.values(s.sieges||{}).some(x=>x>0))return '先招募軍隊、戰團或攻城機器';
  const match=rival||matchRival(s);
  if(!Number.isInteger(match.tier)||Math.abs(match.tier-s.core)>1||match.tier<1||match.tier>19)return '對手主堡不在配對範圍';
  if(!Number.isInteger(match.variant)||match.variant<0||match.variant>=8)return '對手陣形不存在';
  const layout=generateLayout(match.tier,match.variant),tier=match.tier,enemy=layout.buildings;
  const loot=allocateRivalLoot(enemy,tier,match.variant);
  s.battle={tier,variant:match.variant,layoutName:layout.name,enemy,original:enemy.length,
-  units:[],available:copy(s.army),availableSquads:copy(s.squadArmy||{}),availableSpells:copy(s.spells||{}),availableHeroes:Object.keys(s.heroes||{}).filter(k=>!s.heroes[k].finish),spellsUsed:{},heroesUsed:[],squadsUsed:[],activeEffects:[],
+  units:[],available:copy(s.army),availableSquads:copy(s.squadArmy||{}),availableSieges:copy(s.sieges||{}),siegeUsed:null,availableSpells:copy(s.spells||{}),availableHeroes:Object.keys(s.heroes||{}).filter(k=>!s.heroes[k].finish),spellsUsed:{},heroesUsed:[],squadsUsed:[],activeEffects:[],
   time:0,scout:30,started:false,maxTime:180,loot,shots:[]};
  return null;
 }
@@ -323,10 +351,11 @@ function targetFor(b,u,d,living,walls){
  }
  let target;
  if(d.prefer==='wall')target=nearest(living,u,q=>q.type==='wall');
+ if(!target&&d.prefer==='core')target=nearest(living,u,q=>q.type==='hearth');
  if(d.prefer==='resource')target=nearest(living,u,q=>!!BUILDINGS[q.type].storage||!!BUILDINGS[q.type].produces);
  if(!target&&d.prefer==='defense')target=nearest(living,u,q=>!!BUILDINGS[q.type].defense);
  if(!target)target=nearest(living,u,q=>q.type!=='wall')||nearest(living,u);
- if(target&&!d.flying&&target.type!=='wall'){
+ if(target&&!d.flying&&!u.siege&&target.type!=='wall'){
   const wall=blockedWall(walls,u,center(target));if(wall)target=wall;
  }
  return target;
@@ -357,7 +386,7 @@ export function tickRaid(s,dt=0.05){
  const living=b.enemy.filter(q=>q.hp>0),targetable=living.filter(q=>q.type!=='traps'),walls=new Map();
  for(const w of living)if(w.type==='wall')walls.set(w.x+','+w.y,w);
  for(const u of b.units){if(u.hp<=0)continue;
-  const d=u.pet?petStats(u.pet,s.petLevels?.[u.pet]||1):HEROES[u.type]?heroStats(u.type,(s.heroes[u.type]||{}).level||1):unitStats(u.type,s.research[u.type]||1),target=targetFor(b,u,d,targetable,walls);
+  const d=u.pet?petStats(u.pet,s.petLevels?.[u.pet]||1):SIEGES[u.type]?SIEGES[u.type]:HEROES[u.type]?heroStats(u.type,(s.heroes[u.type]||{}).level||1):unitStats(u.type,s.research[u.type]||1),target=targetFor(b,u,d,targetable,walls);
   if(!target)continue;
   const pos=target.type&&BUILDINGS[target.type]?center(target):target;
   const dst=distance(u,pos);
@@ -366,7 +395,15 @@ export function tickRaid(s,dt=0.05){
   if(dst>attackRange){const pace=Math.min(dst-attackRange,d.speed*dt*(u.hasteEnd>b.time?1.6:1));u.x+=(pos.x-u.x)/dst*pace;u.y+=(pos.y-u.y)/dst*pace;u.mode='walk';}
   else{u.mode='attack';if(u.cd<=0){
    if(d.heal){target.hp=Math.min(target.maxHp,target.hp+d.heal);}
-   else{target.hp=Math.max(0,target.hp-d.damage*(u.hasteEnd>b.time?1.6:1)*(u.squadDamage||1));if(d.stun&&target.type)target.frozenUntil=b.time+d.stun;b.shots.push({a:{x:u.x,y:u.y},b:pos,color:d.color});}
+   else{
+    const hit=d.damage*(u.hasteEnd>b.time?1.6:1)*(u.squadDamage||1);
+    target.hp=Math.max(0,target.hp-hit);
+    if(d.splash&&target.type){
+     for(const other of living)if(other!==target&&other.hp>0&&distance(center(other),pos)<=d.splash)other.hp=Math.max(0,other.hp-hit*.35);
+    }
+    if(d.stun&&target.type)target.frozenUntil=b.time+d.stun;
+    b.shots.push({a:{x:u.x,y:u.y},b:pos,color:d.color});
+   }
    u.cd=d.delay;
   }}
  }
@@ -374,12 +411,25 @@ export function tickRaid(s,dt=0.05){
   const p=center(obj),u=b.units.filter(x=>x.hp>0&&distance(x,p)<=def.range&&(!def.airOnly||x.flying)&&!(x.stealthEnd>b.time)).sort((a,c)=>distance(a,p)-distance(c,p))[0];
   if(u&&obj.cd<=0){
    const damage=Math.round(def.damage*Math.pow(1.08,Math.max(0,obj.level-1))*defenseAuraMultiplier(b,obj));
-   u.hp=Math.max(0,u.hp-damage);
+   u.hp=Math.max(0,u.hp-damage/(SIEGES[u.type]?.armor||1));
    if(def.splash)for(const other of b.units)if(other!==u&&other.hp>0&&distance(other,u)<1.25)other.hp=Math.max(0,other.hp-Math.round(damage*0.5));
    if(obj.type==='traps'){
     obj.triggered=true;obj.hp=0; // Hidden proximity traps are one-use.
    }else obj.cd=def.speed;
    b.shots.push({a:p,b:{x:u.x,y:u.y},color:'#ffab81'});}
+ }
+ // Unique siege payloads are released once on vehicle destruction.
+ for(const vehicle of [...b.units]){
+  if(!vehicle.siege||vehicle.hp>0||vehicle.released)continue;
+  vehicle.released=true;
+  const d=SIEGES[vehicle.type];if(!d?.spawn)continue;
+  const n=vehicle.type==='skybarge'?2:3;
+  for(let j=0;j<n;j++){
+   const member=unitStats(d.spawn,s.research[d.spawn]||1);
+   b.units.push({id:b.units.length+1,type:d.spawn,
+    x:clamp(vehicle.x+(j-1)*.22,.1,MAP_SIZE-.1),y:clamp(vehicle.y+(j-1)*.22,.1,MAP_SIZE-.1),
+    hp:member.hp,maxHp:member.hp,cd:0,mode:'walk',flying:!!member.flying,payload:true});
+  }
  }
  // Dawn spirit's once-per-raid rescue restores its paired Hero on defeat.
  for(const hero of b.units)if(hero.hero&&hero.hp<=0&&!hero.revived){
@@ -390,6 +440,7 @@ export function tickRaid(s,dt=0.05){
  const percent=raidDestructionPercent(b);
  const available=Object.values(b.available).reduce((n,v)=>n+v,0)
   +Object.values(b.availableSquads||{}).reduce((n,v)=>n+v,0)
+  +(b.siegeUsed?0:Object.values(b.availableSieges||{}).reduce((n,x)=>n+x,0))
   +(b.availableHeroes||[]).filter(type=>!b.heroesUsed.includes(type)).length
   +Object.values(b.availableSpells||{}).reduce((n,v)=>n+v,0);
  const alive=b.units.some(u=>u.hp>0);
@@ -848,4 +899,6 @@ export function processOfflineDefense(s,now=Date.now()){
  if(now<(s.shieldUntil||0)||now<(s.nextDefenseAt||0))return null;
  return resolveDefenseAttack(s,Math.floor(now/7200000)+s.core*7919,now);
 }
+
+export function siegeInventory(s){return Object.entries(s.sieges||{}).filter(([type,n])=>SIEGES[type]&&n>0).map(([type,count])=>({type,count}));}
 export function activeArmy(s){return Object.entries(s.army).filter(([k,v])=>TROOPS[k]&&v>0).map(([k,v])=>({type:k,count:v}));}
