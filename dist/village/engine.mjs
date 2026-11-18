@@ -316,7 +316,7 @@ export function finishRaid(s,retreat=false){
  }else for(const kind of Object.keys(earned))earned[kind]=Math.floor((b.loot[kind]||0)*percent/100);
  const st=stats(s);s.resources.gold=Math.min(st.goldCap,s.resources.gold+earned.gold);s.resources.aether=Math.min(st.aetherCap,s.resources.aether+earned.aether);s.resources.shadow=Math.min(st.shadowCap,s.resources.shadow+earned.shadow);
  if(stars>0){s.wins++;s.resources.crystal+=stars*2;}
- const summary={percent,stars,earned,retreat,at:Date.now(),tier:b.tier,variant:b.variant,layoutName:b.layoutName};
+ const summary={percent,stars,earned,retreat,at:Date.now(),tier:b.tier,variant:b.variant,layoutName:b.layoutName,revengeFor:b.revengeFor||null};
  s.battleHistory.unshift(summary);s.battleHistory=s.battleHistory.slice(0,20);
  log(s,'遠征結束：'+stars+' 星，摧毀 '+percent+'%，獲得輝金 '+earned.gold);
  s.battle=null;s.lastRaid=summary;return summary;
@@ -629,7 +629,10 @@ function simulateDefense(s,seed=1,real=false,now=Date.now()){
  const shieldActivated=lootFraction>=.30;
  if(shieldActivated)s.shieldUntil=Math.max(s.shieldUntil||0,now+MAGIC_SHIELD_MS);
  s.nextDefenseAt=Math.max(now+RAID_COOLDOWN_MS,s.shieldUntil||0);
- Object.assign(report,{practice:false,at:now,lost,available:available.total,shieldActivated,shieldUntil:s.shieldUntil,lootFraction,attacker:'霧嶺敵方遠征軍'});
+ const attackerTier=clamp(tier+((Math.abs(seed)%3)-1),1,19);
+ const attackerVariant=Math.abs(Math.floor(seed/3))%8;
+ const attacker={tier:attackerTier,variant:attackerVariant,name:LAYOUTS[attackerVariant].name+'遠征隊'};
+ Object.assign(report,{practice:false,at:now,lost,available:available.total,shieldActivated,shieldUntil:s.shieldUntil,lootFraction,attacker,revengeUsed:false});
  if(!Array.isArray(s.realDefenseHistory))s.realDefenseHistory=[];
  s.realDefenseHistory.unshift(report);s.realDefenseHistory=s.realDefenseHistory.slice(0,30);
  log(s,'村莊受襲：損失 ◆'+lost.gold+' ◈'+lost.aether+' ☾'+lost.shadow+(shieldActivated?' · 已啟動護盾':''));
@@ -680,6 +683,31 @@ export function resolveDefenseAttack(s,seed=1,now=Date.now()){
 // Only resolve a single encounter per login, after at least one hour offline.
 // The game is client-only for now: offline raids are simulated when loaded,
 // not claimed to be an authoritative server PvP notification.
+// Retaliate against the same CPU village family after a real loot-bearing
+// defense, using a separate snapshot. The fake CPU is not harmed on its end.
+export function beginRevenge(s,reportAt){
+ const report=(s.realDefenseHistory||[]).find(x=>x.at===reportAt);
+ if(!report)return '找不到防守紀錄';
+ if(!report.shieldActivated)return '本次損失不足以解鎖報復';
+ if(report.revengeUsed)return '這場襲擊已經報復過';
+ if(!report.attacker)return '這場舊版紀錄沒有可報復的對手';
+ if(s.battle)return '請先結束目前的進攻';
+ const match=report.attacker;
+ if(Math.abs(match.tier-s.core)>1)return '對手已超出目前主堡的配對範圍';
+ const err=beginRaid(s,{tier:match.tier,variant:match.variant});
+ if(err)return err;
+ const b=s.battle; b.revengeFor=report.at;
+ for(const kind of ['gold','aether','shadow']){
+  const missing=Math.max(0,(report.lost[kind]||0)-b.loot[kind]);
+  if(missing>0){
+   const core=b.enemy.find(x=>x.type==='hearth');
+   if(core){core.lootDrops[kind]=(core.lootDrops[kind]||0)+missing;b.loot[kind]+=missing;}
+  }
+ }
+ report.revengeUsed=true;
+ log(s,'報復遠征：'+match.name);
+ return null;
+}
 export function processOfflineDefense(s,now=Date.now()){
  if(s.battle)return null;
  if(now-(s.lastTick||now)<3600000)return null;
