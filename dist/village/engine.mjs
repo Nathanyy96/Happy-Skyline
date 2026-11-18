@@ -13,14 +13,14 @@ export function createGame(){
   {id:5,type:'sentry',x:16,y:16,level:1},
   {id:6,type:'goldvault',x:15,y:26,level:1},
   {id:7,type:'aethervault',x:27,y:26,level:1}
- ],army:{warden:8,archer:6},research:{},researchJob:null,heroes:{},spells:{},battle:null,battleHistory:[],wins:0,mission:0,log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
+ ],army:{warden:8,archer:6},research:{},researchJob:null,spellResearch:{},heroes:{},spells:{},battle:null,battleHistory:[],wins:0,mission:0,log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
 }
 export function normalize(raw){
  if(!raw||!Array.isArray(raw.buildings)||!raw.resources) return createGame();
  const s=copy(raw);
  s.version=GAME_VERSION;s.core=clamp(Number(s.core)||1,1,19);
  s.lastTick=Number(s.lastTick)||Date.now();s.seq=Math.max(Number(s.seq)||0,...s.buildings.map(b=>Number(b.id)||0));
- s.army=s.army||{};s.research=s.research||{};s.researchJob=s.researchJob||null;
+ s.army=s.army||{};s.research=s.research||{};s.spellResearch=s.spellResearch||{};s.researchJob=s.researchJob||null;
  s.battle=s.battle&&Array.isArray(s.battle.enemy)&&Array.isArray(s.battle.units)?s.battle:null;
  s.battleHistory=s.battleHistory||[];s.log=s.log||[];s.heroes=s.heroes||{};s.spells=s.spells||{};s.lootStreak=s.lootStreak||0;
  s.resources.gold=Math.max(0,Number(s.resources.gold)||0);s.resources.aether=Math.max(0,Number(s.resources.aether)||0);
@@ -47,7 +47,11 @@ export function tick(s,now=Date.now()){
  else {b.level++;delete b.finish;log(s,BUILDINGS[b.type].name+'升至 '+b.level+' 級');if(b.type==='hearth')s.core=b.level;}
  }
  for(const [type,h] of Object.entries(s.heroes||{}))if(h.finish&&h.finish<=now){h.level++;delete h.finish;log(s,HEROES[type].name+'升至 '+h.level+' 級');}
- if(s.researchJob&&s.researchJob.finish<=now){const job=s.researchJob;s.research[job.type]=(s.research[job.type]||1)+1;log(s,TROOPS[job.type].name+'研究完成');s.researchJob=null;}
+ if(s.researchJob&&s.researchJob.finish<=now){
+  const job=s.researchJob,spell=job.kind==='spell',map=spell?s.spellResearch:s.research;
+  map[job.type]=(map[job.type]||1)+1;
+  log(s,(spell?SPELLS[job.type].name:TROOPS[job.type].name)+'研究完成');s.researchJob=null;
+ }
  const st=stats(s,now);
  s.resources.gold=clamp(s.resources.gold+span*st.rateGold,0,st.goldCap);
  s.resources.aether=clamp(s.resources.aether+span*st.rateAether,0,st.aetherCap);
@@ -111,10 +115,10 @@ export function researchTroop(s,type){
  if(!s.buildings.some(b=>b.type==='archive'&&!b.finish))return '需要完成符文研習院';
  if(s.researchJob)return '研究院正在研究其他兵種';
  const level=s.research[type]||1;if(level>=s.core)return '此兵種研究等級已達目前上限';
- const cost=researchCost(level);
- if(cost>stats(s).aetherCap)return '儲存容量不足，請先升級以太晶庫';
- if(s.resources.aether<cost)return '以太不足';
- s.resources.aether-=cost;s.researchJob={type,finish:Date.now()+researchTime(level)*1000};return null;
+ const currency=d.unlock>=7?'shadow':'aether',cost=currency==='shadow'?Math.round(60*level*level):researchCost(level);
+ if(cost>stats(s)[currency+'Cap'])return '研究資源的儲存容量不足，請先升級儲存設施';
+ if(s.resources[currency]<cost)return currency==='shadow'?'夜霧不足':'以太不足';
+ s.resources[currency]-=cost;s.researchJob={kind:'troop',type,finish:Date.now()+researchTime(level)*1000};return null;
 }
 const center=b=>({x:b.x+BUILDINGS[b.type].size/2,y:b.y+BUILDINGS[b.type].size/2});
 // Every matchmaking request uses one of 8 unique blueprints from TH-1, TH, or TH+1.
@@ -224,6 +228,19 @@ export function finishRaid(s,retreat=false){
  s.battle=null;s.lastRaid=summary;return summary;
 }
 
+export function researchSpell(s,type){
+ tick(s);const d=SPELLS[type];if(!d)return '未知法術';
+ if(s.core<d.unlock)return '主堡等級不足';
+ if(!s.buildings.some(b=>b.type==='archive'&&!b.finish))return '需要符文研習院';
+ if(s.researchJob)return '研究院正在研究其他項目';
+ const level=s.spellResearch?.[type]||1;if(level>=s.core)return '法術已達當前研究上限';
+ const currency=d.unlock>=8?'shadow':'aether';
+ const cost=currency==='shadow'?Math.round(60*level*level):researchCost(level);
+ if(cost>stats(s)[currency+'Cap'])return '資源儲存容量不足';
+ if(s.resources[currency]<cost)return currency==='shadow'?'夜霧不足':'以太不足';
+ s.resources[currency]-=cost;s.researchJob={kind:'spell',type,finish:Date.now()+researchTime(level)*1000};
+ return null;
+}
 export function heroStats(type,level=1){
  const d=HEROES[type];if(!d)return null;
  return {...d,hp:Math.round(d.hp*(1+.12*(level-1))),damage:Math.round(d.damage*(1+.13*(level-1)))};
@@ -233,10 +250,10 @@ export function unlockHero(s,type){
  if(s.core<d.unlock)return '主堡等級不足';
  if(!s.buildings.some(b=>b.type==='sanctuary'&&!b.finish))return '需要先建成遠征英雄殿';
  if(s.heroes[type])return '已經解鎖英雄';
- const cost=Math.round(500*Math.pow(1.4,d.unlock-5));
- if(cost>stats(s).aetherCap)return '以太容量不足，請升級晶庫';
- if(s.resources.aether<cost)return '以太不足';
- s.resources.aether-=cost;s.heroes[type]={level:1};
+ const currency=d.unlock>=7?'shadow':'aether',cost=Math.round(500*Math.pow(1.4,d.unlock-5)*.5);
+ if(cost>stats(s)[currency+'Cap'])return '英雄解鎖費用超過儲存容量，請先升級倉庫';
+ if(s.resources[currency]<cost)return currency==='shadow'?'夜霧不足':'以太不足';
+ s.resources[currency]-=cost;s.heroes[type]={level:1};
  log(s,'解鎖英雄：'+d.name);return null;
 }
 export function upgradeHero(s,type){
@@ -244,10 +261,10 @@ export function upgradeHero(s,type){
  if(hero.finish)return '英雄正在升級';
  if(hero.level>=s.core*3)return '需要先升級主堡';
  if(stats(s).busy>=stats(s).builders)return '工匠都在施工中';
- const cost=Math.round(500*Math.pow(1.25,Math.max(1,hero.level)));
- if(cost>stats(s).aetherCap)return '以太容量不足，請先升級晶庫';
- if(s.resources.aether<cost)return '以太不足';
- s.resources.aether-=cost;hero.finish=Date.now()+Math.max(10,Math.ceil(60*Math.pow(1.38,hero.level)*.5))*1000;
+ const currency=d.unlock>=7?'shadow':'aether',base=(currency==='shadow'?90:650),cost=Math.round(base*Math.pow(1.28,Math.max(1,hero.level))*.5);
+ if(cost>stats(s)[currency+'Cap'])return '英雄升級費用超過儲存容量，請先升級倉庫';
+ if(s.resources[currency]<cost)return currency==='shadow'?'夜霧不足':'以太不足';
+ s.resources[currency]-=cost;hero.finish=Date.now()+Math.max(10,Math.ceil(Math.min(691200,60*Math.pow(1.38,hero.level))*.5))*1000;
  return null;
 }
 export function trainSpell(s,type,count=1){
@@ -283,11 +300,12 @@ export function castSpell(s,type,x,y){
  if(x<0||y<0||x>=MAP_SIZE||y>=MAP_SIZE)return '請在戰場內施法';
  b.availableSpells[type]--;s.spells[type]--;if(!s.spells[type])delete s.spells[type];b.spellsUsed[type]=(b.spellsUsed[type]||0)+1;
  for(const obj of b.enemy)if(obj.hp>0&&distance({x,y},center(obj))<=d.radius){
-  if(d.damage)obj.hp=Math.max(0,obj.hp-d.damage);
+  if(d.damage)obj.hp=Math.max(0,obj.hp-d.damage*(1+.12*((s.spellResearch?.[type]||1)-1)));
+  
   if(d.freeze)obj.frozenUntil=b.time+d.freeze;
  }
  for(const u of b.units)if(u.hp>0&&distance(u,{x,y})<=d.radius){
-  if(d.heal)u.hp=Math.min(u.maxHp,u.hp+d.heal);
+  if(d.heal)u.hp=Math.min(u.maxHp,u.hp+d.heal*(1+.12*((s.spellResearch?.[type]||1)-1)));
   if(d.boost)u.hasteEnd=b.time+d.duration;
  }
  b.shots.push({a:{x,y},b:{x:x+.5,y:y+.5},color:'#edc7fa'});
