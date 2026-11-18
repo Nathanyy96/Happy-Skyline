@@ -1,11 +1,11 @@
-import {BUILDINGS,TROOPS,FMT,buildingLimit,buildCost,buildTime,unitStats} from './data.mjs';
-import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,beginRaid,deploy,tickRaid,finishRaid} from './engine.mjs';
+import {BUILDINGS,TROOPS,SPELLS,HEROES,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats} from './data.mjs';
+import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival} from './engine.mjs';
 import {createRenderer} from './view.mjs';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='mistvale.keep.v1';let state,tab='build',selected=null,placing=null,moving=null,selectedTroop='warden',toastTimer=0,lastClock=performance.now(),lastUI=0,lastSave=0;
 try{state=normalize(JSON.parse(localStorage.getItem(KEY)));}catch{state=createGame();}
 tick(state);
-function save(){try{localStorage.setItem(KEY,JSON.stringify({...state,battle:null}));$('#status').textContent='已儲存於這台裝置 · '+new Date().toLocaleTimeString('zh-TW');}catch(e){$('#status').textContent='儲存失敗：瀏覽器空間可能不足';}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state));$('#status').textContent='已儲存於這台裝置 · '+new Date().toLocaleTimeString('zh-TW');}catch(e){$('#status').textContent='儲存失敗：瀏覽器空間可能不足';}}
 const renderer=createRenderer($('#world'),tap);
 function inform(text){const el=$('#toast');el.textContent=text;el.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.hidden=true,3000);}
 const when=n=>n<=0?'即將完成':n<60?Math.ceil(n)+' 秒':Math.floor(n/60)+' 分 '+Math.ceil(n%60)+' 秒';
@@ -16,7 +16,9 @@ function toggleRaid(){
  selected=null;placing=null;moving=null;tab='army';selectedTroop=Object.keys(state.battle.available).find(k=>state.battle.available[k]>0)||'warden';inform('遠征開始！請選擇兵種，點擊地圖外圍部署。');
 }
 function tap(pos){
- if(state.battle){const err=deploy(state,selectedTroop,pos.x+.5,pos.y+.5);if(err)inform(err);else save();update(true);return;}
+ if(state.battle){const x=pos.x+.5,y=pos.y+.5;
+ const err=selectedTroop.startsWith('spell:')?castSpell(state,selectedTroop.slice(6),x,y):selectedTroop.startsWith('hero:')?deployHero(state,selectedTroop.slice(5),x,y):deploy(state,selectedTroop,x,y);
+ if(err)inform(err);else save();update(true);return;}
  if(moving){if(doAction(()=>move(state,moving,pos.x,pos.y))){selected=moving;moving=null;placing=null;inform('已移動建築');}return;}
  if(placing){if(doAction(()=>build(state,placing,pos.x,pos.y))){const remain=buildingLimit(placing,state.core)-state.buildings.filter(b=>b.type===placing).length;
   if(!remain){placing=null;inform('此類建築已達數量上限');}else inform('已安排施工，仍可繼續放置');update(true);}return;}
@@ -33,19 +35,19 @@ function buildPanel(){
  for(const group of ['核心','資源','軍事','防禦']){
   const list=types.filter(([k,d])=>d.category===group);html+='<div class="subheading"><b>'+group+'</b><small>'+list.length+' 種設施</small></div>';
   for(const [key,d] of list){
-   const owned=state.buildings.filter(b=>b.type===key).length,limit=buildingLimit(key,state.core),unlocked=state.core>=d.unlock,full=owned>=limit;
-   html+='<article class="item"><div class="ico" style="color:'+d.color+'">'+d.emoji+'</div><main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(unlocked?FMT(buildCost(key))+' ◆ · '+owned+'/'+limit:'主堡 '+d.unlock+' 級解鎖')+'</div></main><button data-build="'+key+'" class="'+(placing===key?'active':'')+'" '+(!unlocked||full?'disabled':'')+'>'+(placing===key?'取消':full?'已滿':unlocked?'放置':'未解鎖')+'</button></article>';
+   const owned=state.buildings.filter(b=>b.type===key).length,limit=buildingLimit(key,state.core),unlocked=state.core>=d.unlock,full=owned>=limit,priceCurrency=RESOURCE_GLYPH[currencyOf(key)];
+   html+='<article class="item"><div class="ico" style="color:'+d.color+'">'+d.emoji+'</div><main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(unlocked?FMT(buildCost(key))+' '+priceCurrency+' · '+owned+'/'+limit:'主堡 '+d.unlock+' 級解鎖')+'</div></main><button data-build="'+key+'" class="'+(placing===key?'active':'')+'" '+(!unlocked||full?'disabled':'')+'>'+(placing===key?'取消':full?'已滿':unlocked?'放置':'未解鎖')+'</button></article>';
   }
  }
  return html;
 }
 function armyPanel(){
  const st=stats(state),raid=state.battle;
- let html='<div class="notice">'+(raid?'點選下方兵種，然後在地圖外圍點擊部署。戰鬥結束後將自動結算。':'招募立即完成，消耗以太；進攻時只會消耗實際部署的單位。')+'</div>';
+ let html='<div class="notice">'+(raid?'點選下方兵種，然後在地圖外圍點擊部署。戰鬥結束後將自動結算。':'招募立即完成且不收費；只有已部署的部隊會在遠征中消耗。')+'</div>';
  html+='<div class="detail-row"><b>軍隊容量</b><b>'+st.armyUsed+' / '+st.armyCap+'</b></div>';
  for(const [key,d] of Object.entries(TROOPS)){
   const unlocked=state.core>=d.unlock,n=raid?(raid.available[key]||0):(state.army[key]||0),lvl=state.research[key]||1;
-  html+='<article class="item"><div class="ico" style="color:'+d.color+'">'+d.emoji+'</div><main><strong>'+d.name+' <small style="display:inline">Lv.'+lvl+'</small></strong><small>'+d.desc+'</small><div class="meta">'+(unlocked?(raid?'剩餘 '+n+' 人':'◈ '+FMT(d.cost)+' · 容量 '+d.space+' · 現有 '+n):'主堡 '+d.unlock+' 級解鎖')+'</div></main>';
+  html+='<article class="item"><div class="ico" style="color:'+d.color+'">'+d.emoji+'</div><main><strong>'+d.name+' <small style="display:inline">Lv.'+lvl+'</small></strong><small>'+d.desc+'</small><div class="meta">'+(unlocked?(raid?'剩餘 '+n+' 人':'免費招募 · 容量 '+d.space+' · 現有 '+n):'主堡 '+d.unlock+' 級解鎖')+'</div></main>';
   if(raid)html+='<button data-troop="'+key+'" class="'+(selectedTroop===key?'active':'')+'" '+(!n?'disabled':'')+'>'+(selectedTroop===key?'已選擇':'部署')+'</button>';
   else html+='<div class="quantity"><button data-recruit="'+key+'" '+(!unlocked?'disabled':'')+'>＋1</button></div>';
   html+='</article>';
@@ -79,10 +81,10 @@ function questsPanel(){
 function selectedPanel(){
  const panel=$('#selected'),b=state.buildings.find(x=>x.id===selected);
  if(state.battle||!b){panel.hidden=true;return;}
- panel.hidden=false;const d=BUILDINGS[b.type],upCost=buildCost(b.type,b.level+1);
+ panel.hidden=false;const d=BUILDINGS[b.type],upCost=buildCost(b.type,b.level+1),glyph=RESOURCE_GLYPH[currencyOf(b.type)],atMax=b.level>=maxLevelFor(b.type,state.core);
  panel.innerHTML='<header><h3>'+d.emoji+' '+d.name+'</h3><b>Lv. '+b.level+'</b></header><p>'+d.desc+'</p>'+
- (b.finish?'<div class="notice">⚒ 正在施工 · '+when((b.finish-Date.now())/1000)+'完成</div>':'<div class="row"><span>下一級升級費</span><b>◆ '+FMT(upCost)+'</b></div>')+
- '<div class="actions">'+(b.finish?'<button data-finish="'+b.id+'">✦ 星晶加速</button>':'<button data-upgrade="'+b.id+'">升級 '+(b.level+1)+' 級</button>')+'<button data-move="'+b.id+'">移動位置</button></div>';
+ (b.finish?'<div class="notice">⚒ 正在施工 · '+when((b.finish-Date.now())/1000)+'完成</div>':'<div class="row"><span>下一級升級費</span><b>'+glyph+' '+FMT(upCost)+'</b></div>')+
+ '<div class="actions">'+(b.finish?'<button data-finish="'+b.id+'">✦ 星晶加速</button>':atMax?'<button disabled>等級已達上限</button>':'<button data-upgrade="'+b.id+'">升級 '+(b.level+1)+' 級</button>')+'<button data-move="'+b.id+'">移動位置</button></div>';
 }
 function raidProgress(){const b=state.battle;return b?Math.round((b.original-b.enemy.filter(x=>x.hp>0).length)/b.original*100):0;}
 function update(force=false){
@@ -90,8 +92,9 @@ function update(force=false){
  $('#gold').textContent=FMT(Math.floor(state.resources.gold))+' / '+FMT(st.goldCap);
  $('#aether').textContent=FMT(Math.floor(state.resources.aether))+' / '+FMT(st.aetherCap);
  $('#crystal').textContent=FMT(state.resources.crystal);
+ $('#shadow').textContent=FMT(Math.floor(state.resources.shadow||0))+' / '+FMT(st.shadowCap);
  $('#builders').textContent=(st.builders-st.busy)+' / '+st.builders;
- $('#income').textContent='◆ +'+st.rateGold.toFixed(1)+' / 秒 · ◈ +'+st.rateAether.toFixed(1)+' / 秒';
+ $('#income').textContent='◆ +'+Math.round(st.rateGold*3600)+'/時 · ◈ +'+Math.round(st.rateAether*3600)+'/時 · ☾ +'+Math.round(st.rateShadow*3600)+'/時';
  $('#level').textContent='主堡 LV. '+state.core;$('#map-state').textContent=raid?'遠征交戰中':'要塞管理';
  $('#world-title').textContent=raid?'遠征 · 迷霧邊境':'你的霧嶺要塞';
  $('#world-subtitle').textContent=raid?'選擇兵種，從地圖外圍部署':'建造村莊 · 招募軍隊 · 探索群山';
@@ -100,7 +103,7 @@ function update(force=false){
  if(raid){const remain=Math.max(0,raid.maxTime-raid.time);$('#battle-timer').textContent=String(Math.floor(remain/60)).padStart(2,'0')+':'+String(Math.floor(remain%60)).padStart(2,'0');
   const pct=raidProgress(),coreDead=!raid.enemy.some(x=>x.type==='hearth'&&x.hp>0),stars=(pct>=50?1:0)+(coreDead?1:0)+(pct===100?1:0);
   $('#battle-progress').textContent='摧毀 '+pct+'%';$('#battle-stars').textContent='★'.repeat(stars)+'☆'.repeat(3-stars);}
- $('#clock').textContent=raid?'對手要塞 Lv. '+raid.tier:'遠征戰績 '+state.wins+' 勝';
+ $('#clock').textContent=raid?'Lv.'+raid.tier+' · '+raid.layoutName:'遠征戰績 '+state.wins+' 勝';
  $('#hint').textContent=raid?'點選兵種後在地圖外圍部署':moving?'選擇新位置搬移建築':placing?'點擊空地興建 '+BUILDINGS[placing].name:'點擊建築查看資訊 · 拖曳移動 · 滾輪縮放';
  renderer.setScene({state,mode,selected,placing,selectedTroop});
  const now=performance.now();
