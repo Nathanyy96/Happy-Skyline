@@ -89,7 +89,7 @@ test('Recruiting is free and troops obey capacity/level gates',()=>{
  const s=createGame(),before=s.resources.aether;
  assert.equal(recruit(s,'warden',1),null);assert.ok(s.resources.aether>=before&&s.resources.aether-before<1,'Recruitment must not deduct Elixir');
  assert.match(recruit(s,'celestial',1),/主堡/);
- assert.match(recruit(s,'warden',50),/容量/);
+ assert.match(recruit(s,'warden',50),/空間/);
 });
 test('Match is only same or +-1 TH and from eight blueprints',()=>{
  const s=createGame();
