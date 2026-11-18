@@ -82,6 +82,18 @@ const assert=require('node:assert/strict');
   const builderSave=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')));
   check('real UI can purchase and place a third builder hut',builderSave.buildings.filter(b=>b.type==='builderhut').length===3);
   check('third builder has a 500 crystal cost',builderSave.resources.crystal===110);
+  const exportWait=page.waitForEvent('download');
+  await page.locator('#export-save').click();
+  const backupDownload=await exportWait;
+  check('independent village save exports with its own filename',backupDownload.suggestedFilename().endsWith('.mistvale.json'));
+  const backup=await page.evaluate(()=>localStorage.getItem('mistvale.keep.v1'));
+  await page.locator('#import-input').setInputFiles({
+   name:'restore.mistvale.json',mimeType:'application/json',buffer:Buffer.from(backup)
+  });
+  await page.waitForTimeout(200);
+  check('independent JSON import restores village buildings',
+    (await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')))).buildings.length===builderSave.buildings.length);
+
   // High-end scene: load an advanced save to assert TH19 UI and computer rival generation.
   await page.evaluate(()=>{
    const key='mistvale.keep.v1',s=JSON.parse(localStorage.getItem(key));
