@@ -1,5 +1,5 @@
 // Mistvale Keep — original game rules, art and names. No third-party game assets.
-export const GAME_VERSION = 2;
+export const GAME_VERSION = 3;
 export const ECONOMY_FACTOR = 0.5;
 export const LAYOUTS_PER_TIER = 8;
 export const MAP_SIZE = 44;
@@ -103,6 +103,7 @@ export const FMT = n => Math.round(n).toLocaleString('zh-TW');
 export function buildingLimit(type,tier) {
   const d=BUILDINGS[type]; if(!d||tier<d.unlock)return 0;
   if(type==='hearth'||type==='archive')return 1;
+  if(type==='builderhut')return 5;
   if(type==='wall')return Math.min(350,10+tier*18);
   if(type==='shadowwell')return Math.min(4,1+Math.floor((tier-7)/4));
   if(type==='shadowvault')return Math.min(3,1+Math.floor((tier-7)/5));
@@ -142,3 +143,17 @@ export function researchCost(level){return Math.round((600*level*level)*ECONOMY_
 export function researchTime(level){return Math.ceil((60+45*level)*ECONOMY_FACTOR);}
 export function heroCost(level){return Math.round((1200*Math.pow(1.48,Math.max(0,level-1)))*ECONOMY_FACTOR);}
 export function heroTime(level){return Math.ceil(Math.min(43200,90*Math.pow(1.6,Math.max(0,level-1)))*ECONOMY_FACTOR);}
+
+// Original in-game achievements provide enough premium currency to earn additional builders.
+export const ACHIEVEMENTS=[
+ {id:'apprentice',name:'初代城主',desc:'主堡達到 2 級',metric:'core',goal:2,crystal:60},
+ {id:'pioneer',name:'高地開拓',desc:'建造 12 座建築',metric:'buildings',goal:12,crystal:85},
+ {id:'battle1',name:'初次凱旋',desc:'獲得第一次遠征勝利',metric:'wins',goal:1,crystal:120},
+ {id:'stronghold5',name:'山嶺要塞',desc:'主堡達到 5 級',metric:'core',goal:5,crystal:145},
+ {id:'builder',name:'工匠之友',desc:'建造 20 座建築',metric:'buildings',goal:20,crystal:180},
+ {id:'battle10',name:'百戰先鋒',desc:'完成 10 場勝利',metric:'wins',goal:10,crystal:270},
+ {id:'stronghold9',name:'雷火之門',desc:'主堡達到 9 級',metric:'core',goal:9,crystal:425},
+ {id:'warrior',name:'遠征不息',desc:'贏得 30 場遠征',metric:'wins',goal:30,crystal:560},
+ {id:'stronghold13',name:'岩峰霸主',desc:'主堡達到 13 級',metric:'core',goal:13,crystal:740},
+ {id:'stronghold19',name:'霧嶺傳奇',desc:'主堡達到 19 級',metric:'core',goal:19,crystal:1250}
+];
