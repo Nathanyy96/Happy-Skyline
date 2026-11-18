@@ -95,8 +95,12 @@ const assert=require('node:assert/strict');
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')||'{}').defenseHistory?.length===1,{timeout:15000});
   const afterDefense=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')));
   check('player can launch a computer defense rehearsal from the real UI',afterDefense.defenseHistory.length===1);
-  check('defense practice does not damage player resources or army',
-    JSON.stringify(beforeDefense.resources)===JSON.stringify(afterDefense.resources)
+  // Resources keep producing in real time; do not mistake legitimate passive
+  // generation for an effect of the non-destructive defense simulation.
+  check('defense practice does not spend player resources or army',
+    ['gold','aether','shadow'].every(key=>
+      (afterDefense.resources[key]||0)+1e-6>=(beforeDefense.resources[key]||0))
+    &&afterDefense.resources.crystal===beforeDefense.resources.crystal
     &&JSON.stringify(beforeDefense.army)===JSON.stringify(afterDefense.army));
   check('computer attack produces valid tactical result',
     afterDefense.defenseHistory[0].percent>=0&&afterDefense.defenseHistory[0].percent<=100);
