@@ -1,5 +1,5 @@
 import {BUILDINGS,TROOPS,SPELLS,HEROES,PETS,petCost,SQUADS,squadCost,squadHousing,ACHIEVEMENTS,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
-import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,trainSquad,upgradeSquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,processOfflineDefense,beginRevenge} from './engine.mjs';
+import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,trainSquad,upgradeSquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,processOfflineDefense,beginRevenge,raidDestructionPercent} from './engine.mjs';
 import {createRenderer} from './view.mjs';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='mistvale.keep.v1';let state,tab='build',selected=null,placing=null,moving=null,selectedTroop='warden',toastTimer=0,lastClock=performance.now(),lastUI=0,lastSave=0;
@@ -187,7 +187,7 @@ function selectedPanel(){
  (b.finish?'<div class="notice">⚒ 正在施工 · '+when((b.finish-Date.now())/1000)+'完成</div>':'<div class="row"><span>下一級升級費</span><b>'+glyph+' '+FMT(upCost)+'</b></div>')+
  '<div class="actions">'+(b.finish?'<button data-finish="'+b.id+'">✦ 星晶加速</button>':atMax?'<button disabled>等級已達上限</button>':'<button data-upgrade="'+b.id+'">升級 '+(b.level+1)+' 級</button>')+'<button data-move="'+b.id+'">移動位置</button></div>';
 }
-function raidProgress(){const b=state.battle;return b?Math.round((b.original-b.enemy.filter(x=>x.hp>0).length)/b.original*100):0;}
+function raidProgress(){return state.battle?raidDestructionPercent(state.battle):0;}
 function update(force=false){
  const st=stats(state),raid=state.battle,mode=raid?'raid':'home';
  $('#gold').textContent=FMT(Math.floor(state.resources.gold))+' / '+FMT(st.goldCap);
