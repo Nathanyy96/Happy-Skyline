@@ -18,6 +18,14 @@ jobs:
           node-version: '22'
       - name: Run all progression and raid tests
         run: node --test dist/village/tests/gameplay.test.mjs
+      - name: Confirm /village/ works on the existing Node website
+        run: |
+          CITY_PORT=4174 CITY_DATABASE=/tmp/mistvale-test.db node server.cjs >/tmp/mistvale-node.log 2>&1 &
+          echo $! > /tmp/mistvale-node.pid
+          sleep 3
+          curl --fail --silent http://127.0.0.1:4174/village/ | grep -q '霧嶺遠征'
+          curl --fail --silent http://127.0.0.1:4174/village/main.mjs | grep -q 'createRenderer'
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:4174/village)" = "308"
       - name: Install browser testing runtime
         run: |
           npm install --no-save playwright@1.56.1
