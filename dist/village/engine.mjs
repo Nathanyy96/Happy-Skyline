@@ -1,4 +1,4 @@
-import {GAME_VERSION,MAP_SIZE,BUILDINGS,TROOPS,SPELLS,HEROES,CORE_CAPACITY,STORAGE_CAPACITY,ACHIEVEMENTS,buildingLimit,buildCost,buildTime,unitStats,currencyOf,maxLevelFor,storageCapacity,researchCost,researchTime} from './data.mjs';
+import {GAME_VERSION,MAP_SIZE,BUILDINGS,TROOPS,SPELLS,HEROES,SQUADS,squadCost,squadTime,CORE_CAPACITY,STORAGE_CAPACITY,ACHIEVEMENTS,buildingLimit,buildCost,buildTime,unitStats,currencyOf,maxLevelFor,storageCapacity,researchCost,researchTime} from './data.mjs';
 import {generateLayout,LAYOUTS} from './layouts.mjs';
 const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -15,7 +15,7 @@ export function createGame(){
   {id:7,type:'aethervault',x:27,y:26,level:1},
   {id:8,type:'builderhut',x:9,y:26,level:1},
   {id:9,type:'builderhut',x:34,y:26,level:1}
- ],army:{warden:8,archer:6},research:{},researchJob:null,spellResearch:{},heroes:{},spells:{},achievements:[],battle:null,battleHistory:[],wins:0,mission:0,log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
+ ],army:{warden:8,archer:6},research:{},researchJob:null,spellResearch:{},squadLevels:{},squadJob:null,heroes:{},spells:{},achievements:[],battle:null,battleHistory:[],wins:0,mission:0,log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
 }
 export function normalize(raw){
  if(!raw||!Array.isArray(raw.buildings)||!raw.resources) return createGame();
@@ -28,7 +28,7 @@ export function normalize(raw){
    if(fits(s,'builderhut',x,y))s.buildings.push({id:++s.seq,type:'builderhut',x,y,level:1});
   }
  }
- s.army=s.army||{};s.research=s.research||{};s.spellResearch=s.spellResearch||{};s.researchJob=s.researchJob||null;
+ s.army=s.army||{};s.research=s.research||{};s.spellResearch=s.spellResearch||{};s.squadLevels=s.squadLevels||{};s.squadJob=s.squadJob||null;s.researchJob=s.researchJob||null;
  s.battle=s.battle&&Array.isArray(s.battle.enemy)&&Array.isArray(s.battle.units)?s.battle:null;
  s.battleHistory=s.battleHistory||[];s.log=s.log||[];s.heroes=s.heroes||{};s.spells=s.spells||{};s.achievements=Array.isArray(s.achievements)?s.achievements:[];s.lootStreak=s.lootStreak||0;
  s.resources.gold=Math.max(0,Number(s.resources.gold)||0);s.resources.aether=Math.max(0,Number(s.resources.aether)||0);
@@ -60,6 +60,7 @@ export function tick(s,now=Date.now()){
   map[job.type]=(map[job.type]||1)+1;
   log(s,(spell?SPELLS[job.type].name:TROOPS[job.type].name)+'研究完成');s.researchJob=null;
  }
+ if(s.squadJob&&s.squadJob.finish<=now){const job=s.squadJob;s.squadLevels[job.type]=(s.squadLevels[job.type]||1)+1;s.squadJob=null;log(s,SQUADS[job.type].name+'戰團研究完成');}
  const st=stats(s,now);
  s.resources.gold=clamp(s.resources.gold+span*st.rateGold,0,st.goldCap);
  s.resources.aether=clamp(s.resources.aether+span*st.rateAether,0,st.aetherCap);
@@ -148,7 +149,7 @@ export function beginRaid(s,rival=null){
  const layout=generateLayout(match.tier,match.variant),tier=match.tier,enemy=layout.buildings;
  const loot=(value)=>Math.round((2800*Math.pow(1.6,Math.max(0,tier-1)))*value);
  s.battle={tier,variant:match.variant,layoutName:layout.name,enemy,original:enemy.length,
-  units:[],available:copy(s.army),availableSpells:copy(s.spells||{}),availableHeroes:Object.keys(s.heroes||{}).filter(k=>!s.heroes[k].finish),spellsUsed:{},heroesUsed:[],activeEffects:[],
+  units:[],available:copy(s.army),availableSpells:copy(s.spells||{}),availableHeroes:Object.keys(s.heroes||{}).filter(k=>!s.heroes[k].finish),spellsUsed:{},heroesUsed:[],squadsUsed:[],activeEffects:[],
   time:0,scout:30,started:false,maxTime:180,loot:{gold:loot(1),aether:loot(.95),shadow:tier>=7?Math.round(loot(.025)):0},shots:[]};
  return null;
 }
@@ -223,7 +224,7 @@ export function tickRaid(s,dt=0.05){
   if(dst>attackRange){const pace=Math.min(dst-attackRange,d.speed*dt*(u.hasteEnd>b.time?1.6:1));u.x+=(pos.x-u.x)/dst*pace;u.y+=(pos.y-u.y)/dst*pace;u.mode='walk';}
   else{u.mode='attack';if(u.cd<=0){
    if(d.heal){target.hp=Math.min(target.maxHp,target.hp+d.heal);}
-   else{target.hp=Math.max(0,target.hp-d.damage*(u.hasteEnd>b.time?1.6:1));b.shots.push({a:{x:u.x,y:u.y},b:pos,color:d.color});}
+   else{target.hp=Math.max(0,target.hp-d.damage*(u.hasteEnd>b.time?1.6:1)*(u.squadDamage||1));b.shots.push({a:{x:u.x,y:u.y},b:pos,color:d.color});}
    u.cd=d.delay;
   }}
  }
@@ -263,6 +264,44 @@ export function researchSpell(s,type){
  if(cost>stats(s)[currency+'Cap'])return '資源儲存容量不足';
  if(s.resources[currency]<cost)return currency==='shadow'?'夜霧不足':'以太不足';
  s.resources[currency]-=cost;s.researchJob={kind:'spell',type,finish:Date.now()+researchTime(level)*1000};
+ return null;
+}
+export function upgradeSquad(s,type){
+ tick(s);if(!SQUADS[type])return '未知戰團';
+ if(s.core<19||!s.buildings.some(b=>b.type==='squadforge'&&!b.finish))return '需要主堡十九級及星誓戰團營';
+ if(s.squadJob)return '戰團營正在研究其他戰團';
+ const level=s.squadLevels[type]||1;if(level>=3)return '戰團已達三級';
+ const cost=squadCost(level);if(cost>stats(s).aetherCap)return '以太容量不足';
+ if(s.resources.aether<cost)return '以太不足';
+ s.resources.aether-=cost;s.squadJob={type,finish:Date.now()+squadTime(level)*1000};
+ log(s,SQUADS[type].name+'開始研究 '+(level+1)+' 級');return null;
+}
+export function deploySquad(s,type,x,y){
+ const b=s.battle,squad=SQUADS[type];
+ if(!b)return '遠征尚未開始';
+ if(s.core<19||!squad)return '尚未解鎖這種戰團';
+ if(!s.buildings.some(q=>q.type==='squadforge'&&!q.finish))return '需要完成星誓戰團營';
+ if(Math.min(x,y,MAP_SIZE-x,MAP_SIZE-y)>5)return '請在地圖外圍部署';
+ const requirements={};
+ for(const member of squad.troops)requirements[member]=(requirements[member]||0)+1;
+ for(const [member,n] of Object.entries(requirements))if((b.available[member]||0)<n)return '缺少戰團成員：'+TROOPS[member].name+' ×'+n;
+ const first=b.units.length;
+ for(let i=0;i<squad.troops.length;i++){
+  const xx=clamp(x+(i-1)*.27,.15,MAP_SIZE-.15),yy=clamp(y+(i-1)*.27,.15,MAP_SIZE-.15);
+  const err=deploy(s,squad.troops[i],xx,yy);
+  if(err)return err;
+ }
+ const group=b.units.slice(first),level=s.squadLevels?.[type]||1;
+ for(const u of group){
+  u.squad=type;u.squadLevel=level;
+  if(level>=2){
+   if(squad.bonus==='ward'){u.maxHp=Math.round(u.maxHp*(1+.13*level));u.hp=u.maxHp;}
+   if(squad.bonus==='strike')u.squadDamage=1+.12*level;
+   if(squad.bonus==='haste')u.hasteEnd=b.time+8+level*2;
+   if(squad.bonus==='stealth')u.stealthEnd=b.time+5+level;
+  }
+ }
+ b.squadsUsed.push({type,at:b.time,level});
  return null;
 }
 export function heroStats(type,level=1){
