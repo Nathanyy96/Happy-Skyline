@@ -100,6 +100,10 @@ export function squadCost(level=1){return Math.round(2_000_000*Math.pow(1.7,leve
 export function squadTime(level=1){return Math.ceil(86_400*Math.pow(1.5,level-1)*ECONOMY_FACTOR);}
 // Reference model: 2026-11-16 CoC Home Village game-data values, not copyrighted assets.
 // Only build costs and build durations are halved; storage capacities are NOT halved.
+// Pet House reference levels: 2026-11-16 in-game data, upgrade prices/times cut in half.
+export const PET_HOUSE_COSTS=[0,3000000,4000000,5000000,6000000,7000000,8000000,9000000,10000000,11000000,12000000,15000000,23000000];
+export const PET_HOUSE_TIMES=[0,86400,172800,259200,302400,345600,388800,432000,475200,518400,604800,691200,1080000];
+export const PET_HOUSE_CAP_BY_TH={14:4,15:8,16:10,17:11,18:12,19:12};
 export const CORE_COSTS = [0,0,1000,4000,25000,150000,500000,1000000,2000000,2500000,3500000,4000000,6000000,9000000,11500000,13000000,15000000,16000000,20000000,27000000];
 export const CORE_TIMES = [0,0,10,1800,10800,21600,43200,64800,86400,172800,259200,432000,518400,561600,604800,648000,734400,820800,864000,1123200];
 export const CORE_CAPACITY=[0,1000,2500,10000,50000,100000,300000,500000,750000,1000000,1500000,2000000,2000000,2000000,3000000,3000000,4000000,4000000,5000000,5000000];
@@ -125,7 +129,7 @@ export function maxLevelFor(type,tier){
  tier=Math.max(1,Math.min(19,Math.floor(tier)));
  if(type==='hearth')return 19;
  if(type==='builderhut')return 1;
- if(type==='menagerie')return Math.min(12,2+2*Math.max(0,tier-14));
+ if(type==='menagerie')return PET_HOUSE_CAP_BY_TH[tier]||0;
  if(type==='goldmine'||type==='well')return MINE_LEVEL_BY_CORE[tier];
  if(type==='goldvault'||type==='aethervault')return STORAGE_LEVEL_BY_CORE[tier];
  if(type==='wall')return Math.min(20,tier+1);
@@ -159,6 +163,7 @@ export function buildCost(type,level=1) {
   if(type==='builderhut')return [500,1000,2000][Math.min(2,Math.max(0,level-1))];
   let base;
   if(type==='hearth')base=CORE_COSTS[Math.min(19,Math.max(1,level))];
+  else if(type==='menagerie')base=PET_HOUSE_COSTS[Math.min(12,Math.max(1,level))];
   else if(type==='goldmine'||type==='well')base=MINE_COSTS[Math.min(18,Math.max(1,level))];
   else if(type==='goldvault'||type==='aethervault')base=STORAGE_COSTS[Math.min(20,Math.max(1,level))];
   else if(type==='menagerie')base=d.price*Math.pow(1.35,Math.max(0,level-1));
@@ -169,6 +174,7 @@ export function buildTime(type,level=1) {
   if(type==='wall'||type==='builderhut')return 0;
   let base;
   if(type==='hearth')base=CORE_TIMES[Math.min(19,Math.max(1,level))];
+  else if(type==='menagerie')base=PET_HOUSE_TIMES[Math.min(12,Math.max(1,level))];
   else if(type==='goldmine'||type==='well')base=MINE_TIMES[Math.min(18,Math.max(1,level))];
   else if(type==='goldvault'||type==='aethervault')base=STORAGE_TIMES[Math.min(20,Math.max(1,level))];
   else base=Math.min(950400,60*Math.pow(1.65,level-1));
