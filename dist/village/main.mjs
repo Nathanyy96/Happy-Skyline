@@ -127,7 +127,7 @@ $('#selected').addEventListener('click',e=>{
  const btn=e.target.closest('button');if(!btn)return;
  if(btn.dataset.upgrade)doAction(()=>upgrade(state,Number(btn.dataset.upgrade)));
  if(btn.dataset.finish)doAction(()=>finishNow(state,Number(btn.dataset.finish)));
- if(btn.dataset.move){moving=Number(btn.dataset.move);placing=BUILDINGS[state.buildings.find(b=>b.id===moving).type]?null:null;selected=null;inform('在地圖上選擇建築的新位置');update(true);}
+ if(btn.dataset.move){moving=Number(btn.dataset.move);placing=null;selected=null;inform('在地圖上選擇建築的新位置');update(true);}
 });
 function retreat(){if(!state.battle)return;const result=finishRaid(state,true);save();update(true);inform('遠征結算：'+result.stars+' 星，摧毀 '+result.percent+'%。');}
 $('#raid-toggle').addEventListener('click',toggleRaid);$('#retreat').addEventListener('click',retreat);
