@@ -6,9 +6,11 @@ export function createRenderer(canvas,onTap){
  const ctx=canvas.getContext('2d',{alpha:false});let width=800,height=550,dpr=1,frame=0,scene={state:null,mode:'home',selected:null,placing:null,selectedTroop:null};let camera={zoom:1,x:0,y:0};
  let pointers=new Map(),dragged=false,lastPinch=null,animation;
  const tile=()=>({w:37*camera.zoom,h:20*camera.zoom});
+ const minZoom=()=>.12;
+ const fitZoom=()=>clamp(Math.min(width/(MAP_SIZE*37*1.08),height/(MAP_SIZE*20*.6)),.18,1.05);
  const proj=(x,y)=>{const {w,h}=tile();return {x:width/2+(x-y)*w/2+camera.x,y:height/2+(x+y-MAP_SIZE)*h/2+camera.y};};
  const inv=(x,y)=>{const {w,h}=tile(),a=(x-width/2-camera.x)/(w/2),b=(y-height/2-camera.y)/(h/2)+MAP_SIZE;return {x:(a+b)/2,y:(b-a)/2};};
- function resize(){const r=canvas.getBoundingClientRect();if(!r.width||!r.height)return;const oldW=width;width=r.width;height=r.height;dpr=clamp(window.devicePixelRatio||1,1,2);canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);if(oldW===800){camera.zoom=clamp(Math.min(width/870,height/500)*1.12,.57,1.25);}}
+ function resize(){const r=canvas.getBoundingClientRect();if(!r.width||!r.height)return;const oldW=width;width=r.width;height=r.height;dpr=clamp(window.devicePixelRatio||1,1,2);canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);if(oldW===800){camera.zoom=fitZoom();}}
  const polygon=(points,fill,stroke=null,lineWidth=1)=>{ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.lineWidth=lineWidth;ctx.strokeStyle=stroke;ctx.stroke();}};
  function diamond(x,y,z=0,color='#4d7b63',stroke=null){const c=proj(x+.5,y+.5),{w,h}=tile();polygon([{x:c.x,y:c.y-h/2-z},{x:c.x+w/2,y:c.y-z},{x:c.x,y:c.y+h/2-z},{x:c.x-w/2,y:c.y-z}],color,stroke);}
  function footprint(b){const size=BUILDINGS[b.type].size;return [proj(b.x,b.y),proj(b.x+size,b.y),proj(b.x+size,b.y+size),proj(b.x,b.y+size)];}
@@ -36,13 +38,14 @@ export function createRenderer(canvas,onTap){
   if(b.type==='wall'&&camera.zoom>.6){const p=proj(b.x+.5,b.y+.5);ctx.fillStyle='#d0d2cb';ctx.fillRect(p.x-2.4*camera.zoom,p.y-height-3*camera.zoom,4.8*camera.zoom,6*camera.zoom);}
   if(b.hp!==undefined&&b.hp>0&&hpRatio<1){const p=proj(b.x+d.size/2,b.y+d.size/2);ctx.fillStyle='#4f2726';ctx.fillRect(p.x-18,p.y-height-20,36,4);ctx.fillStyle='#93e2ac';ctx.fillRect(p.x-18,p.y-height-20,36*hpRatio,4);}
   if(b.finish&&scene.mode==='home'){const p=proj(b.x+d.size/2,b.y+d.size/2);ctx.fillStyle='#f9d49b';ctx.font='bold 16px system-ui';ctx.textAlign='center';ctx.fillText('⚒',p.x,p.y-height-18*camera.zoom);}
-  label(b);
+  if(camera.zoom>.24||b.type==='hearth')label(b);
  }
  function ground(){
   const g=ctx.createLinearGradient(0,0,0,height);g.addColorStop(0,'#324f59');g.addColorStop(.47,'#315a56');g.addColorStop(1,'#1b343f');ctx.fillStyle=g;ctx.fillRect(0,0,width,height);
   const corners=[proj(0,0),proj(MAP_SIZE,0),proj(MAP_SIZE,MAP_SIZE),proj(0,MAP_SIZE)];
   ctx.save();ctx.shadowColor='#0b2225';ctx.shadowBlur=35;ctx.shadowOffsetY=20;polygon(corners,'#31594c','#9fc092',1.8);ctx.restore();
   for(let y=0;y<MAP_SIZE;y++)for(let x=0;x<MAP_SIZE;x++){
+   const mid=proj(x+.5,y+.5);if(mid.x<-35||mid.x>width+35||mid.y<-35||mid.y>height+35)continue;
    const v=hash(x,y),color=v>.92?'#59886a':v>.75?'#538162':v>.3?'#4d795e':'#4b765c';diamond(x,y,0,color,'#6f98703e');
    if(v>.975){const p=proj(x+.5,y+.5);ctx.fillStyle='#d6ca91';ctx.beginPath();ctx.arc(p.x,p.y-2,1.5*camera.zoom,0,7);ctx.fill();}
    else if(v<.035){const p=proj(x+.5,y+.5);ctx.fillStyle='#385f4a';ctx.beginPath();ctx.ellipse(p.x,p.y-2,3*camera.zoom,2*camera.zoom,0,0,7);ctx.fill();}
@@ -59,7 +62,7 @@ export function createRenderer(canvas,onTap){
  function drawUnits(){
   const b=scene.state?.battle;if(!b)return;
   for(const u of b.units){if(u.hp<=0)continue;
-   const d=TROOPS[u.type],p=proj(u.x,u.y),rad=(d.flying?8:6)*camera.zoom;
+   const d=TROOPS[u.type]||{color:'#f7ce9d',emoji:'✦',flying:false},p=proj(u.x,u.y),rad=(d.flying?8:6)*camera.zoom;
    ctx.save();ctx.shadowBlur=13;ctx.shadowColor=d.color;ctx.fillStyle='#112d37';ctx.beginPath();ctx.ellipse(p.x,p.y+4*camera.zoom,rad*1.15,rad*.55,0,0,Math.PI*2);ctx.fill();
    ctx.fillStyle=d.color;ctx.beginPath();ctx.arc(p.x,p.y-rad*1.65,rad,0,Math.PI*2);ctx.fill();
    ctx.fillStyle='#233843';ctx.font='bold '+Math.max(9,rad*1.6)+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(d.emoji,p.x,p.y-rad*1.65);
@@ -81,11 +84,11 @@ export function createRenderer(canvas,onTap){
  canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,local(e));dragged=false;});
  canvas.addEventListener('pointermove',e=>{const old=pointers.get(e.pointerId),p=local(e);if(old){
   if(pointers.size===1){const dx=p.x-old.x,dy=p.y-old.y;camera.x+=dx;camera.y+=dy;if(Math.hypot(dx,dy)>1.5)dragged=true;}
-  else{const all=[...pointers.values()];const oldD=Math.hypot(all[0].x-all[1].x,all[0].y-all[1].y);pointers.set(e.pointerId,p);const next=[...pointers.values()],newD=Math.hypot(next[0].x-next[1].x,next[0].y-next[1].y);if(oldD>10)camera.zoom=clamp(camera.zoom*(newD/oldD),.4,2.4);dragged=true;return;}
+  else{const all=[...pointers.values()];const oldD=Math.hypot(all[0].x-all[1].x,all[0].y-all[1].y);pointers.set(e.pointerId,p);const next=[...pointers.values()],newD=Math.hypot(next[0].x-next[1].x,next[0].y-next[1].y);if(oldD>10)camera.zoom=clamp(camera.zoom*(newD/oldD),minZoom(),2.4);dragged=true;return;}
   pointers.set(e.pointerId,p);}hover(e);});
  canvas.addEventListener('pointerup',e=>{const p=local(e);if(!dragged&&pointers.size===1){const t=inv(p.x,p.y);if(t.x>=0&&t.y>=0&&t.x<MAP_SIZE&&t.y<MAP_SIZE)onTap({x:Math.floor(t.x),y:Math.floor(t.y)},e);}pointers.delete(e.pointerId);lastPinch=null;});
  canvas.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);});
- canvas.addEventListener('wheel',e=>{e.preventDefault();camera.zoom=clamp(camera.zoom*(e.deltaY>0?.9:1.1),.4,2.4);},{passive:false});
+ canvas.addEventListener('wheel',e=>{e.preventDefault();camera.zoom=clamp(camera.zoom*(e.deltaY>0?.9:1.1),minZoom(),2.4);},{passive:false});
  const observer=new ResizeObserver(resize);observer.observe(canvas);resize();paint();
- return {setScene(next){scene={...scene,...next};},setZoom(factor){camera.zoom=clamp(camera.zoom*factor,.4,2.4);},reset(){camera.x=0;camera.y=0;camera.zoom=clamp(Math.min(width/870,height/500)*1.12,.57,1.25);},worldToScreen:proj,dispose(){cancelAnimationFrame(animation);observer.disconnect();}};
+ return {setScene(next){scene={...scene,...next};},setZoom(factor){camera.zoom=clamp(camera.zoom*factor,minZoom(),2.4);},reset(){camera.x=0;camera.y=0;camera.zoom=fitZoom();},worldToScreen:proj,dispose(){cancelAnimationFrame(animation);observer.disconnect();}};
 }
