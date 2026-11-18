@@ -6,7 +6,7 @@ import {BUILDINGS,TROOPS,SPELLS,HEROES,ACHIEVEMENTS,MAP_SIZE,CORE_COSTS,CORE_TIM
   LAYOUTS_PER_TIER,buildCost,buildTime,buildingLimit,currencyOf,maxLevelFor} from '../data.mjs';
 import {generateLayout} from '../layouts.mjs';
 import {createGame,normalize,stats,tick,fits,build,upgrade,recruit,researchTroop,enemyBase,
-  beginRaid,matchRival,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,
+  beginRaid,matchRival,rerollRival,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,
   deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell} from '../engine.mjs';
 test('Original data reference costs/times halve once, capacity never halves',()=>{
   assert.equal(buildCost('hearth',2),500);
@@ -179,4 +179,21 @@ test('Static deployment remains byte-identical to validated game source',()=>{
   const copy=readFileSync(new URL('../../../deploy-staging/public/village/'+file,import.meta.url),'utf8');
   assert.equal(copy,src,'Static deployment out of sync: '+file);
  }
+});
+
+test('Player can inspect and skip AI bases before deploying, not after',()=>{
+ const s=createGame();
+ assert.equal(beginRaid(s,{tier:1,variant:0}),null);
+ const old=s.battle.tier+':'+s.battle.variant;
+ assert.equal(s.battle.started,false);
+ const original=s.battle.scout;
+ tickRaid(s,.24);
+ assert.equal(s.battle.time,0);
+ assert.ok(s.battle.scout<original);
+ assert.equal(rerollRival(s),null);
+ assert.notEqual(s.battle.tier+':'+s.battle.variant,old);
+ assert.equal(deploy(s,'warden',.5,.5),null);
+ assert.equal(s.battle.started,true);
+ assert.match(rerollRival(s),/無法更換/);
+ tickRaid(s,.24);assert.ok(s.battle.time>0);
 });
