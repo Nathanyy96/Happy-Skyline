@@ -7,7 +7,7 @@ import {BUILDINGS,TROOPS,SPELLS,HEROES,SQUADS,squadCost,squadTime,squadHousing,P
 import {generateLayout} from '../layouts.mjs';
 import {createGame,normalize,stats,tick,fits,build,upgrade,recruit,researchTroop,enemyBase,
   beginRaid,matchRival,rerollRival,deploy,tickRaid,finishRaid,trainSquad,trainSpell,castSpell,unlockHero,
-  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense,allocateRivalLoot,beginRevenge,raidDestructionPercent,countedRaidBuildings,dismissTroop,dismissSpell,dismissSquad,dailyStarProgress,awardDailyStars,saveVillageLayout,applyVillageLayout,move} from '../engine.mjs';
+  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense,allocateRivalLoot,beginRevenge,raidDestructionPercent,countedRaidBuildings,dismissTroop,dismissSpell,dismissSquad,dailyStarProgress,awardDailyStars,saveVillageLayout,applyVillageLayout,move,defenseAuraMultiplier} from '../engine.mjs';
 test('Original data reference costs/times halve once, capacity never halves',()=>{
   assert.equal(buildCost('hearth',2),500);
   assert.equal(buildTime('hearth',2),5);
@@ -700,4 +700,18 @@ test('Traps are invisible to troop targeting and trigger exactly once',()=>{
  const alive=s.battle?.units[0];
  assert.ok(alive.hp<alive.maxHp,'Trap should damage nearby deployed troops');
  assert.equal(raidDestructionPercent(s.battle),0,'Triggering a trap does not count toward destruction stars');
+});
+
+test('Guardian altar strengthens only nearby defenses and loses its bonus when destroyed',()=>{
+ const tower={type:'sentry',level:1,x:12,y:12,hp:BUILDINGS.sentry.hp};
+ const nearby={type:'guardian',level:4,x:14,y:13,hp:BUILDINGS.guardian.hp};
+ const far={type:'guardian',level:1,x:40,y:40,hp:BUILDINGS.guardian.hp};
+ const battle={enemy:[tower,nearby,far]};
+ assert.ok(defenseAuraMultiplier(battle,tower)>1.10);
+ assert.ok(defenseAuraMultiplier(battle,tower)<=1.40);
+ nearby.hp=0;
+ assert.equal(defenseAuraMultiplier(battle,tower),1);
+ far.hp=BUILDINGS.guardian.hp;far.x=16;far.y=15;
+ assert.ok(defenseAuraMultiplier(battle,tower)>1);
+ assert.equal(defenseAuraMultiplier(battle,nearby),1,'Noncombat altar itself should not be a tower');
 });

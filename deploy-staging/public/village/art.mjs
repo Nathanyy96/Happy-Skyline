@@ -72,6 +72,14 @@ export function paintRoof(ctx,type,x,y,scale,phase,level=1){
  }else if(['camp','barracks','sanctuary','archive','spellworks','menagerie','squadforge'].includes(type)){
   path(ctx,[[-13,5],[0,-16],[13,5]],type==='camp'?'#a1c595':'#c8b58c','#536263');
   line(ctx,0,-16,0,-27,'#e1ce99',2);path(ctx,[[0,-27],[11,-22],[0,-18]],'#dcbf83');
+ }else if(type==='guardian'){
+  // Rotating original shield ring, responsive to the altar level.
+  ctx.globalAlpha=.45+.30*Math.abs(Math.sin(phase*.08));
+  ctx.strokeStyle='#b6d7fd';ctx.lineWidth=2.1;
+  ctx.beginPath();ctx.ellipse(0,-8,13+Math.sin(phase*.06)*1.5,6,0,0,Math.PI*2);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(-7,-8);ctx.lineTo(0,-24-star);ctx.lineTo(7,-8);ctx.closePath();
+  ctx.fillStyle='#d7cafa';ctx.fill();
+  ctx.globalAlpha=1;
  }else if(type==='hearth'){
   line(ctx,0,-4,0,-23,'#dcbf83',3);oval(ctx,0,-27-star,5+star,5+star,'#ffe5a5');
  }else if(type==='wall'){

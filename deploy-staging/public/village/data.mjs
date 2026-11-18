@@ -26,7 +26,7 @@ export const BUILDINGS = {
   traps: {name:'隱石陷阱',emoji:'✳',size:1,unlock:3,limit:30,hp:200,price:190,defense:{damage:35,range:1.4,speed:1.8},category:'防禦',color:'#a8ac92',desc:'靠近時啟動的隱藏陷阱。'},
   spellworks: {name:'秘術祭壇',emoji:'☽',size:3,unlock:4,limit:1,hp:730,price:900,category:'軍事',color:'#c8a7d9',desc:'釋放火雨、療癒與霜凝等原創法術。'},
   sanctuary: {name:'遠征英雄殿',emoji:'♛',size:3,unlock:4,limit:1,hp:1100,price:1800,category:'軍事',color:'#d8b995',desc:'召集強大的英雄參與遠征。'},
-  guardian: {name:'巡星聖壇',emoji:'☯',size:3,unlock:12,limit:1,hp:1260,price:8500,category:'軍事',color:'#afbcde',desc:'召喚守護之力。'},
+  guardian: {name:'巡星聖壇',emoji:'☯',size:3,unlock:12,limit:1,hp:1260,price:8500,category:'軍事',color:'#afbcde',desc:'啟動守護結界，強化附近防禦塔的攻擊威力。'},
   menagerie: {name:'靈獸庭院',emoji:'❀',size:3,unlock:14,limit:1,hp:1050,price:1800000,category:'軍事',color:'#afcfa6',desc:'十四級解鎖的英雄寵物家園。升級庭院解鎖十二種原創靈獸。'},
   squadforge: {name:'星誓戰團營',emoji:'⚜',size:3,unlock:8,limit:1,hp:1380,price:2500000,category:'軍事',color:'#d0ad79',desc:'主堡八級解鎖，升級戰團營將逐步開放十二種協同戰團。'},
   wall: {name:'石脊城牆',emoji:'▥',size:1,unlock:2,limit:350,hp:300,price:95,category:'防禦',color:'#a3a8ad',desc:'阻擋地面部隊，形成防禦陣線。'}

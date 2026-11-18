@@ -340,6 +340,15 @@ export function raidDestructionPercent(battle){
  if(!targets.length)return 0;
  return Math.round(100*targets.filter(x=>x.hp<=0).length/targets.length);
 }
+// Guardian altars are a deliberately original, destructible defense buff.
+// Destroying a Guardian immediately removes its bonus from nearby towers.
+export function defenseAuraMultiplier(battle,defender){
+ if(!battle?.enemy||!BUILDINGS[defender?.type]?.defense)return 1;
+ const p=center(defender);
+ const strength=battle.enemy.filter(x=>x.type==='guardian'&&x.hp>0&&distance(center(x),p)<=7)
+  .reduce((n,x)=>n+.10+.012*Math.max(0,x.level-1),0);
+ return 1+Math.min(.40,strength);
+}
 export function tickRaid(s,dt=0.05){
  const b=s.battle;if(!b||b.finished)return null;
  dt=clamp(dt,0,0.25);b.shots=[];
@@ -364,7 +373,7 @@ export function tickRaid(s,dt=0.05){
  for(const obj of b.enemy){const def=BUILDINGS[obj.type].defense;if(!def||obj.hp<=0||obj.frozenUntil>b.time)continue;obj.cd=Math.max(0,(obj.cd||0)-dt);
   const p=center(obj),u=b.units.filter(x=>x.hp>0&&distance(x,p)<=def.range&&(!def.airOnly||x.flying)&&!(x.stealthEnd>b.time)).sort((a,c)=>distance(a,p)-distance(c,p))[0];
   if(u&&obj.cd<=0){
-   const damage=Math.round(def.damage*Math.pow(1.08,Math.max(0,obj.level-1)));
+   const damage=Math.round(def.damage*Math.pow(1.08,Math.max(0,obj.level-1))*defenseAuraMultiplier(b,obj));
    u.hp=Math.max(0,u.hp-damage);
    if(def.splash)for(const other of b.units)if(other!==u&&other.hp>0&&distance(other,u)<1.25)other.hp=Math.max(0,other.hp-Math.round(damage*0.5));
    if(obj.type==='traps'){
