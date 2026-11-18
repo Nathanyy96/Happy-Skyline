@@ -255,7 +255,7 @@ test('Distinct hero skills apply protection, healing, stealth, disables and atta
 
 test('TH19 has twelve original squad combinations with half-price upgrade fees and timers',()=>{
  assert.equal(Object.keys(SQUADS).length,12);
- assert.equal(BUILDINGS.squadforge.unlock,19);
+ assert.equal(BUILDINGS.squadforge.unlock,8);
  assert.equal(squadCost(1),1_000_000);
  assert.equal(squadTime(1),43_200);
  for(const team of Object.values(SQUADS)){assert.equal(team.troops.length,3);assert.ok(team.troops.every(type=>TROOPS[type]));}
@@ -264,7 +264,7 @@ test('Squad deploy uses three real troops and rejects incomplete squad atomicall
  const s=createGame();s.core=18;s.buildings.find(b=>b.type==='hearth').level=18;
  s.army={titan:1,warden:2};
  assert.equal(beginRaid(s,{tier:18,variant:1}),null);
- assert.match(deploySquad(s,'granite',.5,.5),/尚未解鎖/);
+ assert.match(deploySquad(s,'granite',.5,.5),/需要完成/);
  finishRaid(s,true);s.core=19;s.buildings.find(b=>b.type==='hearth').level=19;
  s.buildings.push({id:998,type:'squadforge',x:30,y:30,level:1});
  s.squadLevels={granite:2};assert.equal(beginRaid(s,{tier:19,variant:5}),null);
@@ -345,4 +345,26 @@ test('Pet house upgrades 1–12 remain affordable within each TH14–TH19 storag
   assert.ok(buildCost('menagerie',maxLevelFor('menagerie',th))<=capacity,'Pet house blocked at TH'+th);
  }
  assert.equal(maxLevelFor('menagerie',19),12);
+});
+
+test('Squad Barracks is available at TH8 and upgrades one level per Town Hall',()=>{
+ const types=Object.entries(SQUADS);
+ assert.equal(types.length,12);
+ for(let tier=8;tier<=19;tier++){
+  assert.equal(maxLevelFor('squadforge',tier),tier-7);
+  assert.ok(types.some(([key,d])=>d.unlock===tier));
+  const cap=CORE_CAPACITY[tier]+STORAGE_COUNT_BY_CORE[tier]*STORAGE_CAPACITY[STORAGE_LEVEL_BY_CORE[tier]];
+  assert.ok(buildCost('squadforge',tier-7)<=cap,'Squad Barracks upgrade must fit capacity at TH'+tier);
+ }
+ assert.equal(buildCost('squadforge',1),850000);
+ assert.equal(buildCost('squadforge',12),16000000);
+ assert.equal(buildTime('squadforge',12),691200);
+});
+test('TH8 squad can deploy once Squad Barracks is built, with higher squads locked',()=>{
+ const s=createGame();s.core=8;s.buildings.find(b=>b.type==='hearth').level=8;
+ s.buildings.push({id:999,type:'squadforge',x:30,y:30,level:1});s.army={titan:1,warden:2};
+ assert.equal(beginRaid(s,{tier:8,variant:0}),null);
+ assert.equal(deploySquad(s,'granite',.5,.5),null);
+ assert.match(deploySquad(s,'twilight',.5,.5),/尚未解鎖/);
+ assert.equal(s.battle.squadsUsed.length,1);
 });

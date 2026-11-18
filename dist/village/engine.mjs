@@ -275,7 +275,9 @@ export function researchSpell(s,type){
 }
 export function upgradeSquad(s,type){
  tick(s);if(!SQUADS[type])return '未知戰團';
- if(s.core<19||!s.buildings.some(b=>b.type==='squadforge'&&!b.finish))return '需要主堡十九級及星誓戰團營';
+ if(s.core<19)return '戰團技能研究需要主堡十九級';
+ const forge=s.buildings.find(b=>b.type==='squadforge'&&!b.finish);
+ if(!forge||forge.level<SQUADS[type].unlock-7)return '請先升級戰團營以解鎖該戰團';
  if(s.squadJob)return '戰團營正在研究其他戰團';
  const level=s.squadLevels[type]||1;if(level>=3)return '戰團已達三級';
  const cost=squadCost(level);if(cost>stats(s).aetherCap)return '以太容量不足';
@@ -286,8 +288,8 @@ export function upgradeSquad(s,type){
 export function deploySquad(s,type,x,y){
  const b=s.battle,squad=SQUADS[type];
  if(!b)return '遠征尚未開始';
- if(s.core<19||!squad)return '尚未解鎖這種戰團';
- if(!s.buildings.some(q=>q.type==='squadforge'&&!q.finish))return '需要完成星誓戰團營';
+ if(!squad||s.core<squad.unlock)return '尚未解鎖這種戰團';
+ if(!s.buildings.some(q=>q.type==='squadforge'&&!q.finish&&q.level>=squad.unlock-7))return '需要完成並升級星誓戰團營';
  if(Math.min(x,y,MAP_SIZE-x,MAP_SIZE-y)>5)return '請在地圖外圍部署';
  const requirements={};
  for(const member of squad.troops)requirements[member]=(requirements[member]||0)+1;

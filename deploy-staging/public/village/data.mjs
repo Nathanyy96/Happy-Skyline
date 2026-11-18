@@ -28,7 +28,7 @@ export const BUILDINGS = {
   sanctuary: {name:'遠征英雄殿',emoji:'♛',size:3,unlock:4,limit:1,hp:1100,price:1800,category:'軍事',color:'#d8b995',desc:'召集強大的英雄參與遠征。'},
   guardian: {name:'巡星聖壇',emoji:'☯',size:3,unlock:12,limit:1,hp:1260,price:8500,category:'軍事',color:'#afbcde',desc:'召喚守護之力。'},
   menagerie: {name:'靈獸庭院',emoji:'❀',size:3,unlock:14,limit:1,hp:1050,price:1800000,category:'軍事',color:'#afcfa6',desc:'十四級解鎖的英雄寵物家園。升級庭院解鎖十二種原創靈獸。'},
-  squadforge: {name:'星誓戰團營',emoji:'⚜',size:3,unlock:19,limit:1,hp:1380,price:2500000,category:'軍事',color:'#d0ad79',desc:'主堡十九級解鎖，允許召集與研究十二種協同戰團。'},
+  squadforge: {name:'星誓戰團營',emoji:'⚜',size:3,unlock:8,limit:1,hp:1380,price:2500000,category:'軍事',color:'#d0ad79',desc:'主堡八級解鎖，升級戰團營將逐步開放十二種協同戰團。'},
   wall: {name:'石脊城牆',emoji:'▥',size:1,unlock:2,limit:350,hp:300,price:95,category:'防禦',color:'#a3a8ad',desc:'阻擋地面部隊，形成防禦陣線。'}
 };
 export const TROOPS = {
@@ -83,19 +83,21 @@ export const PETS = {
 export function petCost(level=1){return Math.round(60*Math.pow(1.65,Math.max(0,level-1))*ECONOMY_FACTOR);}
 export function petTime(level=1){return Math.ceil(Math.min(432000,7200*Math.pow(1.25,Math.max(0,level-1)))*ECONOMY_FACTOR);}
 export const SQUADS = {
-  granite:{name:'磐石先鋒',emoji:'♜',troops:['titan','warden','warden'],bonus:'ward',desc:'岩甲守衛掩護兩名盾刃衛士，提升小隊耐久。'},
-  gale:{name:'羽風游擊',emoji:'➶',troops:['archer','archer','sprite'],bonus:'haste',desc:'快速遠距突襲小隊。'},
-  thunder:{name:'雷脈衝鋒',emoji:'ϟ',troops:['lancer','sprite','sprite'],bonus:'strike',desc:'騎士與電光精靈發動高傷打擊。'},
-  cometwing:{name:'彗翼突擊',emoji:'☄',troops:['comet','gryphon','gryphon'],bonus:'haste',desc:'高空機動隊，可以越過城牆。'},
-  moon:{name:'月隱奇襲',emoji:'☾',troops:['shade','shade','archer'],bonus:'stealth',desc:'短暫隱身的滲透部隊。'},
-  bastion:{name:'重壁破陣',emoji:'⬡',troops:['titan','breaker','breaker'],bonus:'strike',desc:'專門破壞堅固城牆。'},
-  starlight:{name:'晨星法陣',emoji:'✧',troops:['mystic','mystic','sprite'],bonus:'strike',desc:'聚集魔力遠程集火。'},
-  blossom:{name:'林息護衛',emoji:'❀',troops:['druid','healer','warden'],bonus:'ward',desc:'堅韌且有治療能力的護衛隊。'},
-  cannon:{name:'遠霄砲隊',emoji:'✹',troops:['bombard','bombard','warden'],bonus:'strike',desc:'由前鋒護送的遠距火炮。'},
-  celestial:{name:'天啟重軍',emoji:'✺',troops:['celestial','titan','healer'],bonus:'ward',desc:'以巨靈為核心的攻堅部隊。'},
-  chaser:{name:'逐電獵群',emoji:'✥',troops:['lancer','lancer','shade'],bonus:'haste',desc:'高速追擊並突破前線。'},
-  twilight:{name:'暮影雙翼',emoji:'❖',troops:['gryphon','comet','mystic'],bonus:'stealth',desc:'飛空與法術支援的協同編制。'}
+  granite:{name:'磐石先鋒',emoji:'♜',unlock:8,troops:['titan','warden','warden'],bonus:'ward',desc:'岩甲守衛掩護兩名盾刃衛士，提升小隊耐久。'},
+  gale:{name:'羽風游擊',emoji:'➶',unlock:9,troops:['archer','archer','sprite'],bonus:'haste',desc:'快速遠距突襲小隊。'},
+  thunder:{name:'雷脈衝鋒',emoji:'ϟ',unlock:10,troops:['lancer','sprite','sprite'],bonus:'strike',desc:'騎士與電光精靈發動高傷打擊。'},
+  cometwing:{name:'彗翼突擊',emoji:'☄',unlock:17,troops:['comet','gryphon','gryphon'],bonus:'haste',desc:'高空機動隊，可以越過城牆。'},
+  moon:{name:'月隱奇襲',emoji:'☾',unlock:11,troops:['shade','shade','archer'],bonus:'stealth',desc:'短暫隱身的滲透部隊。'},
+  bastion:{name:'重壁破陣',emoji:'⬡',unlock:12,troops:['titan','breaker','breaker'],bonus:'strike',desc:'專門破壞堅固城牆。'},
+  starlight:{name:'晨星法陣',emoji:'✧',unlock:13,troops:['mystic','mystic','sprite'],bonus:'strike',desc:'聚集魔力遠程集火。'},
+  blossom:{name:'林息護衛',emoji:'❀',unlock:14,troops:['druid','healer','warden'],bonus:'ward',desc:'堅韌且有治療能力的護衛隊。'},
+  cannon:{name:'遠霄砲隊',emoji:'✹',unlock:15,troops:['bombard','bombard','warden'],bonus:'strike',desc:'由前鋒護送的遠距火炮。'},
+  celestial:{name:'天啟重軍',emoji:'✺',unlock:19,troops:['celestial','titan','healer'],bonus:'ward',desc:'以巨靈為核心的攻堅部隊。'},
+  chaser:{name:'逐電獵群',emoji:'✥',unlock:16,troops:['lancer','lancer','shade'],bonus:'haste',desc:'高速追擊並突破前線。'},
+  twilight:{name:'暮影雙翼',emoji:'❖',unlock:18,troops:['gryphon','comet','mystic'],bonus:'stealth',desc:'飛空與法術支援的協同編制。'}
 };
+export const SQUAD_FORGE_COSTS=[0,1700000,3000000,3800000,6000000,7500000,10000000,12500000,15000000,16000000,20000000,26000000,32000000];
+export const SQUAD_FORGE_TIMES=[0,172800,259200,432000,518400,604800,648000,691200,820800,864000,950400,1166400,1382400];
 export function squadCost(level=1){return Math.round(2_000_000*Math.pow(1.7,level-1)*ECONOMY_FACTOR);}
 export function squadTime(level=1){return Math.ceil(86_400*Math.pow(1.5,level-1)*ECONOMY_FACTOR);}
 // Reference model: 2026-11-16 CoC Home Village game-data values, not copyrighted assets.
@@ -120,7 +122,7 @@ export const RESOURCE_GLYPH={gold:'◆',aether:'◈',shadow:'☾',crystal:'✦'}
 export function storageCapacity(level){return STORAGE_CAPACITY[Math.min(20,Math.max(1,level))];}
 export function currencyOf(type){
  if(type==='builderhut')return 'crystal';
- if(['goldmine','goldvault','shadowwell','shadowvault','barracks','camp','archive','spellworks','sanctuary','guardian','menagerie'].includes(type))return 'aether';
+ if(['goldmine','goldvault','shadowwell','shadowvault','barracks','camp','archive','spellworks','sanctuary','guardian','menagerie','squadforge'].includes(type))return 'aether';
  return 'gold';
 }
 // A purchasable upgrade always fits within four fully upgraded storages and the
@@ -130,6 +132,7 @@ export function maxLevelFor(type,tier){
  if(type==='hearth')return 19;
  if(type==='builderhut')return 1;
  if(type==='menagerie')return PET_HOUSE_CAP_BY_TH[tier]||0;
+ if(type==='squadforge')return tier>=8?Math.min(12,tier-7):0;
  if(type==='goldmine'||type==='well')return MINE_LEVEL_BY_CORE[tier];
  if(type==='goldvault'||type==='aethervault')return STORAGE_LEVEL_BY_CORE[tier];
  if(type==='wall')return Math.min(20,tier+1);
@@ -164,6 +167,7 @@ export function buildCost(type,level=1) {
   let base;
   if(type==='hearth')base=CORE_COSTS[Math.min(19,Math.max(1,level))];
   else if(type==='menagerie')base=PET_HOUSE_COSTS[Math.min(12,Math.max(1,level))];
+  else if(type==='squadforge')base=SQUAD_FORGE_COSTS[Math.min(12,Math.max(1,level))];
   else if(type==='goldmine'||type==='well')base=MINE_COSTS[Math.min(18,Math.max(1,level))];
   else if(type==='goldvault'||type==='aethervault')base=STORAGE_COSTS[Math.min(20,Math.max(1,level))];
   else base=d.price*Math.pow(1.5,Math.max(0,level-1));
@@ -174,6 +178,7 @@ export function buildTime(type,level=1) {
   let base;
   if(type==='hearth')base=CORE_TIMES[Math.min(19,Math.max(1,level))];
   else if(type==='menagerie')base=PET_HOUSE_TIMES[Math.min(12,Math.max(1,level))];
+  else if(type==='squadforge')base=SQUAD_FORGE_TIMES[Math.min(12,Math.max(1,level))];
   else if(type==='goldmine'||type==='well')base=MINE_TIMES[Math.min(18,Math.max(1,level))];
   else if(type==='goldvault'||type==='aethervault')base=STORAGE_TIMES[Math.min(20,Math.max(1,level))];
   else base=Math.min(950400,60*Math.pow(1.65,level-1));
