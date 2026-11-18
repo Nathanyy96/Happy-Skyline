@@ -1,13 +1,13 @@
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
-import {BUILDINGS,TROOPS,SPELLS,HEROES,ACHIEVEMENTS,MAP_SIZE,CORE_COSTS,CORE_TIMES,CORE_CAPACITY,
+import {BUILDINGS,TROOPS,SPELLS,HEROES,SQUADS,squadCost,squadTime,ACHIEVEMENTS,MAP_SIZE,CORE_COSTS,CORE_TIMES,CORE_CAPACITY,
   STORAGE_COUNT_BY_CORE,STORAGE_LEVEL_BY_CORE,STORAGE_CAPACITY,MINE_LEVEL_BY_CORE,
   LAYOUTS_PER_TIER,buildCost,buildTime,buildingLimit,currencyOf,maxLevelFor} from '../data.mjs';
 import {generateLayout} from '../layouts.mjs';
 import {createGame,normalize,stats,tick,fits,build,upgrade,recruit,researchTroop,enemyBase,
   beginRaid,matchRival,rerollRival,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,
-  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal} from '../engine.mjs';
+  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad} from '../engine.mjs';
 test('Original data reference costs/times halve once, capacity never halves',()=>{
   assert.equal(buildCost('hearth',2),500);
   assert.equal(buildTime('hearth',2),5);
@@ -250,4 +250,38 @@ test('Distinct hero skills apply protection, healing, stealth, disables and atta
   assert.match(heroAbility(s,name),/已施放/);
   finishRaid(s,true);
  }
+});
+
+test('TH19 has twelve original squad combinations with half-price upgrade fees and timers',()=>{
+ assert.equal(Object.keys(SQUADS).length,12);
+ assert.equal(BUILDINGS.squadforge.unlock,19);
+ assert.equal(squadCost(1),1_000_000);
+ assert.equal(squadTime(1),43_200);
+ for(const team of Object.values(SQUADS)){assert.equal(team.troops.length,3);assert.ok(team.troops.every(type=>TROOPS[type]));}
+});
+test('Squad deploy uses three real troops and rejects incomplete squad atomically',()=>{
+ const s=createGame();s.core=18;s.buildings.find(b=>b.type==='hearth').level=18;
+ s.army={titan:1,warden:2};
+ assert.equal(beginRaid(s,{tier:18,variant:1}),null);
+ assert.match(deploySquad(s,'granite',.5,.5),/尚未解鎖/);
+ finishRaid(s,true);s.core=19;s.buildings.find(b=>b.type==='hearth').level=19;
+ s.buildings.push({id:998,type:'squadforge',x:30,y:30,level:1});
+ s.squadLevels={granite:2};assert.equal(beginRaid(s,{tier:19,variant:5}),null);
+ assert.equal(deploySquad(s,'granite',.5,.5),null);
+ assert.equal(s.battle.units.length,3);
+ assert.equal(s.battle.squadsUsed[0].level,2);
+ assert.ok(s.battle.units.every(u=>u.squad==='granite'&&u.hp>0&&u.maxHp>0));
+ const size=s.battle.units.length;
+ assert.match(deploySquad(s,'granite',.5,.5),/缺少戰團成員/);
+ assert.equal(s.battle.units.length,size);
+});
+test('Squad study uses independent queue with a finish time',()=>{
+ const s=createGame();s.core=19;s.buildings.find(b=>b.type==='hearth').level=19;
+ s.buildings.push({id:998,type:'squadforge',x:30,y:30,level:1});
+ s.resources.aether=stats(s).aetherCap;
+ assert.equal(upgradeSquad(s,'granite'),null);
+ assert.ok(s.squadJob&&s.squadJob.finish>Date.now());
+ assert.match(upgradeSquad(s,'gale'),/正在研究/);
+ s.squadJob.finish=Date.now()-1;tick(s,Date.now());
+ assert.equal(s.squadLevels.granite,2);assert.equal(s.squadJob,null);
 });
