@@ -1,5 +1,5 @@
 import {BUILDINGS,TROOPS,SPELLS,HEROES,PETS,petCost,SQUADS,squadCost,squadHousing,ACHIEVEMENTS,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
-import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,trainSquad,upgradeSquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,processOfflineDefense,beginRevenge,raidDestructionPercent} from './engine.mjs';
+import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,trainSquad,upgradeSquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,processOfflineDefense,beginRevenge,raidDestructionPercent,dismissTroop,dismissSpell,dismissSquad} from './engine.mjs';
 import {createRenderer} from './view.mjs';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='mistvale.keep.v1';let state,tab='build',selected=null,placing=null,moving=null,selectedTroop='warden',toastTimer=0,lastClock=performance.now(),lastUI=0,lastSave=0;
@@ -50,7 +50,7 @@ function armyPanel(){
   const unlocked=state.core>=d.unlock,n=raid?(raid.available[key]||0):(state.army[key]||0),lvl=state.research[key]||1;
   html+='<article class="item"><div class="ico" style="color:'+d.color+'">'+d.emoji+'</div><main><strong>'+d.name+' <small style="display:inline">Lv.'+lvl+'</small></strong><small>'+d.desc+'</small><div class="meta">'+(unlocked?(raid?'剩餘 '+n+' 人':'免費招募 · 容量 '+d.space+' · 現有 '+n):'主堡 '+d.unlock+' 級解鎖')+'</div></main>';
   if(raid)html+='<button data-troop="'+key+'" class="'+(selectedTroop===key?'active':'')+'" '+(!n?'disabled':'')+'>'+(selectedTroop===key?'已選擇':'部署')+'</button>';
-  else html+='<div class="quantity"><button data-recruit="'+key+'" '+(!unlocked?'disabled':'')+'>＋1</button></div>';
+  else html+='<div class="quantity"><button aria-label="移除 '+d.name+'" data-dismiss-troop="'+key+'" '+(!n?'disabled':'')+'>－</button><b>'+n+'</b><button data-recruit="'+key+'" '+(!unlocked?'disabled':'')+'>＋</button></div>';
   html+='</article>';
  }
 
@@ -58,7 +58,7 @@ function armyPanel(){
  for(const [key,d] of Object.entries(SPELLS)){
   const unlocked=state.core>=d.unlock,n=raid?(raid.availableSpells?.[key]||0):(state.spells?.[key]||0);
   html+='<article class="item"><div class="ico" style="color:#e1b3ec">'+d.emoji+'</div><main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(unlocked?'已準備 '+n+' 個':'主堡 '+d.unlock+' 級解鎖')+'</div></main>';
-  html+=raid?'<button data-spell="'+key+'" class="'+(selectedTroop==='spell:'+key?'active':'')+'" '+(!n?'disabled':'')+'>選擇</button>':'<button data-train-spell="'+key+'" '+(!unlocked?'disabled':'')+'>準備</button>';
+  html+=raid?'<button data-spell="'+key+'" class="'+(selectedTroop==='spell:'+key?'active':'')+'" '+(!n?'disabled':'')+'>選擇</button>':'<div class="quantity"><button aria-label="移除 '+d.name+'" data-dismiss-spell="'+key+'" '+(!n?'disabled':'')+'>－</button><b>'+n+'</b><button data-train-spell="'+key+'" '+(!unlocked?'disabled':'')+'>＋</button></div>';
   html+='</article>';
  }
  html+='<hr><div class="subheading"><b>遠征英雄</b><small>六名原創角色</small></div>';
@@ -102,7 +102,7 @@ function armyPanel(){
    const level=state.squadLevels?.[key]||1;
    html+='<article class="item" data-squad-card="'+key+'"><div class="ico" style="color:#d5c18c">'+unit.emoji+'</div><main><strong>'+unit.name+' Lv.'+level+'</strong><small>'+unit.troops.map(k=>TROOPS[k].name).join(' + ')+'</small><div class="meta">'+unit.desc+' · 容量 '+squadHousing(key)+' · '+(raid?'剩餘 '+available+' 隊':'已招募 '+available+' 隊')+'</div></main>';
    if(raid)html+='<button data-squad="'+key+'" '+(ready&&available>0?'':'disabled')+' class="'+(selectedTroop==='squad:'+key?'active':'')+'">協同部署</button>';
-   else html+='<button data-recruit-squad="'+key+'" '+(ready?'':'disabled')+'>'+(ready?'＋1 隊':'TH'+unit.unlock+' 解鎖')+'</button>';
+   else html+='<div class="quantity"><button aria-label="移除 '+unit.name+'" data-dismiss-squad="'+key+'" '+(!available?'disabled':'')+'>－</button><b>'+available+'</b><button data-recruit-squad="'+key+'" '+(ready?'':'disabled')+'>'+(ready?'＋':'未解鎖')+'</button></div>';
    html+='</article>';
   }
  }
@@ -224,6 +224,9 @@ $('#panel').addEventListener('click',e=>{
  const btn=e.target.closest('button');if(!btn)return;
  if(btn.dataset.build)setPlacement(btn.dataset.build);
  if(btn.dataset.recruit)doAction(()=>recruit(state,btn.dataset.recruit,1));
+ if(btn.dataset.dismissTroop)doAction(()=>dismissTroop(state,btn.dataset.dismissTroop));
+ if(btn.dataset.dismissSpell)doAction(()=>dismissSpell(state,btn.dataset.dismissSpell));
+ if(btn.dataset.dismissSquad)doAction(()=>dismissSquad(state,btn.dataset.dismissSquad));
  if(btn.dataset.research)doAction(()=>researchTroop(state,btn.dataset.research));
  if(btn.dataset.researchSpell)doAction(()=>researchSpell(state,btn.dataset.researchSpell));
  if(btn.dataset.researchSquad)doAction(()=>upgradeSquad(state,btn.dataset.researchSquad));
