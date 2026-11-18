@@ -1,12 +1,12 @@
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
-import {BUILDINGS,TROOPS,SPELLS,HEROES,SQUADS,squadCost,squadTime,PETS,petCost,petTime,ACHIEVEMENTS,MAP_SIZE,CORE_COSTS,CORE_TIMES,CORE_CAPACITY,
+import {BUILDINGS,TROOPS,SPELLS,HEROES,SQUADS,squadCost,squadTime,squadHousing,PETS,petCost,petTime,ACHIEVEMENTS,MAP_SIZE,CORE_COSTS,CORE_TIMES,CORE_CAPACITY,
   STORAGE_COUNT_BY_CORE,STORAGE_LEVEL_BY_CORE,STORAGE_CAPACITY,MINE_LEVEL_BY_CORE,
   LAYOUTS_PER_TIER,buildCost,buildTime,buildingLimit,currencyOf,maxLevelFor} from '../data.mjs';
 import {generateLayout} from '../layouts.mjs';
 import {createGame,normalize,stats,tick,fits,build,upgrade,recruit,researchTroop,enemyBase,
-  beginRaid,matchRival,rerollRival,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,
+  beginRaid,matchRival,rerollRival,deploy,tickRaid,finishRaid,trainSquad,trainSpell,castSpell,unlockHero,
   deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet} from '../engine.mjs';
 test('Original data reference costs/times halve once, capacity never halves',()=>{
   assert.equal(buildCost('hearth',2),500);
@@ -260,20 +260,23 @@ test('TH19 has twelve original squad combinations with half-price upgrade fees a
  assert.equal(squadTime(1),43_200);
  for(const team of Object.values(SQUADS)){assert.equal(team.troops.length,3);assert.ok(team.troops.every(type=>TROOPS[type]));}
 });
-test('Squad deploy uses three real troops and rejects incomplete squad atomically',()=>{
+test('Squad trains separately, uses discounted housing and deploys three members atomically',()=>{
  const s=createGame();s.core=18;s.buildings.find(b=>b.type==='hearth').level=18;
- s.army={titan:1,warden:2};
- assert.equal(beginRaid(s,{tier:18,variant:1}),null);
- assert.match(deploySquad(s,'granite',.5,.5),/需要完成/);
- finishRaid(s,true);s.core=19;s.buildings.find(b=>b.type==='hearth').level=19;
+ s.army={};assert.match(beginRaid(s,{tier:18,variant:1}),/招募/);
+ s.core=19;s.buildings.find(b=>b.type==='hearth').level=19;
  s.buildings.push({id:998,type:'squadforge',x:30,y:30,level:1});
- s.squadLevels={granite:2};assert.equal(beginRaid(s,{tier:19,variant:5}),null);
+ s.squadLevels={granite:2};assert.equal(trainSquad(s,'granite',1),null);
+ assert.equal(s.squadArmy.granite,1);
+ assert.equal(stats(s).armyUsed,squadHousing('granite'));
+ assert.ok(squadHousing('granite')<SQUADS.granite.troops.reduce((v,k)=>v+TROOPS[k].space,0));
+ assert.equal(beginRaid(s,{tier:19,variant:5}),null);
  assert.equal(deploySquad(s,'granite',.5,.5),null);
  assert.equal(s.battle.units.length,3);
  assert.equal(s.battle.squadsUsed[0].level,2);
  assert.ok(s.battle.units.every(u=>u.squad==='granite'&&u.hp>0&&u.maxHp>0));
+ assert.equal(s.squadArmy.granite,undefined);
  const size=s.battle.units.length;
- assert.match(deploySquad(s,'granite',.5,.5),/缺少戰團成員/);
+ assert.match(deploySquad(s,'granite',.5,.5),/沒有可用/);
  assert.equal(s.battle.units.length,size);
 });
 test('Squad study uses independent queue with a finish time',()=>{
@@ -363,9 +366,24 @@ test('Squad Barracks is available at TH8 and upgrades one level per Town Hall',(
 });
 test('TH8 squad can deploy once Squad Barracks is built, with higher squads locked',()=>{
  const s=createGame();s.core=8;s.buildings.find(b=>b.type==='hearth').level=8;
- s.buildings.push({id:999,type:'squadforge',x:30,y:30,level:1});s.army={titan:1,warden:2};
+ s.buildings.push({id:999,type:'squadforge',x:30,y:30,level:1});s.army={};
+ assert.equal(trainSquad(s,'granite'),null);
  assert.equal(beginRaid(s,{tier:8,variant:0}),null);
  assert.equal(deploySquad(s,'granite',.5,.5),null);
  assert.match(deploySquad(s,'twilight',.5,.5),/尚未解鎖/);
  assert.equal(s.battle.squadsUsed.length,1);
+});
+
+test('Stand-alone Squad training survives reload and can start a battle without regular troops',()=>{
+ const s=createGame();s.core=8;s.buildings[0].level=8;s.army={};
+ s.buildings.push({id:998,type:'squadforge',x:30,y:30,level:1});
+ assert.equal(trainSquad(s,'granite'),null);
+ const full=stats(s);assert.equal(full.armyUsed,squadHousing('granite'));
+ const restored=normalize(JSON.parse(JSON.stringify(s)));
+ assert.equal(restored.squadArmy.granite,1);
+ assert.equal(beginRaid(restored,{tier:8,variant:3}),null);
+ assert.equal(restored.battle.availableSquads.granite,1);
+ assert.equal(deploySquad(restored,'granite',.5,.5),null);
+ assert.equal(restored.battle.availableSquads.granite,0);
+ assert.equal(restored.battle.units.length,3);
 });

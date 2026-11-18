@@ -1,5 +1,5 @@
-import {BUILDINGS,TROOPS,SPELLS,HEROES,PETS,petCost,SQUADS,squadCost,ACHIEVEMENTS,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
-import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,upgradeSquad,unlockPet,upgradePet,assignPet} from './engine.mjs';
+import {BUILDINGS,TROOPS,SPELLS,HEROES,PETS,petCost,SQUADS,squadCost,squadHousing,ACHIEVEMENTS,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
+import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,trainSquad,upgradeSquad,unlockPet,upgradePet,assignPet} from './engine.mjs';
 import {createRenderer} from './view.mjs';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='mistvale.keep.v1';let state,tab='build',selected=null,placing=null,moving=null,selectedTroop='warden',toastTimer=0,lastClock=performance.now(),lastUI=0,lastSave=0;
@@ -96,12 +96,12 @@ function armyPanel(){
   html+='<hr><div class="subheading"><b>星誓戰團 · TH8+</b><small>12 種原創協同部隊</small></div>';
   if(!hall)html+='<div class="notice">請先建成星誓戰團營，才能使用戰團協同部署。</div>';
   for(const [key,unit] of Object.entries(SQUADS)){
-   const members=unit.troops.reduce((acc,k)=>(acc[k]=(acc[k]||0)+1,acc),{});
-   const ready=hall&&forge.level>=unit.unlock-7&&state.core>=unit.unlock&&raid&&Object.entries(members).every(([k,n])=>(raid.available[k]||0)>=n);
+   const ready=hall&&forge.level>=unit.unlock-7&&state.core>=unit.unlock; 
+   const available=raid?(raid.availableSquads?.[key]||0):(state.squadArmy?.[key]||0);
    const level=state.squadLevels?.[key]||1;
-   html+='<article class="item" data-squad-card="'+key+'"><div class="ico" style="color:#d5c18c">'+unit.emoji+'</div><main><strong>'+unit.name+' Lv.'+level+'</strong><small>'+unit.troops.map(k=>TROOPS[k].name).join(' + ')+'</small><div class="meta">'+unit.desc+'</div></main>';
-   if(raid)html+='<button data-squad="'+key+'" '+(ready?'':'disabled')+' class="'+(selectedTroop==='squad:'+key?'active':'')+'">協同部署</button>';
-   else html+='<small style="max-width:55px">'+(state.core<unit.unlock?'TH'+unit.unlock+'解鎖':!hall||forge.level<unit.unlock-7?'升級戰團營':'需集齊成員')+'</small>';
+   html+='<article class="item" data-squad-card="'+key+'"><div class="ico" style="color:#d5c18c">'+unit.emoji+'</div><main><strong>'+unit.name+' Lv.'+level+'</strong><small>'+unit.troops.map(k=>TROOPS[k].name).join(' + ')+'</small><div class="meta">'+unit.desc+' · 容量 '+squadHousing(key)+' · '+(raid?'剩餘 '+available+' 隊':'已招募 '+available+' 隊')+'</div></main>';
+   if(raid)html+='<button data-squad="'+key+'" '+(ready&&available>0?'':'disabled')+' class="'+(selectedTroop==='squad:'+key?'active':'')+'">協同部署</button>';
+   else html+='<button data-recruit-squad="'+key+'" '+(ready?'':'disabled')+'>'+(ready?'＋1 隊':'TH'+unit.unlock+' 解鎖')+'</button>';
    html+='</article>';
   }
  }
@@ -218,6 +218,7 @@ $('#panel').addEventListener('click',e=>{
  }
  if(btn.dataset.troop){selectedTroop=btn.dataset.troop;update(true);}
  if(btn.dataset.squad){selectedTroop='squad:'+btn.dataset.squad;update(true);}
+ if(btn.dataset.recruitSquad)doAction(()=>trainSquad(state,btn.dataset.recruitSquad));
  if(btn.dataset.spell){selectedTroop='spell:'+btn.dataset.spell;update(true);}
  if(btn.dataset.hero){selectedTroop='hero:'+btn.dataset.hero;update(true);}
  if(btn.dataset.trainSpell)doAction(()=>trainSpell(state,btn.dataset.trainSpell));

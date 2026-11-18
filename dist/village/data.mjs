@@ -100,6 +100,10 @@ export const SQUAD_FORGE_COSTS=[0,1700000,3000000,3800000,6000000,7500000,100000
 export const SQUAD_FORGE_TIMES=[0,172800,259200,432000,518400,604800,648000,691200,820800,864000,950400,1166400,1382400];
 export function squadCost(level=1){return Math.round(2_000_000*Math.pow(1.7,level-1)*ECONOMY_FACTOR);}
 export function squadTime(level=1){return Math.ceil(86_400*Math.pow(1.5,level-1)*ECONOMY_FACTOR);}
+export function squadHousing(type){
+ const group=SQUADS[type];if(!group)return 0;
+ return Math.max(1,Math.ceil(group.troops.reduce((n,t)=>n+(TROOPS[t]?.space||0),0)*0.75));
+}
 // Reference model: 2026-11-16 CoC Home Village game-data values, not copyrighted assets.
 // Only build costs and build durations are halved; storage capacities are NOT halved.
 // Pet House reference levels: 2026-11-16 in-game data, upgrade prices/times cut in half.

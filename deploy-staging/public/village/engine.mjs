@@ -1,4 +1,4 @@
-import {GAME_VERSION,MAP_SIZE,BUILDINGS,TROOPS,SPELLS,HEROES,PETS,petCost,petTime,SQUADS,squadCost,squadTime,CORE_CAPACITY,STORAGE_CAPACITY,ACHIEVEMENTS,buildingLimit,buildCost,buildTime,unitStats,currencyOf,maxLevelFor,storageCapacity,researchCost,researchTime} from './data.mjs';
+import {GAME_VERSION,MAP_SIZE,BUILDINGS,TROOPS,SPELLS,HEROES,PETS,petCost,petTime,SQUADS,squadCost,squadTime,squadHousing,CORE_CAPACITY,STORAGE_CAPACITY,ACHIEVEMENTS,buildingLimit,buildCost,buildTime,unitStats,currencyOf,maxLevelFor,storageCapacity,researchCost,researchTime} from './data.mjs';
 import {generateLayout,LAYOUTS} from './layouts.mjs';
 const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -15,7 +15,7 @@ export function createGame(){
   {id:7,type:'aethervault',x:27,y:26,level:1},
   {id:8,type:'builderhut',x:9,y:26,level:1},
   {id:9,type:'builderhut',x:34,y:26,level:1}
- ],army:{warden:8,archer:6},research:{},researchJob:null,spellResearch:{},squadLevels:{},squadJob:null,petLevels:{},petJob:null,petAssignments:{},heroes:{},spells:{},achievements:[],battle:null,battleHistory:[],wins:0,mission:0,log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
+ ],army:{warden:8,archer:6},squadArmy:{},research:{},researchJob:null,spellResearch:{},squadLevels:{},squadJob:null,petLevels:{},petJob:null,petAssignments:{},heroes:{},spells:{},achievements:[],battle:null,battleHistory:[],wins:0,mission:0,log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
 }
 export function normalize(raw){
  if(!raw||!Array.isArray(raw.buildings)||!raw.resources) return createGame();
@@ -28,7 +28,7 @@ export function normalize(raw){
    if(fits(s,'builderhut',x,y))s.buildings.push({id:++s.seq,type:'builderhut',x,y,level:1});
   }
  }
- s.army=s.army||{};s.research=s.research||{};s.spellResearch=s.spellResearch||{};s.squadLevels=s.squadLevels||{};s.squadJob=s.squadJob||null;s.petLevels=s.petLevels||{};s.petJob=s.petJob||null;s.petAssignments=s.petAssignments||{};s.researchJob=s.researchJob||null;
+ s.army=s.army||{};s.squadArmy=s.squadArmy||{};s.research=s.research||{};s.spellResearch=s.spellResearch||{};s.squadLevels=s.squadLevels||{};s.squadJob=s.squadJob||null;s.petLevels=s.petLevels||{};s.petJob=s.petJob||null;s.petAssignments=s.petAssignments||{};s.researchJob=s.researchJob||null;
  s.battle=s.battle&&Array.isArray(s.battle.enemy)&&Array.isArray(s.battle.units)?s.battle:null;
  s.battleHistory=s.battleHistory||[];s.log=s.log||[];s.heroes=s.heroes||{};s.spells=s.spells||{};s.achievements=Array.isArray(s.achievements)?s.achievements:[];s.lootStreak=s.lootStreak||0;
  s.resources.gold=Math.max(0,Number(s.resources.gold)||0);s.resources.aether=Math.max(0,Number(s.resources.aether)||0);
@@ -42,7 +42,7 @@ export function stats(s,now=Date.now()){
  const shadowCap=tier<7?0:2500+b.filter(x=>x.type==='shadowvault').reduce((sum,x)=>sum+Math.round(2500*Math.pow(1.8,x.level-1)),0);
  const builders=Math.max(2,Math.min(5,b.filter(x=>x.type==='builderhut').length)),busy=b.filter(x=>x.finish&&x.finish>now&&x.type!=='wall').length+Object.values(s.heroes||{}).filter(h=>h.finish&&h.finish>now).length;
  const armyCap=Math.min(352,20+b.filter(x=>x.type==='camp').reduce((n,x)=>n+20+16*(x.level-1),0));
- const armyUsed=Object.entries(s.army).reduce((n,[k,v])=>n+(TROOPS[k]?.space||0)*v,0);
+ const armyUsed=Object.entries(s.army).reduce((n,[k,v])=>n+(TROOPS[k]?.space||0)*v,0)+Object.entries(s.squadArmy||{}).reduce((n,[k,v])=>n+squadHousing(k)*v,0);
  const production=[0,800,1000,1300,1600,1900,2200,2500,2900,3500,4200,4700,5100,5400,5600,6300,7000,7857,8154];
  const income=type=>b.filter(x=>x.type===type&&!x.finish).reduce((n,x)=>n+production[Math.min(18,x.level)]/3600,0);
  return {goldCap,aetherCap,shadowCap,builders,busy,armyCap,armyUsed,rateGold:income('goldmine'),rateAether:income('well'),rateShadow:tier<7?0:b.filter(x=>x.type==='shadowwell'&&!x.finish).reduce((n,x)=>n+(35+9*x.level)/3600,0)};
@@ -143,14 +143,14 @@ export function matchRival(s){
 export function beginRaid(s,rival=null){
  if(s.battle)return '戰鬥已經開始';
  tick(s);
- if(!Object.values(s.army).some(x=>x>0))return '先招募軍隊';
+ if(!Object.values(s.army).some(x=>x>0)&&!Object.values(s.squadArmy||{}).some(x=>x>0))return '先招募軍隊或戰團';
  const match=rival||matchRival(s);
  if(!Number.isInteger(match.tier)||Math.abs(match.tier-s.core)>1||match.tier<1||match.tier>19)return '對手主堡不在配對範圍';
  if(!Number.isInteger(match.variant)||match.variant<0||match.variant>=8)return '對手陣形不存在';
  const layout=generateLayout(match.tier,match.variant),tier=match.tier,enemy=layout.buildings;
  const loot=(value)=>Math.round((2800*Math.pow(1.6,Math.max(0,tier-1)))*value);
  s.battle={tier,variant:match.variant,layoutName:layout.name,enemy,original:enemy.length,
-  units:[],available:copy(s.army),availableSpells:copy(s.spells||{}),availableHeroes:Object.keys(s.heroes||{}).filter(k=>!s.heroes[k].finish),spellsUsed:{},heroesUsed:[],squadsUsed:[],activeEffects:[],
+  units:[],available:copy(s.army),availableSquads:copy(s.squadArmy||{}),availableSpells:copy(s.spells||{}),availableHeroes:Object.keys(s.heroes||{}).filter(k=>!s.heroes[k].finish),spellsUsed:{},heroesUsed:[],squadsUsed:[],activeEffects:[],
   time:0,scout:30,started:false,maxTime:180,loot:{gold:loot(1),aether:loot(.95),shadow:tier>=7?Math.round(loot(.025)):0},shots:[]};
  return null;
 }
@@ -242,7 +242,7 @@ export function tickRaid(s,dt=0.05){
   if(phoenix){hero.hp=Math.round(hero.maxHp*.35);hero.revived=true;phoenix.hp=0;b.shots.push({a:{x:hero.x,y:hero.y},b:{x:hero.x,y:hero.y-1},color:'#ffd4a1'});}
  }
  const left=b.enemy.filter(x=>x.hp>0).length,destruction=1-left/b.original;
- const available=Object.values(b.available).reduce((n,v)=>n+v,0);
+ const available=Object.values(b.available).reduce((n,v)=>n+v,0)+Object.values(b.availableSquads||{}).reduce((n,v)=>n+v,0);
  const alive=b.units.some(u=>u.hp>0);
  if(left===0||b.time>=b.maxTime||(!alive&&!available&&b.time>1)){return finishRaid(s);}
  return {percent:Math.round(destruction*100),time:b.time};
@@ -285,21 +285,31 @@ export function upgradeSquad(s,type){
  s.resources.aether-=cost;s.squadJob={type,finish:Date.now()+squadTime(level)*1000};
  log(s,SQUADS[type].name+'開始研究 '+(level+1)+' 級');return null;
 }
+export function trainSquad(s,type,count=1){
+ tick(s);const squad=SQUADS[type];if(!squad)return '未知戰團';
+ if(s.core<squad.unlock)return '此戰團尚未開放';
+ if(!s.buildings.some(b=>b.type==='squadforge'&&!b.finish&&b.level>=squad.unlock-7))return '需要完成並升級星誓戰團營';
+ const n=Math.floor(count);if(n<1||n>10)return '每次最多招募十隊';
+ const stat=stats(s);if(stat.armyUsed+squadHousing(type)*n>stat.armyCap)return '軍隊空間不足';
+ s.squadArmy=s.squadArmy||{};s.squadArmy[type]=(s.squadArmy[type]||0)+n;
+ return null;
+}
 export function deploySquad(s,type,x,y){
  const b=s.battle,squad=SQUADS[type];
  if(!b)return '遠征尚未開始';
  if(!squad||s.core<squad.unlock)return '尚未解鎖這種戰團';
  if(!s.buildings.some(q=>q.type==='squadforge'&&!q.finish&&q.level>=squad.unlock-7))return '需要完成並升級星誓戰團營';
- if(Math.min(x,y,MAP_SIZE-x,MAP_SIZE-y)>5)return '請在地圖外圍部署';
- const requirements={};
- for(const member of squad.troops)requirements[member]=(requirements[member]||0)+1;
- for(const [member,n] of Object.entries(requirements))if((b.available[member]||0)<n)return '缺少戰團成員：'+TROOPS[member].name+' ×'+n;
+ if(!(b.availableSquads?.[type]>0))return '沒有可用的戰團';
+ if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||y<0||x>MAP_SIZE||y>MAP_SIZE)return '請選擇地圖範圍';
+ if(Math.min(x,y,MAP_SIZE-x,MAP_SIZE-y)>5.5)return '請在地圖外圍部署';
  const first=b.units.length;
  for(let i=0;i<squad.troops.length;i++){
+  const unit=squad.troops[i],lvl=s.research[unit]||1,d=unitStats(unit,lvl);
   const xx=clamp(x+(i-1)*.27,.15,MAP_SIZE-.15),yy=clamp(y+(i-1)*.27,.15,MAP_SIZE-.15);
-  const err=deploy(s,squad.troops[i],xx,yy);
-  if(err)return err;
+  b.units.push({id:b.units.length+1,type:unit,x:xx,y:yy,hp:d.hp,maxHp:d.hp,cd:0,mode:'walk',flying:!!d.flying});
  }
+ b.started=true;b.availableSquads[type]--;s.squadArmy[type]--;
+ if(!s.squadArmy[type])delete s.squadArmy[type];
  const group=b.units.slice(first),level=s.squadLevels?.[type]||1;
  for(const u of group){
   u.squad=type;u.squadLevel=level;

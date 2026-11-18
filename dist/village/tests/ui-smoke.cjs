@@ -19,6 +19,7 @@ const assert=require('node:assert/strict');
    if(patch.core){s.core=patch.core;const main=s.buildings.find(b=>b.type==='hearth');main.level=patch.core;delete main.finish;}
    if(patch.crystal!==undefined)s.resources.crystal=patch.crystal;
    if(patch.army)s.army=patch.army;
+   if(patch.squadArmy)s.squadArmy=patch.squadArmy;
    if(patch.structures)for(const b of patch.structures)s.buildings.push({...b,id:++s.seq});
    if(patch.heroes)s.heroes=patch.heroes;
    if(patch.petLevels)s.petLevels=patch.petLevels;
@@ -128,7 +129,7 @@ const assert=require('node:assert/strict');
     (await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')))).buildings.length===builderSave.buildings.length);
 
   // High-end scene: load an advanced save to assert TH19 UI and computer rival generation.
-  await page.evaluate(()=>localStorage.setItem('__mistvale_ci_patch',JSON.stringify({core:19,army:{warden:20,archer:30,titan:1},structures:[{type:'menagerie',x:29,y:34,level:12},{type:'squadforge',x:33,y:34,level:1}],heroes:{aurora:{level:1}},petLevels:{emberfox:1},petAssignments:{aurora:'emberfox'},squadLevels:{granite:2}})));
+  await page.evaluate(()=>localStorage.setItem('__mistvale_ci_patch',JSON.stringify({core:19,army:{warden:20,archer:30,titan:1},squadArmy:{granite:1},structures:[{type:'menagerie',x:29,y:34,level:12},{type:'squadforge',x:33,y:34,level:1}],heroes:{aurora:{level:1}},petLevels:{emberfox:1},petAssignments:{aurora:'emberfox'},squadLevels:{granite:2}})));
   await page.reload({waitUntil:'domcontentloaded'});
   await page.locator('#level').waitFor();
   check('TH19 mature village UI remains functional',(await page.locator('#level').innerText()).includes('19'));
