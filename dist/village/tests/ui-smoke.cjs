@@ -204,6 +204,17 @@ const assert=require('node:assert/strict');
   const recovered=await incomingPage.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')));
   check('loot cart returns lost resources without overfilling storage',
     recovered.lootCart.gold+recovered.lootCart.aether<oldCart);
+  check('real defensive loss creates a revenge option',
+    await incomingPage.locator('[data-revenge]').count()===1);
+  await incomingPage.locator('[data-revenge]').click();
+  await incomingPage.locator('#battle-banner').waitFor({state:'visible'});
+  const revengeState=await incomingPage.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')));
+  check('revenge opens matching computer village and retains shield',
+    revengeState.battle.revengeFor===last.at&&revengeState.shieldUntil===attacked.shieldUntil);
+  await incomingPage.screenshot({path:'/tmp/mistvale-revenge.png',fullPage:true});
+  await incomingPage.locator('#retreat').click();
+  await incomingPage.locator('#tabs [data-tab="quests"]').click();
+  check('already-used revenge cannot be repeated',await incomingPage.locator('[data-revenge]').isDisabled());
   await incomingPage.screenshot({path:'/tmp/mistvale-real-defense.png',fullPage:true});
   await incomingContext.close();
 
