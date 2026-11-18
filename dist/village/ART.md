@@ -1,0 +1,18 @@
+# 霧嶺遠征素材來源
+
+使用內建 ImageGen 新繪四張透明圖集和一張草地材質，再裁切、縮放及轉碼為 WebP。遊戲載入 `dist/village/sprites/` 中的 76 個檔案。靜態部署的同一份資產位於 `deploy-staging/public/village/sprites/`。
+
+圖集共用提示
+
+> Use case: stylized-concept. Asset type: production transparent sprite atlas for original fantasy strategy game Mistvale Keep. Regular equal cells filling square canvas; exact ordering. Each object independently centered within its respective equal grid cell, with wide transparent gutters and at least 12 pixels margin, complete silhouettes, feet or ground contact around 76% of cell height. NO cell outlines, NO background, NO labels or letters. Hand-painted premium strategy video game assets, textured sculpted wood, cool slate stone and patinated metal, detailed painterly shading and carefully shaded contours, three-quarter isometric view from above, north-west daylight, readable at small scale, coherent alpine setting. Create genuinely original character and architectural designs. No flat vector, polygons, or block placeholders. No famous game designs or copied artwork. No terrain tiles connected between objects.
+
+各圖集的提示與格位
+
+- **村莊，4×4。** (1) Alpine blue slate stone citadel, carpenter hut, gold mine with ore cart, teal aether extraction pump. (2) Gold vault, crystalline aether storage tank, military barracks, army camp with tents. (3) Rune library, pine watchtower with archer, copper cannon on pivot, upturned short mortar. (4) Crossbow emplacement, flame brazier tower, prism obelisk, violet distillation well.
+- **進階建築與藥水，4×4。** (1) Violet ore vault, raised anti-air bow tower, twin cannon battery, rune ring stone defense. (2) Storm lightning spire, buried stone trigger, spell altar, hero hall. (3) Floating shield shrine, timber pet sanctuary, garrison forge, siege workshop with tall door. (4) Single low stone wall segment aligned isometric, fire potion vial, green healing potion vial, golden speed potion vial.
+- **部隊與英雄，5×4。** (1) Sword-and-shield militia, emerald feather archer, bulky living stone knight, blue electric sprite, orange demolition engineer. (2) Purple fire mage, pale green healer, feathered gryphon, silver lance rider, portable cannon gunner. (3) Tree-robed antler druid, red comet dragon with rider, luminous gold giant, masked violet dagger scout, crowned gold female swordswoman. (4) Ice feather bow hero, desert spear general with red armor, airborne violet moon archer, golden armored celestial dragon duke, hooded violet star oracle.
+- **靈獸、攻城機械與藥水，5×5。** (1) Ember fox, blue owl, moss rhinoceros, pale antler fawn, icy white stoat. (2) Earth mole, green spined lizard, orange phoenix, blue otter, violet luminous jellyfish. (3) Rainbow crested jay, gold beaked raven, armored ram wagon, balloon airship, mechanical hammer wagon. (4) Canvas tent transport cart, angled log throwing machine, flame tracked cannon, drill siege car, violet portal transport. (5) Flying silver sail barge, ice potion vial, deep purple earthquake potion vial, empty, empty.
+
+草地材質提示
+
+> Use case: stylized-concept. Asset type: seamless hand-painted grass texture tile for the original Mistvale Keep alpine fantasy strategy game. Square, top-down surface texture showing continuous muted fern green soft grass and subtle moss, nuanced matte painterly blades and color variation. This is a tileable game material with equal edge colors and very subtle soft global variations. Soft overhead diffuse ambient daylight. No grid, no objects, stones, paths, trees, borders, crests, characters, watermarks or text. Detailed restrained grass consistent with hand-painted isometric alpine timber-and-slate game buildings.

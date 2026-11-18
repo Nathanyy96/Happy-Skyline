@@ -1,5 +1,5 @@
 import test from 'node:test';
-import {readFileSync} from 'node:fs';
+import {readFileSync,readdirSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {BUILDINGS,TROOPS,SPELLS,HEROES,SIEGES,SIEGE_WORKSHOP_COSTS,SIEGE_WORKSHOP_LEVEL_CAP,SQUADS,squadCost,squadTime,squadHousing,PETS,petCost,petTime,ACHIEVEMENTS,MAP_SIZE,CORE_COSTS,CORE_TIMES,CORE_CAPACITY,
   STORAGE_COUNT_BY_CORE,STORAGE_LEVEL_BY_CORE,STORAGE_CAPACITY,MINE_LEVEL_BY_CORE,
@@ -7,7 +7,7 @@ import {BUILDINGS,TROOPS,SPELLS,HEROES,SIEGES,SIEGE_WORKSHOP_COSTS,SIEGE_WORKSHO
 import {generateLayout} from '../layouts.mjs';
 import {createGame,normalize,stats,tick,fits,build,upgrade,recruit,researchTroop,enemyBase,
   beginRaid,matchRival,rerollRival,deploy,tickRaid,finishRaid,trainSquad,trainSpell,castSpell,unlockHero,
-  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense,allocateRivalLoot,beginRevenge,raidDestructionPercent,countedRaidBuildings,dismissTroop,dismissSpell,dismissSquad,dailyStarProgress,awardDailyStars,saveVillageLayout,applyVillageLayout,move,defenseAuraMultiplier,trainSiege,dismissSiege,deploySiege} from '../engine.mjs';
+  deployHero,heroAbility,setHeroFlight,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense,allocateRivalLoot,beginRevenge,raidDestructionPercent,countedRaidBuildings,dismissTroop,dismissSpell,dismissSquad,dailyStarProgress,awardDailyStars,saveVillageLayout,applyVillageLayout,move,defenseAuraMultiplier,trainSiege,dismissSiege,deploySiege} from '../engine.mjs';
 test('Original data reference costs/times halve once, capacity never halves',()=>{
   assert.equal(buildCost('hearth',2),500);
   assert.equal(buildTime('hearth',2),5);
@@ -175,10 +175,14 @@ test('A TH19 full well-researched army can three-star one of the strongest compu
  assert.ok(result&&result.stars>=2,'Top-tier attacks must remain viable');
 });
 test('Static deployment remains byte-identical to validated game source',()=>{
- for(const file of ['index.html','style.css','data.mjs','engine.mjs','view.mjs','art.mjs','layouts.mjs','main.mjs']){
-  const src=readFileSync(new URL('../'+file,import.meta.url),'utf8');
-  const copy=readFileSync(new URL('../../../deploy-staging/public/village/'+file,import.meta.url),'utf8');
-  assert.equal(copy,src,'Static deployment out of sync: '+file);
+ const assets=[...Object.keys({...BUILDINGS,...TROOPS,...HEROES,...PETS,...SIEGES,...SPELLS}),'grass'].sort();
+ const names=assets.map(name=>name+'.webp');
+ assert.deepEqual(readdirSync(new URL('../sprites/',import.meta.url)).sort(),names);
+ const files=['index.html','style.css','data.mjs','engine.mjs','view.mjs','art.mjs','layouts.mjs','main.mjs',...names.map(name=>'sprites/'+name)];
+ for(const file of files){
+  const src=readFileSync(new URL('../'+file,import.meta.url));
+  const copy=readFileSync(new URL('../../../deploy-staging/public/village/'+file,import.meta.url));
+  assert.ok(copy.equals(src),'Static deployment out of sync: '+file);
  }
 });
 
@@ -228,11 +232,39 @@ test('Player may deploy four of six heroes, but never five in the same attack',(
 });
 
 test('Original heroes have official 2026 Home Village unlock gates but entirely new designs',()=>{
- assert.equal(BUILDINGS.sanctuary.unlock,4);
+ assert.equal(BUILDINGS.sanctuary.unlock,7);
  assert.deepEqual([HEROES.aurora.unlock,HEROES.tempest.unlock,HEROES.moonshade.unlock,
-  HEROES.oracle.unlock,HEROES.emberlord.unlock,HEROES.zenith.unlock],[4,8,9,11,13,15]);
+  HEROES.oracle.unlock,HEROES.emberlord.unlock,HEROES.zenith.unlock],[7,8,9,11,13,15]);
+ assert.deepEqual([HEROES.aurora.hall,HEROES.tempest.hall,HEROES.moonshade.hall,
+  HEROES.oracle.hall,HEROES.emberlord.hall,HEROES.zenith.hall],[1,2,3,5,7,9]);
+ for(const [type,hero] of Object.entries(HEROES)){
+  const s=createGame();
+  s.core=hero.unlock-1;
+  assert.match(unlockHero(s,type),/需要主堡/);
+  s.core=hero.unlock;
+  assert.match(unlockHero(s,type),/需要遠征英雄殿/);
+  s.buildings.push({id:99,type:'sanctuary',x:32,y:32,level:hero.hall});
+  s.buildings.push({id:100,type:'shadowvault',x:35,y:32,level:3});
+  s.resources.shadow=stats(s).shadowCap;
+  s.resources.aether=stats(s).aetherCap;
+  assert.equal(unlockHero(s,type),null);
+ }
  assert.equal(HEROES.moonshade.flying,true);
  assert.equal(HEROES.zenith.flying,true);
+});
+test('Sky hero can select ground or air before the raid and restores the preference',()=>{
+ const s=createGame();s.core=15;s.heroes.zenith={level:1};
+ assert.equal(setHeroFlight(s,'zenith',false),null);
+ const restored=normalize(JSON.parse(JSON.stringify(s)));
+ assert.equal(beginRaid(restored,{tier:15,variant:0}),null);
+ assert.equal(deployHero(restored,'zenith',.5,.5),null);
+ assert.equal(restored.battle.units.find(u=>u.hero).flying,false);
+ assert.match(setHeroFlight(restored,'zenith',true),/遠征前/);
+ finishRaid(restored,true);
+ assert.equal(setHeroFlight(restored,'zenith',true),null);
+ assert.equal(beginRaid(restored,{tier:15,variant:0}),null);
+ assert.equal(deployHero(restored,'zenith',.5,.5),null);
+ assert.equal(restored.battle.units.find(u=>u.hero).flying,true);
 });
 test('Distinct hero skills apply protection, healing, stealth, disables and attack bursts',()=>{
  const s=createGame();s.core=19;
@@ -246,7 +278,8 @@ test('Distinct hero skills apply protection, healing, stealth, disables and atta
   assert.equal(heroAbility(s,name),null);
   assert.equal(unit.abilityUsed,true);
   if(name==='moonshade')assert.ok(unit.stealthEnd>s.battle.time);
-  if(name==='tempest'||name==='emberlord'||name==='oracle')assert.ok(unit.hasteEnd>s.battle.time||name==='oracle');
+  if(name==='tempest'||name==='emberlord')assert.ok(unit.hasteEnd>s.battle.time);
+  if(name==='oracle')assert.ok(unit.wardUntil>s.battle.time);
   if(name==='zenith')assert.ok(s.battle.enemy.some(o=>o.frozenUntil>s.battle.time)||s.battle.enemy.length>0);
   assert.match(heroAbility(s,name),/已施放/);
   finishRaid(s,true);
@@ -651,7 +684,7 @@ test('Combat engine executes real attacking/healing/unit AI across all TH1–19 
   if(tier>=14){s.petLevels={cloudowl:1};s.petAssignments={aurora:'cloudowl'};}
   assert.equal(beginRaid(s,{tier,variant}),null,'Match failed at TH '+tier);
   for(let n=0;n<roster.length;n++)assert.equal(deploy(s,roster[n],.5+n%3,.5),null,'Deployment failed at TH '+tier+' / '+roster[n]);
-  if(tier>=4)assert.equal(deployHero(s,Object.keys(s.heroes)[0],.5,.5),null);
+  if(Object.keys(s.heroes).length)assert.equal(deployHero(s,Object.keys(s.heroes)[0],.5,.5),null);
   for(let frame=0;frame<85&&s.battle;frame++)tickRaid(s,.2);
   if(s.battle)finishRaid(s,true);
   assert.equal(s.battle,null);

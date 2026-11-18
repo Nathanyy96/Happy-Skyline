@@ -1,6 +1,7 @@
 import {BUILDINGS,TROOPS,SPELLS,HEROES,SIEGES,PETS,petCost,SQUADS,squadCost,squadHousing,ACHIEVEMENTS,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
-import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,trainSquad,upgradeSquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,processOfflineDefense,beginRevenge,raidDestructionPercent,raidStars,dismissTroop,dismissSpell,dismissSquad,trainSiege,dismissSiege,deploySiege,dailyStarProgress,saveVillageLayout,applyVillageLayout} from './engine.mjs';
+import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,heroUnlockRequirement,upgradeHero,setHeroFlight,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,trainSquad,upgradeSquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,processOfflineDefense,beginRevenge,raidDestructionPercent,raidStars,dismissTroop,dismissSpell,dismissSquad,trainSiege,dismissSiege,deploySiege,dailyStarProgress,saveVillageLayout,applyVillageLayout} from './engine.mjs';
 import {createRenderer} from './view.mjs';
+import {paintDefense,paintVillageBuilding,paintUnit,paintPotion,artReady} from './art.mjs';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='mistvale.keep.v1';let state,tab='build',selected=null,placing=null,moving=null,selectedTroop='warden',toastTimer=0,lastClock=performance.now(),lastUI=0,lastSave=0;
 try{state=normalize(JSON.parse(localStorage.getItem(KEY)));}catch{state=createGame();}
@@ -8,6 +9,24 @@ const offlineDefense=processOfflineDefense(state,Date.now());
 tick(state);
 function save(){try{localStorage.setItem(KEY,JSON.stringify(state));$('#status').textContent='已儲存於這台裝置 · '+new Date().toLocaleTimeString('zh-TW');}catch(e){$('#status').textContent='儲存失敗：瀏覽器空間可能不足';}}
 const renderer=createRenderer($('#world'),tap,dragBuilding);
+let artworkLoaded=false;
+artReady.then(()=>{artworkLoaded=true;update(true);});
+const portraits=new Map();
+function portrait(kind,type){
+ if(!artworkLoaded)return '<div class="ico"></div>';
+ const key=kind+':'+type;
+ if(!portraits.has(key)){
+  const canvas=document.createElement('canvas');canvas.width=84;canvas.height=84;
+  const ctx=canvas.getContext('2d'),d=BUILDINGS[type];
+  if(kind==='building'){
+   if(d.defense&&type!=='traps')paintDefense(ctx,type,42,62,1,0,1);
+   else paintVillageBuilding(ctx,type,42,62,.94,1,0);
+  }else if(kind==='spell')paintPotion(ctx,type,42,69,1.48);
+  else paintUnit(ctx,kind==='pet'?'pet:'+type:type,42,64,1.05,0);
+  portraits.set(key,canvas.toDataURL());
+ }
+ return '<div class="ico"><img width="40" height="40" alt="" src="'+portraits.get(key)+'"></div>';
+}
 function inform(text){const el=$('#toast');el.textContent=text;el.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.hidden=true,3000);}
 const when=n=>n<=0?'即將完成':n<60?Math.ceil(n)+' 秒':Math.floor(n/60)+' 分 '+Math.ceil(n%60)+' 秒';
 function doAction(fn){const error=fn();if(error)inform(error);else{save();update(true);}return !error;}
@@ -47,7 +66,7 @@ function buildPanel(){
   const list=types.filter(([k,d])=>d.category===group);html+='<div class="subheading"><b>'+group+'</b><small>'+list.length+' 種設施</small></div>';
   for(const [key,d] of list){
    const owned=state.buildings.filter(b=>b.type===key).length,limit=buildingLimit(key,state.core),unlocked=state.core>=d.unlock,full=owned>=limit,priceCurrency=RESOURCE_GLYPH[currencyOf(key)];
-   html+='<article class="item"><div class="ico" style="color:'+d.color+'">'+d.emoji+'</div><main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(unlocked?FMT(buildCost(key,key==='builderhut'?Math.max(1,owned-1):1))+' '+priceCurrency+' · '+owned+'/'+limit:'主堡 '+d.unlock+' 級解鎖')+'</div></main><button data-build="'+key+'" class="'+(placing===key?'active':'')+'" '+(!unlocked||full?'disabled':'')+'>'+(placing===key?'取消':full?'已滿':unlocked?'放置':'未解鎖')+'</button></article>';
+   html+='<article class="item">'+portrait('building',key)+'<main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(unlocked?FMT(buildCost(key,key==='builderhut'?Math.max(1,owned-1):1))+' '+priceCurrency+' · '+owned+'/'+limit:'主堡 '+d.unlock+' 級解鎖')+'</div></main><button data-build="'+key+'" class="'+(placing===key?'active':'')+'" '+(!unlocked||full?'disabled':'')+'>'+(placing===key?'取消':full?'已滿':unlocked?'放置':'未解鎖')+'</button></article>';
   }
  }
  return html;
@@ -58,7 +77,7 @@ function armyPanel(){
  html+='<div class="detail-row"><b>軍隊容量</b><b>'+st.armyUsed+' / '+st.armyCap+'</b></div>';
  for(const [key,d] of Object.entries(TROOPS)){
   const unlocked=state.core>=d.unlock,n=raid?(raid.available[key]||0):(state.army[key]||0),lvl=state.research[key]||1;
-  html+='<article class="item"><div class="ico" style="color:'+d.color+'">'+d.emoji+'</div><main><strong>'+d.name+' <small style="display:inline">Lv.'+lvl+'</small></strong><small>'+d.desc+'</small><div class="meta">'+(unlocked?(raid?'剩餘 '+n+' 人':'免費招募 · 容量 '+d.space+' · 現有 '+n):'主堡 '+d.unlock+' 級解鎖')+'</div></main>';
+  html+='<article class="item">'+portrait('unit',key)+'<main><strong>'+d.name+' <small style="display:inline">Lv.'+lvl+'</small></strong><small>'+d.desc+'</small><div class="meta">'+(unlocked?(raid?'剩餘 '+n+' 人':'免費招募 · 容量 '+d.space+' · 現有 '+n):'主堡 '+d.unlock+' 級解鎖')+'</div></main>';
   if(raid)html+='<button data-troop="'+key+'" class="'+(selectedTroop===key?'active':'')+'" '+(!n?'disabled':'')+'>'+(selectedTroop===key?'已選擇':'部署')+'</button>';
   else html+='<div class="quantity"><button aria-label="移除 '+d.name+'" data-dismiss-troop="'+key+'" '+(!n?'disabled':'')+'>－</button><b>'+n+'</b><button data-recruit="'+key+'" '+(!unlocked?'disabled':'')+'>＋</button></div>';
   html+='</article>';
@@ -67,16 +86,17 @@ function armyPanel(){
  html+='<hr><div class="subheading"><b>遠征法術</b><small>法術空間 '+Object.values(state.spells||{}).reduce((n,v)=>n+v*2,0)+' / '+Math.min(11,2+Math.floor(state.core/2))+'</small></div>';
  for(const [key,d] of Object.entries(SPELLS)){
   const unlocked=state.core>=d.unlock,n=raid?(raid.availableSpells?.[key]||0):(state.spells?.[key]||0);
-  html+='<article class="item"><div class="ico" style="color:#e1b3ec">'+d.emoji+'</div><main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(unlocked?'已準備 '+n+' 個':'主堡 '+d.unlock+' 級解鎖')+'</div></main>';
+  html+='<article class="item">'+portrait('spell',key)+'<main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(unlocked?'已準備 '+n+' 個':'主堡 '+d.unlock+' 級解鎖')+'</div></main>';
   html+=raid?'<button data-spell="'+key+'" class="'+(selectedTroop==='spell:'+key?'active':'')+'" '+(!n?'disabled':'')+'>選擇</button>':'<div class="quantity"><button aria-label="移除 '+d.name+'" data-dismiss-spell="'+key+'" '+(!n?'disabled':'')+'>－</button><b>'+n+'</b><button data-train-spell="'+key+'" '+(!unlocked?'disabled':'')+'>＋</button></div>';
   html+='</article>';
  }
  html+='<hr><div class="subheading"><b>遠征英雄</b><small>六名原創角色</small></div>';
  for(const [key,d] of Object.entries(HEROES)){
-  const h=state.heroes?.[key],unlocked=state.core>=d.unlock,used=raid?.heroesUsed?.includes(key);
-  html+='<article class="item"><div class="ico" style="color:'+d.color+'">'+d.emoji+'</div><main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(h?'Lv.'+h.level+(h.finish?' · 升級 '+when((h.finish-Date.now())/1000):'')+(state.petAssignments?.[key]?' · 靈獸 '+PETS[state.petAssignments[key]].name:''):'主堡 '+d.unlock+' 級解鎖')+'</div></main>';
+  const h=state.heroes?.[key],unlocked=!heroUnlockRequirement(state,key),used=raid?.heroesUsed?.includes(key);
+  html+='<article class="item">'+portrait('unit',key)+'<main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(h?'Lv.'+h.level+(h.finish?' · 升級 '+when((h.finish-Date.now())/1000):'')+(state.petAssignments?.[key]?' · 靈獸 '+PETS[state.petAssignments[key]].name:''):'主堡 '+d.unlock+' 級 / 英雄殿 '+d.hall+' 級解鎖')+'</div></main>';
   if(raid)html+=used?'<button data-hero-ability="'+key+'">技能</button>':'<button data-hero="'+key+'" '+(!h||h.finish||raid.heroesUsed?.length>=4?'disabled':'')+' class="'+(selectedTroop==='hero:'+key?'active':'')+'">部署</button>';
   else html+=h?'<button data-upgrade-hero="'+key+'" '+(h.finish?'disabled':'')+'>升級</button>':'<button data-unlock-hero="'+key+'" '+(!unlocked?'disabled':'')+'>解鎖</button>';
+  if(!raid&&h&&key==='zenith')html+='<button class="ghost" data-hero-flight="'+(h.flightMode===false?'air':'ground')+'">'+(h.flightMode===false?'切換為飛行':'切換為地面')+'</button>';
   html+='</article>';
  }
 
@@ -90,7 +110,7 @@ function armyPanel(){
   for(const [key,p] of Object.entries(PETS)){
    const level=state.petLevels?.[key]||0,available=!!house&&house.level>=p.house&&state.core>=p.unlock;
    const selectedOwner=Object.keys(state.petAssignments||{}).find(h=>state.petAssignments[h]===key)||'';
-   html+='<article class="item"><div class="ico" style="color:'+p.color+'">'+p.emoji+'</div><main><strong>'+p.name+(level?' Lv.'+level:'')+'</strong><small>'+p.desc+'</small><div class="meta">'+(available?level?'已擁有 · 指派給英雄':'召喚 ☾ '+FMT(petCost(p.house)):'主堡 '+p.unlock+' 級 · 庭院 '+p.house+' 級解鎖')+'</div>';
+   html+='<article class="item">'+portrait('pet',key)+'<main><strong>'+p.name+(level?' Lv.'+level:'')+'</strong><small>'+p.desc+'</small><div class="meta">'+(available?level?'已擁有 · 指派給英雄':'召喚 ☾ '+FMT(petCost(p.house)):'主堡 '+p.unlock+' 級 · 庭院 '+p.house+' 級解鎖')+'</div>';
    if(level){
     html+='<div class="pet-actions"><select aria-label="指派 '+p.name+' 給英雄" data-pet-owner="'+key+'"><option value="">不指派</option>'+
      owners.map(([k,h])=>'<option value="'+k+'" '+(selectedOwner===k?'selected':'')+'>'+h.name+'</option>').join('')+
@@ -124,7 +144,7 @@ function armyPanel(){
   for(const [key,d] of Object.entries(SIEGES)){
    const ready=!!workshop&&workshop.level>=d.workshop&&state.core>=d.unlock;
    const n=raid?(raid.availableSieges?.[key]||0):(state.sieges?.[key]||0);
-   html+='<article class="item" data-siege-card="'+key+'"><div class="ico" style="color:'+d.color+'">'+d.emoji+'</div><main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(ready?'已準備 '+n+' 台 · 機關坊 Lv.'+d.workshop:'主堡 '+d.unlock+' · 機關坊 Lv.'+d.workshop+' 解鎖')+'</div></main>';
+   html+='<article class="item" data-siege-card="'+key+'">'+portrait('unit',key)+'<main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(ready?'已準備 '+n+' 台 · 機關坊 Lv.'+d.workshop:'主堡 '+d.unlock+' · 機關坊 Lv.'+d.workshop+' 解鎖')+'</div></main>';
    if(raid)html+='<button data-siege="'+key+'" '+(!n||raid.siegeUsed?'disabled':'')+' class="'+(selectedTroop==='siege:'+key?'active':'')+'">部署</button>';
    else html+='<div class="quantity"><button data-dismiss-siege="'+key+'" '+(!n?'disabled':'')+'>－</button><b>'+n+'</b><button data-train-siege="'+key+'" '+(!ready?'disabled':'')+'>＋</button></div>';
    html+='</article>';
@@ -142,12 +162,12 @@ function researchPanel(){
  html+='<div class="subheading"><b>兵種研究</b></div>';
  for(const [key,d] of Object.entries(TROOPS)){
   const lvl=state.research[key]||1,shadow=d.unlock>=7,cost=shadow?Math.round(60*lvl*lvl):researchCost(lvl),glyph=shadow?'☾':'◈';
-  html+='<article class="item"><div class="ico" style="color:'+d.color+'">'+d.emoji+'</div><main><strong>'+d.name+' Lv.'+lvl+'</strong><small>生命 '+unitStats(key,lvl).hp+' · 傷害 '+unitStats(key,lvl).damage+'</small><div class="meta">下一級：'+glyph+' '+FMT(cost)+'</div></main><button data-research="'+key+'" '+(!lab||job||state.core<d.unlock||lvl>=state.core?'disabled':'')+'>研究</button></article>';
+  html+='<article class="item">'+portrait('unit',key)+'<main><strong>'+d.name+' Lv.'+lvl+'</strong><small>生命 '+unitStats(key,lvl).hp+' · 傷害 '+unitStats(key,lvl).damage+'</small><div class="meta">下一級：'+glyph+' '+FMT(cost)+'</div></main><button data-research="'+key+'" '+(!lab||job||state.core<d.unlock||lvl>=state.core?'disabled':'')+'>研究</button></article>';
  }
  html+='<div class="subheading"><b>法術研究</b></div>';
  for(const [key,d] of Object.entries(SPELLS)){
   const lvl=state.spellResearch?.[key]||1,shadow=d.unlock>=8,cost=shadow?Math.round(60*lvl*lvl):researchCost(lvl),glyph=shadow?'☾':'◈';
-  html+='<article class="item"><div class="ico" style="color:#d5b1de">'+d.emoji+'</div><main><strong>'+d.name+' Lv.'+lvl+'</strong><small>'+d.desc+'</small><div class="meta">下一級：'+glyph+' '+FMT(cost)+'</div></main><button data-research-spell="'+key+'" '+(!lab||job||state.core<d.unlock||lvl>=state.core?'disabled':'')+'>研究</button></article>';
+  html+='<article class="item">'+portrait('spell',key)+'<main><strong>'+d.name+' Lv.'+lvl+'</strong><small>'+d.desc+'</small><div class="meta">下一級：'+glyph+' '+FMT(cost)+'</div></main><button data-research-spell="'+key+'" '+(!lab||job||state.core<d.unlock||lvl>=state.core?'disabled':'')+'>研究</button></article>';
  }
  if(state.core>=19){
   html+='<hr><div class="subheading"><b>星誓戰團研究</b><small>最高三級 · 升級資源與時間減半</small></div>';
@@ -282,6 +302,7 @@ $('#panel').addEventListener('click',e=>{
  if(btn.dataset.spell){selectedTroop='spell:'+btn.dataset.spell;update(true);}
  if(btn.dataset.hero){selectedTroop='hero:'+btn.dataset.hero;update(true);}
  if(btn.dataset.trainSpell)doAction(()=>trainSpell(state,btn.dataset.trainSpell));
+ if(btn.dataset.heroFlight)doAction(()=>setHeroFlight(state,'zenith',btn.dataset.heroFlight==='air'));
  if(btn.dataset.unlockHero)doAction(()=>unlockHero(state,btn.dataset.unlockHero));
  if(btn.dataset.upgradeHero)doAction(()=>upgradeHero(state,btn.dataset.upgradeHero));
  if(btn.dataset.heroAbility)doAction(()=>heroAbility(state,btn.dataset.heroAbility));

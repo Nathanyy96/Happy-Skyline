@@ -163,7 +163,7 @@ const baseURL=process.env.MISTVALE_BASE_URL||'http://127.0.0.1:4173';
     (await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')))).buildings.length===builderSave.buildings.length);
 
   // High-end scene: load an advanced save to assert TH19 UI and computer rival generation.
-  await page.evaluate(()=>localStorage.setItem('__mistvale_ci_patch',JSON.stringify({core:19,army:{warden:20,archer:30,titan:1},squadArmy:{granite:1},structures:[{type:'menagerie',x:29,y:34,level:12},{type:'squadforge',x:33,y:34,level:1}],heroes:{aurora:{level:1}},petLevels:{emberfox:1},petAssignments:{aurora:'emberfox'},squadLevels:{granite:2}})));
+  await page.evaluate(()=>localStorage.setItem('__mistvale_ci_patch',JSON.stringify({core:19,army:{warden:20,archer:30,titan:1},squadArmy:{granite:1},structures:[{type:'spellworks',x:24,y:34,level:1},{type:'menagerie',x:29,y:34,level:12},{type:'squadforge',x:33,y:34,level:1}],heroes:{aurora:{level:1},zenith:{level:1}},petLevels:{emberfox:1},petAssignments:{aurora:'emberfox'},squadLevels:{granite:2}})));
   await page.reload({waitUntil:'domcontentloaded'});
   await page.locator('#level').waitFor();
   check('TH19 mature village UI remains functional',(await page.locator('#level').innerText()).includes('19'));
@@ -173,6 +173,12 @@ const baseURL=process.env.MISTVALE_BASE_URL||'http://127.0.0.1:4173';
   check('TH19 includes a twelve-pet companion roster',await page.locator('[data-pet-owner="emberfox"]').count()===1);
   check('TH19 includes nine original siege machine options',await page.locator('[data-siege-card]').count()===9);
 
+  const frost=page.locator('[data-train-spell="frost"]');
+  const potionImage=frost.locator('xpath=ancestor::article').locator('.ico img');
+  await potionImage.waitFor();
+  check('spell card uses a rendered potion portrait',await potionImage.evaluate(async img=>{await img.decode();return img.naturalWidth===84;}));
+  await frost.click();
+  await page.locator('[data-hero-flight="ground"]').click();
   await page.screenshot({path:join(tmpdir(),'mistvale-th19.png'),fullPage:true});
   await page.locator('#raid-toggle').click();
   await page.locator('#battle-banner').waitFor({state:'visible'});
@@ -186,9 +192,18 @@ const baseURL=process.env.MISTVALE_BASE_URL||'http://127.0.0.1:4173';
   await page.mouse.click(endX,endY);
   await page.waitForTimeout(200);
   const petBattle=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')).battle);
+  await page.locator('[data-spell="frost"]').click();
+  await page.mouse.click(endRect.x+endRect.width/2,endRect.y+endRect.height/2);
+  const spellBattle=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')).battle);
+  check('frost potion is cast from the real UI and starts a battlefield effect',
+   spellBattle.spellsUsed.frost===1&&spellBattle.spellEffects.some(effect=>effect.type==='frost'));
   check('an actual hero tap deploys an animated bonded pet',
     petBattle.units.some(u=>u.hero&&u.type==='aurora')
     &&petBattle.units.some(u=>u.pet==='emberfox'));
+  await page.locator('[data-hero="zenith"]').click();
+  await page.mouse.click(endX,endY);
+  const heroBattle=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')).battle);
+  check('flight setting deploys the sky hero as a ground unit',heroBattle.units.some(u=>u.type==='zenith'&&u.flying===false));
   await page.locator('[data-squad="granite"]').click();
   await page.mouse.click(endX,endY);
   await page.waitForTimeout(180);

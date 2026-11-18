@@ -4,7 +4,9 @@ const fs=require('node:fs'),path=require('node:path');
 const root=__dirname,from=path.join(root,'dist','village'),
  to=path.join(root,'deploy-staging','public','village');
 const files=['index.html','style.css','data.mjs','engine.mjs','view.mjs','art.mjs','layouts.mjs','main.mjs'];
-fs.mkdirSync(to,{recursive:true});
+const sprites=fs.readdirSync(path.join(from,'sprites')).filter(name=>name.endsWith('.webp'));
+files.push(...sprites.map(name=>path.join('sprites',name)));
+fs.mkdirSync(path.join(to,'sprites'),{recursive:true});
 for(const name of files){
  const source=path.join(from,name),dest=path.join(to,name);
  const bytes=fs.readFileSync(source);

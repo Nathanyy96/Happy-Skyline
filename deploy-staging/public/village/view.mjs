@@ -1,9 +1,7 @@
 import {BUILDINGS,MAP_SIZE,TROOPS,HEROES,SIEGES,PETS} from './data.mjs';
 import {fits} from './engine.mjs';
-import {paintUnit,paintRoof,paintDefense,paintVillageBuilding,modeledVillageBuildings} from './art.mjs';
+import {paintUnit,paintDefense,paintVillageBuilding,paintSpellEffect,paintGrass} from './art.mjs';
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
-const shade=(hex,offset)=>{const v=parseInt(hex.slice(1),16);return '#'+[v>>16,(v>>8)&255,v&255].map(n=>clamp(n+offset,0,255).toString(16).padStart(2,'0')).join('');};
-const hash=(x,y)=>{let n=Math.imul(x+13,125899)+Math.imul(y+47,8477);n=Math.imul(n^(n>>>13),1274126177);return (n>>>0)/4294967295;};
 export function createRenderer(canvas,onTap,onBuildingDrop){
  const ctx=canvas.getContext('2d',{alpha:false});let width=800,height=550,dpr=1,frame=0,scene={state:null,mode:'home',selected:null,placing:null,selectedTroop:null};let camera={zoom:1,x:0,y:0};
  let pointers=new Map(),dragged=false,buildingDrag=null,animation;
@@ -15,50 +13,46 @@ export function createRenderer(canvas,onTap,onBuildingDrop){
  function resize(){const r=canvas.getBoundingClientRect();if(!r.width||!r.height)return;const oldW=width;width=r.width;height=r.height;dpr=clamp(window.devicePixelRatio||1,1,2);canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);if(oldW===800){camera.zoom=fitZoom();}}
  const polygon=(points,fill,stroke=null,lineWidth=1)=>{ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.lineWidth=lineWidth;ctx.strokeStyle=stroke;ctx.stroke();}};
  function diamond(x,y,z=0,color='#4d7b63',stroke=null){const c=proj(x+.5,y+.5),{w,h}=tile();polygon([{x:c.x,y:c.y-h/2-z},{x:c.x+w/2,y:c.y-z},{x:c.x,y:c.y+h/2-z},{x:c.x-w/2,y:c.y-z}],color,stroke);}
- function footprint(b){const size=BUILDINGS[b.type].size;return [proj(b.x,b.y),proj(b.x+size,b.y),proj(b.x+size,b.y+size),proj(b.x,b.y+size)];}
- function label(b){
-  const d=BUILDINGS[b.type],p=proj(b.x+d.size/2,b.y+d.size/2),h=(b.type==='wall'?12:b.type==='hearth'?43:d.defense?38:28)*camera.zoom;
-  const iconSize=clamp(13*camera.zoom+5,10,29);ctx.font='bold '+iconSize+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.shadowColor='#1c2026';ctx.shadowBlur=5;
-  ctx.fillStyle='#fff9e8';ctx.fillText(d.emoji,p.x,p.y-h-4*camera.zoom);ctx.shadowBlur=0;
-  if(camera.zoom>=.75&&b.type!=='wall'){ctx.font='bold '+Math.max(8,9*camera.zoom)+'px system-ui';ctx.fillStyle='#e7f3e9';ctx.fillText(d.name,p.x,p.y+15*camera.zoom);}
- }
  function building(b){
   const d=BUILDINGS[b.type];if(!d)return;
-  const f=footprint(b),height=(b.type==='wall'?13:b.type==='hearth'?47:b.type==='traps'?2:30)*camera.zoom;
-  const top=f.map(p=>({x:p.x,y:p.y-height})),hpRatio=(b.hp===undefined?1:Math.max(0,b.hp)/(d.hp*(1+.33*(b.level-1))));
-  const color=b.hp!==undefined&&b.hp<=0?'#4d5856':d.color;
+  const height=(b.type==='wall'?13:b.type==='hearth'?47:b.type==='traps'?2:30)*camera.zoom;
+  const hpRatio=b.hp===undefined?1:Math.max(0,b.hp)/(d.hp*(1+.33*(b.level-1)));
+  const p=proj(b.x+d.size/2,b.y+d.size/2);
   ctx.save();
-  if(scene.selected===b.id){ctx.shadowColor='#f8e6ad';ctx.shadowBlur=21;}
-  const modeled=modeledVillageBuildings.has(b.type);
-  if(modeled){
-   const p=proj(b.x+d.size/2,b.y+d.size/2);
-   paintVillageBuilding(ctx,b.type,p.x,p.y,camera.zoom,b.level,frame);
-  }else if(d.defense&&b.type!=='traps'){
-   const p=proj(b.x+d.size/2,b.y+d.size/2);
-   paintDefense(ctx,b.type,p.x,p.y,camera.zoom,frame,b.level);
-  }else{
-   polygon([{x:f[3].x,y:f[3].y},{x:f[2].x,y:f[2].y},{x:top[2].x,y:top[2].y},{x:top[3].x,y:top[3].y}],shade(color,-63),'#1a3032',.9);
-   polygon([{x:f[1].x,y:f[1].y},{x:f[2].x,y:f[2].y},{x:top[2].x,y:top[2].y},{x:top[1].x,y:top[1].y}],shade(color,-40),'#1a3032',.9);
-   polygon(top,shade(color,-7),shade(color,48),1.5);
-  }
+  if(scene.selected===b.id){ctx.shadowColor='#f8e6ad';ctx.shadowBlur=16;}
+  if(d.defense&&b.type!=='traps')paintDefense(ctx,b.type,p.x,p.y,camera.zoom,frame,b.level);
+  else paintVillageBuilding(ctx,b.type,p.x,p.y,camera.zoom,b.level,frame);
   ctx.restore();
-  if(b.type==='wall'&&camera.zoom>.6){const p=proj(b.x+.5,b.y+.5);ctx.fillStyle='#d0d2cb';ctx.fillRect(p.x-2.4*camera.zoom,p.y-height-3*camera.zoom,4.8*camera.zoom,6*camera.zoom);}
-  if(!modeled&&!d.defense&&camera.zoom>.23&&(b.type!=='wall'||camera.zoom>.55)){const p=proj(b.x+d.size/2,b.y+d.size/2);paintRoof(ctx,b.type,p.x,p.y-height,camera.zoom,frame,b.level);}
   if(b.hp!==undefined&&b.hp>0&&hpRatio<1){const p=proj(b.x+d.size/2,b.y+d.size/2);ctx.fillStyle='#4f2726';ctx.fillRect(p.x-18,p.y-height-20,36,4);ctx.fillStyle='#93e2ac';ctx.fillRect(p.x-18,p.y-height-20,36*hpRatio,4);}
   if(b.finish&&scene.mode==='home'){const p=proj(b.x+d.size/2,b.y+d.size/2);ctx.fillStyle='#f9d49b';ctx.font='bold 16px system-ui';ctx.textAlign='center';ctx.fillText('⚒',p.x,p.y-height-18*camera.zoom);}
-  if(!modeled&&!d.defense&&camera.zoom>.61)label(b);
+ }
+ function joinWalls(buildings){
+  const walls=new Set(buildings.filter(b=>b.type==='wall').map(b=>b.y*MAP_SIZE+b.x));
+  ctx.lineCap='butt';
+  for(const key of walls){
+   const x=key%MAP_SIZE,y=Math.floor(key/MAP_SIZE);
+   const a=proj(x+.5,y+.5);
+   for(const [dx,dy] of [[1,0],[0,1]]){
+    if(x+dx>=MAP_SIZE||!walls.has((y+dy)*MAP_SIZE+x+dx))continue;
+    const b=proj(x+dx+.5,y+dy+.5);
+    ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);
+    ctx.lineWidth=11*camera.zoom;ctx.strokeStyle='#425660';ctx.stroke();
+    ctx.beginPath();ctx.moveTo(a.x,a.y-6*camera.zoom);ctx.lineTo(b.x,b.y-6*camera.zoom);
+    ctx.lineWidth=7*camera.zoom;ctx.strokeStyle='#899895';ctx.stroke();
+   }
+  }
  }
  function ground(){
   const g=ctx.createLinearGradient(0,0,0,height);g.addColorStop(0,'#324f59');g.addColorStop(.47,'#315a56');g.addColorStop(1,'#1b343f');ctx.fillStyle=g;ctx.fillRect(0,0,width,height);
   const corners=[proj(0,0),proj(MAP_SIZE,0),proj(MAP_SIZE,MAP_SIZE),proj(0,MAP_SIZE)];
   ctx.save();ctx.shadowColor='#0b2225';ctx.shadowBlur=35;ctx.shadowOffsetY=20;polygon(corners,'#31594c','#9fc092',1.8);ctx.restore();
-  for(let y=0;y<MAP_SIZE;y++)for(let x=0;x<MAP_SIZE;x++){
-   const mid=proj(x+.5,y+.5);if(mid.x<-35||mid.x>width+35||mid.y<-35||mid.y>height+35)continue;
-   const v=hash(x,y),color=v>.92?'#59886a':v>.75?'#538162':v>.3?'#4d795e':'#4b765c';diamond(x,y,0,color,'#6f98703e');
-   if(v>.975){const p=proj(x+.5,y+.5);ctx.fillStyle='#d6ca91';ctx.beginPath();ctx.arc(p.x,p.y-2,1.5*camera.zoom,0,7);ctx.fill();}
-   else if(v<.035){const p=proj(x+.5,y+.5);ctx.fillStyle='#385f4a';ctx.beginPath();ctx.ellipse(p.x,p.y-2,3*camera.zoom,2*camera.zoom,0,0,7);ctx.fill();}
+  paintGrass(ctx,corners[0],camera.zoom,MAP_SIZE);
+  if(scene.placing||scene.moving||buildingDrag?.started){
+   for(let y=0;y<MAP_SIZE;y++)for(let x=0;x<MAP_SIZE;x++){
+    const mid=proj(x+.5,y+.5);if(mid.x<-35||mid.x>width+35||mid.y<-35||mid.y>height+35)continue;
+    diamond(x,y,0,'#17332a18','#a6b69155');
+   }
   }
-  ctx.textAlign='center';ctx.font='bold '+clamp(14*camera.zoom,10,17)+'px system-ui';ctx.fillStyle='#9bcda74d';const p=proj(12,24);ctx.fillText('霧　嶺　高　地',p.x,p.y+16);
  }
  function selection(){
   const moving=scene.state?.buildings.find(b=>b.id===scene.moving);
@@ -79,7 +73,7 @@ export function createRenderer(canvas,onTap,onBuildingDrop){
   for(const u of b.units){if(u.hp<=0)continue;
    const d=TROOPS[u.type]||HEROES[u.type]||SIEGES[u.type]||(u.pet&&PETS[u.pet])||{color:'#f7ce9d',emoji:'✦',flying:false},p=proj(u.x,u.y),rad=(d.flying?8:6)*camera.zoom;
    if(p.x<-40||p.x>width+40||p.y<-50||p.y>height+50)continue;
-   paintUnit(ctx,u.type,p.x,p.y,Math.max(.4,camera.zoom),frame*.085+u.id,u.mode==='attack');
+   paintUnit(ctx,u.type,p.x,p.y,Math.max(.4,camera.zoom),frame*.085+u.id,u.mode==='attack',u.flying);
    const r=u.hp/u.maxHp;
    ctx.fillStyle='#293d42';ctx.fillRect(p.x-12*camera.zoom,p.y-29*camera.zoom,24*camera.zoom,3);
    ctx.fillStyle=r>.35?'#a8e9ab':'#f5a07f';ctx.fillRect(p.x-12*camera.zoom,p.y-29*camera.zoom,24*camera.zoom*r,3);
@@ -101,8 +95,14 @@ export function createRenderer(canvas,onTap,onBuildingDrop){
   if(!width||!height)return;frame++;ground();
   const s=scene.state;if(s){
    const buildings=scene.mode==='raid'?(s.battle?.enemy||[]):s.buildings;
-   buildings.filter(b=>(b.hp===undefined||b.hp>0)&&(scene.mode!=='raid'||b.type!=='traps')).slice().sort((a,b)=>a.x+a.y+BUILDINGS[a.type].size-(b.x+b.y+BUILDINGS[b.type].size)).forEach(building);
-   if(scene.mode==='raid')drawUnits();
+   const visible=buildings.filter(b=>(b.hp===undefined||b.hp>0)&&(scene.mode!=='raid'||b.type!=='traps'));
+   joinWalls(visible);
+   visible.sort((a,b)=>a.x+a.y+BUILDINGS[a.type].size-(b.x+b.y+BUILDINGS[b.type].size)).forEach(building);
+   if(scene.mode==='raid'){
+    const battle=s.battle;
+    if(battle)for(const effect of battle.spellEffects||[])paintSpellEffect(ctx,effect,proj,camera.zoom,battle.time);
+    drawUnits();
+   }
   }
   selection();animation=requestAnimationFrame(paint);
  }

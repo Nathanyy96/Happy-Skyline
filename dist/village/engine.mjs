@@ -226,7 +226,7 @@ export function researchTroop(s,type){
  if(!s.buildings.some(b=>b.type==='archive'&&!b.finish))return '需要完成符文研習院';
  if(s.researchJob)return '研究院正在研究其他兵種';
  const level=s.research[type]||1;if(level>=s.core)return '此兵種研究等級已達目前上限';
- const currency=d.unlock>=7?'shadow':'aether',cost=currency==='shadow'?Math.round(60*level*level):researchCost(level);
+ const currency=type==='aurora'?'aether':'shadow',cost=currency==='shadow'?Math.round(60*level*level):researchCost(level);
  if(cost>stats(s)[currency+'Cap'])return '研究資源的儲存容量不足，請先升級儲存設施';
  if(s.resources[currency]<cost)return currency==='shadow'?'夜霧不足':'以太不足';
  s.resources[currency]-=cost;s.researchJob={kind:'troop',type,finish:Date.now()+researchTime(level)*1000};return null;
@@ -337,6 +337,9 @@ function nearest(items,from,predicate){
  }
  return found;
 }
+function incomingDamage(unit,damage,time){
+ return damage/(SIEGES[unit.type]?.armor||1)*(unit.wardUntil>time?.4:1);
+}
 function targetFor(b,u,d,living,walls){
  if(!living.length)return null;
  if(d.heal){
@@ -355,7 +358,7 @@ function targetFor(b,u,d,living,walls){
  if(d.prefer==='resource')target=nearest(living,u,q=>!!BUILDINGS[q.type].storage||!!BUILDINGS[q.type].produces);
  if(!target&&d.prefer==='defense')target=nearest(living,u,q=>!!BUILDINGS[q.type].defense);
  if(!target)target=nearest(living,u,q=>q.type!=='wall')||nearest(living,u);
- if(target&&!d.flying&&!u.siege&&target.type!=='wall'){
+ if(target&&!(u.flying??d.flying)&&!d.crossWalls&&!u.siege&&target.type!=='wall'){
   const wall=blockedWall(walls,u,center(target));if(wall)target=wall;
  }
  return target;
@@ -383,6 +386,8 @@ export function tickRaid(s,dt=0.05){
  dt=clamp(dt,0,0.25);b.shots=[];
  if(!b.started){b.scout=Math.max(0,(b.scout??30)-dt);if(b.scout<=0)b.started=true;return {scouting:!b.started,time:b.time};}
  b.time+=dt;
+ if(b.spellEffects)b.spellEffects=b.spellEffects.filter(effect=>effect.end>b.time);
+ const oracle=b.units.find(u=>u.hero&&u.type==='oracle'&&u.hp>0);
  const living=b.enemy.filter(q=>q.hp>0),targetable=living.filter(q=>q.type!=='traps'),walls=new Map();
  for(const w of living)if(w.type==='wall')walls.set(w.x+','+w.y,w);
  for(const u of b.units){if(u.hp<=0)continue;
@@ -396,7 +401,8 @@ export function tickRaid(s,dt=0.05){
   else{u.mode='attack';if(u.cd<=0){
    if(d.heal){target.hp=Math.min(target.maxHp,target.hp+d.heal);}
    else{
-    const hit=d.damage*(u.hasteEnd>b.time?1.6:1)*(u.squadDamage||1);
+    const aura=oracle&&oracle!==u&&distance(u,oracle)<=5.3?1.1:1;
+    const hit=d.damage*(u.hasteEnd>b.time?1.6:1)*(u.squadDamage||1)*aura;
     target.hp=Math.max(0,target.hp-hit);
     if(d.splash&&target.type){
      for(const other of living)if(other!==target&&other.hp>0&&distance(center(other),pos)<=d.splash)other.hp=Math.max(0,other.hp-hit*.35);
@@ -411,7 +417,7 @@ export function tickRaid(s,dt=0.05){
   if(b.time<shell.impact)return true;
   for(const unit of b.units){
    if(unit.hp>0&&!unit.flying&&distance(unit,shell.target)<=shell.radius){
-    unit.hp=Math.max(0,unit.hp-shell.damage/(SIEGES[unit.type]?.armor||1));
+    unit.hp=Math.max(0,unit.hp-incomingDamage(unit,shell.damage,b.time));
    }
   }
   b.mortarFlash={...shell.target,radius:shell.radius,until:b.time+.35};
@@ -426,8 +432,8 @@ export function tickRaid(s,dt=0.05){
     obj.cd=def.speed;
     continue;
    }
-   u.hp=Math.max(0,u.hp-damage/(SIEGES[u.type]?.armor||1));
-   if(def.splash)for(const other of b.units)if(other!==u&&other.hp>0&&distance(other,u)<=def.splash&&Boolean(other.flying)===Boolean(u.flying))other.hp=Math.max(0,other.hp-Math.round(damage*0.5));
+   u.hp=Math.max(0,u.hp-incomingDamage(u,damage,b.time));
+   if(def.splash)for(const other of b.units)if(other!==u&&other.hp>0&&distance(other,u)<=def.splash&&Boolean(other.flying)===Boolean(u.flying))other.hp=Math.max(0,other.hp-incomingDamage(other,Math.round(damage*0.5),b.time));
    if(obj.type==='traps'){
     obj.triggered=true;obj.hp=0; // Hidden proximity traps are one-use.
    }else obj.cd=def.speed;
@@ -626,12 +632,18 @@ export function heroStats(type,level=1){
  const d=HEROES[type];if(!d)return null;
  return {...d,hp:Math.round(d.hp*(1+.12*(level-1))),damage:Math.round(d.damage*(1+.13*(level-1)))};
 }
+export function heroUnlockRequirement(s,type){
+ const d=HEROES[type];if(!d)return '未知英雄';
+ if(s.core<d.unlock)return '需要主堡 '+d.unlock+' 級';
+ if(!s.buildings.some(b=>b.type==='sanctuary'&&b.level>=d.hall&&!b.newBuild))return '需要遠征英雄殿 '+d.hall+' 級';
+ return null;
+}
 export function unlockHero(s,type){
- tick(s);const d=HEROES[type];if(!d)return '未知英雄';
- if(s.core<d.unlock)return '主堡等級不足';
- if(!s.buildings.some(b=>b.type==='sanctuary'&&!b.finish))return '需要先建成遠征英雄殿';
+ tick(s);
+ const requirement=heroUnlockRequirement(s,type);if(requirement)return requirement;
+ const d=HEROES[type];
  if(s.heroes[type])return '已經解鎖英雄';
- const currency=d.unlock>=7?'shadow':'aether',cost=Math.round(500*Math.pow(1.4,d.unlock-5)*.5);
+ const currency=type==='aurora'?'aether':'shadow',cost=Math.round(500*Math.pow(1.4,d.unlock-5)*.5);
  if(cost>stats(s)[currency+'Cap'])return '英雄解鎖費用超過儲存容量，請先升級倉庫';
  if(s.resources[currency]<cost)return currency==='shadow'?'夜霧不足':'以太不足';
  s.resources[currency]-=cost;s.heroes[type]={level:1};
@@ -642,7 +654,7 @@ export function upgradeHero(s,type){
  if(hero.finish)return '英雄正在升級';
  if(hero.level>=s.core*3)return '需要先升級主堡';
  if(stats(s).busy>=stats(s).builders)return '工匠都在施工中';
- const currency=d.unlock>=7?'shadow':'aether',base=(currency==='shadow'?90:650),cost=Math.round(base*Math.pow(1.28,Math.max(1,hero.level))*.5);
+ const currency=type==='aurora'?'aether':'shadow',base=(currency==='shadow'?90:650),cost=Math.round(base*Math.pow(1.28,Math.max(1,hero.level))*.5);
  if(cost>stats(s)[currency+'Cap'])return '英雄升級費用超過儲存容量，請先升級倉庫';
  if(s.resources[currency]<cost)return currency==='shadow'?'夜霧不足':'以太不足';
  s.resources[currency]-=cost;hero.finish=Date.now()+Math.max(10,Math.ceil(Math.min(691200,60*Math.pow(1.38,hero.level))*.5))*1000;
@@ -658,13 +670,19 @@ export function trainSpell(s,type,count=1){
  // Spell preparation is instantaneous in the modern battle system.
  s.spells[type]=(s.spells[type]||0)+n;return null;
 }
+export function setHeroFlight(s,type,flying){
+ if(type!=='zenith'||!s.heroes[type])return '尚未解鎖此英雄';
+ if(s.battle)return '請在遠征前切換英雄姿態';
+ s.heroes[type].flightMode=Boolean(flying);
+ return null;
+}
 export function deployHero(s,type,x,y){
  const b=s.battle,d=HEROES[type],h=s.heroes[type];
  if(!b)return '未開始戰鬥';if(!d||!h||h.finish||!b.availableHeroes.includes(type)||b.heroesUsed.includes(type))return '無法部署此英雄';
  if(b.heroesUsed.length>=4)return '每場遠征最多部署四名英雄';
  const margin=Math.min(x,y,MAP_SIZE-x,MAP_SIZE-y);if(margin>5.5)return '請在外圍部署英雄';
  const st=heroStats(type,h.level);
- const hero={id:b.units.length+1,type,x,y,hp:st.hp,maxHp:st.hp,cd:0,mode:'walk',hero:true,flying:!!st.flying,abilityUsed:false};
+ const hero={id:b.units.length+1,type,x,y,hp:st.hp,maxHp:st.hp,cd:0,mode:'walk',hero:true,flying:!!st.flying&&h.flightMode!==false,abilityUsed:false};
  b.units.push(hero);
  const pet=s.petAssignments?.[type],level=s.petLevels?.[pet];
  if(pet&&PETS[pet]&&level){
@@ -704,11 +722,12 @@ export function heroAbility(s,type){
    break;
   }
   case 'oracle':{
-   for(const v of friends(5.3)){v.hp=Math.min(v.maxHp,v.hp+300+level*24);v.hasteEnd=b.time+10;}
+   for(const v of friends(5.3)){v.hp=Math.min(v.maxHp,v.hp+300+level*24);v.wardUntil=b.time+7;}
    break;
   }
   case 'emberlord':{
-   for(const obj of closeEnemies(4.5))fire(obj,155+level*26);
+   const target=nearest(closeEnemies(7),u,obj=>Boolean(BUILDINGS[obj.type].defense));
+   if(target)fire(target,210+level*28);
    for(const v of friends(5.0)){v.hasteEnd=b.time+12;v.hp=Math.min(v.maxHp,v.hp+90+level*12);}
    break;
   }
@@ -733,7 +752,8 @@ export function castSpell(s,type,x,y){
   if(d.heal)u.hp=Math.min(u.maxHp,u.hp+d.heal*(1+.12*((s.spellResearch?.[type]||1)-1)));
   if(d.boost)u.hasteEnd=b.time+d.duration;
  }
- b.shots.push({a:{x,y},b:{x:x+.5,y:y+.5},color:'#edc7fa'});
+ b.spellEffects=(b.spellEffects||[]).filter(effect=>effect.end>b.time);
+ b.spellEffects.push({type,x,y,radius:d.radius,start:b.time,end:b.time+(d.freeze||d.duration||1.2)});
  return null;
 }
 
