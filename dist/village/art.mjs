@@ -1,6 +1,6 @@
 // Procedural original 2D vector character and building models. No external sprites or borrowed designs.
 // Animated by phase, allowing every unit to run, attack and fly at any resolution.
-import {TROOPS,HEROES,BUILDINGS} from './data.mjs';
+import {TROOPS,HEROES,PETS,BUILDINGS} from './data.mjs';
 const colors={steel:'#435865',light:'#f5dfb6',shadow:'#202d36',leaf:'#89ac8b',magic:'#acb1f2'};
 function path(ctx,pts,fill,stroke){ctx.beginPath();pts.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1;ctx.stroke();}}
 function oval(ctx,x,y,rx,ry,color){ctx.fillStyle=color;ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2);ctx.fill();}
@@ -10,6 +10,7 @@ const arms={warden:'blade',archer:'bow',titan:'shield',sprite:'staff',breaker:'h
  druid:'staff',comet:'wings',celestial:'shield',aurora:'blade',tempest:'bow',oracle:'staff',emberlord:'shield',
  moonshade:'bow',zenith:'staff'};
 export function paintUnit(ctx,type,x,y,zoom,phase,attacking=false){
+ if(type.startsWith('pet:'))return paintPet(ctx,type.slice(4),x,y,zoom,phase,attacking);
  const d=TROOPS[type]||HEROES[type];if(!d)return;
  const hero=!!HEROES[type],heavy=['titan','celestial','zenith','emberlord','breaker'].includes(type),flight=!!d.flying;
  const scale=Math.max(.48,zoom*(hero?1.35:heavy?1.4:1.05));const walk=attacking?0:Math.sin(phase)*2.6,hop=flight?Math.sin(phase)*4:Math.abs(Math.sin(phase))*1.6;
@@ -68,13 +69,63 @@ export function paintRoof(ctx,type,x,y,scale,phase,level=1){
   ctx.strokeStyle='#edf2df';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-8,0);ctx.lineTo(8,0);ctx.stroke();
   line(ctx,0,-2,0,-15,'#c9b7a4',4);
   oval(ctx,0,-16-star,4,4,['ember','watchfire'].includes(type)?'#ffac71':'#cce7ed');
- }else if(['camp','barracks','sanctuary','archive','spellworks'].includes(type)){
+ }else if(['camp','barracks','sanctuary','archive','spellworks','menagerie','squadforge'].includes(type)){
   path(ctx,[[-13,5],[0,-16],[13,5]],type==='camp'?'#a1c595':'#c8b58c','#536263');
   line(ctx,0,-16,0,-27,'#e1ce99',2);path(ctx,[[0,-27],[11,-22],[0,-18]],'#dcbf83');
  }else if(type==='hearth'){
   line(ctx,0,-4,0,-23,'#dcbf83',3);oval(ctx,0,-27-star,5+star,5+star,'#ffe5a5');
  }else if(type==='wall'){
   path(ctx,[[-6,2],[-6,-5],[6,-5],[6,2]],'#aeb7b0','#6d8284');
+ }
+ ctx.restore();
+}
+
+// Fully scalable, animated original quadruped/winged-spirit sprite rigs.
+// Movement/attack and companion glow are procedural: no borrowed game artwork.
+export function paintPet(ctx,type,x,y,zoom,phase,attacking=false){
+ const d=PETS[type];if(!d)return;
+ const flying=!!d.flying,scale=Math.max(.53,zoom*.86);
+ const bounce=Math.sin(phase*1.2)*1.4,flap=Math.sin(phase*2.3)*6,wiggle=Math.sin(phase*.9)*5;
+ ctx.save();ctx.translate(x,y-4*scale-(flying?5+flap*.5:Math.abs(bounce)*.7)*scale);ctx.scale(scale,scale);
+ ctx.lineJoin='round';ctx.lineCap='round';
+ oval(ctx,0,17,13,4,'#0c252a76');
+ if(flying){
+  path(ctx,[[-3,-6],[-17,-20-flap],[-24,-8],[-11,4]],'#cadce5','#4b6170');
+  path(ctx,[[3,-6],[17,-20-flap],[24,-8],[11,4]],'#ebdacc','#4b6170');
+ }
+ if(type==='emberfox'||type==='veilotter'||type==='goldraven'){
+  ctx.strokeStyle=d.color;ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(8,5);ctx.quadraticCurveTo(22,4+wiggle,20,-14+wiggle);ctx.stroke();
+  oval(ctx,20,-14+wiggle,4,4,'#fff0cd');
+ }
+ // Four articulated legs and a rounded body with darker underbelly.
+ if(!flying)for(const side of [-1,1]){
+  line(ctx,side*7,4,side*(7+wiggle*.13),11+Math.abs(bounce)*2,'#324f52',3.5);
+  line(ctx,side*5+4,5,side*6+4,11-Math.abs(bounce)*2,'#39575a',3.5);
+ }
+ oval(ctx,0,0,type==='mossyak'?13:11,8,'#314c54');
+ oval(ctx,0,-2,type==='mossyak'?12:10,7,d.color);
+ oval(ctx,-4,-9,7,6,d.color);
+ if(type==='mossyak'||type==='moonfawn'){
+  path(ctx,[[-8,-13],[-11,-24],[-6,-19],[-3,-14]],'#efdfb4','#696f6a');
+  path(ctx,[[1,-13],[5,-24],[7,-18],[5,-13]],'#efdfb4','#696f6a');
+ }else if(type==='cloudowl'||type==='cloudjay'||type==='dawnphoenix'){
+  path(ctx,[[-11,-11],[-13,-22],[-4,-17]],d.color,'#425b64');
+  path(ctx,[[0,-16],[10,-22],[7,-11]],d.color,'#425b64');
+ }else{
+  path(ctx,[[-10,-12],[-12,-22],[-4,-16]],d.color,'#41575b');
+  path(ctx,[[1,-16],[9,-22],[8,-11]],d.color,'#41575b');
+ }
+ oval(ctx,-6,-11,2.2,2.4,'#fff4d7');oval(ctx,-6,-11,1,1.2,'#23363c');
+ oval(ctx,2,-11,2.2,2.4,'#fff4d7');oval(ctx,2,-11,1,1.2,'#23363c');
+ oval(ctx,-2,-5,2,1.4,'#334e55');
+ if(d.heal||d.stun||d.revive||d.stealth){
+  ctx.strokeStyle=d.heal?'#c8f0b2':d.revive?'#f7d59f':'#d9d8ff';
+  ctx.lineWidth=1.6;ctx.globalAlpha=.4+.25*Math.abs(Math.sin(phase));
+  ctx.beginPath();ctx.ellipse(0,-6,16+Math.sin(phase)*2,11+Math.cos(phase)*1.5,0,0,Math.PI*2);ctx.stroke();
+  ctx.globalAlpha=1;
+ }
+ if(attacking){
+  ctx.strokeStyle='#fff4ce';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(9,-8);ctx.lineTo(16+Math.sin(phase)*4,-15);ctx.stroke();
  }
  ctx.restore();
 }
