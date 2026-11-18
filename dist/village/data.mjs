@@ -27,6 +27,7 @@ export const BUILDINGS = {
   spellworks: {name:'秘術祭壇',emoji:'☽',size:3,unlock:4,limit:1,hp:730,price:900,category:'軍事',color:'#c8a7d9',desc:'釋放火雨、療癒與霜凝等原創法術。'},
   sanctuary: {name:'遠征英雄殿',emoji:'♛',size:3,unlock:4,limit:1,hp:1100,price:1800,category:'軍事',color:'#d8b995',desc:'召集強大的英雄參與遠征。'},
   guardian: {name:'巡星聖壇',emoji:'☯',size:3,unlock:12,limit:1,hp:1260,price:8500,category:'軍事',color:'#afbcde',desc:'召喚守護之力。'},
+  menagerie: {name:'靈獸庭院',emoji:'❀',size:3,unlock:14,limit:1,hp:1050,price:1800000,category:'軍事',color:'#afcfa6',desc:'十四級解鎖的英雄寵物家園。升級庭院解鎖十二種原創靈獸。'},
   squadforge: {name:'星誓戰團營',emoji:'⚜',size:3,unlock:19,limit:1,hp:1380,price:2500000,category:'軍事',color:'#d0ad79',desc:'主堡十九級解鎖，允許召集與研究十二種協同戰團。'},
   wall: {name:'石脊城牆',emoji:'▥',size:1,unlock:2,limit:350,hp:300,price:95,category:'防禦',color:'#a3a8ad',desc:'阻擋地面部隊，形成防禦陣線。'}
 };
@@ -63,6 +64,24 @@ export const HEROES = {
 };
 // Twelve original combined-arms squads. Mechanics reference TH19 squad play,
 // while names, member combinations and all visuals are our own designs.
+// Twelve original pet companions. Home Village inspires the unlock/assignment loop,
+// not the characters, visuals, names or individual skill designs.
+export const PETS = {
+ emberfox:{name:'焰尾小狐',emoji:'🦊',unlock:14,house:1,hp:240,damage:40,speed:2.5,range:.9,delay:.85,color:'#f3ad76',desc:'輕巧追擊，持續造成傷害。'},
+ cloudowl:{name:'雲絮夜鴞',emoji:'🦉',unlock:14,house:2,hp:190,damage:36,speed:2.5,range:2.5,delay:1.1,flying:true,color:'#b3d4e8',desc:'飛空護衛，從遠處攻擊。'},
+ mossyak:{name:'苔岩小犀',emoji:'♉',unlock:15,house:3,hp:570,damage:54,speed:1.3,range:.7,delay:1.3,prefer:'wall',color:'#a1b68f',desc:'擅長破牆的岩甲寵物。'},
+ moonfawn:{name:'月角幼鹿',emoji:'✿',unlock:15,house:4,hp:210,damage:0,heal:35,speed:1.85,range:3.4,delay:1.1,color:'#cfdebd',desc:'守護英雄並治療負傷同伴。'},
+ froststoat:{name:'霜鈴雪貂',emoji:'❄',unlock:16,house:5,hp:260,damage:29,stun:1.5,speed:2.3,range:2.2,delay:1.5,color:'#b3e0f1',desc:'冰霜攻擊能短暫停止防禦。'},
+ earthmole:{name:'岩脈地鼴',emoji:'⬟',unlock:16,house:6,hp:390,damage:66,speed:1.75,range:.8,delay:1.15,prefer:'defense',color:'#c8b493',desc:'優先攻擊防禦塔。'},
+ poisonscale:{name:'毒紋蜥',emoji:'✧',unlock:17,house:7,hp:230,damage:54,speed:1.8,range:2.5,delay:1.4,color:'#b3c68d',desc:'魔力毒素增幅傷害。'},
+ dawnphoenix:{name:'曙焰靈雀',emoji:'❋',unlock:17,house:8,hp:310,damage:39,speed:2.4,range:2.3,delay:1.1,flying:true,revive:true,color:'#efa993',desc:'在英雄倒下時復甦英雄一次。'},
+ veilotter:{name:'霧溪水獺',emoji:'☾',unlock:18,house:9,hp:250,damage:25,speed:2.4,range:1.0,delay:.8,stealth:true,color:'#a4cfd2',desc:'進場時短暫隱匿英雄。'},
+ seaurchin:{name:'潮光水母',emoji:'◌',unlock:18,house:10,hp:330,damage:52,speed:2.0,range:2.4,delay:1.25,prefer:'defense',color:'#d5b7ec',desc:'集中火力攻擊防禦。'},
+ cloudjay:{name:'虹羽霧鳥',emoji:'✶',unlock:19,house:11,hp:320,damage:52,speed:2.4,range:3.1,delay:1.1,flying:true,color:'#b2c6f3',desc:'飛空支援周圍英雄。'},
+ goldraven:{name:'金眸渡鴉',emoji:'◆',unlock:19,house:12,hp:340,damage:70,speed:2.8,range:2.0,delay:1.15,flying:true,prefer:'resource',color:'#e8d395',desc:'優先尋找資源設施發動突襲。'}
+};
+export function petCost(level=1){return Math.round(60*Math.pow(1.65,Math.max(0,level-1))*ECONOMY_FACTOR);}
+export function petTime(level=1){return Math.ceil(Math.min(432000,7200*Math.pow(1.25,Math.max(0,level-1)))*ECONOMY_FACTOR);}
 export const SQUADS = {
   granite:{name:'磐石先鋒',emoji:'♜',troops:['titan','warden','warden'],bonus:'ward',desc:'岩甲守衛掩護兩名盾刃衛士，提升小隊耐久。'},
   gale:{name:'羽風游擊',emoji:'➶',troops:['archer','archer','sprite'],bonus:'haste',desc:'快速遠距突襲小隊。'},
@@ -97,7 +116,7 @@ export const RESOURCE_GLYPH={gold:'◆',aether:'◈',shadow:'☾',crystal:'✦'}
 export function storageCapacity(level){return STORAGE_CAPACITY[Math.min(20,Math.max(1,level))];}
 export function currencyOf(type){
  if(type==='builderhut')return 'crystal';
- if(['goldmine','goldvault','shadowwell','shadowvault','barracks','camp','archive','spellworks','sanctuary','guardian'].includes(type))return 'aether';
+ if(['goldmine','goldvault','shadowwell','shadowvault','barracks','camp','archive','spellworks','sanctuary','guardian','menagerie'].includes(type))return 'aether';
  return 'gold';
 }
 // A purchasable upgrade always fits within four fully upgraded storages and the
@@ -106,6 +125,7 @@ export function maxLevelFor(type,tier){
  tier=Math.max(1,Math.min(19,Math.floor(tier)));
  if(type==='hearth')return 19;
  if(type==='builderhut')return 1;
+ if(type==='menagerie')return Math.min(12,2+2*Math.max(0,tier-14));
  if(type==='goldmine'||type==='well')return MINE_LEVEL_BY_CORE[tier];
  if(type==='goldvault'||type==='aethervault')return STORAGE_LEVEL_BY_CORE[tier];
  if(type==='wall')return Math.min(20,tier+1);
