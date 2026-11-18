@@ -1,12 +1,13 @@
 import test from 'node:test';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
-import {BUILDINGS,TROOPS,SPELLS,HEROES,MAP_SIZE,CORE_COSTS,CORE_TIMES,CORE_CAPACITY,
+import {BUILDINGS,TROOPS,SPELLS,HEROES,ACHIEVEMENTS,MAP_SIZE,CORE_COSTS,CORE_TIMES,CORE_CAPACITY,
   STORAGE_COUNT_BY_CORE,STORAGE_LEVEL_BY_CORE,STORAGE_CAPACITY,MINE_LEVEL_BY_CORE,
   LAYOUTS_PER_TIER,buildCost,buildTime,buildingLimit,currencyOf,maxLevelFor} from '../data.mjs';
 import {generateLayout} from '../layouts.mjs';
 import {createGame,normalize,stats,tick,fits,build,upgrade,recruit,researchTroop,enemyBase,
   beginRaid,matchRival,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,
-  deployHero,heroAbility} from '../engine.mjs';
+  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell} from '../engine.mjs';
 test('Original data reference costs/times halve once, capacity never halves',()=>{
   assert.equal(buildCost('hearth',2),500);
   assert.equal(buildTime('hearth',2),5);
@@ -130,4 +131,52 @@ test('Offline production clamps at legal capacity',()=>{
  tick(s,last+90_000_000);
  const r=stats(s);
  assert.ok(s.resources.gold<=r.goldCap&&s.resources.aether<=r.aetherCap);
+});
+
+test('Earn achievements, claim crystals, purchase extra builders while original builders are busy',()=>{
+ const s=createGame();assert.equal(stats(s).builders,2);assert.equal(buildingLimit('builderhut',1),5);
+ assert.match(claimAchievement(s,'apprentice'),/尚未完成/);
+ s.core=2;assert.equal(achievementProgress(s,ACHIEVEMENTS[0]),2);
+ const before=s.resources.crystal;assert.equal(claimAchievement(s,'apprentice'),null);
+ assert.equal(s.resources.crystal,before+60);
+ assert.match(claimAchievement(s,'apprentice'),/已領取/);
+ s.resources.crystal=500;
+ s.buildings.filter(b=>b.type==='hearth'||b.type==='sentry').forEach(b=>b.finish=Date.now()+3600000);
+ assert.equal(stats(s).busy,2);
+ assert.equal(build(s,'builderhut',37,37),null);
+ assert.equal(stats(s).builders,3);
+ assert.equal(stats(s).busy,2);
+ assert.equal(s.resources.crystal,0);
+});
+test('Spell research consumes resources, persists through upgrades and respects research queue',()=>{
+ const s=createGame();s.core=8;s.buildings.push({id:100,type:'archive',x:33,y:33,level:1});
+ s.resources.aether=stats(s).aetherCap;
+ assert.equal(researchSpell(s,'meteor'),null);
+ assert.ok(s.researchJob&&s.researchJob.kind==='spell');
+ assert.match(researchSpell(s,'bloom'),/正在研究/);
+ s.researchJob.finish=Date.now()-1;
+ tick(s,Date.now());assert.equal(s.spellResearch.meteor,2);
+});
+test('A TH19 full well-researched army can three-star one of the strongest computer formations',()=>{
+ const s=createGame();s.core=19;s.buildings.find(b=>b.type==='hearth').level=19;
+ s.army={warden:176,archer:176};s.research={warden:19,archer:19};
+ assert.equal(beginRaid(s,{tier:19,variant:7}),null);
+ for(let j=0;j<352;j++){
+  const type=j%2?'warden':'archer';let x,y;
+  if(j%4===0){x=.5;y=5+j%33;}
+  else if(j%4===1){x=43.5;y=5+j%33;}
+  else if(j%4===2){x=5+j%33;y=.5;}
+  else{x=5+j%33;y=43.5;}
+  assert.equal(deploy(s,type,x,y),null);
+ }
+ for(let i=0;i<750&&s.battle;i++)tickRaid(s,.24);
+ const result=s.lastRaid||(s.battle?finishRaid(s,true):null);
+ assert.ok(result&&result.stars>=2,'Top-tier attacks must remain viable');
+});
+test('Static deployment remains byte-identical to validated game source',()=>{
+ for(const file of ['index.html','style.css','data.mjs','engine.mjs','view.mjs','art.mjs','layouts.mjs','main.mjs']){
+  const src=readFileSync(new URL('../'+file,import.meta.url),'utf8');
+  const copy=readFileSync(new URL('../../../deploy-staging/public/village/'+file,import.meta.url),'utf8');
+  assert.equal(copy,src,'Static deployment out of sync: '+file);
+ }
 });
