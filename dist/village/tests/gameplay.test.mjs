@@ -7,7 +7,7 @@ import {BUILDINGS,TROOPS,SPELLS,HEROES,SQUADS,squadCost,squadTime,squadHousing,P
 import {generateLayout} from '../layouts.mjs';
 import {createGame,normalize,stats,tick,fits,build,upgrade,recruit,researchTroop,enemyBase,
   beginRaid,matchRival,rerollRival,deploy,tickRaid,finishRaid,trainSquad,trainSpell,castSpell,unlockHero,
-  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet} from '../engine.mjs';
+  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense} from '../engine.mjs';
 test('Original data reference costs/times halve once, capacity never halves',()=>{
   assert.equal(buildCost('hearth',2),500);
   assert.equal(buildTime('hearth',2),5);
@@ -386,4 +386,83 @@ test('Stand-alone Squad training survives reload and can start a battle without 
  assert.equal(deploySquad(restored,'granite',.5,.5),null);
  assert.equal(restored.battle.availableSquads.granite,0);
  assert.equal(restored.battle.units.length,3);
+});
+
+test('Real CPU raid removes a capped share of stored resources, unlike harmless practice',()=>{
+ const now=Date.now(),s=createGame();
+ s.shieldUntil=now-1;s.nextDefenseAt=now-1;
+ s.resources.gold=2000;s.resources.aether=1400;
+ const before={...s.resources};
+ const report=resolveDefenseAttack(s,11,now);
+ assert.equal(report.error,undefined);
+ assert.ok(report.percent>0,'AI attackers must actually damage this base');
+ assert.ok(report.lost.gold>0&&report.lost.aether>0,'A successful enemy should steal part of the resources');
+ assert.ok(report.lost.gold<before.gold&&report.lost.aether<before.aether,'One attack must never clear all stored resources');
+ for(const key of ['gold','aether','shadow']){
+  assert.equal(s.resources[key],before[key]-report.lost[key]);
+  assert.ok(report.lost[key]<=report.available[key]);
+  assert.equal(s.lootCart[key],Math.floor(report.lost[key]*.20));
+ }
+ assert.equal(s.realDefenseHistory.length,1);
+ assert.equal(report.shieldActivated,true,'Losing >30% of exposed loot grants 8h magic shield');
+ assert.ok(s.shieldUntil>=now+8*3600000);
+ assert.match(resolveDefenseAttack(s,12,now+1000).error,/護盾/);
+ const after={...s.resources};
+ const practice=defenseRehearsal(s,12);
+ assert.equal(practice.practice,true);
+ assert.deepEqual(s.resources,after,'Defense practice must not confiscate any resources');
+ assert.equal(s.realDefenseHistory.length,1);
+ assert.equal(s.defenseHistory.length,1);
+});
+test('Collector income is exposable, can be secured, and loot cart restores only up to capacity',()=>{
+ const s=createGame(),base=s.lastTick;
+ tick(s,base+1800000);
+ assert.ok(s.collectorFloat.gold>0&&s.collectorFloat.aether>0);
+ const unclaimed=availableDefenseLoot(s),exposed=unclaimed.collectors.gold;
+ assert.ok(exposed>0);
+ const transferred=collectCollectors(s);
+ assert.ok(transferred.gold>0&&transferred.aether>0);
+ assert.equal(s.collectorFloat.gold,0);
+ assert.equal(availableDefenseLoot(s).collectors.gold,0);
+ s.lootCart.gold=1800;s.resources.gold=stats(s).goldCap-250;
+ const rec=claimLootCart(s);
+ assert.ok(rec.gold>=0&&rec.gold<=250);
+ assert.equal(s.lootCart.gold,1800-rec.gold);
+ assert.ok(s.resources.gold<=stats(s).goldCap);
+});
+test('Computer attacks only happen while offline, without an active shield or deployed raid',()=>{
+ const now=Date.now(),s=createGame();
+ s.shieldUntil=now-1;s.nextDefenseAt=now-1;
+ s.lastTick=now-7*3600000;
+ const report=processOfflineDefense(s,now);
+ assert.ok(report&&report.lost);
+ assert.equal(s.realDefenseHistory.length,1);
+ assert.equal(processOfflineDefense(s,now+1000),null,'No repeated attack one second later');
+ const recentlyActive=createGame();
+ recentlyActive.shieldUntil=now-1;recentlyActive.nextDefenseAt=now-1;
+ recentlyActive.lastTick=now-30000;
+ assert.equal(processOfflineDefense(recentlyActive,now),null);
+});
+test('TH1 through TH19 loot limits never exceed current holdings or published caps',()=>{
+ for(let th=1;th<=19;th++){
+  const s=createGame();s.core=th;s.buildings.find(b=>b.type==='hearth').level=th;
+  s.resources.gold=100000000;s.resources.aether=100000000;s.resources.shadow=1000000;
+  s.collectorFloat={gold:0,aether:0,shadow:0};
+  const pool=availableDefenseLoot(s);
+  assert.ok(pool.total.gold<=s.resources.gold);
+  assert.ok(pool.total.aether<=s.resources.aether);
+  assert.ok(pool.total.shadow<=s.resources.shadow);
+  if(th<7)assert.equal(pool.total.shadow,0);
+ }
+});
+test('Real defense reports, unclaimed cart and shield survive JSON save/reload',()=>{
+ const now=Date.now(),s=createGame();
+ s.shieldUntil=now-1;s.nextDefenseAt=now-1;
+ const report=resolveDefenseAttack(s,9,now);
+ assert.ok(report&&!report.error);
+ const restored=normalize(JSON.parse(JSON.stringify(s)));
+ assert.deepEqual(restored.resources,s.resources);
+ assert.deepEqual(restored.lootCart,s.lootCart);
+ assert.deepEqual(restored.realDefenseHistory,s.realDefenseHistory);
+ assert.equal(restored.shieldUntil,s.shieldUntil);
 });
