@@ -149,29 +149,44 @@ export function deploy(s,type,x,y){
  b.units.push({id:b.units.length+1,type,x,y,hp:d.hp,maxHp:d.hp,cd:0,mode:'walk',flying:!!d.flying});
  b.available[type]--;s.army[type]--;if(!s.army[type])delete s.army[type];return null;
 }
-function blockedWall(enemy,from,to){
- const steps=Math.ceil(distance(from,to)*4);if(!steps)return null;
- for(let i=1;i<steps;i++){const t=i/steps,x=from.x+(to.x-from.x)*t,y=from.y+(to.y-from.y)*t;
- const found=enemy.find(b=>b.type==='wall'&&b.hp>0&&x>=b.x-0.2&&x<b.x+1.2&&y>=b.y-0.2&&y<b.y+1.2);
- if(found)return found;}
+// A sparse wall index avoids the O(units * buildings * ray-steps) bottleneck.
+function blockedWall(wallMap,from,to){
+ const steps=Math.ceil(distance(from,to)*4);
+ for(let i=1;i<steps;i++){
+  const t=i/steps,x=from.x+(to.x-from.x)*t,y=from.y+(to.y-from.y)*t;
+  const wall=wallMap.get(Math.floor(x)+','+Math.floor(y));
+  if(wall&&wall.hp>0)return wall;
+ }
  return null;
 }
-function targetFor(b,u,d){
- const living=b.enemy.filter(q=>q.hp>0);if(!living.length)return null;
- if(d.heal){const friends=b.units.filter(v=>v.hp>0&&v.id!==u.id&&v.hp<v.maxHp);return friends.sort((a,c)=>(a.hp/a.maxHp-c.hp/c.maxHp))[0]||null;}
+function nearest(items,from,predicate){
+ let found=null,best=Infinity;
+ for(const b of items)if(!predicate||predicate(b)){
+  const dist=distance(b.type?center(b):b,from);
+  if(dist<best){best=dist;found=b;}
+ }
+ return found;
+}
+function targetFor(b,u,d,living,walls){
+ if(!living.length)return null;
+ if(d.heal)return b.units.filter(v=>v.hp>0&&v.id!==u.id&&v.hp<v.maxHp)
+  .reduce((best,v)=>!best||v.hp/v.maxHp<best.hp/best.maxHp?v:best,null);
  let target;
- if(d.prefer==='wall')target=living.filter(q=>q.type==='wall').sort((a,c)=>distance(center(a),u)-distance(center(c),u))[0];
- if(!target&&d.prefer==='defense')target=living.filter(q=>BUILDINGS[q.type].defense).sort((a,c)=>distance(center(a),u)-distance(center(c),u))[0];
- if(!target)target=living.filter(q=>q.type!=='wall').sort((a,c)=>distance(center(a),u)-distance(center(c),u))[0];
- if(!target)target=living.sort((a,c)=>distance(center(a),u)-distance(center(c),u))[0];
- if(target&&!d.flying&&target.type!=='wall'){const wall=blockedWall(living,u,center(target));if(wall)target=wall;}
+ if(d.prefer==='wall')target=nearest(living,u,q=>q.type==='wall');
+ if(!target&&d.prefer==='defense')target=nearest(living,u,q=>!!BUILDINGS[q.type].defense);
+ if(!target)target=nearest(living,u,q=>q.type!=='wall')||nearest(living,u);
+ if(target&&!d.flying&&target.type!=='wall'){
+  const wall=blockedWall(walls,u,center(target));if(wall)target=wall;
+ }
  return target;
 }
 export function tickRaid(s,dt=0.05){
  const b=s.battle;if(!b||b.finished)return null;
  dt=clamp(dt,0,0.25);b.time+=dt;b.shots=[];
+ const living=b.enemy.filter(q=>q.hp>0),walls=new Map();
+ for(const w of living)if(w.type==='wall')walls.set(w.x+','+w.y,w);
  for(const u of b.units){if(u.hp<=0)continue;
-  const d=HEROES[u.type]?heroStats(u.type,(s.heroes[u.type]||{}).level||1):unitStats(u.type,s.research[u.type]||1),target=targetFor(b,u,d);
+  const d=HEROES[u.type]?heroStats(u.type,(s.heroes[u.type]||{}).level||1):unitStats(u.type,s.research[u.type]||1),target=targetFor(b,u,d,living,walls);
   if(!target)continue;
   const pos=target.type?center(target):target;
   const dst=distance(u,pos);
