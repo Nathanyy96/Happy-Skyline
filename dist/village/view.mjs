@@ -93,5 +93,20 @@ export function createRenderer(canvas,onTap){
  canvas.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);});
  canvas.addEventListener('wheel',e=>{e.preventDefault();camera.zoom=clamp(camera.zoom*(e.deltaY>0?.9:1.1),minZoom(),2.4);},{passive:false});
  const observer=new ResizeObserver(resize);observer.observe(canvas);resize();paint();
- return {setScene(next){scene={...scene,...next};},setZoom(factor){camera.zoom=clamp(camera.zoom*factor,minZoom(),2.4);},reset(){camera.x=0;camera.y=0;camera.zoom=fitZoom();},worldToScreen:proj,dispose(){cancelAnimationFrame(animation);observer.disconnect();}};
+ let cameraInitialized=false;
+ const homeZoom=tier=>{
+  const factor=tier>=15?1:tier>=10?1.3:tier>=6?1.7:2.2;
+  return clamp(fitZoom()*factor,minZoom(),2.4);
+ };
+ return {setScene(next){
+   const previousMode=scene.mode;
+   scene={...scene,...next};
+   if(scene.state&&(!cameraInitialized||previousMode!==scene.mode)){
+    camera.zoom=scene.mode==='raid'?fitZoom():homeZoom(scene.state.core);
+    camera.x=0;camera.y=0;cameraInitialized=true;
+   }
+  },setZoom(factor){camera.zoom=clamp(camera.zoom*factor,minZoom(),2.4);},
+  reset(){camera.x=0;camera.y=0;camera.zoom=fitZoom();},
+  worldToScreen:proj,dispose(){cancelAnimationFrame(animation);observer.disconnect();}};
+
 }

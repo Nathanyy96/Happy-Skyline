@@ -123,6 +123,7 @@ const assert=require('node:assert/strict');
   await page.screenshot({path:'/tmp/mistvale-defense.png',fullPage:true});
   await page.locator('#tabs [data-tab="build"]').click();
   await page.locator('[data-build="builderhut"]').click();
+  await page.locator('#recenter').click();
   const br=await page.locator('#world').boundingBox();
   const factor=Math.max(.18,Math.min(1.05,Math.min(br.width/(44*37*1.08),br.height/(44*20*.6))));
   const bx=39,by=37;const px=br.x+br.width/2+(bx-by)*37*factor/2;
