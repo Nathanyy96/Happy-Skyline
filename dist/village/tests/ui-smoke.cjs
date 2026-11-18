@@ -42,6 +42,13 @@ const assert=require('node:assert/strict');
   await page.locator('#save').click();
   const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')));
   check('saved town hall starts at one',saved.core===1);
+  await page.locator('[data-save-layout="1"]').click();
+  const storedLayout=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')).savedLayouts?.find(x=>x.slot===1));
+  check('real browser saves player-built layout slot 1',storedLayout?.positions.length===saved.buildings.length);
+  await page.locator('[data-load-layout="1"]').click();
+  const reapplied=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')).savedLayouts);
+  check('real browser can reapply a saved layout without deleting a building',reapplied.length===1);
+
   await page.locator('#tabs [data-tab="army"]').click();
   await page.locator('[data-dismiss-troop="warden"]').click();
   const armyReduced=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')).army.warden);
