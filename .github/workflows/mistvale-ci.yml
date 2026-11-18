@@ -1,12 +1,14 @@
 name: Mistvale Keep game validation
 on:
-  push:
-    branches:
-      - feature/skyhold-original-village
   pull_request:
     paths:
       - 'dist/village/**'
       - '.github/workflows/mistvale-ci.yml'
+# Validate each PR revision once rather than triggering duplicate push and PR jobs.
+# Cancel outdated test attempts when new changes arrive to the same branch.
+concurrency:
+  group: mistvale-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   test:
     runs-on: ubuntu-24.04
