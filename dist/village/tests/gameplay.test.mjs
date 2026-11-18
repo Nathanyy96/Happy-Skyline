@@ -623,3 +623,22 @@ test('Healers follow moving, healthy troops rather than being stranded at spawn'
  for(let n=0;n<45&&s.battle;n++)tickRaid(s,.2);
  assert.ok(healer.x!==initial.x||healer.y!==initial.y,'The healer must track the front line even before injury');
 });
+
+test('Combat engine executes real attacking/healing/unit AI across all TH1–19 against 38 CPU layouts',()=>{
+ for(let tier=1;tier<=19;tier++)for(const variant of [tier%8,(tier+3)%8]){
+  const s=createGame();s.core=tier;s.buildings.find(b=>b.type==='hearth').level=tier;s.army={};
+  const roster=Object.keys(TROOPS).filter(type=>TROOPS[type].unlock<=tier);
+  for(const type of roster)s.army[type]=type==='warden'?5:1;
+  s.heroes=Object.fromEntries(Object.keys(HEROES).filter(type=>HEROES[type].unlock<=tier).map(type=>[type,{level:1}]));
+  s.spells=Object.fromEntries(Object.keys(SPELLS).filter(type=>SPELLS[type].unlock<=tier).map(type=>[type,1]));
+  if(tier>=14){s.petLevels={cloudowl:1};s.petAssignments={aurora:'cloudowl'};}
+  assert.equal(beginRaid(s,{tier,variant}),null,'Match failed at TH '+tier);
+  for(let n=0;n<roster.length;n++)assert.equal(deploy(s,roster[n],.5+n%3,.5),null,'Deployment failed at TH '+tier+' / '+roster[n]);
+  if(tier>=4)assert.equal(deployHero(s,Object.keys(s.heroes)[0],.5,.5),null);
+  for(let frame=0;frame<85&&s.battle;frame++)tickRaid(s,.2);
+  if(s.battle)finishRaid(s,true);
+  assert.equal(s.battle,null);
+  assert.ok(Number.isFinite(s.lastRaid.percent)&&s.lastRaid.percent>=0&&s.lastRaid.percent<=100,'Invalid destruction rate at TH '+tier);
+  for(const amount of Object.values(s.resources))assert.ok(Number.isFinite(amount)&&amount>=0,'Negative/NaN resources at TH '+tier);
+ }
+});
