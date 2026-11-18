@@ -1,5 +1,5 @@
-import {BUILDINGS,TROOPS,SPELLS,HEROES,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
-import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival} from './engine.mjs';
+import {BUILDINGS,TROOPS,SPELLS,HEROES,ACHIEVEMENTS,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
+import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,claimAchievement,achievementProgress} from './engine.mjs';
 import {createRenderer} from './view.mjs';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='mistvale.keep.v1';let state,tab='build',selected=null,placing=null,moving=null,selectedTroop='warden',toastTimer=0,lastClock=performance.now(),lastUI=0,lastSave=0;
@@ -98,6 +98,11 @@ function questsPanel(){
  html+='<div class="detail-row"><span>已招募軍隊</span><b>'+stats(state).armyUsed+' / '+stats(state).armyCap+'</b></div>';
  html+='<div class="detail-row"><span>主堡等級</span><b>'+state.core+' / 19</b></div>';
  if(top)html+='<div class="notice" style="margin-top:12px">最近一戰：'+top.stars+' 星 · 摧毀 '+top.percent+'% · '+FMT(top.earned.gold)+' ◆</div>';
+ html+='<div class="subheading" style="margin-top:20px"><b>可獲取星晶的成就</b><small>領取獎勵解鎖更多工匠</small></div>';
+ for(const quest of ACHIEVEMENTS){
+  const n=achievementProgress(state,quest),done=state.achievements?.includes(quest.id),ready=n>=quest.goal;
+  html+='<article class="item"><div class="ico" style="color:#edcbf7">✦</div><main><strong>'+quest.name+'</strong><small>'+quest.desc+'</small><div class="meta">進度 '+Math.min(n,quest.goal)+'/'+quest.goal+' · 獎勵 ✦ '+quest.crystal+'</div></main><button data-achievement="'+quest.id+'" '+(!ready||done?'disabled':'')+'>'+(done?'已領取':ready?'領取':'未完成')+'</button></article>';
+ }
  html+='<div class="subheading" style="margin-top:22px"><b>事件日誌</b></div>';
  html+=list.map(x=>'<div class="detail-row"><span>'+esc(x)+'</span></div>').join('');
  return html;
@@ -154,6 +159,7 @@ $('#panel').addEventListener('click',e=>{
  if(btn.dataset.unlockHero)doAction(()=>unlockHero(state,btn.dataset.unlockHero));
  if(btn.dataset.upgradeHero)doAction(()=>upgradeHero(state,btn.dataset.upgradeHero));
  if(btn.dataset.heroAbility)doAction(()=>heroAbility(state,btn.dataset.heroAbility));
+ if(btn.dataset.achievement)doAction(()=>claimAchievement(state,btn.dataset.achievement));
  if(btn.hasAttribute('data-start-raid'))toggleRaid();
  if(btn.hasAttribute('data-retreat'))retreat();
 });
