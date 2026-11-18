@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101b24">
+  <meta name="description" content="霧嶺遠征 — 原創村莊建設與攻防策略遊戲">
+  <title>霧嶺遠征 · Mistvale Keep | Happy-Skyline</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <a href="/" class="back" aria-label="返回遊戲大廳">← 大廳</a>
+        <div class="emblem" aria-hidden="true">✦</div>
+        <div class="brandwords"><small>HAPPY-SKYLINE ORIGINAL</small><strong>霧嶺遠征</strong></div>
+      </div>
+      <div class="resbar" aria-label="遊戲資源">
+        <div class="res gold"><span>◆</span><div><small>輝金</small><b id="gold">—</b></div></div>
+        <div class="res aether"><span>◈</span><div><small>以太</small><b id="aether">—</b></div></div>
+        <div class="res crystal"><span>✦</span><div><small>星晶</small><b id="crystal">—</b></div></div>
+        <div class="res builders"><span>⚒</span><div><small>工匠</small><b id="builders">—</b></div></div>
+      </div>
+      <div class="toolbar"><button id="save" class="ghost">儲存</button><button id="reset" class="ghost danger" title="刪除本遊戲的存檔">重開</button></div>
+    </header>
+    <main class="layout">
+      <section class="worldpane">
+        <div class="worldtop">
+          <div><p class="overline">MISTVALE / THE HIGHLANDS</p><h1 id="world-title">你的霧嶺要塞</h1><p id="world-subtitle">建造村莊 · 招募軍隊 · 探索群山</p></div>
+          <div class="worldactions"><span id="level" class="level">主堡 LV. 1</span><button id="raid-toggle" class="button primary">⚔ 開始遠征</button></div>
+        </div>
+        <div class="mapwrap" id="mapwrap">
+          <canvas id="world" tabindex="0" role="img" aria-label="等角視角策略地圖，點擊建築可檢視，選擇建築後點擊空地可建造；戰鬥時在地圖邊緣部署部隊"></canvas>
+          <div class="mapdecor left"><span class="pulse">●</span> <span id="map-state">村莊管理</span></div>
+          <div class="mapdecor right" id="clock">即時模擬</div>
+          <div class="mapcontrols"><button id="zoom-in" aria-label="放大">＋</button><button id="zoom-out" aria-label="縮小">−</button><button id="recenter" aria-label="重設鏡頭">⌖</button></div>
+          <div id="battle-banner" class="battle-banner" hidden><span id="battle-timer">02:00</span><span id="battle-progress">摧毀 0%</span><span id="battle-stars">☆☆☆</span><button id="retreat" class="ghost">撤退</button></div>
+          <div id="hint" class="hint">點擊建築查看資訊 · 拖曳移動畫面 · 滾輪縮放</div>
+          <div id="toast" role="status" class="toast" hidden></div>
+        </div>
+        <div class="statusbar"><span id="income">◆ +0 / 秒 · ◈ +0 / 秒</span><span id="status">進度自動儲存在這台裝置</span></div>
+      </section>
+      <aside class="sidebar">
+        <div class="sidetop"><p class="overline">COMMAND CENTER</p><h2 id="panel-title">建造與發展</h2><p id="panel-subtitle">為你的遠征要塞配置設施。</p></div>
+        <nav id="tabs" class="tabs" aria-label="遊戲功能分頁">
+          <button data-tab="build" class="active">建築</button>
+          <button data-tab="army">軍隊</button>
+          <button data-tab="research">研究</button>
+          <button data-tab="quests">紀錄</button>
+        </nav>
+        <div id="panel" class="panel"></div>
+        <section id="selected" class="selected" hidden></section>
+        <div class="footnote">原創遊戲 · 無使用其他遊戲的角色、音效或素材<br><span id="build-id">Mistvale Keep · alpha 0.1</span></div>
+      </aside>
+    </main>
+  </div>
+  <dialog id="confirm"><div class="dialog-inner"><h2 id="confirm-title">重新開始？</h2><p id="confirm-msg">此動作會移除霧嶺遠征在這台裝置的進度，不影響其他遊戲。</p><div class="dialog-actions"><button id="cancel-reset" class="ghost">取消</button><button id="confirm-reset" class="button primary">確認</button></div></div></dialog>
+  <script type="module" src="./main.mjs"></script>
+</body>
+</html>
