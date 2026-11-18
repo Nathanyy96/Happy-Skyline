@@ -163,6 +163,50 @@ const assert=require('node:assert/strict');
   await page.screenshot({path:'/tmp/mistvale-pets-squads.png',fullPage:true});
   await page.locator('#retreat').click();
 
+  // Actual real browser defense after a simulated offline absence.
+  // This is distinct from a no-loss practice attack.
+  const incomingContext=await browser.newContext({viewport:{width:1100,height:820},deviceScaleFactor:1});
+  const incomingPage=await incomingContext.newPage();
+  incomingPage.on('pageerror',e=>errors.push('defense: '+e.message));
+  await incomingPage.addInitScript(()=>{
+   if(localStorage.getItem('__force_mistvale_defense')!=='1')return;
+   localStorage.removeItem('__force_mistvale_defense');
+   const key='mistvale.keep.v1',s=JSON.parse(localStorage.getItem(key));
+   if(!s)return;
+   s.shieldUntil=Date.now()-1;s.nextDefenseAt=Date.now()-1;
+   s.lastTick=Date.now()-7*3600000;
+   s.resources.gold=2500;s.resources.aether=2000;
+   s.collectorFloat={gold:0,aether:0,shadow:0};
+   localStorage.setItem(key,JSON.stringify(s));
+  });
+  await incomingPage.goto('http://127.0.0.1:4173/village/',{waitUntil:'domcontentloaded'});
+  await incomingPage.locator('#save').click();
+  await incomingPage.evaluate(()=>localStorage.setItem('__force_mistvale_defense','1'));
+  await incomingPage.reload({waitUntil:'domcontentloaded'});
+  await incomingPage.waitForFunction(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')||'{}').realDefenseHistory?.length>0,{timeout:15000});
+  const attacked=await incomingPage.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')));
+  const last=attacked.realDefenseHistory[0];
+  check('offline player receives a real computer attack',!!last&&!last.practice&&last.total>0);
+  check('real enemy attack destroys some buildings and steals capped resources',
+    last.percent>0&&(last.lost.gold>0||last.lost.aether>0)
+    &&last.lost.gold<=last.available.gold&&last.lost.aether<=last.available.aether);
+  check('real defense loss actually changes persistent wallet',
+    attacked.resources.gold<2500||attacked.resources.aether<2000);
+  check('resource loss triggers timed protection and a recoverable loot cart',
+    last.shieldActivated&&attacked.shieldUntil>Date.now()
+    &&(attacked.lootCart.gold>0||attacked.lootCart.aether>0));
+  await incomingPage.locator('#tabs [data-tab="quests"]').click();
+  check('actual raid and loot cart appear in defense log UI',
+    await incomingPage.getByText('真實防守紀錄').isVisible()
+    &&await incomingPage.locator('[data-loot-cart]').isEnabled());
+  const oldCart=attacked.lootCart.gold+attacked.lootCart.aether;
+  await incomingPage.locator('[data-loot-cart]').click();
+  const recovered=await incomingPage.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')));
+  check('loot cart returns lost resources without overfilling storage',
+    recovered.lootCart.gold+recovered.lootCart.aether<oldCart);
+  await incomingPage.screenshot({path:'/tmp/mistvale-real-defense.png',fullPage:true});
+  await incomingContext.close();
+
   const mobile=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
   const mp=await mobile.newPage();
   mp.on('pageerror',e=>errors.push('mobile: '+e.message));
