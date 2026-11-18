@@ -1,5 +1,5 @@
-import {BUILDINGS,TROOPS,SPELLS,HEROES,ACHIEVEMENTS,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
-import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal} from './engine.mjs';
+import {BUILDINGS,TROOPS,SPELLS,HEROES,SQUADS,squadCost,ACHIEVEMENTS,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
+import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,upgradeSquad} from './engine.mjs';
 import {createRenderer} from './view.mjs';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='mistvale.keep.v1';let state,tab='build',selected=null,placing=null,moving=null,selectedTroop='warden',toastTimer=0,lastClock=performance.now(),lastUI=0,lastSave=0;
@@ -17,7 +17,7 @@ function toggleRaid(){
 }
 function tap(pos){
  if(state.battle){const x=pos.x+.5,y=pos.y+.5;
- const err=selectedTroop.startsWith('spell:')?castSpell(state,selectedTroop.slice(6),x,y):selectedTroop.startsWith('hero:')?deployHero(state,selectedTroop.slice(5),x,y):deploy(state,selectedTroop,x,y);
+ const err=selectedTroop.startsWith('squad:')?deploySquad(state,selectedTroop.slice(6),x,y):selectedTroop.startsWith('spell:')?castSpell(state,selectedTroop.slice(6),x,y):selectedTroop.startsWith('hero:')?deployHero(state,selectedTroop.slice(5),x,y):deploy(state,selectedTroop,x,y);
  if(err)inform(err);else save();update(true);return;}
  if(moving){if(doAction(()=>move(state,moving,pos.x,pos.y))){selected=moving;moving=null;placing=null;inform('已移動建築');}return;}
  if(placing){if(doAction(()=>build(state,placing,pos.x,pos.y))){const remain=buildingLimit(placing,state.core)-state.buildings.filter(b=>b.type===placing).length;
@@ -69,12 +69,27 @@ function armyPanel(){
   html+='</article>';
  }
 
+
+ if(state.core>=19){
+  const hall=state.buildings.some(b=>b.type==='squadforge'&&!b.finish);
+  html+='<hr><div class="subheading"><b>星誓戰團 · TH19</b><small>12 種原創協同部隊</small></div>';
+  if(!hall)html+='<div class="notice">請先建成星誓戰團營，才能使用戰團協同部署。</div>';
+  for(const [key,unit] of Object.entries(SQUADS)){
+   const members=unit.troops.reduce((acc,k)=>(acc[k]=(acc[k]||0)+1,acc),{});
+   const ready=hall&&raid&&Object.entries(members).every(([k,n])=>(raid.available[k]||0)>=n);
+   const level=state.squadLevels?.[key]||1;
+   html+='<article class="item"><div class="ico" style="color:#d5c18c">'+unit.emoji+'</div><main><strong>'+unit.name+' Lv.'+level+'</strong><small>'+unit.troops.map(k=>TROOPS[k].name).join(' + ')+'</small><div class="meta">'+unit.desc+'</div></main>';
+   if(raid)html+='<button data-squad="'+key+'" '+(ready?'':'disabled')+' class="'+(selectedTroop==='squad:'+key?'active':'')+'">協同部署</button>';
+   else html+='<small style="max-width:55px">需集齊成員</small>';
+   html+='</article>';
+  }
+ }
  if(!raid){html+='<div class="army-footer"><button class="button primary" data-start-raid>⚔ 出發遠征</button></div>';}
  else{html+='<div class="army-footer"><div class="detail-row"><span>目標摧毀率</span><b id="army-progress">'+raidProgress()+'%</b></div><button class="ghost" data-retreat style="width:100%;margin-top:9px">撤退並結算</button></div>';}
  return html;
 }
 function researchPanel(){
- const lab=state.buildings.find(b=>b.type==='archive'&&!b.finish),job=state.researchJob;
+ const lab=state.buildings.find(b=>b.type==='archive'&&!b.finish),job=state.researchJob,squadJob=state.squadJob;
  let html='<div class="notice">符文研習院可以研究兵種與法術；研究消耗以太或夜霧，不佔用工匠名額。</div>';
  if(!lab)html+='<div class="empty">尚未建成符文研習院（主堡 3 級解鎖）。</div>';
  if(job)html+='<div class="detail-row"><span>研究中：'+(job.kind==='spell'?SPELLS[job.type]?.name:TROOPS[job.type]?.name)+'</span><strong>'+when((job.finish-Date.now())/1000)+'</strong></div>';
@@ -87,6 +102,15 @@ function researchPanel(){
  for(const [key,d] of Object.entries(SPELLS)){
   const lvl=state.spellResearch?.[key]||1,shadow=d.unlock>=8,cost=shadow?Math.round(60*lvl*lvl):researchCost(lvl),glyph=shadow?'☾':'◈';
   html+='<article class="item"><div class="ico" style="color:#d5b1de">'+d.emoji+'</div><main><strong>'+d.name+' Lv.'+lvl+'</strong><small>'+d.desc+'</small><div class="meta">下一級：'+glyph+' '+FMT(cost)+'</div></main><button data-research-spell="'+key+'" '+(!lab||job||state.core<d.unlock||lvl>=state.core?'disabled':'')+'>研究</button></article>';
+ }
+ if(state.core>=19){
+  html+='<hr><div class="subheading"><b>星誓戰團研究</b><small>最高三級 · 升級資源與時間減半</small></div>';
+  const hall=state.buildings.some(b=>b.type==='squadforge'&&!b.finish);
+  if(squadJob)html+='<div class="notice">戰團研究中：'+SQUADS[squadJob.type].name+' · '+when((squadJob.finish-Date.now())/1000)+'</div>';
+  for(const [key,d] of Object.entries(SQUADS)){
+   const level=state.squadLevels?.[key]||1;
+   html+='<article class="item"><div class="ico" style="color:#d5c18c">'+d.emoji+'</div><main><strong>'+d.name+' Lv.'+level+'</strong><small>'+d.desc+'</small><div class="meta">下一級 '+(level>=3?'已達上限':'◈ '+FMT(squadCost(level)))+'</div></main><button data-research-squad="'+key+'" '+(!hall||squadJob||level>=3?'disabled':'')+'>研究</button></article>';
+  }
  }
  return html;
 }
@@ -159,7 +183,9 @@ $('#panel').addEventListener('click',e=>{
  if(btn.dataset.recruit)doAction(()=>recruit(state,btn.dataset.recruit,1));
  if(btn.dataset.research)doAction(()=>researchTroop(state,btn.dataset.research));
  if(btn.dataset.researchSpell)doAction(()=>researchSpell(state,btn.dataset.researchSpell));
+ if(btn.dataset.researchSquad)doAction(()=>upgradeSquad(state,btn.dataset.researchSquad));
  if(btn.dataset.troop){selectedTroop=btn.dataset.troop;update(true);}
+ if(btn.dataset.squad){selectedTroop='squad:'+btn.dataset.squad;update(true);}
  if(btn.dataset.spell){selectedTroop='spell:'+btn.dataset.spell;update(true);}
  if(btn.dataset.hero){selectedTroop='hero:'+btn.dataset.hero;update(true);}
  if(btn.dataset.trainSpell)doAction(()=>trainSpell(state,btn.dataset.trainSpell));
