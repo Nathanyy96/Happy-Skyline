@@ -44,6 +44,7 @@ test('All 152 rival layouts are spatially valid and distinct',()=>{
   for(const b of g.buildings){
    assert.ok(BUILDINGS[b.type]&&b.hp>0);
    assert.ok(BUILDINGS[b.type].unlock<=th);
+   assert.ok(b.level<=maxLevelFor(b.type,th),'Invalid rival building level '+b.type+' / '+th+'/'+b.level);
    if(b.type==='hearth'){core++;assert.equal(b.level,th);}
    counts[b.type]=(counts[b.type]||0)+1;
    const sz=BUILDINGS[b.type].size;
@@ -336,4 +337,12 @@ test('Dawn spirit revives its attached hero once after a fatal hit',()=>{
  assert.ok(hero.hp>0&&hero.revived,'An assigned dawn spirit should revive its hero');
  const pet=s.battle.units.find(u=>u.pet==='dawnphoenix');
  assert.equal(pet.hp,0,'Revival consumes the spirit');
+});
+
+test('Pet house upgrades 1–12 remain affordable within each TH14–TH19 storage ceiling',()=>{
+ for(let th=14;th<=19;th++){
+  const capacity=CORE_CAPACITY[th]+STORAGE_COUNT_BY_CORE[th]*STORAGE_CAPACITY[STORAGE_LEVEL_BY_CORE[th]];
+  assert.ok(buildCost('menagerie',maxLevelFor('menagerie',th))<=capacity,'Pet house blocked at TH'+th);
+ }
+ assert.equal(maxLevelFor('menagerie',19),12);
 });
