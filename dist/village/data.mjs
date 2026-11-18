@@ -40,7 +40,7 @@ export function buildingLimit(type,tier) {
   return Math.min(d.limit,1+Math.floor((tier-d.unlock)/2));
 }
 export function buildCost(type,level=1) {
-  const d=BUILDINGS[type]; return Math.round(d.price*Math.pow(1.72,Math.max(0,level-1)));
+  const d=BUILDINGS[type]; return type==='hearth'?Math.round(500*Math.pow(1.55,Math.max(0,level-2))):Math.round(d.price*Math.pow(1.72,Math.max(0,level-1)));
 }
 export function buildTime(type,level=1) {
   if(type==='wall')return 0;
