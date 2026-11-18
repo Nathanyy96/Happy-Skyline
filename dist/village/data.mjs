@@ -79,13 +79,22 @@ export function currencyOf(type){
  if(['goldmine','goldvault','shadowwell','shadowvault','barracks','camp','archive','spellworks','sanctuary','guardian'].includes(type))return 'aether';
  return 'gold';
 }
+// A purchasable upgrade always fits within four fully upgraded storages and the
+// stronghold's own native storage. This mirrors the Home Village storage gate.
 export function maxLevelFor(type,tier){
+ tier=Math.max(1,Math.min(19,Math.floor(tier)));
  if(type==='hearth')return 19;
  if(type==='goldmine'||type==='well')return MINE_LEVEL_BY_CORE[tier];
  if(type==='goldvault'||type==='aethervault')return STORAGE_LEVEL_BY_CORE[tier];
  if(type==='wall')return Math.min(20,tier+1);
- if(type==='shadowwell'||type==='shadowvault')return Math.max(1,Math.min(12,tier-6));
- return Math.min(25,Math.max(1,tier*2));
+ const d=BUILDINGS[type];if(!d||tier<d.unlock)return 0;
+ const archetypeCaps={sentry:23,ballista:22,ember:19,skyward:16,watchfire:15,prism:12,wardstone:10,stormspire:5,
+ traps:12,barracks:19,camp:14,archive:17,spellworks:10,sanctuary:13,guardian:9,shadowwell:12,shadowvault:14};
+ const top=archetypeCaps[type]||18;
+ const budget=CORE_CAPACITY[tier]+STORAGE_COUNT_BY_CORE[tier]*storageCapacity(STORAGE_LEVEL_BY_CORE[tier]);
+ let limit=Math.max(1,Math.floor(1+(top-1)*(tier-d.unlock+1)/Math.max(1,20-d.unlock)));
+ while(limit>1&&buildCost(type,limit)>budget)limit--;
+ return limit;
 }
 export const FMT = n => Math.round(n).toLocaleString('zh-TW');
 export function buildingLimit(type,tier) {
