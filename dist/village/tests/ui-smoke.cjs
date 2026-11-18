@@ -57,6 +57,50 @@ const assert=require('node:assert/strict');
   check('retreat concludes combat and records a result',!ended.battle&&ended.battleHistory.length===1);
   await page.reload({waitUntil:'domcontentloaded'});
   check('battle history survives reload',(await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')))).battleHistory.length===1);
+
+  // Advance a test save (without waiting real-world hours) to exercise earned crystals
+  // and the actual canvas placement flow for an extra premium builder.
+  await page.evaluate(()=>{
+   const key='mistvale.keep.v1',s=JSON.parse(localStorage.getItem(key));
+   const core=s.buildings.find(x=>x.type==='hearth');core.level=2;delete core.finish;
+   s.core=2;s.resources.crystal=550;
+   localStorage.setItem(key,JSON.stringify(s));
+  });
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.locator('#tabs [data-tab="quests"]').click();
+  const claim=page.locator('[data-achievement="apprentice"]');
+  await claim.click();
+  const questSave=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')));
+  check('original achievements claim premium currency only once',questSave.achievements.includes('apprentice')&&questSave.resources.crystal===610);
+  await page.locator('#tabs [data-tab="build"]').click();
+  await page.locator('[data-build="builderhut"]').click();
+  const br=await page.locator('#world').boundingBox();
+  const factor=Math.max(.18,Math.min(1.05,Math.min(br.width/(44*37*1.08),br.height/(44*20*.6))));
+  const bx=39,by=37;const px=br.x+br.width/2+(bx-by)*37*factor/2;
+  const py=br.y+br.height/2+(bx+by-44)*20*factor/2;
+  await page.mouse.click(px,py);await page.waitForTimeout(150);
+  const builderSave=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')));
+  check('real UI can purchase and place a third builder hut',builderSave.buildings.filter(b=>b.type==='builderhut').length===3);
+  check('third builder has a 500 crystal cost',builderSave.resources.crystal===110);
+  // High-end scene: load an advanced save to assert TH19 UI and computer rival generation.
+  await page.evaluate(()=>{
+   const key='mistvale.keep.v1',s=JSON.parse(localStorage.getItem(key));
+   s.core=19;const core=s.buildings.find(x=>x.type==='hearth');core.level=19;delete core.finish;
+   s.army={warden:20,archer:30};
+   localStorage.setItem(key,JSON.stringify(s));
+  });
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.locator('#level').waitFor();
+  check('TH19 mature village UI remains functional',(await page.locator('#level').innerText()).includes('19'));
+  await page.locator('#tabs [data-tab="army"]').click();
+  check('TH19 includes endgame original unit roster',await page.locator('[data-recruit="celestial"]').count()===1);
+  await page.screenshot({path:'/tmp/mistvale-th19.png',fullPage:true});
+  await page.locator('#raid-toggle').click();
+  await page.locator('#battle-banner').waitFor({state:'visible'});
+  const endgameMatch=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')).battle);
+  check('TH19 enemy match never exceeds level 19',endgameMatch.tier>=18&&endgameMatch.tier<=19);
+  await page.locator('#retreat').click();
+
   const mobile=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
   const mp=await mobile.newPage();
   mp.on('pageerror',e=>errors.push('mobile: '+e.message));
