@@ -278,7 +278,8 @@ test('Squad deploy uses three real troops and rejects incomplete squad atomicall
 });
 test('Squad study uses independent queue with a finish time',()=>{
  const s=createGame();s.core=19;s.buildings.find(b=>b.type==='hearth').level=19;
- s.buildings.push({id:998,type:'squadforge',x:30,y:30,level:1});
+ // Both squads must be unlocked to test queue contention rather than an unlock gate.
+ s.buildings.push({id:998,type:'squadforge',x:30,y:30,level:2});
  s.resources.aether=stats(s).aetherCap;
  assert.equal(upgradeSquad(s,'granite'),null);
  assert.ok(s.squadJob&&s.squadJob.finish>Date.now());
