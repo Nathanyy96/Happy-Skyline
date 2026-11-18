@@ -161,6 +161,7 @@ export function buildCost(type,level=1) {
   if(type==='hearth')base=CORE_COSTS[Math.min(19,Math.max(1,level))];
   else if(type==='goldmine'||type==='well')base=MINE_COSTS[Math.min(18,Math.max(1,level))];
   else if(type==='goldvault'||type==='aethervault')base=STORAGE_COSTS[Math.min(20,Math.max(1,level))];
+  else if(type==='menagerie')base=d.price*Math.pow(1.35,Math.max(0,level-1));
   else base=d.price*Math.pow(1.5,Math.max(0,level-1));
   return Math.max(base===0?0:1,Math.round(base*ECONOMY_FACTOR));
 }
