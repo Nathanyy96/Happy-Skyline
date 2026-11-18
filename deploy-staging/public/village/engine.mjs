@@ -304,6 +304,7 @@ export function trainSpell(s,type,count=1){
 export function deployHero(s,type,x,y){
  const b=s.battle,d=HEROES[type],h=s.heroes[type];
  if(!b)return '未開始戰鬥';if(!d||!h||h.finish||!b.availableHeroes.includes(type)||b.heroesUsed.includes(type))return '無法部署此英雄';
+ if(b.heroesUsed.length>=4)return '每場遠征最多部署四名英雄';
  const margin=Math.min(x,y,MAP_SIZE-x,MAP_SIZE-y);if(margin>5.5)return '請在外圍部署英雄';
  const st=heroStats(type,h.level);
  b.units.push({id:b.units.length+1,type,x,y,hp:st.hp,maxHp:st.hp,cd:0,mode:'walk',hero:true,flying:false,abilityUsed:false});
@@ -352,4 +353,51 @@ export function claimAchievement(s,id){
  return null;
 }
 
+// Optional original PvE defense rehearsal. Simulates computer attackers against
+// the player's current real village, without spending their resources or troops.
+// The same combat engine used for live offensive raids resolves every shot.
+export function defenseRehearsal(s,seed=1){
+ if(s.battle)return {error:'正在遠征中，請先結束攻擊'};
+ if(!s.buildings.some(b=>b.type==='hearth'))return {error:'缺少主堡，無法演習'};
+ const tier=clamp(s.core,1,19),random=(n)=>(((Math.imul(n+seed*601,1103515245)>>>0)%100003)/100003);
+ const types=Object.keys(TROOPS).filter(type=>TROOPS[type].unlock<=tier&&!TROOPS[type].heal);
+ const sim=createGame();
+ sim.core=tier;sim.army={};sim.research={};
+ const space=Math.min(320,24+tier*17);let used=0,idx=0;
+ while(used<space&&idx<150){
+  let type=types[Math.floor(random(idx+7)*types.length)]||'warden';
+  if(TROOPS[type].space+used>space)type='warden';
+  if(used+TROOPS[type].space>space)break;
+  sim.army[type]=(sim.army[type]||0)+1;
+  used+=TROOPS[type].space;idx++;
+ }
+ const enemy=s.buildings.filter(b=>!b.finish&&BUILDINGS[b.type]).map(b=>({
+  id:b.id,type:b.type,x:b.x,y:b.y,level:b.level,
+  hp:Math.round(BUILDINGS[b.type].hp*(1+.33*(b.level-1)))
+ }));
+ if(!enemy.length)return {error:'沒有建成的防守建築'};
+ sim.battle={tier,variant:0,layoutName:'玩家防禦演習',enemy,original:enemy.length,
+  units:[],available:{...sim.army},availableSpells:{},availableHeroes:[],
+  heroesUsed:[],spellsUsed:{},activeEffects:[],time:0,scout:0,started:true,
+  maxTime:150,loot:{gold:0,aether:0,shadow:0},shots:[]};
+ const count=Object.values(sim.army).reduce((a,b)=>a+b,0),army=Object.entries(sim.army).flatMap(([type,n])=>Array.from({length:n},()=>type));
+ for(let i=0;i<army.length;i++){
+  const angle=(2*Math.PI*i/Math.max(1,army.length))+random(i+23)*.2;
+  const edge=i%4;
+  const coordinate=3+random(i+97)*(MAP_SIZE-6);
+  const x=edge===0?.5:edge===1?MAP_SIZE-.5:coordinate;
+  const y=edge===2?.5:edge===3?MAP_SIZE-.5:coordinate;
+  const error=deploy(sim,army[i],x,y);
+  if(error)return {error:'模擬部署失敗：'+error};
+ }
+ for(let step=0;step<800&&sim.battle;step++)tickRaid(sim,.2);
+ const outcome=sim.lastRaid||(sim.battle?finishRaid(sim,true):null);
+ if(!outcome)return {error:'電腦攻擊無法結算'};
+ const report={at:Date.now(),tier,units:count,percent:outcome.percent,stars:outcome.stars,standing:enemy.filter(x=>x.hp>0).length,
+  total:enemy.length};
+ if(!Array.isArray(s.defenseHistory))s.defenseHistory=[];
+ s.defenseHistory.unshift(report);s.defenseHistory=s.defenseHistory.slice(0,12);
+ log(s,'防禦演習：擋下 '+(100-report.percent)+'% 攻勢 · 電腦獲得 '+report.stars+' 星');
+ return report;
+}
 export function activeArmy(s){return Object.entries(s.army).filter(([k,v])=>TROOPS[k]&&v>0).map(([k,v])=>({type:k,count:v}));}
