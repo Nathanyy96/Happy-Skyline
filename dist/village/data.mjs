@@ -54,6 +54,9 @@ export const SPELLS = {
 export const HEROES = {
   aurora:{name:'曙光劍姬',emoji:'♛',unlock:5,hp:1250,damage:95,speed:1.8,range:1.0,delay:1.0,color:'#f2cf91',ability:'黎明斬',desc:'高生命近戰英雄，技能造成範圍傷害。'},
   tempest:{name:'雲階獵手',emoji:'♜',unlock:9,hp:820,damage:130,speed:2.0,range:4.6,delay:1.25,color:'#a6c9e2',ability:'迅羽連射',desc:'遠程英雄，技能快速掃射周圍防禦。'},
+  emberlord:{name:'赤砂統帥',emoji:'♞',unlock:7,hp:1550,damage:120,speed:1.3,range:1.1,delay:1.3,color:'#e9a785',ability:'烈焰戰吼',desc:'前線重裝英雄，技能強化周圍盟友。'},
+  moonshade:{name:'月影游俠',emoji:'☾',unlock:11,hp:880,damage:145,speed:2.4,range:4.3,delay:1.1,color:'#b3b4ea',ability:'影月分身',desc:'敏捷遠距英雄，技能快速攻擊目標。'},
+  zenith:{name:'天穹守護者',emoji:'☀',unlock:17,hp:1920,damage:185,speed:1.5,range:3.0,delay:1.35,color:'#e6ca9e',ability:'天穹震擊',desc:'最強的要塞英雄，釋放巨大範圍衝擊波。'},
   oracle:{name:'星痕先知',emoji:'✧',unlock:14,hp:1050,damage:84,speed:1.8,range:3.9,delay:1.3,color:'#d9b3eb',ability:'眾星庇護',desc:'魔力英雄，技能治療隊伍。'}
 };
 // Reference model: 2026-11-16 CoC Home Village game-data values, not copyrighted assets.
