@@ -27,6 +27,7 @@ export const BUILDINGS = {
   spellworks: {name:'秘術祭壇',emoji:'☽',size:3,unlock:4,limit:1,hp:730,price:900,category:'軍事',color:'#c8a7d9',desc:'釋放火雨、療癒與霜凝等原創法術。'},
   sanctuary: {name:'遠征英雄殿',emoji:'♛',size:3,unlock:4,limit:1,hp:1100,price:1800,category:'軍事',color:'#d8b995',desc:'召集強大的英雄參與遠征。'},
   guardian: {name:'巡星聖壇',emoji:'☯',size:3,unlock:12,limit:1,hp:1260,price:8500,category:'軍事',color:'#afbcde',desc:'召喚守護之力。'},
+  squadforge: {name:'星誓戰團營',emoji:'⚜',size:3,unlock:19,limit:1,hp:1380,price:2500000,category:'軍事',color:'#d0ad79',desc:'主堡十九級解鎖，允許召集與研究十二種協同戰團。'},
   wall: {name:'石脊城牆',emoji:'▥',size:1,unlock:2,limit:350,hp:300,price:95,category:'防禦',color:'#a3a8ad',desc:'阻擋地面部隊，形成防禦陣線。'}
 };
 export const TROOPS = {
@@ -60,6 +61,24 @@ export const HEROES = {
   zenith:{name:'天穹守護者',emoji:'☀',unlock:15,flying:true,hp:1920,damage:185,speed:1.5,range:3.0,delay:1.35,color:'#e6ca9e',ability:'天穹震擊',desc:'最強的要塞英雄，釋放巨大範圍衝擊波。'},
   oracle:{name:'星痕先知',emoji:'✧',unlock:11,hp:1050,damage:84,speed:1.8,range:3.9,delay:1.3,color:'#d9b3eb',ability:'眾星庇護',desc:'魔力英雄，技能治療隊伍。'}
 };
+// Twelve original combined-arms squads. Mechanics reference TH19 squad play,
+// while names, member combinations and all visuals are our own designs.
+export const SQUADS = {
+  granite:{name:'磐石先鋒',emoji:'♜',troops:['titan','warden','warden'],bonus:'ward',desc:'岩甲守衛掩護兩名盾刃衛士，提升小隊耐久。'},
+  gale:{name:'羽風游擊',emoji:'➶',troops:['archer','archer','sprite'],bonus:'haste',desc:'快速遠距突襲小隊。'},
+  thunder:{name:'雷脈衝鋒',emoji:'ϟ',troops:['lancer','sprite','sprite'],bonus:'strike',desc:'騎士與電光精靈發動高傷打擊。'},
+  cometwing:{name:'彗翼突擊',emoji:'☄',troops:['comet','gryphon','gryphon'],bonus:'haste',desc:'高空機動隊，可以越過城牆。'},
+  moon:{name:'月隱奇襲',emoji:'☾',troops:['shade','shade','archer'],bonus:'stealth',desc:'短暫隱身的滲透部隊。'},
+  bastion:{name:'重壁破陣',emoji:'⬡',troops:['titan','breaker','breaker'],bonus:'strike',desc:'專門破壞堅固城牆。'},
+  starlight:{name:'晨星法陣',emoji:'✧',troops:['mystic','mystic','sprite'],bonus:'strike',desc:'聚集魔力遠程集火。'},
+  blossom:{name:'林息護衛',emoji:'❀',troops:['druid','healer','warden'],bonus:'ward',desc:'堅韌且有治療能力的護衛隊。'},
+  cannon:{name:'遠霄砲隊',emoji:'✹',troops:['bombard','bombard','warden'],bonus:'strike',desc:'由前鋒護送的遠距火炮。'},
+  celestial:{name:'天啟重軍',emoji:'✺',troops:['celestial','titan','healer'],bonus:'ward',desc:'以巨靈為核心的攻堅部隊。'},
+  chaser:{name:'逐電獵群',emoji:'✥',troops:['lancer','lancer','shade'],bonus:'haste',desc:'高速追擊並突破前線。'},
+  twilight:{name:'暮影雙翼',emoji:'❖',troops:['gryphon','comet','mystic'],bonus:'stealth',desc:'飛空與法術支援的協同編制。'}
+};
+export function squadCost(level=1){return Math.round(2_000_000*Math.pow(1.7,level-1)*ECONOMY_FACTOR);}
+export function squadTime(level=1){return Math.ceil(86_400*Math.pow(1.5,level-1)*ECONOMY_FACTOR);}
 // Reference model: 2026-11-16 CoC Home Village game-data values, not copyrighted assets.
 // Only build costs and build durations are halved; storage capacities are NOT halved.
 export const CORE_COSTS = [0,0,1000,4000,25000,150000,500000,1000000,2000000,2500000,3500000,4000000,6000000,9000000,11500000,13000000,15000000,16000000,20000000,27000000];
