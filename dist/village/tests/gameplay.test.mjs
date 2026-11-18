@@ -575,6 +575,13 @@ test('Only live scoring buildings count toward stars, never walls or traps',()=>
  assert.equal(summary.stars,3);
  assert.ok(core.hp<=0);
 });
+test('Half destruction awards a star even when the hearth is standing',()=>{
+ const s=createGame();
+ s.battle={enemy:[{type:'hearth',hp:1},{type:'goldmine',hp:0}],loot:{}};
+ const result=finishRaid(s,true);
+ assert.equal(result.percent,50);
+ assert.equal(result.stars,1);
+});
 test('Stars require exact 50% and 100% destruction thresholds',()=>{
  for(const [destroyed, expectedPercent, expectedStars] of [[100,49,1],[101,50,2],[200,99,2],[201,100,3]]){
   const s=createGame();

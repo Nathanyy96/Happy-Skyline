@@ -47,6 +47,15 @@ export function paintUnit(ctx,type,x,y,zoom,phase,attacking=false){
  path(ctx,[[7,-10],[11,-2],[9,1],[5,-4]],'#c7d3bd','#38505a');
  oval(ctx,0,-19,6,7,heavy?'#d1b8a4':'#f0d6ad');
  path(ctx,[[-7,-21],[-5,-28],[5,-28],[7,-21],[4,-24],[-4,-24]],hero?'#f5d18d':'#415a67','#2a3542');
+ if(type==='warden'){
+  path(ctx,[[-11,-15],[-17,-12],[-16,-3],[-11,2],[-7,-4],[-7,-12]],'#527078','#2a3542');
+  path(ctx,[[-12,-12],[-9,-8],[-12,-4],[-15,-8]],'#f3d797');
+  line(ctx,-4,-27,4,-27,'#b6d3ca',1.5);
+ }else if(type==='archer'){
+  path(ctx,[[-8,-20],[-7,-26],[0,-30],[6,-27],[8,-20],[4,-23],[-4,-23]],'#526e66','#263e3c');
+  line(ctx,-8,-5,-12,-21,'#936a50',3);
+  line(ctx,-12,-20,-13,-26,'#e2c794',1);
+ }
  line(ctx,-3,-19,-1,-19,'#21333f',1);line(ctx,2,-19,4,-19,'#21333f',1);
  const weapon=arms[type]||'blade',swing=attacking?Math.sin(phase*2)*10:0;
  if(weapon==='blade'||weapon==='daggers'){
@@ -78,9 +87,17 @@ export function paintRoof(ctx,type,x,y,scale,phase,level=1){
  const d=BUILDINGS[type];if(!d)return;
  ctx.save();ctx.translate(x,y);ctx.scale(Math.max(.3,scale),Math.max(.3,scale));ctx.lineJoin='round';ctx.lineCap='round';
  const star=Math.sin(phase*.04+level)*1.5;ctx.globalAlpha=.95;
- if(['goldmine','shadowwell'].includes(type)){
+ if(type==='goldmine'){
+  path(ctx,[[-17,5],[-14,-3],[-9,-4],[-4,-12],[7,-14],[15,-7],[18,5]],'#53636b','#35434c');
+  path(ctx,[[-9,5],[-9,-5],[-4,-10],[5,-10],[10,-5],[10,5]],'#293a41','#b49360');
+  line(ctx,-6,5,-9,10,'#b49b7c',1.5);line(ctx,5,5,8,10,'#b49b7c',1.5);
+  const travel=1+Math.sin(phase*.05)*2;
+  path(ctx,[[-7,travel],[-5,travel+5],[4,travel+5],[7,travel]],'#70848a','#243b42');
+  path(ctx,[[-5,travel],[-2,travel-5],[1,travel-3],[4,travel-6],[6,travel]],'#f4cf76','#886342');
+  oval(ctx,-4,travel+6,1.6,1.6,'#33444d');oval(ctx,4,travel+6,1.6,1.6,'#33444d');
+ }else if(type==='shadowwell'){
   for(let i=-1;i<=1;i++){const h=12+(i+1)*3;
-   path(ctx,[[i*10-4,5],[i*10,h*-1],[i*10+6,5]],type==='goldmine'?'#f1d47e':'#c4a9ed','#334750');}
+   path(ctx,[[i*10-4,5],[i*10,h*-1],[i*10+6,5]],'#c4a9ed','#334750');}
  }else if(['well','aethervault','shadowvault'].includes(type)){
   ctx.strokeStyle=type==='well'?'#b5e9ff':'#c9c0f2';ctx.lineWidth=2.2;
   ctx.beginPath();ctx.ellipse(0,0,11,5,0,0,7);ctx.stroke();oval(ctx,0,-4-star,5,5,type==='well'?'#91d5f4':'#c6a9db');

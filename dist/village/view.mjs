@@ -1,11 +1,12 @@
 import {BUILDINGS,MAP_SIZE,TROOPS,HEROES,SIEGES,PETS} from './data.mjs';
+import {fits} from './engine.mjs';
 import {paintUnit,paintRoof} from './art.mjs';
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const shade=(hex,offset)=>{const v=parseInt(hex.slice(1),16);return '#'+[v>>16,(v>>8)&255,v&255].map(n=>clamp(n+offset,0,255).toString(16).padStart(2,'0')).join('');};
 const hash=(x,y)=>{let n=Math.imul(x+13,125899)+Math.imul(y+47,8477);n=Math.imul(n^(n>>>13),1274126177);return (n>>>0)/4294967295;};
-export function createRenderer(canvas,onTap){
+export function createRenderer(canvas,onTap,onBuildingDrop){
  const ctx=canvas.getContext('2d',{alpha:false});let width=800,height=550,dpr=1,frame=0,scene={state:null,mode:'home',selected:null,placing:null,selectedTroop:null};let camera={zoom:1,x:0,y:0};
- let pointers=new Map(),dragged=false,lastPinch=null,animation;
+ let pointers=new Map(),dragged=false,buildingDrag=null,animation;
  const tile=()=>({w:37*camera.zoom,h:20*camera.zoom});
  const minZoom=()=>.12;
  const fitZoom=()=>clamp(Math.min(width/(MAP_SIZE*37*1.08),height/(MAP_SIZE*20*.6)),.18,1.05);
@@ -55,10 +56,17 @@ export function createRenderer(canvas,onTap){
   ctx.textAlign='center';ctx.font='bold '+clamp(14*camera.zoom,10,17)+'px system-ui';ctx.fillStyle='#9bcda74d';const p=proj(12,24);ctx.fillText('霧　嶺　高　地',p.x,p.y+16);
  }
  function selection(){
-  if(scene.placing){const p=scene.hover;if(!p)return;const d=BUILDINGS[scene.placing];if(!d)return;const tileX=Math.floor(p.x),tileY=Math.floor(p.y);
-   const points=[proj(tileX,tileY),proj(tileX+d.size,tileY),proj(tileX+d.size,tileY+d.size),proj(tileX,tileY+d.size)];
-   polygon(points,scene.validPlacement?'#bbf0ba66':'#ee938a55',scene.validPlacement?'#d6ffbc':'#ffc2b2',2);}
-  const hover=scene.hover;if(hover){const x=Math.floor(hover.x),y=Math.floor(hover.y);if(x>=0&&y>=0&&x<MAP_SIZE&&y<MAP_SIZE&&!scene.placing){
+  const moving=scene.state?.buildings.find(b=>b.id===scene.moving);
+  const preview=buildingDrag?.started?buildingDrag:null;
+  const type=preview?.building.type||moving?.type||scene.placing;
+  const p=preview?.position||scene.hover;
+  if(type&&p){
+   const x=Math.floor(p.x),y=Math.floor(p.y),size=BUILDINGS[type].size;
+   const valid=fits(scene.state,type,x,y,preview?.building.id??moving?.id);
+   polygon([proj(x,y),proj(x+size,y),proj(x+size,y+size),proj(x,y+size)],
+    valid?'#bbf0ba66':'#ee938a55',valid?'#d6ffbc':'#ffc2b2',2);
+  }
+  const hover=scene.hover;if(hover){const x=Math.floor(hover.x),y=Math.floor(hover.y);if(x>=0&&y>=0&&x<MAP_SIZE&&y<MAP_SIZE&&!type){
    const p=[proj(x,y),proj(x+1,y),proj(x+1,y+1),proj(x,y+1)];polygon(p,'#c4e8bc17','#d8f1c34b',1);}}
  }
  function drawUnits(){
@@ -84,13 +92,56 @@ export function createRenderer(canvas,onTap){
  }
  function local(e){const r=canvas.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};}
  function hover(e){const p=local(e);scene.hover=inv(p.x,p.y);}
- canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,local(e));dragged=false;});
- canvas.addEventListener('pointermove',e=>{const old=pointers.get(e.pointerId),p=local(e);if(old){
-  if(pointers.size===1){const dx=p.x-old.x,dy=p.y-old.y;camera.x+=dx;camera.y+=dy;if(Math.hypot(dx,dy)>1.5)dragged=true;}
-  else{const all=[...pointers.values()];const oldD=Math.hypot(all[0].x-all[1].x,all[0].y-all[1].y);pointers.set(e.pointerId,p);const next=[...pointers.values()],newD=Math.hypot(next[0].x-next[1].x,next[0].y-next[1].y);if(oldD>10)camera.zoom=clamp(camera.zoom*(newD/oldD),minZoom(),2.4);dragged=true;return;}
-  pointers.set(e.pointerId,p);}hover(e);});
- canvas.addEventListener('pointerup',e=>{const p=local(e);if(!dragged&&pointers.size===1){const t=inv(p.x,p.y);if(t.x>=0&&t.y>=0&&t.x<MAP_SIZE&&t.y<MAP_SIZE)onTap({x:Math.floor(t.x),y:Math.floor(t.y)},e);}pointers.delete(e.pointerId);lastPinch=null;});
- canvas.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);});
+ function dragPosition(point,drag){
+  const tile=inv(point.x,point.y);
+  return {x:Math.round(tile.x-drag.offsetX),y:Math.round(tile.y-drag.offsetY)};
+ }
+ canvas.addEventListener('pointerdown',e=>{
+  const p=local(e);
+  canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,p);
+  if(pointers.size!==1){dragged=true;buildingDrag=null;return;}
+  dragged=false;
+  if(scene.mode!=='home'||scene.placing||scene.moving)return;
+  const b=scene.state?.buildings.find(item=>item.id===scene.selected);
+  if(!b)return;
+  const {x,y}=inv(p.x,p.y),size=BUILDINGS[b.type].size;
+  if(x>=b.x&&y>=b.y&&x<b.x+size&&y<b.y+size){
+   buildingDrag={building:b,start:p,offsetX:x-b.x,offsetY:y-b.y,started:false};
+  }
+ });
+ canvas.addEventListener('pointermove',e=>{
+  const old=pointers.get(e.pointerId),p=local(e);
+  if(old){
+   if(buildingDrag){
+    buildingDrag.started ||= Math.hypot(p.x-buildingDrag.start.x,p.y-buildingDrag.start.y)>5;
+    if(buildingDrag.started)buildingDrag.position=dragPosition(p,buildingDrag);
+   }else if(pointers.size===1){
+    const dx=p.x-old.x,dy=p.y-old.y;
+    camera.x+=dx;camera.y+=dy;if(Math.hypot(dx,dy)>1.5)dragged=true;
+   }else{
+    const [a,b]=pointers.values(),oldD=Math.hypot(a.x-b.x,a.y-b.y);
+    pointers.set(e.pointerId,p);
+    const [c,d]=pointers.values(),newD=Math.hypot(c.x-d.x,c.y-d.y);
+    if(oldD>10)camera.zoom=clamp(camera.zoom*(newD/oldD),minZoom(),2.4);
+    return;
+   }
+   pointers.set(e.pointerId,p);
+  }
+  hover(e);
+ });
+ canvas.addEventListener('pointerup',e=>{
+  const p=local(e),drag=buildingDrag;
+  buildingDrag=null;
+  if(drag?.started){
+   const pos=dragPosition(p,drag);
+   if(pos.x!==drag.building.x||pos.y!==drag.building.y)onBuildingDrop(drag.building.id,pos);
+  }else if(!dragged&&pointers.size===1){
+   const t=inv(p.x,p.y);
+   if(t.x>=0&&t.y>=0&&t.x<MAP_SIZE&&t.y<MAP_SIZE)onTap({x:Math.floor(t.x),y:Math.floor(t.y)},e);
+  }
+  pointers.delete(e.pointerId);
+ });
+ canvas.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);buildingDrag=null;});
  canvas.addEventListener('wheel',e=>{e.preventDefault();camera.zoom=clamp(camera.zoom*(e.deltaY>0?.9:1.1),minZoom(),2.4);},{passive:false});
  const observer=new ResizeObserver(resize);observer.observe(canvas);resize();paint();
  let cameraInitialized=false;

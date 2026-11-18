@@ -1,5 +1,5 @@
 import {BUILDINGS,TROOPS,SPELLS,HEROES,SIEGES,PETS,petCost,SQUADS,squadCost,squadHousing,ACHIEVEMENTS,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
-import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,trainSquad,upgradeSquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,processOfflineDefense,beginRevenge,raidDestructionPercent,dismissTroop,dismissSpell,dismissSquad,trainSiege,dismissSiege,deploySiege,dailyStarProgress,saveVillageLayout,applyVillageLayout} from './engine.mjs';
+import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,trainSquad,upgradeSquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,processOfflineDefense,beginRevenge,raidDestructionPercent,raidStars,dismissTroop,dismissSpell,dismissSquad,trainSiege,dismissSiege,deploySiege,dailyStarProgress,saveVillageLayout,applyVillageLayout} from './engine.mjs';
 import {createRenderer} from './view.mjs';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='mistvale.keep.v1';let state,tab='build',selected=null,placing=null,moving=null,selectedTroop='warden',toastTimer=0,lastClock=performance.now(),lastUI=0,lastSave=0;
@@ -7,7 +7,7 @@ try{state=normalize(JSON.parse(localStorage.getItem(KEY)));}catch{state=createGa
 const offlineDefense=processOfflineDefense(state,Date.now());
 tick(state);
 function save(){try{localStorage.setItem(KEY,JSON.stringify(state));$('#status').textContent='已儲存於這台裝置 · '+new Date().toLocaleTimeString('zh-TW');}catch(e){$('#status').textContent='儲存失敗：瀏覽器空間可能不足';}}
-const renderer=createRenderer($('#world'),tap);
+const renderer=createRenderer($('#world'),tap,dragBuilding);
 function inform(text){const el=$('#toast');el.textContent=text;el.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.hidden=true,3000);}
 const when=n=>n<=0?'即將完成':n<60?Math.ceil(n)+' 秒':Math.floor(n/60)+' 分 '+Math.ceil(n%60)+' 秒';
 function doAction(fn){const error=fn();if(error)inform(error);else{save();update(true);}return !error;}
@@ -15,6 +15,10 @@ function toggleRaid(){
  if(state.battle){inform('正在遠征，可以在上方選擇撤退');return;}
  if(!doAction(()=>beginRaid(state)))return;
  selected=null;placing=null;moving=null;tab='army';selectedTroop=Object.keys(state.battle.available).find(k=>state.battle.available[k]>0)||'warden';inform('遠征開始！請選擇兵種，點擊地圖外圍部署。');
+}
+function dragBuilding(id,pos){
+ if(state.battle||selected!==id)return;
+ if(doAction(()=>move(state,id,pos.x,pos.y)))inform('已移動建築');
 }
 function tap(pos){
  if(state.battle){const x=pos.x+.5,y=pos.y+.5;
@@ -228,13 +232,13 @@ function update(force=false){
  $('#raid-toggle').textContent=raid?'⚔ 交戰中':'⚔ 開始遠征';$('#raid-toggle').disabled=!!raid;
  $('#battle-banner').hidden=!raid;
  if(raid){const remain=Math.max(0,raid.started?raid.maxTime-raid.time:(raid.scout??30));$('#battle-timer').textContent=String(Math.floor(remain/60)).padStart(2,'0')+':'+String(Math.floor(remain%60)).padStart(2,'0');
-  const pct=raidProgress(),coreDead=!raid.enemy.some(x=>x.type==='hearth'&&x.hp>0),stars=(pct>=50?1:0)+(coreDead?1:0)+(pct===100?1:0);
+  const pct=raidProgress(),stars=raidStars(raid,pct);
   $('#battle-progress').textContent=raid.started?'摧毀 '+pct+'%':'偵查中 · 尚未出兵';
   $('#next-rival').hidden=!!raid.started;$('#battle-stars').textContent='★'.repeat(stars)+'☆'.repeat(3-stars);}
  $('#clock').textContent=raid?'Lv.'+raid.tier+' · '+raid.layoutName:
  ((state.shieldUntil||0)>Date.now()?'🛡 護盾 '+Math.ceil((state.shieldUntil-Date.now())/3600000)+' 小時':'遠征戰績 '+state.wins+' 勝');
  $('#hint').textContent=raid?'點選兵種後在地圖外圍部署':moving?'選擇新位置搬移建築':placing?'點擊空地興建 '+BUILDINGS[placing].name:'點擊建築查看資訊 · 拖曳移動 · 滾輪縮放';
- renderer.setScene({state,mode,selected,placing,selectedTroop});
+ renderer.setScene({state,mode,selected,placing,moving,selectedTroop});
  const now=performance.now();
  if(!force&&now-lastUI<950)return;lastUI=now;
  const titles={build:['建造與發展','擴建村莊，打造屬於你的防線。'],army:['遠征軍隊','組成你的戰士與魔法部隊。'],research:['符文研究','研究更強大的部隊能力。'],quests:['遠征日誌','記錄你的建設與作戰歷程。']};

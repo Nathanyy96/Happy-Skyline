@@ -488,10 +488,14 @@ export function awardDailyStars(s,stars,now=Date.now()){
  }
  return rewards;
 }
+export function raidStars(battle,percent=raidDestructionPercent(battle)){
+ const coreDestroyed=battle.enemy.some(x=>x.type==='hearth'&&x.hp<=0);
+ return (coreDestroyed?1:0)+(percent>=50?1:0)+(percent===100?1:0);
+}
 export function finishRaid(s,retreat=false){
  const b=s.battle;if(!b)return null;
  const percent=raidDestructionPercent(b);
- const coreDestroyed=b.enemy.some(x=>x.type==='hearth'&&x.hp<=0),stars=(percent>=50?1:0)+(coreDestroyed?1:0)+(percent===100?1:0);
+ const stars=raidStars(b,percent);
  const hasLootDrops=b.enemy.some(x=>x.lootDrops);
  const earned={gold:0,aether:0,shadow:0};
  if(hasLootDrops){
