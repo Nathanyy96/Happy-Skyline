@@ -7,6 +7,21 @@ const assert=require('node:assert/strict');
  try {
   const desktop=await browser.newContext({viewport:{width:1440,height:900},deviceScaleFactor:1});
   const page=await desktop.newPage();
+  // When navigation reloads the game, its beforeunload handler saves the in-memory
+  // state. Test-only advanced snapshots must therefore be installed at document init.
+  await page.addInitScript(()=>{
+   const key='mistvale.keep.v1',marker='__mistvale_ci_patch';
+   const value=localStorage.getItem(marker);if(!value)return;
+   localStorage.removeItem(marker);
+   const s=JSON.parse(localStorage.getItem(key));
+   if(!s)return;
+   const patch=JSON.parse(value);
+   if(patch.core){s.core=patch.core;const main=s.buildings.find(b=>b.type==='hearth');main.level=patch.core;delete main.finish;}
+   if(patch.crystal!==undefined)s.resources.crystal=patch.crystal;
+   if(patch.army)s.army=patch.army;
+   localStorage.setItem(key,JSON.stringify(s));
+  });
+
   page.on('pageerror',e=>errors.push('desktop: '+e.message));
   await page.goto('http://127.0.0.1:4173/',{waitUntil:'domcontentloaded'});
   await page.locator('a[href="/village/"]').waitFor({timeout:10000});
@@ -60,12 +75,7 @@ const assert=require('node:assert/strict');
 
   // Advance a test save (without waiting real-world hours) to exercise earned crystals
   // and the actual canvas placement flow for an extra premium builder.
-  await page.evaluate(()=>{
-   const key='mistvale.keep.v1',s=JSON.parse(localStorage.getItem(key));
-   const core=s.buildings.find(x=>x.type==='hearth');core.level=2;delete core.finish;
-   s.core=2;s.resources.crystal=550;
-   localStorage.setItem(key,JSON.stringify(s));
-  });
+  await page.evaluate(()=>localStorage.setItem('__mistvale_ci_patch',JSON.stringify({core:2,crystal:550})));
   await page.reload({waitUntil:'domcontentloaded'});
   await page.locator('#tabs [data-tab="quests"]').click();
   const claim=page.locator('[data-achievement="apprentice"]');
@@ -96,12 +106,7 @@ const assert=require('node:assert/strict');
     (await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')))).buildings.length===builderSave.buildings.length);
 
   // High-end scene: load an advanced save to assert TH19 UI and computer rival generation.
-  await page.evaluate(()=>{
-   const key='mistvale.keep.v1',s=JSON.parse(localStorage.getItem(key));
-   s.core=19;const core=s.buildings.find(x=>x.type==='hearth');core.level=19;delete core.finish;
-   s.army={warden:20,archer:30};
-   localStorage.setItem(key,JSON.stringify(s));
-  });
+  await page.evaluate(()=>localStorage.setItem('__mistvale_ci_patch',JSON.stringify({core:19,army:{warden:20,archer:30}})));
   await page.reload({waitUntil:'domcontentloaded'});
   await page.locator('#level').waitFor();
   check('TH19 mature village UI remains functional',(await page.locator('#level').innerText()).includes('19'));
