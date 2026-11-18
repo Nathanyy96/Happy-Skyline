@@ -1,4 +1,4 @@
-import {BUILDINGS,MAP_SIZE,TROOPS,HEROES} from './data.mjs';
+import {BUILDINGS,MAP_SIZE,TROOPS,HEROES,PETS} from './data.mjs';
 import {paintUnit,paintRoof} from './art.mjs';
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const shade=(hex,offset)=>{const v=parseInt(hex.slice(1),16);return '#'+[v>>16,(v>>8)&255,v&255].map(n=>clamp(n+offset,0,255).toString(16).padStart(2,'0')).join('');};
@@ -64,7 +64,7 @@ export function createRenderer(canvas,onTap){
  function drawUnits(){
   const b=scene.state?.battle;if(!b)return;
   for(const u of b.units){if(u.hp<=0)continue;
-   const d=TROOPS[u.type]||HEROES[u.type]||{color:'#f7ce9d',emoji:'✦',flying:false},p=proj(u.x,u.y),rad=(d.flying?8:6)*camera.zoom;
+   const d=TROOPS[u.type]||HEROES[u.type]||(u.pet&&PETS[u.pet])||{color:'#f7ce9d',emoji:'✦',flying:false},p=proj(u.x,u.y),rad=(d.flying?8:6)*camera.zoom;
    if(p.x<-40||p.x>width+40||p.y<-50||p.y>height+50)continue;
    paintUnit(ctx,u.type,p.x,p.y,Math.max(.4,camera.zoom),frame*.085+u.id,u.mode==='attack');
    const r=u.hp/u.maxHp;
