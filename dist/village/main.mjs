@@ -209,7 +209,12 @@ $('#panel').addEventListener('click',e=>{
  if(btn.dataset.petUpgrade)doAction(()=>upgradePet(state,btn.dataset.petUpgrade));
  if(btn.dataset.petAssign){
   const input=btn.closest('.item')?.querySelector('[data-pet-owner]');
-  if(input)doAction(()=>input.value?assignPet(state,input.value,btn.dataset.petAssign):assignPet(state,Object.keys(state.petAssignments||{}).find(h=>state.petAssignments[h]===btn.dataset.petAssign)||Object.keys(state.heroes||{})[0],null));
+  if(input){
+   const current=Object.keys(state.petAssignments||{}).find(h=>state.petAssignments[h]===btn.dataset.petAssign);
+   if(input.value)doAction(()=>assignPet(state,input.value,btn.dataset.petAssign));
+   else if(current)doAction(()=>assignPet(state,current,null));
+   else inform('請先選擇要指派的英雄');
+  }
  }
  if(btn.dataset.troop){selectedTroop=btn.dataset.troop;update(true);}
  if(btn.dataset.squad){selectedTroop='squad:'+btn.dataset.squad;update(true);}
