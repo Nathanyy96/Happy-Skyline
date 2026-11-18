@@ -1,17 +1,18 @@
-import {GAME_VERSION,MAP_SIZE,BUILDINGS,TROOPS,buildingLimit,buildCost,buildTime,unitStats} from './data.mjs';
+import {GAME_VERSION,MAP_SIZE,BUILDINGS,TROOPS,SPELLS,HEROES,CORE_CAPACITY,STORAGE_CAPACITY,buildingLimit,buildCost,buildTime,unitStats,currencyOf,maxLevelFor,storageCapacity,researchCost,researchTime} from './data.mjs';
+import {generateLayout,LAYOUTS} from './layouts.mjs';
 const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const copy=o=>JSON.parse(JSON.stringify(o));
 export function createGame(){
  const now=Date.now();
- return {version:GAME_VERSION,created:now,lastTick:now,seq:8,core:1,resources:{gold:1100,aether:850,crystal:65},buildings:[
-  {id:1,type:'hearth',x:10,y:10,level:1},
-  {id:2,type:'goldmine',x:5,y:10,level:1},
-  {id:3,type:'well',x:16,y:10,level:1},
-  {id:4,type:'barracks',x:10,y:16,level:1},
-  {id:5,type:'sentry',x:6,y:6,level:1},
-  {id:6,type:'goldvault',x:5,y:15,level:1},
-  {id:7,type:'aethervault',x:16,y:15,level:1}
+ return {version:GAME_VERSION,created:now,lastTick:now,seq:7,core:1,resources:{gold:1100,aether:850,shadow:0,crystal:65},buildings:[
+  {id:1,type:'hearth',x:20,y:20,level:1},
+  {id:2,type:'goldmine',x:15,y:20,level:1},
+  {id:3,type:'well',x:27,y:20,level:1},
+  {id:4,type:'barracks',x:20,y:27,level:1},
+  {id:5,type:'sentry',x:16,y:16,level:1},
+  {id:6,type:'goldvault',x:15,y:26,level:1},
+  {id:7,type:'aethervault',x:27,y:26,level:1}
  ],army:{warden:8,archer:6},research:{},researchJob:null,battle:null,battleHistory:[],wins:0,mission:0,log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
 }
 export function normalize(raw){
@@ -20,28 +21,36 @@ export function normalize(raw){
  s.version=GAME_VERSION;s.core=clamp(Number(s.core)||1,1,19);
  s.lastTick=Number(s.lastTick)||Date.now();s.seq=Math.max(Number(s.seq)||0,...s.buildings.map(b=>Number(b.id)||0));
  s.army=s.army||{};s.research=s.research||{};s.researchJob=s.researchJob||null;
- s.battle=null;s.battleHistory=s.battleHistory||[];s.log=s.log||[];
+ s.battle=s.battle&&Array.isArray(s.battle.enemy)&&Array.isArray(s.battle.units)?s.battle:null;
+ s.battleHistory=s.battleHistory||[];s.log=s.log||[];s.heroes=s.heroes||{};s.spells=s.spells||{};s.lootStreak=s.lootStreak||0;
  s.resources.gold=Math.max(0,Number(s.resources.gold)||0);s.resources.aether=Math.max(0,Number(s.resources.aether)||0);
- s.resources.crystal=Math.max(0,Number(s.resources.crystal)||0);
+ s.resources.crystal=Math.max(0,Number(s.resources.crystal)||0);s.resources.shadow=Math.max(0,Number(s.resources.shadow)||0);
  return s;
 }
-export function stats(s){
- const b=s.buildings;
- const calc=(type,base)=>base+b.filter(x=>x.type===type).reduce((v,x)=>v+(BUILDINGS[type].capacity||0)*(1+0.8*(x.level-1)),0);
- const goldCap=Math.round(calc('goldvault',1600)),aetherCap=Math.round(calc('aethervault',1600));
- const builders=2+Math.floor((s.core-1)/6),busy=b.filter(x=>x.finish&&x.finish>Date.now()).length;
- const armyCap=25+b.filter(x=>x.type==='camp').reduce((v,x)=>v+15+8*(x.level-1),0);
- const armyUsed=Object.entries(s.army).reduce((v,[k,n])=>v+(TROOPS[k]?.space||0)*n,0);
- return {goldCap,aetherCap,builders,busy,armyCap,armyUsed,rateGold:b.reduce((n,x)=>n+(x.type==='goldmine'&&!x.finish?(BUILDINGS.goldmine.rate*Math.pow(1.42,x.level-1)):0),0),rateAether:b.reduce((n,x)=>n+(x.type==='well'&&!x.finish?(BUILDINGS.well.rate*Math.pow(1.42,x.level-1)):0),0)};
+export function stats(s,now=Date.now()){
+ const b=s.buildings, tier=s.core;
+ const cap=(type,base)=>base+b.filter(x=>x.type===type).reduce((sum,x)=>sum+storageCapacity(x.level),0);
+ const goldCap=cap('goldvault',CORE_CAPACITY[tier]),aetherCap=cap('aethervault',CORE_CAPACITY[tier]);
+ const shadowCap=tier<7?0:2500+b.filter(x=>x.type==='shadowvault').reduce((sum,x)=>sum+Math.round(2500*Math.pow(1.8,x.level-1)),0);
+ const builders=Math.min(5,2+Math.floor(tier/4)),busy=b.filter(x=>x.finish&&x.finish>now&&x.type!=='wall').length;
+ const armyCap=Math.min(352,20+b.filter(x=>x.type==='camp').reduce((n,x)=>n+20+16*(x.level-1),0));
+ const armyUsed=Object.entries(s.army).reduce((n,[k,v])=>n+(TROOPS[k]?.space||0)*v,0);
+ const production=[0,800,1000,1300,1600,1900,2200,2500,2900,3500,4200,4700,5100,5400,5600,6300,7000,7857,8154];
+ const income=type=>b.filter(x=>x.type===type&&!x.finish).reduce((n,x)=>n+production[Math.min(18,x.level)]/3600,0);
+ return {goldCap,aetherCap,shadowCap,builders,busy,armyCap,armyUsed,rateGold:income('goldmine'),rateAether:income('well'),rateShadow:tier<7?0:b.filter(x=>x.type==='shadowwell'&&!x.finish).reduce((n,x)=>n+(35+9*x.level)/3600,0)};
 }
 export function log(s,text){s.log.unshift(text);s.log=s.log.slice(0,28);}
 export function tick(s,now=Date.now()){
  const span=clamp((now-s.lastTick)/1000,0,86400);s.lastTick=now;
- for(const b of s.buildings)if(b.finish&&b.finish<=now){b.level++;delete b.finish;log(s,BUILDINGS[b.type].name+'升至 '+b.level+' 級');if(b.type==='hearth')s.core=b.level;}
+ for(const b of s.buildings)if(b.finish&&b.finish<=now){
+ if(b.newBuild){delete b.newBuild;delete b.finish;log(s,BUILDINGS[b.type].name+'已建成');}
+ else {b.level++;delete b.finish;log(s,BUILDINGS[b.type].name+'升至 '+b.level+' 級');if(b.type==='hearth')s.core=b.level;}
+ }
  if(s.researchJob&&s.researchJob.finish<=now){const job=s.researchJob;s.research[job.type]=(s.research[job.type]||1)+1;log(s,TROOPS[job.type].name+'研究完成');s.researchJob=null;}
- const st=stats(s);
+ const st=stats(s,now);
  s.resources.gold=clamp(s.resources.gold+span*st.rateGold,0,st.goldCap);
  s.resources.aether=clamp(s.resources.aether+span*st.rateAether,0,st.aetherCap);
+ s.resources.shadow=clamp(s.resources.shadow+span*st.rateShadow,0,st.shadowCap);
  return s;
 }
 export function fits(s,type,x,y,ignoreId){
@@ -55,9 +64,11 @@ export function build(s,type,x,y){
  if(s.buildings.filter(b=>b.type===type).length>=buildingLimit(type,s.core))return '已達此類建築數量上限';
  if(!fits(s,type,x,y))return '位置不合法，或與其他建築重疊';
  if(stats(s).busy>=stats(s).builders&&type!=='wall')return '所有工匠都在施工中';
- const cost=buildCost(type);if(s.resources.gold<cost)return '輝金不足';
- s.resources.gold-=cost;const obj={id:++s.seq,type,x,y,level:1};
- if(type!=='wall')obj.finish=Date.now()+buildTime(type,1)*1000;
+ const cost=buildCost(type),currency=currencyOf(type),st=stats(s);
+ if(cost>st[currency+'Cap'])return '儲存容量不足，請先升級'+(currency==='gold'?'金輝庫':'以太晶庫');
+ if(s.resources[currency]<cost)return currency==='gold'?'輝金不足':'以太不足';
+ s.resources[currency]-=cost;const obj={id:++s.seq,type,x,y,level:1};
+ if(type!=='wall'){obj.finish=Date.now()+buildTime(type,1)*1000;obj.newBuild=true;}
  s.buildings.push(obj);log(s,'興建：'+d.name);
  return null;
 }
@@ -69,17 +80,18 @@ export function upgrade(s,id){
  tick(s);const b=s.buildings.find(b=>b.id===id);if(!b)return '找不到建築';
  if(b.finish)return '建築施工中';
  if(b.type==='hearth'&&b.level>=19)return '主堡已達上限';
- if(b.type!=='hearth'&&b.level>=Math.min(19,s.core*2))return '請先升級主堡';
+ if(b.type!=='hearth'&&b.level>=maxLevelFor(b.type,s.core))return '此建築已達當前主堡的等級上限';
  if(stats(s).busy>=stats(s).builders&&b.type!=='wall')return '所有工匠都在施工中';
- const next=b.level+1,cost=buildCost(b.type,next);
- if(s.resources.gold<cost)return '輝金不足';
- s.resources.gold-=cost;
+ const next=b.level+1,cost=buildCost(b.type,next),currency=currencyOf(b.type),st=stats(s);
+ if(cost>st[currency+'Cap'])return '容量不足：先升級'+(currency==='gold'?'金輝庫':'以太晶庫')+'，再進行升級';
+ if(s.resources[currency]<cost)return currency==='gold'?'輝金不足':'以太不足';
+ s.resources[currency]-=cost;
  if(b.type==='wall'){b.level=next;}else b.finish=Date.now()+buildTime(b.type,next)*1000;
  log(s,BUILDINGS[b.type].name+'開始升級 '+next+' 級');return null;
 }
 export function finishNow(s,id){
  const b=s.buildings.find(b=>b.id===id);if(!b||!b.finish)return '建築沒有正在施工';
- const gems=Math.max(1,Math.ceil((b.finish-Date.now())/1000/12));
+ const gems=Math.max(1,Math.ceil((b.finish-Date.now())/1000/3600));
  if(s.resources.crystal<gems)return '星晶不足';
  s.resources.crystal-=gems;b.finish=Date.now();tick(s);return null;
 }
@@ -89,8 +101,8 @@ export function recruit(s,type,count=1){
  if(!s.buildings.some(b=>b.type==='barracks'&&!b.finish))return '需要已完成的遠征營舍';
  const st=stats(s),n=Math.floor(count);if(n<1||n>50)return '招募數量必須介於 1 與 50';
  if(st.armyUsed+n*d.space>st.armyCap)return '軍隊空間不足';
- if(s.resources.aether<n*d.cost)return '以太不足';
- s.resources.aether-=n*d.cost;s.army[type]=(s.army[type]||0)+n;return null;
+ // Free instant troop training follows the current Home Village rules.
+ s.army[type]=(s.army[type]||0)+n;return null;
 }
 export function researchTroop(s,type){
  tick(s);const d=TROOPS[type];if(!d)return '未知兵種';
@@ -98,37 +110,40 @@ export function researchTroop(s,type){
  if(!s.buildings.some(b=>b.type==='archive'&&!b.finish))return '需要完成符文研習院';
  if(s.researchJob)return '研究院正在研究其他兵種';
  const level=s.research[type]||1;if(level>=s.core)return '此兵種研究等級已達目前上限';
- const cost=300*level*level;if(s.resources.aether<cost)return '以太不足';
- s.resources.aether-=cost;s.researchJob={type,finish:Date.now()+(30+level*20)*1000};return null;
+ const cost=researchCost(level);
+ if(cost>stats(s).aetherCap)return '儲存容量不足，請先升級以太晶庫';
+ if(s.resources.aether<cost)return '以太不足';
+ s.resources.aether-=cost;s.researchJob={type,finish:Date.now()+researchTime(level)*1000};return null;
 }
 const center=b=>({x:b.x+BUILDINGS[b.type].size/2,y:b.y+BUILDINGS[b.type].size/2});
-function rng(seed){return ()=>{seed|=0;seed=(seed+0x6D2B79F5)|0;let t=Math.imul(seed^(seed>>>15),1|seed);t^=t+Math.imul(t^(t>>>7),61|t);return ((t^(t>>>14))>>>0)/4294967296;};}
-export function enemyBase(tier,seed=1){
- const random=rng(seed),b=[],taken=[];
- const place=(type,x,y,level=1)=>{const obj={id:b.length+1,type,x,y,level,hp:Math.round(BUILDINGS[type].hp*(1+0.33*(level-1)))};if(!fits({buildings:b},type,x,y))return false;b.push(obj);return true;};
- place('hearth',10,10,Math.min(19,tier));
- const wallRing=tier>=2?5:0;
- if(wallRing)for(let i=6;i<=17;i++){for(const [x,y] of [[i,6],[i,17],[6,i],[17,i]])if(random()<0.87)place('wall',x,y,Math.max(1,tier-1));}
- const types=['goldmine','well','sentry','goldvault','aethervault','ballista','barracks','camp','ember','prism'];
- const n=clamp(8+tier*3,8,49);
- for(let k=0;k<n;k++){let type=types[Math.floor(random()*Math.min(types.length,3+Math.ceil(tier*0.9)))];if(BUILDINGS[type].unlock>tier){k--;continue;}
-  for(let tries=0;tries<45;tries++){const x=3+Math.floor(random()*17),y=3+Math.floor(random()*17);if(place(type,x,y,Math.max(1,Math.min(tier,1+Math.floor(random()*tier)))))break;}
- }
- return b;
+// Every matchmaking request uses one of 8 unique blueprints from TH-1, TH, or TH+1.
+export function enemyBase(tier,variant=0){return generateLayout(tier,variant).buildings;}
+export function matchRival(s){
+ if(s.battle)return {error:'戰鬥正在進行中'};
+ const allowed=[];for(let t=Math.max(1,s.core-1);t<=Math.min(19,s.core+1);t++)for(let variant=0;variant<8;variant++)allowed.push({tier:t,variant});
+ const pick=allowed[Math.floor(Math.random()*allowed.length)];
+ return {...pick,...{name:LAYOUTS[pick.variant].name}};
 }
-export function beginRaid(s){
+export function beginRaid(s,rival=null){
  if(s.battle)return '戰鬥已經開始';
- tick(s);const troops=Object.values(s.army).reduce((a,b)=>a+b,0);if(!troops)return '先招募軍隊';
- const tier=Math.max(1,Math.min(19,s.core-1+Math.floor(s.wins/3)));
- const enemy=enemyBase(tier,Math.floor(s.wins*117+Date.now()/3600000));
- s.battle={tier,enemy,original:enemy.length,units:[],available:copy(s.army),time:0,maxTime:120,loot:{gold:Math.round(250+tier*240),aether:Math.round(240+tier*200)},shots:[],victory:false};return null;
+ tick(s);
+ if(!Object.values(s.army).some(x=>x>0))return '先招募軍隊';
+ const match=rival||matchRival(s);
+ if(!Number.isInteger(match.tier)||Math.abs(match.tier-s.core)>1||match.tier<1||match.tier>19)return '對手主堡不在配對範圍';
+ if(!Number.isInteger(match.variant)||match.variant<0||match.variant>=8)return '對手陣形不存在';
+ const layout=generateLayout(match.tier,match.variant),tier=match.tier,enemy=layout.buildings;
+ const loot=(value)=>Math.round((2800*Math.pow(1.6,Math.max(0,tier-1)))*value);
+ s.battle={tier,variant:match.variant,layoutName:layout.name,enemy,original:enemy.length,
+  units:[],available:copy(s.army),spellsUsed:{},heroesUsed:[],activeEffects:[],
+  time:0,maxTime:180,loot:{gold:loot(1),aether:loot(.95),shadow:tier>=7?Math.round(loot(.025)):0},shots:[]};
+ return null;
 }
 export function deploy(s,type,x,y){
  const b=s.battle;if(!b)return '尚未開始戰鬥';
  if(!b.available[type]||!TROOPS[type])return '沒有可部署的單位';
  if(x<0||y<0||x>MAP_SIZE||y>MAP_SIZE)return '請選擇地圖範圍';
  const margin=Math.min(x,y,MAP_SIZE-x,MAP_SIZE-y);
- if(margin>3.5)return '只能從地圖外圍部署';
+ if(margin>5.5)return '只能從地圖外圍部署';
  const level=s.research[type]||1,d=unitStats(type,level);
  b.units.push({id:b.units.length+1,type,x,y,hp:d.hp,maxHp:d.hp,cd:0,mode:'walk'});
  b.available[type]--;s.army[type]--;if(!s.army[type])delete s.army[type];return null;
@@ -184,10 +199,10 @@ export function finishRaid(s,retreat=false){
  const b=s.battle;if(!b)return null;
  const destroyed=b.original-b.enemy.filter(x=>x.hp>0).length,percent=Math.round(destroyed/b.original*100);
  const coreDestroyed=!b.enemy.some(x=>x.type==='hearth'&&x.hp>0),stars=(percent>=50?1:0)+(coreDestroyed?1:0)+(percent===100?1:0);
- const earned={gold:Math.floor(b.loot.gold*percent/100),aether:Math.floor(b.loot.aether*percent/100)};
- const st=stats(s);s.resources.gold=Math.min(st.goldCap,s.resources.gold+earned.gold);s.resources.aether=Math.min(st.aetherCap,s.resources.aether+earned.aether);
+ const earned={gold:Math.floor(b.loot.gold*percent/100),aether:Math.floor(b.loot.aether*percent/100),shadow:Math.floor((b.loot.shadow||0)*percent/100)};
+ const st=stats(s);s.resources.gold=Math.min(st.goldCap,s.resources.gold+earned.gold);s.resources.aether=Math.min(st.aetherCap,s.resources.aether+earned.aether);s.resources.shadow=Math.min(st.shadowCap,s.resources.shadow+earned.shadow);
  if(stars>0){s.wins++;s.resources.crystal+=stars*2;}
- const summary={percent,stars,earned,retreat,at:Date.now()};
+ const summary={percent,stars,earned,retreat,at:Date.now(),tier:b.tier,variant:b.variant,layoutName:b.layoutName};
  s.battleHistory.unshift(summary);s.battleHistory=s.battleHistory.slice(0,20);
  log(s,'遠征結束：'+stars+' 星，摧毀 '+percent+'%，獲得輝金 '+earned.gold);
  s.battle=null;s.lastRaid=summary;return summary;
