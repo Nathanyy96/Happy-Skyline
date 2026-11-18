@@ -7,7 +7,7 @@ import {BUILDINGS,TROOPS,SPELLS,HEROES,SQUADS,squadCost,squadTime,squadHousing,P
 import {generateLayout} from '../layouts.mjs';
 import {createGame,normalize,stats,tick,fits,build,upgrade,recruit,researchTroop,enemyBase,
   beginRaid,matchRival,rerollRival,deploy,tickRaid,finishRaid,trainSquad,trainSpell,castSpell,unlockHero,
-  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense,allocateRivalLoot,beginRevenge} from '../engine.mjs';
+  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense,allocateRivalLoot,beginRevenge,raidDestructionPercent,countedRaidBuildings} from '../engine.mjs';
 test('Original data reference costs/times halve once, capacity never halves',()=>{
   assert.equal(buildCost('hearth',2),500);
   assert.equal(buildTime('hearth',2),5);
@@ -510,4 +510,81 @@ test('A real defense with stolen loot enables one revenge attack against a CPU b
  assert.match(beginRevenge(s,loss.at),/已經報復過/);
  finishRaid(s,true);
  assert.equal(s.battleHistory[0].revengeFor,loss.at);
+});
+
+
+test('An actual player can place, finance and upgrade all storages while going from TH1 to TH19',()=>{
+ const s=createGame(),core=s.buildings.find(b=>b.type==='hearth');
+ const finishConstruction=b=>{
+  assert.ok(b.finish,'Expected a construction timer for '+b.type);
+  b.finish=Date.now()-5;
+  tick(s,Date.now());
+  assert.ok(!b.finish,'Construction queue should clear for '+b.type);
+ };
+ const finance=()=>{const r=stats(s);s.resources.gold=r.goldCap;s.resources.aether=r.aetherCap;s.resources.shadow=r.shadowCap;};
+ const findSpace=type=>{
+  for(let y=1;y<MAP_SIZE-BUILDINGS[type].size-1;y++)
+   for(let x=1;x<MAP_SIZE-BUILDINGS[type].size-1;x++)
+    if(fits(s,type,x,y))return {x,y};
+  throw Error('Unable to place '+type+' in a real-sized village');
+ };
+ for(let th=1;th<=19;th++){
+  assert.equal(s.core,th);
+  for(const kind of ['goldvault','aethervault']){
+   while(s.buildings.filter(b=>b.type===kind).length<buildingLimit(kind,th)){
+    finance();const pos=findSpace(kind);
+    assert.equal(build(s,kind,pos.x,pos.y),null,'Cannot build '+kind+' at TH'+th);
+    finishConstruction(s.buildings.at(-1));
+   }
+   const limit=maxLevelFor(kind,th);
+   for(const b of s.buildings.filter(b=>b.type===kind)){
+    while(b.level<limit){
+     finance();
+     assert.equal(upgrade(s,b.id),null,kind+' Lv.'+b.level+' -> '+(b.level+1)+' at TH'+th);
+     finishConstruction(b);
+    }
+   }
+  }
+  finance();
+  const r=stats(s);
+  assert.ok(r.goldCap>=buildCost('hearth',Math.min(19,th+1)));
+  if(th<19){
+   assert.equal(upgrade(s,core.id),null,'Blocked upgrading TH'+th+' to TH'+(th+1));
+   finishConstruction(core);
+  }
+ }
+ assert.equal(s.core,19);
+ assert.equal(core.level,19);
+ assert.equal(s.buildings.filter(b=>b.type==='goldvault').length,buildingLimit('goldvault',19));
+ assert.equal(s.buildings.filter(b=>b.type==='aethervault').length,buildingLimit('aethervault',19));
+ const restored=normalize(JSON.parse(JSON.stringify(s)));
+ assert.equal(restored.core,19);
+ assert.equal(stats(restored).goldCap,stats(s).goldCap);
+});
+test('Only live scoring buildings count toward stars, never walls or traps',()=>{
+ const s=createGame();
+ assert.equal(beginRaid(s,{tier:8,variant:0}),null);
+ const b=s.battle,scoring=countedRaidBuildings(b);
+ assert.ok(scoring.length>0&&scoring.length<b.enemy.length);
+ const core=b.enemy.find(x=>x.type==='hearth');
+ for(const obj of scoring)obj.hp=0;
+ assert.ok(b.enemy.some(x=>x.type==='wall'&&x.hp>0),'Intact wall should be harmless to total destruction score');
+ assert.equal(raidDestructionPercent(b),100);
+ const summary=finishRaid(s,true);
+ assert.equal(summary.percent,100);
+ assert.equal(summary.stars,3);
+ assert.ok(core.hp<=0);
+});
+test('Players can still deploy unused heroes and spells after regular troops are gone',()=>{
+ const s=createGame();s.core=8;s.heroes={aurora:{level:1}};s.spells={meteor:1};
+ s.army={warden:1};
+ assert.equal(beginRaid(s,{tier:8,variant:1}),null);
+ assert.equal(deploy(s,'warden',.5,.5),null);
+ s.battle.units[0].hp=0;
+ // The pending hero/spell must keep the current raid open for tactical deployment.
+ tickRaid(s,1);
+ assert.ok(s.battle,'The raid should remain active for an unused Hero or Spell');
+ assert.equal(deployHero(s,'aurora',.5,.5),null);
+ assert.equal(castSpell(s,'meteor',21,21),null);
+ finishRaid(s,true);
 });
