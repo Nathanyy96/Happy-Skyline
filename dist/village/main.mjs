@@ -1,9 +1,10 @@
 import {BUILDINGS,TROOPS,SPELLS,HEROES,PETS,petCost,SQUADS,squadCost,squadHousing,ACHIEVEMENTS,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
-import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,trainSquad,upgradeSquad,unlockPet,upgradePet,assignPet} from './engine.mjs';
+import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,trainSquad,upgradeSquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,processOfflineDefense} from './engine.mjs';
 import {createRenderer} from './view.mjs';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='mistvale.keep.v1';let state,tab='build',selected=null,placing=null,moving=null,selectedTroop='warden',toastTimer=0,lastClock=performance.now(),lastUI=0,lastSave=0;
 try{state=normalize(JSON.parse(localStorage.getItem(KEY)));}catch{state=createGame();}
+const offlineDefense=processOfflineDefense(state,Date.now());
 tick(state);
 function save(){try{localStorage.setItem(KEY,JSON.stringify(state));$('#status').textContent='已儲存於這台裝置 · '+new Date().toLocaleTimeString('zh-TW');}catch(e){$('#status').textContent='儲存失敗：瀏覽器空間可能不足';}}
 const renderer=createRenderer($('#world'),tap);
@@ -148,6 +149,26 @@ function questsPanel(){
   const n=achievementProgress(state,quest),done=state.achievements?.includes(quest.id),ready=n>=quest.goal;
   html+='<article class="item"><div class="ico" style="color:#edcbf7">✦</div><main><strong>'+quest.name+'</strong><small>'+quest.desc+'</small><div class="meta">進度 '+Math.min(n,quest.goal)+'/'+quest.goal+' · 獎勵 ✦ '+quest.crystal+'</div></main><button data-achievement="'+quest.id+'" '+(!ready||done?'disabled':'')+'>'+(done?'已領取':ready?'領取':'未完成')+'</button></article>';
  }
+ const shieldMs=Math.max(0,(state.shieldUntil||0)-Date.now()),loot=availableDefenseLoot(state);
+ const display=(n)=>n<=0?'現在':n>=3600000?Math.floor(n/3600000)+' 小時 '+Math.ceil(n%3600000/60000)+' 分鐘':Math.ceil(n/60000)+' 分鐘';
+ html+='<div class="subheading" style="margin-top:20px"><b>村莊防守與資源掠奪</b><small>'+((shieldMs>0)?'護盾保護中':'可遭電腦襲擊')+'</small></div>';
+ html+='<div class="notice">敵方會以實際摧毀的採集器、庫房、主堡計算掠奪比例。正常攻擊會扣除部分輝金、以太或夜霧，符合條件可獲得 8 小時護盾；演習模式不造成損失。</div>';
+ html+='<div class="detail-row"><span>魔法護盾</span><b>'+(shieldMs>0?display(shieldMs)+'後結束':'沒有護盾')+'</b></div>';
+ html+='<div class="detail-row"><span>下次可能受襲</span><b>'+display(Math.max(0,(state.nextDefenseAt||0)-Date.now()))+'</b></div>';
+ html+='<div class="detail-row"><span>可被掠奪上限 ◆</span><b>'+FMT(loot.total.gold)+'</b></div>';
+ html+='<div class="detail-row"><span>可被掠奪上限 ◈</span><b>'+FMT(loot.total.aether)+'</b></div>';
+ if(state.core>=7)html+='<div class="detail-row"><span>可被掠奪上限 ☾</span><b>'+FMT(loot.total.shadow)+'</b></div>';
+ const exposed=Object.values(state.collectorFloat||{}).reduce((v,n)=>v+n,0);
+ html+='<div class="detail-row"><span>採集器露天資源</span><b>'+FMT(exposed)+'</b></div>';
+ html+='<button class="minorbutton" data-collect style="margin:8px 0 12px;width:100%" '+(exposed<=0?'disabled':'')+'>◆ 收集採集器資源至庫房</button>';
+ const cart=state.lootCart||{},cartSum=Object.values(cart).reduce((v,n)=>v+n,0);
+ html+='<div class="subheading"><b>戰利補償車</b><small>保留約 20% 遭掠資源</small></div>';
+ html+='<div class="detail-row"><span>◆ '+FMT(cart.gold||0)+'　◈ '+FMT(cart.aether||0)+'　☾ '+FMT(cart.shadow||0)+'</span><button class="minorbutton" data-loot-cart '+(!cartSum?'disabled':'')+'>領取</button></div>';
+ html+='<div class="subheading" style="margin-top:20px"><b>真實防守紀錄</b><small>遭攻擊會扣除資源</small></div>';
+ if(!(state.realDefenseHistory||[]).length)html+='<div class="muted">目前沒有防守損失紀錄。離線一段時間且不在護盾內，才可能被電腦入侵。</div>';
+ for(const r of (state.realDefenseHistory||[]).slice(0,10)){
+  html+='<div class="detail-row"><span>'+new Date(r.at).toLocaleString('zh-TW')+' · 被摧毀 '+r.percent+'%<small style="display:block;color:#b8c9be">損失 ◆'+FMT(r.lost.gold)+' ◈'+FMT(r.lost.aether)+' ☾'+FMT(r.lost.shadow)+'</small></span><b>'+r.stars+' 星'+(r.shieldActivated?' · 🛡':'')+'</b></div>';
+ }
  html+='<div class="subheading" style="margin-top:22px"><b>防禦演習</b><small>真實電腦進攻模擬</small></div>';
  html+='<div class="notice">電腦將使用目前主堡解鎖的兵種，實際攻擊你現在的村莊。模擬使用與遠征相同的射擊、生命和索敵規則，不會消耗你的資源或軍隊。</div>';
  html+='<button class="button primary" data-defense style="width:100%;margin-top:10px">⚔ 測試我的村莊防禦</button>';
@@ -184,7 +205,8 @@ function update(force=false){
   const pct=raidProgress(),coreDead=!raid.enemy.some(x=>x.type==='hearth'&&x.hp>0),stars=(pct>=50?1:0)+(coreDead?1:0)+(pct===100?1:0);
   $('#battle-progress').textContent=raid.started?'摧毀 '+pct+'%':'偵查中 · 尚未出兵';
   $('#next-rival').hidden=!!raid.started;$('#battle-stars').textContent='★'.repeat(stars)+'☆'.repeat(3-stars);}
- $('#clock').textContent=raid?'Lv.'+raid.tier+' · '+raid.layoutName:'遠征戰績 '+state.wins+' 勝';
+ $('#clock').textContent=raid?'Lv.'+raid.tier+' · '+raid.layoutName:
+ ((state.shieldUntil||0)>Date.now()?'🛡 護盾 '+Math.ceil((state.shieldUntil-Date.now())/3600000)+' 小時':'遠征戰績 '+state.wins+' 勝');
  $('#hint').textContent=raid?'點選兵種後在地圖外圍部署':moving?'選擇新位置搬移建築':placing?'點擊空地興建 '+BUILDINGS[placing].name:'點擊建築查看資訊 · 拖曳移動 · 滾輪縮放';
  renderer.setScene({state,mode,selected,placing,selectedTroop});
  const now=performance.now();
@@ -226,6 +248,14 @@ $('#panel').addEventListener('click',e=>{
  if(btn.dataset.upgradeHero)doAction(()=>upgradeHero(state,btn.dataset.upgradeHero));
  if(btn.dataset.heroAbility)doAction(()=>heroAbility(state,btn.dataset.heroAbility));
  if(btn.dataset.achievement)doAction(()=>claimAchievement(state,btn.dataset.achievement));
+ if(btn.hasAttribute('data-collect')){
+  const claimed=collectCollectors(state);save();update(true);
+  inform('已將露天資源移入庫房保護（◆'+FMT(claimed.gold)+' ◈'+FMT(claimed.aether)+' ☾'+FMT(claimed.shadow)+'）');
+ }
+ if(btn.hasAttribute('data-loot-cart')){
+  const recovered=claimLootCart(state);save();update(true);
+  inform('已收回戰利補償：◆'+FMT(recovered.gold)+' ◈'+FMT(recovered.aether)+' ☾'+FMT(recovered.shadow));
+ }
  if(btn.hasAttribute('data-defense')){
   inform('正在執行電腦防禦演習…');
   setTimeout(()=>{
@@ -280,3 +310,6 @@ function loop(time){
  update(false);requestAnimationFrame(loop);
 }
 update(true);requestAnimationFrame(loop);
+if(offlineDefense&&!offlineDefense.error){
+ save();inform('村莊離線期間遭到攻擊！損失 ◆'+FMT(offlineDefense.lost.gold)+'、◈'+FMT(offlineDefense.lost.aether)+'。請到「紀錄」查看。');
+}
