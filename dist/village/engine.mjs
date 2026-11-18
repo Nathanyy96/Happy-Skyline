@@ -5,21 +5,29 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const copy=o=>JSON.parse(JSON.stringify(o));
 export function createGame(){
  const now=Date.now();
- return {version:GAME_VERSION,created:now,lastTick:now,seq:7,core:1,resources:{gold:1100,aether:850,shadow:0,crystal:65},buildings:[
+ return {version:GAME_VERSION,created:now,lastTick:now,seq:9,core:1,resources:{gold:1100,aether:850,shadow:0,crystal:65},buildings:[
   {id:1,type:'hearth',x:20,y:20,level:1},
   {id:2,type:'goldmine',x:15,y:20,level:1},
   {id:3,type:'well',x:27,y:20,level:1},
   {id:4,type:'barracks',x:20,y:27,level:1},
   {id:5,type:'sentry',x:16,y:16,level:1},
   {id:6,type:'goldvault',x:15,y:26,level:1},
-  {id:7,type:'aethervault',x:27,y:26,level:1}
+  {id:7,type:'aethervault',x:27,y:26,level:1},
+  {id:8,type:'builderhut',x:9,y:26,level:1},
+  {id:9,type:'builderhut',x:34,y:26,level:1}
  ],army:{warden:8,archer:6},research:{},researchJob:null,spellResearch:{},heroes:{},spells:{},battle:null,battleHistory:[],wins:0,mission:0,log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
 }
 export function normalize(raw){
  if(!raw||!Array.isArray(raw.buildings)||!raw.resources) return createGame();
  const s=copy(raw);
  s.version=GAME_VERSION;s.core=clamp(Number(s.core)||1,1,19);
- s.lastTick=Number(s.lastTick)||Date.now();s.seq=Math.max(Number(s.seq)||0,...s.buildings.map(b=>Number(b.id)||0));
+  s.lastTick=Number(s.lastTick)||Date.now();s.seq=Math.max(Number(s.seq)||0,...s.buildings.map(b=>Number(b.id)||0));
+ if(!s.buildings.some(b=>b.type==='builderhut')){
+  for(const [x,y] of [[4,4],[36,4],[4,36],[36,36],[10,36],[36,10]]){
+   if(s.buildings.filter(b=>b.type==='builderhut').length>=2)break;
+   if(fits(s,'builderhut',x,y))s.buildings.push({id:++s.seq,type:'builderhut',x,y,level:1});
+  }
+ }
  s.army=s.army||{};s.research=s.research||{};s.spellResearch=s.spellResearch||{};s.researchJob=s.researchJob||null;
  s.battle=s.battle&&Array.isArray(s.battle.enemy)&&Array.isArray(s.battle.units)?s.battle:null;
  s.battleHistory=s.battleHistory||[];s.log=s.log||[];s.heroes=s.heroes||{};s.spells=s.spells||{};s.lootStreak=s.lootStreak||0;
@@ -32,7 +40,7 @@ export function stats(s,now=Date.now()){
  const cap=(type,base)=>base+b.filter(x=>x.type===type).reduce((sum,x)=>sum+storageCapacity(x.level),0);
  const goldCap=cap('goldvault',CORE_CAPACITY[tier]),aetherCap=cap('aethervault',CORE_CAPACITY[tier]);
  const shadowCap=tier<7?0:2500+b.filter(x=>x.type==='shadowvault').reduce((sum,x)=>sum+Math.round(2500*Math.pow(1.8,x.level-1)),0);
- const builders=Math.min(5,2+Math.floor(tier/4)),busy=b.filter(x=>x.finish&&x.finish>now&&x.type!=='wall').length+Object.values(s.heroes||{}).filter(h=>h.finish&&h.finish>now).length;
+ const builders=Math.max(2,Math.min(5,b.filter(x=>x.type==='builderhut').length)),busy=b.filter(x=>x.finish&&x.finish>now&&x.type!=='wall').length+Object.values(s.heroes||{}).filter(h=>h.finish&&h.finish>now).length;
  const armyCap=Math.min(352,20+b.filter(x=>x.type==='camp').reduce((n,x)=>n+20+16*(x.level-1),0));
  const armyUsed=Object.entries(s.army).reduce((n,[k,v])=>n+(TROOPS[k]?.space||0)*v,0);
  const production=[0,800,1000,1300,1600,1900,2200,2500,2900,3500,4200,4700,5100,5400,5600,6300,7000,7857,8154];
@@ -69,11 +77,11 @@ export function build(s,type,x,y){
  if(s.buildings.filter(b=>b.type===type).length>=buildingLimit(type,s.core))return '已達此類建築數量上限';
  if(!fits(s,type,x,y))return '位置不合法，或與其他建築重疊';
  if(stats(s).busy>=stats(s).builders&&type!=='wall')return '所有工匠都在施工中';
- const cost=buildCost(type),currency=currencyOf(type),st=stats(s);
- if(cost>st[currency+'Cap'])return '儲存容量不足，請先升級'+(currency==='gold'?'金輝庫':'以太晶庫');
- if(s.resources[currency]<cost)return currency==='gold'?'輝金不足':'以太不足';
+ const owned=s.buildings.filter(b=>b.type===type).length,cost=buildCost(type,type==='builderhut'?Math.max(1,owned-1):1),currency=currencyOf(type),st=stats(s);
+ if(currency!=='crystal'&&cost>st[currency+'Cap'])return '儲存容量不足，請先升級'+(currency==='gold'?'金輝庫':'以太晶庫');
+ if(s.resources[currency]<cost)return currency==='gold'?'輝金不足':currency==='crystal'?'星晶不足':'以太不足';
  s.resources[currency]-=cost;const obj={id:++s.seq,type,x,y,level:1};
- if(type!=='wall'){obj.finish=Date.now()+buildTime(type,1)*1000;obj.newBuild=true;}
+ if(type!=='wall'&&type!=='builderhut'){obj.finish=Date.now()+buildTime(type,1)*1000;obj.newBuild=true;}
  s.buildings.push(obj);log(s,'興建：'+d.name);
  return null;
 }
@@ -84,6 +92,7 @@ export function move(s,id,x,y){
 export function upgrade(s,id){
  tick(s);const b=s.buildings.find(b=>b.id===id);if(!b)return '找不到建築';
  if(b.finish)return '建築施工中';
+ if(b.type==='builderhut')return '工匠小屋不可升級';
  if(b.type==='hearth'&&b.level>=19)return '主堡已達上限';
  if(b.type!=='hearth'&&b.level>=maxLevelFor(b.type,s.core))return '此建築已達當前主堡的等級上限';
  if(stats(s).busy>=stats(s).builders&&b.type!=='wall')return '所有工匠都在施工中';
