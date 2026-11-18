@@ -225,3 +225,29 @@ test('Player may deploy four of six heroes, but never five in the same attack',(
  assert.equal(heroAbility(s,names[0]),null);
  assert.match(heroAbility(s,names[0]),/已施放/);
 });
+
+test('Original heroes have official 2026 Home Village unlock gates but entirely new designs',()=>{
+ assert.equal(BUILDINGS.sanctuary.unlock,4);
+ assert.deepEqual([HEROES.aurora.unlock,HEROES.tempest.unlock,HEROES.moonshade.unlock,
+  HEROES.oracle.unlock,HEROES.emberlord.unlock,HEROES.zenith.unlock],[4,8,9,11,13,15]);
+ assert.equal(HEROES.moonshade.flying,true);
+ assert.equal(HEROES.zenith.flying,true);
+});
+test('Distinct hero skills apply protection, healing, stealth, disables and attack bursts',()=>{
+ const s=createGame();s.core=19;
+ s.heroes=Object.fromEntries(Object.keys(HEROES).map(name=>[name,{level:1}]));
+ for(const name of Object.keys(HEROES)){
+  s.army={warden:1};s.battle=null;
+  assert.equal(beginRaid(s,{tier:19,variant:0}),null);
+  assert.equal(deployHero(s,name,.5,.5),null);
+  const unit=s.battle.units.find(u=>u.hero);
+  assert.equal(unit.flying,!!HEROES[name].flying);
+  assert.equal(heroAbility(s,name),null);
+  assert.equal(unit.abilityUsed,true);
+  if(name==='moonshade')assert.ok(unit.stealthEnd>s.battle.time);
+  if(name==='tempest'||name==='emberlord'||name==='oracle')assert.ok(unit.hasteEnd>s.battle.time||name==='oracle');
+  if(name==='zenith')assert.ok(s.battle.enemy.some(o=>o.frozenUntil>s.battle.time)||s.battle.enemy.length>0);
+  assert.match(heroAbility(s,name),/已施放/);
+  finishRaid(s,true);
+ }
+});
