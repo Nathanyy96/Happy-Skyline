@@ -287,10 +287,10 @@ test('Squad study uses independent queue with a finish time',()=>{
  assert.equal(s.squadLevels.granite,2);assert.equal(s.squadJob,null);
 });
 
-test('All twelve original hero pets unlock progressively between TH14 and TH19',()=>{
+test('All twelve original hero pets unlock progressively between TH14 and TH18',()=>{
  assert.equal(Object.keys(PETS).length,12);assert.equal(BUILDINGS.menagerie.unlock,14);
  const gates=Object.values(PETS).map(d=>d.unlock);
- assert.equal(Math.min(...gates),14);assert.equal(Math.max(...gates),19);
+ assert.equal(Math.min(...gates),14);assert.equal(Math.max(...gates),18);
  assert.equal(petCost(1),30);assert.equal(petTime(1),3600);
  for(const d of Object.values(PETS))assert.ok(d.house>=1&&d.house<=12&&d.hp>0&&d.speed>0);
 });
