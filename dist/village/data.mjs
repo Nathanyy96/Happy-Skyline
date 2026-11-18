@@ -2,11 +2,11 @@
 export const GAME_VERSION = 2;
 export const ECONOMY_FACTOR = 0.5;
 export const LAYOUTS_PER_TIER = 8;
-export const MAP_SIZE = 24;
+export const MAP_SIZE = 44;
 export const BUILDINGS = {
   hearth: {name:'星火主堡',emoji:'✦',size:3,unlock:1,limit:1,hp:1400,price:0,produces:null,category:'核心',color:'#dbad63',desc:'村莊的心臟。升級後解鎖更多建築與兵種。'},
-  goldmine: {name:'輝金礦坑',emoji:'◆',size:2,unlock:1,limit:6,hp:420,price:110,produces:'gold',rate:0.9,category:'資源',color:'#deb357',desc:'持續挖掘輝金，離線也會生產。'},
-  well: {name:'以太汲取塔',emoji:'◈',size:2,unlock:1,limit:6,hp:420,price:110,produces:'aether',rate:0.9,category:'資源',color:'#8cbaf1',desc:'凝聚魔力，為軍隊與研究提供資源。'},
+  goldmine: {name:'輝金礦坑',emoji:'◆',size:2,unlock:1,limit:7,hp:420,price:150,produces:'gold',rate:0.9,category:'資源',color:'#deb357',desc:'持續挖掘輝金，離線也會生產。'},
+  well: {name:'以太汲取塔',emoji:'◈',size:2,unlock:1,limit:7,hp:420,price:150,produces:'aether',rate:0.9,category:'資源',color:'#8cbaf1',desc:'凝聚魔力，為軍隊與研究提供資源。'},
   goldvault: {name:'金輝庫',emoji:'▣',size:2,unlock:1,limit:4,hp:670,price:190,storage:'gold',capacity:1700,category:'資源',color:'#cba04c',desc:'提升輝金儲存上限。'},
   aethervault: {name:'以太晶庫',emoji:'⬡',size:2,unlock:1,limit:4,hp:670,price:190,storage:'aether',capacity:1700,category:'資源',color:'#80b1d7',desc:'提升以太儲存上限。'},
   barracks: {name:'遠征營舍',emoji:'⚔',size:3,unlock:1,limit:2,hp:820,price:280,category:'軍事',color:'#bd8067',desc:'招募不同職責的遠征者。'},
@@ -56,6 +56,34 @@ export const HEROES = {
   tempest:{name:'雲階獵手',emoji:'♜',unlock:9,hp:820,damage:130,speed:2.0,range:4.6,delay:1.25,color:'#a6c9e2',ability:'迅羽連射',desc:'遠程英雄，技能快速掃射周圍防禦。'},
   oracle:{name:'星痕先知',emoji:'✧',unlock:14,hp:1050,damage:84,speed:1.8,range:3.9,delay:1.3,color:'#d9b3eb',ability:'眾星庇護',desc:'魔力英雄，技能治療隊伍。'}
 };
+// Reference model: 2026-11-16 CoC Home Village game-data values, not copyrighted assets.
+// Only build costs and build durations are halved; storage capacities are NOT halved.
+export const CORE_COSTS = [0,0,1000,4000,25000,150000,500000,1000000,2000000,2500000,3500000,4000000,6000000,9000000,11500000,13000000,15000000,16000000,20000000,27000000];
+export const CORE_TIMES = [0,0,10,1800,10800,21600,43200,64800,86400,172800,259200,432000,518400,561600,604800,648000,734400,820800,864000,1123200];
+export const CORE_CAPACITY=[0,1000,2500,10000,50000,100000,300000,500000,750000,1000000,1500000,2000000,2000000,2000000,3000000,3000000,4000000,4000000,5000000,5000000];
+export const STORAGE_CAPACITY=[0,1500,3000,6000,12000,25000,45000,100000,225000,450000,850000,1750000,2000000,3000000,4000000,4500000,5000000,5500000,6000000,6500000,7000000];
+export const STORAGE_COSTS=[0,300,750,1500,3000,6000,12000,25000,50000,100000,250000,500000,1000000,1800000,2800000,3000000,4000000,5500000,8500000,12500000,18000000];
+export const STORAGE_TIMES=[0,10,120,300,900,1800,3600,7200,10800,14400,18000,21600,43200,64800,86400,172800,259200,345600,367200,648000,950400];
+export const MINE_COSTS=[0,150,300,700,1400,3000,7000,14000,28000,56000,75000,85000,170000,400000,800000,1200000,2000000,4200000,8500000];
+export const MINE_TIMES=[0,5,15,60,120,300,900,1800,3600,5400,7200,10800,14400,18000,21600,36000,86400,172800,259200];
+export const STORAGE_LEVEL_BY_CORE=[0,1,3,6,8,9,10,11,11,11,11,12,13,14,15,16,17,18,19,20];
+export const MINE_LEVEL_BY_CORE=[0,1,4,6,8,10,10,11,12,12,13,14,15,15,16,16,17,17,18,18];
+export const MINE_COUNT_BY_CORE=[0,1,2,3,4,5,6,6,6,7,7,7,7,7,7,7,7,7,7,7];
+export const STORAGE_COUNT_BY_CORE=[0,1,1,2,2,2,2,2,3,4,4,4,4,4,4,4,4,4,4,4];
+export const RESOURCE_GLYPH={gold:'◆',aether:'◈',shadow:'☾'};
+export function storageCapacity(level){return STORAGE_CAPACITY[Math.min(20,Math.max(1,level))];}
+export function currencyOf(type){
+ if(['goldmine','goldvault','shadowwell','shadowvault','barracks','camp','archive','spellworks','sanctuary','guardian'].includes(type))return 'aether';
+ return 'gold';
+}
+export function maxLevelFor(type,tier){
+ if(type==='hearth')return 19;
+ if(type==='goldmine'||type==='well')return MINE_LEVEL_BY_CORE[tier];
+ if(type==='goldvault'||type==='aethervault')return STORAGE_LEVEL_BY_CORE[tier];
+ if(type==='wall')return Math.min(20,tier+1);
+ if(type==='shadowwell'||type==='shadowvault')return Math.max(1,Math.min(12,tier-6));
+ return Math.min(25,Math.max(1,tier*2));
+}
 export const FMT = n => Math.round(n).toLocaleString('zh-TW');
 export function buildingLimit(type,tier) {
   const d=BUILDINGS[type]; if(!d||tier<d.unlock)return 0;
@@ -64,8 +92,8 @@ export function buildingLimit(type,tier) {
   if(type==='shadowwell')return Math.min(4,1+Math.floor((tier-7)/4));
   if(type==='shadowvault')return Math.min(3,1+Math.floor((tier-7)/5));
   if(type==='traps')return Math.min(30,3+(tier-3)*2);
-  if(type==='goldmine'||type==='well')return Math.min(6,1+Math.floor((tier+1)/2));
-  if(type==='goldvault'||type==='aethervault')return Math.min(4,1+Math.floor((tier+1)/3));
+  if(type==='goldmine'||type==='well')return MINE_COUNT_BY_CORE[tier];
+  if(type==='goldvault'||type==='aethervault')return STORAGE_COUNT_BY_CORE[tier];
   if(type==='barracks')return tier>=8?2:1;
   if(type==='camp')return Math.min(4,1+Math.floor(tier/3));
   if(type==='prism')return Math.min(4,1+Math.floor((tier-7)/3));
@@ -73,13 +101,21 @@ export function buildingLimit(type,tier) {
 }
 export function buildCost(type,level=1) {
   const d=BUILDINGS[type];if(!d)throw Error('未知建築 '+type);
-  const base=type==='hearth'?(level<=1?0:1200*Math.pow(1.56,Math.max(0,level-2))):d.price*Math.pow(1.42,Math.max(0,level-1));
-  return Math.max(type==='hearth'&&level<=1?0:1,Math.round(base*ECONOMY_FACTOR));
+  let base;
+  if(type==='hearth')base=CORE_COSTS[Math.min(19,Math.max(1,level))];
+  else if(type==='goldmine'||type==='well')base=MINE_COSTS[Math.min(18,Math.max(1,level))];
+  else if(type==='goldvault'||type==='aethervault')base=STORAGE_COSTS[Math.min(20,Math.max(1,level))];
+  else base=d.price*Math.pow(1.5,Math.max(0,level-1));
+  return Math.max(base===0?0:1,Math.round(base*ECONOMY_FACTOR));
 }
 export function buildTime(type,level=1) {
   if(type==='wall')return 0;
-  const base=Math.min(86400,30*Math.pow(1.55,level-1)+(type==='hearth'?120:0));
-  return Math.max(1,Math.ceil(base*ECONOMY_FACTOR));
+  let base;
+  if(type==='hearth')base=CORE_TIMES[Math.min(19,Math.max(1,level))];
+  else if(type==='goldmine'||type==='well')base=MINE_TIMES[Math.min(18,Math.max(1,level))];
+  else if(type==='goldvault'||type==='aethervault')base=STORAGE_TIMES[Math.min(20,Math.max(1,level))];
+  else base=Math.min(950400,60*Math.pow(1.65,level-1));
+  return Math.max(base===0?0:1,Math.ceil(base*ECONOMY_FACTOR));
 }
 export function unitStats(type,level=1) {
   const d=TROOPS[type],mult=1+0.19*(level-1);
