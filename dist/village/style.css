@@ -59,4 +59,12 @@ hr{border:0;border-top:1px solid #3d595d;margin:14px 0}
 .dialog-inner{padding:22px;max-width:360px}dialog{background:#183238;border:1px solid #769286;color:#eaf1e3;border-radius:15px;box-shadow:0 25px 80px #000a}dialog::backdrop{background:#0009}.dialog-inner h2{margin-top:0}.dialog-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
 @media(max-width:1130px){.topbar{flex-wrap:wrap;gap:12px;padding:12px 18px}.brand{min-width:0}.resbar{order:3;flex-basis:100%;justify-content:space-between}.res{min-width:110px;flex:1}.layout{grid-template-columns:minmax(0,1fr) 298px}.sidebar{max-height:none}.mapwrap{min-height:450px}}
 @media(max-width:780px){.layout{display:flex;flex-direction:column;padding:10px;gap:13px}.topbar{gap:10px;padding:10px}.brand{flex:1}.brandwords small{font-size:8px}.brandwords strong{font-size:17px}.toolbar button{padding:7px 9px;font-size:11px}.resbar{gap:5px}.res{min-width:0;padding:6px 8px;gap:4px;border-radius:8px}.res>span{font-size:16px}.res small{font-size:9px}.res b{font-size:12px}.worldtop{padding:4px 3px}.worldtop h1{font-size:21px}.worldtop p:not(.overline){font-size:10px}.worldactions{gap:7px}.worldactions .level{font-size:11px;padding:7px}.worldactions button{padding:9px;font-size:11px}.mapwrap{min-height:0;aspect-ratio:1/1;max-height:70vh;border-radius:12px}.mapdecor{font-size:9px;top:9px;padding:5px 7px}.mapdecor.left{left:8px}.mapdecor.right{right:8px}.mapcontrols{right:7px;bottom:40px}.mapcontrols button{width:34px;height:34px}.hint{font-size:9px;left:6px;bottom:6px;max-width:77%}.battle-banner{top:36px;gap:6px;font-size:11px;padding:5px}.battle-banner .ghost{font-size:10px;padding:4px}.sidebar{min-height:0;max-height:none}.panel{max-height:540px;min-height:220px}.statusbar{font-size:10px}}
+@media(max-width:780px){
+ .resbar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;flex-basis:100%}
+ .res{width:100%;min-width:0;max-width:100%;overflow:hidden}
+ .res>div{min-width:0}
+ .res b{font-size:11px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+ .sidebar,.worldpane{min-width:0}
+ .battle-banner{max-width:96%;overflow:hidden}
+}
 @media(max-width:360px){.brandwords strong{font-size:15px}.res>span{display:none}.worldtop h1{font-size:19px}.worldactions{flex-direction:column}.mapwrap{aspect-ratio:.94}}
