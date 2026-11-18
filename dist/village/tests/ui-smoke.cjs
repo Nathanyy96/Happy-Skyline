@@ -71,6 +71,7 @@ const assert=require('node:assert/strict');
   const claim=page.locator('[data-achievement="apprentice"]');
   await claim.click();
   const questSave=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')));
+  console.log('ACHIEVEMENT_CHECK',JSON.stringify({core:questSave.core,claimed:questSave.achievements,crystal:questSave.resources.crystal}));
   check('original achievements claim premium currency only once',questSave.achievements.includes('apprentice')&&questSave.resources.crystal===610);
   await page.locator('#tabs [data-tab="build"]').click();
   await page.locator('[data-build="builderhut"]').click();
