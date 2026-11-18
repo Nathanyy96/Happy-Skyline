@@ -4,6 +4,7 @@ export const ECONOMY_FACTOR = 0.5;
 export const LAYOUTS_PER_TIER = 8;
 export const MAP_SIZE = 44;
 export const BUILDINGS = {
+  builderhut: {name:'工匠小屋',emoji:'⚒',size:2,unlock:1,limit:5,hp:340,price:500,category:'核心',color:'#bba483',desc:'雇用更多工匠。第三、四、五間小屋消耗星晶。'},
   hearth: {name:'星火主堡',emoji:'✦',size:3,unlock:1,limit:1,hp:1400,price:0,produces:null,category:'核心',color:'#dbad63',desc:'村莊的心臟。升級後解鎖更多建築與兵種。'},
   goldmine: {name:'輝金礦坑',emoji:'◆',size:2,unlock:1,limit:7,hp:420,price:150,produces:'gold',rate:0.9,category:'資源',color:'#deb357',desc:'持續挖掘輝金，離線也會生產。'},
   well: {name:'以太汲取塔',emoji:'◈',size:2,unlock:1,limit:7,hp:420,price:150,produces:'aether',rate:0.9,category:'資源',color:'#8cbaf1',desc:'凝聚魔力，為軍隊與研究提供資源。'},
@@ -73,9 +74,10 @@ export const STORAGE_LEVEL_BY_CORE=[0,1,3,6,8,9,10,11,11,11,11,12,13,14,15,16,17
 export const MINE_LEVEL_BY_CORE=[0,1,4,6,8,10,10,11,12,12,13,14,15,15,16,16,17,17,18,18];
 export const MINE_COUNT_BY_CORE=[0,1,2,3,4,5,6,6,6,7,7,7,7,7,7,7,7,7,7,7];
 export const STORAGE_COUNT_BY_CORE=[0,1,1,2,2,2,2,2,3,4,4,4,4,4,4,4,4,4,4,4];
-export const RESOURCE_GLYPH={gold:'◆',aether:'◈',shadow:'☾'};
+export const RESOURCE_GLYPH={gold:'◆',aether:'◈',shadow:'☾',crystal:'✦'};
 export function storageCapacity(level){return STORAGE_CAPACITY[Math.min(20,Math.max(1,level))];}
 export function currencyOf(type){
+ if(type==='builderhut')return 'crystal';
  if(['goldmine','goldvault','shadowwell','shadowvault','barracks','camp','archive','spellworks','sanctuary','guardian'].includes(type))return 'aether';
  return 'gold';
 }
@@ -84,6 +86,7 @@ export function currencyOf(type){
 export function maxLevelFor(type,tier){
  tier=Math.max(1,Math.min(19,Math.floor(tier)));
  if(type==='hearth')return 19;
+ if(type==='builderhut')return 1;
  if(type==='goldmine'||type==='well')return MINE_LEVEL_BY_CORE[tier];
  if(type==='goldvault'||type==='aethervault')return STORAGE_LEVEL_BY_CORE[tier];
  if(type==='wall')return Math.min(20,tier+1);
@@ -113,6 +116,7 @@ export function buildingLimit(type,tier) {
 }
 export function buildCost(type,level=1) {
   const d=BUILDINGS[type];if(!d)throw Error('未知建築 '+type);
+  if(type==='builderhut')return [500,1000,2000][Math.min(2,Math.max(0,level-1))];
   let base;
   if(type==='hearth')base=CORE_COSTS[Math.min(19,Math.max(1,level))];
   else if(type==='goldmine'||type==='well')base=MINE_COSTS[Math.min(18,Math.max(1,level))];
@@ -121,7 +125,7 @@ export function buildCost(type,level=1) {
   return Math.max(base===0?0:1,Math.round(base*ECONOMY_FACTOR));
 }
 export function buildTime(type,level=1) {
-  if(type==='wall')return 0;
+  if(type==='wall'||type==='builderhut')return 0;
   let base;
   if(type==='hearth')base=CORE_TIMES[Math.min(19,Math.max(1,level))];
   else if(type==='goldmine'||type==='well')base=MINE_TIMES[Math.min(18,Math.max(1,level))];
