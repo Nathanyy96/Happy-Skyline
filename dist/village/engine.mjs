@@ -1,4 +1,4 @@
-import {GAME_VERSION,MAP_SIZE,BUILDINGS,TROOPS,SPELLS,HEROES,CORE_CAPACITY,STORAGE_CAPACITY,buildingLimit,buildCost,buildTime,unitStats,currencyOf,maxLevelFor,storageCapacity,researchCost,researchTime} from './data.mjs';
+import {GAME_VERSION,MAP_SIZE,BUILDINGS,TROOPS,SPELLS,HEROES,CORE_CAPACITY,STORAGE_CAPACITY,ACHIEVEMENTS,buildingLimit,buildCost,buildTime,unitStats,currencyOf,maxLevelFor,storageCapacity,researchCost,researchTime} from './data.mjs';
 import {generateLayout,LAYOUTS} from './layouts.mjs';
 const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -15,7 +15,7 @@ export function createGame(){
   {id:7,type:'aethervault',x:27,y:26,level:1},
   {id:8,type:'builderhut',x:9,y:26,level:1},
   {id:9,type:'builderhut',x:34,y:26,level:1}
- ],army:{warden:8,archer:6},research:{},researchJob:null,spellResearch:{},heroes:{},spells:{},battle:null,battleHistory:[],wins:0,mission:0,log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
+ ],army:{warden:8,archer:6},research:{},researchJob:null,spellResearch:{},heroes:{},spells:{},achievements:[],battle:null,battleHistory:[],wins:0,mission:0,log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
 }
 export function normalize(raw){
  if(!raw||!Array.isArray(raw.buildings)||!raw.resources) return createGame();
@@ -30,7 +30,7 @@ export function normalize(raw){
  }
  s.army=s.army||{};s.research=s.research||{};s.spellResearch=s.spellResearch||{};s.researchJob=s.researchJob||null;
  s.battle=s.battle&&Array.isArray(s.battle.enemy)&&Array.isArray(s.battle.units)?s.battle:null;
- s.battleHistory=s.battleHistory||[];s.log=s.log||[];s.heroes=s.heroes||{};s.spells=s.spells||{};s.lootStreak=s.lootStreak||0;
+ s.battleHistory=s.battleHistory||[];s.log=s.log||[];s.heroes=s.heroes||{};s.spells=s.spells||{};s.achievements=Array.isArray(s.achievements)?s.achievements:[];s.lootStreak=s.lootStreak||0;
  s.resources.gold=Math.max(0,Number(s.resources.gold)||0);s.resources.aether=Math.max(0,Number(s.resources.aether)||0);
  s.resources.crystal=Math.max(0,Number(s.resources.crystal)||0);s.resources.shadow=Math.max(0,Number(s.resources.shadow)||0);
  return s;
@@ -76,7 +76,7 @@ export function build(s,type,x,y){
  if(s.core<d.unlock)return '主堡等級不足';
  if(s.buildings.filter(b=>b.type===type).length>=buildingLimit(type,s.core))return '已達此類建築數量上限';
  if(!fits(s,type,x,y))return '位置不合法，或與其他建築重疊';
- if(stats(s).busy>=stats(s).builders&&type!=='wall')return '所有工匠都在施工中';
+ if(stats(s).busy>=stats(s).builders&&!['wall','builderhut'].includes(type))return '所有工匠都在施工中';
  const owned=s.buildings.filter(b=>b.type===type).length,cost=buildCost(type,type==='builderhut'?Math.max(1,owned-1):1),currency=currencyOf(type),st=stats(s);
  if(currency!=='crystal'&&cost>st[currency+'Cap'])return '儲存容量不足，請先升級'+(currency==='gold'?'金輝庫':'以太晶庫');
  if(s.resources[currency]<cost)return currency==='gold'?'輝金不足':currency==='crystal'?'星晶不足':'以太不足';
@@ -320,4 +320,21 @@ export function castSpell(s,type,x,y){
  b.shots.push({a:{x,y},b:{x:x+.5,y:y+.5},color:'#edc7fa'});
  return null;
 }
+
+export function achievementProgress(s,a){
+ if(a.metric==='core')return s.core;
+ if(a.metric==='buildings')return s.buildings.length;
+ if(a.metric==='wins')return s.wins;
+ return 0;
+}
+export function claimAchievement(s,id){
+ const a=ACHIEVEMENTS.find(x=>x.id===id);
+ if(!a)return '成就不存在';
+ if(s.achievements.includes(id))return '成就獎勵已領取';
+ if(achievementProgress(s,a)<a.goal)return '尚未完成成就';
+ s.achievements.push(id);s.resources.crystal+=a.crystal;
+ log(s,'成就「'+a.name+'」：獲得 ✦ '+a.crystal);
+ return null;
+}
+
 export function activeArmy(s){return Object.entries(s.army).filter(([k,v])=>TROOPS[k]&&v>0).map(([k,v])=>({type:k,count:v}));}
