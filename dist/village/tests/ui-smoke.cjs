@@ -1,6 +1,9 @@
 'use strict';
 const { chromium }=require('playwright');
 const assert=require('node:assert/strict');
+const {tmpdir}=require('node:os');
+const {join}=require('node:path');
+const baseURL=process.env.MISTVALE_BASE_URL||'http://127.0.0.1:4173';
 (async()=>{
  const browser=await chromium.launch({headless:true});
  const errors=[],check=(name,condition)=>{assert.ok(condition,name);console.log('PASS '+name);};
@@ -29,7 +32,7 @@ const assert=require('node:assert/strict');
   });
 
   page.on('pageerror',e=>errors.push('desktop: '+e.message));
-  await page.goto('http://127.0.0.1:4173/',{waitUntil:'domcontentloaded'});
+  await page.goto(baseURL+'/',{waitUntil:'domcontentloaded'});
   await page.locator('a[href="/village/"]').waitFor({timeout:10000});
   check('existing lobby launches the third independent game',await page.locator('a[href="/village/"]').count()>0);
   await page.locator('a[href="/village/"]').click();
@@ -57,7 +60,7 @@ const assert=require('node:assert/strict');
   const armyRestored=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')).army.warden);
   check('real browser can replace a queued troop',armyRestored===8);
   await page.locator('#tabs [data-tab="build"]').click();
-  await page.screenshot({path:'/tmp/mistvale-desktop.png',fullPage:true});
+  await page.screenshot({path:join(tmpdir(),'mistvale-desktop.png'),fullPage:true});
   const rect=await page.locator('#world').boundingBox();
   await page.mouse.click(rect.x+rect.width/2,rect.y+rect.height/2);
   await page.waitForTimeout(150);
@@ -86,7 +89,7 @@ const assert=require('node:assert/strict');
   check('player actually deployed a unit on battlefield',battle.units.length>before);
   await page.waitForTimeout(1200);
   check('battle clock advances',await page.locator('#battle-timer').innerText()!=='03:00');
-  await page.screenshot({path:'/tmp/mistvale-battle.png',fullPage:true});
+  await page.screenshot({path:join(tmpdir(),'mistvale-battle.png'),fullPage:true});
   await page.locator('#retreat').click();
   await page.waitForTimeout(350);
   const ended=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')));
@@ -120,7 +123,7 @@ const assert=require('node:assert/strict');
     &&JSON.stringify(beforeDefense.army)===JSON.stringify(afterDefense.army));
   check('computer attack produces valid tactical result',
     afterDefense.defenseHistory[0].percent>=0&&afterDefense.defenseHistory[0].percent<=100);
-  await page.screenshot({path:'/tmp/mistvale-defense.png',fullPage:true});
+  await page.screenshot({path:join(tmpdir(),'mistvale-defense.png'),fullPage:true});
   await page.locator('#tabs [data-tab="build"]').click();
   await page.locator('[data-build="builderhut"]').click();
   await page.locator('#recenter').click();
@@ -155,7 +158,7 @@ const assert=require('node:assert/strict');
   check('TH19 includes a twelve-pet companion roster',await page.locator('[data-pet-owner="emberfox"]').count()===1);
   check('TH19 includes nine original siege machine options',await page.locator('[data-siege-card]').count()===9);
 
-  await page.screenshot({path:'/tmp/mistvale-th19.png',fullPage:true});
+  await page.screenshot({path:join(tmpdir(),'mistvale-th19.png'),fullPage:true});
   await page.locator('#raid-toggle').click();
   await page.locator('#battle-banner').waitFor({state:'visible'});
   const endgameMatch=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')).battle);
@@ -177,7 +180,7 @@ const assert=require('node:assert/strict');
   const squadBattle=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')).battle);
   check('actual TH19 squad button deploys three linked troops',
     squadBattle.squadsUsed.length===1&&squadBattle.units.filter(u=>u.squad==='granite').length===3);
-  await page.screenshot({path:'/tmp/mistvale-pets-squads.png',fullPage:true});
+  await page.screenshot({path:join(tmpdir(),'mistvale-pets-squads.png'),fullPage:true});
   await page.locator('#retreat').click();
 
   // Actual real browser defense after a simulated offline absence.
@@ -196,7 +199,7 @@ const assert=require('node:assert/strict');
    s.collectorFloat={gold:0,aether:0,shadow:0};
    localStorage.setItem(key,JSON.stringify(s));
   });
-  await incomingPage.goto('http://127.0.0.1:4173/village/',{waitUntil:'domcontentloaded'});
+  await incomingPage.goto(baseURL+'/village/',{waitUntil:'domcontentloaded'});
   await incomingPage.locator('#save').click();
   await incomingPage.evaluate(()=>localStorage.setItem('__force_mistvale_defense','1'));
   await incomingPage.reload({waitUntil:'domcontentloaded'});
@@ -228,23 +231,23 @@ const assert=require('node:assert/strict');
   const revengeState=await incomingPage.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')));
   check('revenge opens matching computer village and retains shield',
     revengeState.battle.revengeFor===last.at&&revengeState.shieldUntil===attacked.shieldUntil);
-  await incomingPage.screenshot({path:'/tmp/mistvale-revenge.png',fullPage:true});
+  await incomingPage.screenshot({path:join(tmpdir(),'mistvale-revenge.png'),fullPage:true});
   await incomingPage.locator('#retreat').click();
   await incomingPage.locator('#tabs [data-tab="quests"]').click();
   check('already-used revenge cannot be repeated',await incomingPage.locator('[data-revenge]').isDisabled());
-  await incomingPage.screenshot({path:'/tmp/mistvale-real-defense.png',fullPage:true});
+  await incomingPage.screenshot({path:join(tmpdir(),'mistvale-real-defense.png'),fullPage:true});
   await incomingContext.close();
 
   const mobile=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
   const mp=await mobile.newPage();
   mp.on('pageerror',e=>errors.push('mobile: '+e.message));
-  await mp.goto('http://127.0.0.1:4173/village/',{waitUntil:'domcontentloaded'});
+  await mp.goto(baseURL+'/village/',{waitUntil:'domcontentloaded'});
   await mp.locator('#world').waitFor({timeout:10000});
   await mp.waitForTimeout(600);
   check('mobile canvas renders',await mp.locator('#world').isVisible());
   const widths=await mp.evaluate(()=>({scroll:document.documentElement.scrollWidth,inner:window.innerWidth}));
   check('mobile layout has no horizontal overflow',widths.scroll<=widths.inner+2);
-  await mp.screenshot({path:'/tmp/mistvale-mobile.png',fullPage:true});
+  await mp.screenshot({path:join(tmpdir(),'mistvale-mobile.png'),fullPage:true});
   await mobile.close();await desktop.close();
   check('no browser runtime exceptions',errors.length===0);
   console.log('ALL REAL-BROWSER SMOKE TESTS PASSED');

@@ -575,6 +575,16 @@ test('Only live scoring buildings count toward stars, never walls or traps',()=>
  assert.equal(summary.stars,3);
  assert.ok(core.hp<=0);
 });
+test('Stars require exact 50% and 100% destruction thresholds',()=>{
+ for(const [destroyed, expectedPercent, expectedStars] of [[100,49,1],[101,50,2],[200,99,2],[201,100,3]]){
+  const s=createGame();
+  s.battle={enemy:Array.from({length:201},(_,i)=>({
+   type:i===0?'hearth':'goldmine',hp:i<destroyed?0:1
+  })).concat([{type:'wall',hp:0},{type:'traps',hp:1}]),loot:{}};
+  assert.equal(raidDestructionPercent(s.battle),expectedPercent);
+  assert.equal(finishRaid(s,true).stars,expectedStars);
+ }
+});
 test('Players can still deploy unused heroes and spells after regular troops are gone',()=>{
  const s=createGame();s.core=8;s.heroes={aurora:{level:1}};s.spells={meteor:1};
  s.army={warden:1};
@@ -731,10 +741,11 @@ test('2026 siege workshop TH12–19 levels and upgrade prices/times are halved',
 });
 test('Nine original siege machines are workshop-gated, can be edited, and only one deployed',()=>{
  const s=createGame();s.core=12;s.buildings.find(b=>b.type==='hearth').level=12;
+ assert.match(trainSiege(s,'ram'),/需要完成或升級/);
  s.buildings.push({id:999,type:'siegeworkshop',x:35,y:35,level:3});
  assert.equal(trainSiege(s,'ram'),null);
  assert.equal(trainSiege(s,'airship'),null);
- assert.match(trainSiege(s,'campwagon'),/需要完成或升級/);
+ assert.match(trainSiege(s,'campwagon'),/主堡等級不足/);
  assert.match(trainSiege(s,'ram',3),/最多容納/);
  assert.equal(dismissSiege(s,'ram'),null);
  assert.equal(trainSiege(s,'crusher'),null);

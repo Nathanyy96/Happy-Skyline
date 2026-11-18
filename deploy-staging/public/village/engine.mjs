@@ -360,14 +360,14 @@ function targetFor(b,u,d,living,walls){
  }
  return target;
 }
-// Walls and sprung traps do not contribute to battle destruction stars.
+// Walls and traps never contribute to battle destruction stars.
 export function countedRaidBuildings(battle){
  return battle?.enemy?.filter(x=>x.type!=='wall'&&x.type!=='traps')||[];
 }
 export function raidDestructionPercent(battle){
  const targets=countedRaidBuildings(battle);
  if(!targets.length)return 0;
- return Math.round(100*targets.filter(x=>x.hp<=0).length/targets.length);
+ return Math.floor(100*targets.filter(x=>x.hp<=0).length/targets.length);
 }
 // Guardian altars are a deliberately original, destructible defense buff.
 // Destroying a Guardian immediately removes its bonus from nearby towers.
@@ -491,7 +491,7 @@ export function awardDailyStars(s,stars,now=Date.now()){
 export function finishRaid(s,retreat=false){
  const b=s.battle;if(!b)return null;
  const percent=raidDestructionPercent(b);
- const coreDestroyed=!b.enemy.some(x=>x.type==='hearth'&&x.hp>0),stars=(percent>=50?1:0)+(coreDestroyed?1:0)+(percent===100?1:0);
+ const coreDestroyed=b.enemy.some(x=>x.type==='hearth'&&x.hp<=0),stars=(percent>=50?1:0)+(coreDestroyed?1:0)+(percent===100?1:0);
  const hasLootDrops=b.enemy.some(x=>x.lootDrops);
  const earned={gold:0,aether:0,shadow:0};
  if(hasLootDrops){

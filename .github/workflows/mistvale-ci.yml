@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'dist/village/**'
+      - 'deploy-staging/public/village/**'
       - '.github/workflows/mistvale-ci.yml'
 # Validate each PR revision once rather than triggering duplicate push and PR jobs.
 # Cancel outdated test attempts when new changes arrive to the same branch.
