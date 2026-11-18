@@ -1,5 +1,5 @@
-import {BUILDINGS,TROOPS,SPELLS,HEROES,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats} from './data.mjs';
-import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival} from './engine.mjs';
+import {BUILDINGS,TROOPS,SPELLS,HEROES,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
+import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival} from './engine.mjs';
 import {createRenderer} from './view.mjs';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='mistvale.keep.v1';let state,tab='build',selected=null,placing=null,moving=null,selectedTroop='warden',toastTimer=0,lastClock=performance.now(),lastUI=0,lastSave=0;
@@ -36,7 +36,7 @@ function buildPanel(){
   const list=types.filter(([k,d])=>d.category===group);html+='<div class="subheading"><b>'+group+'</b><small>'+list.length+' 種設施</small></div>';
   for(const [key,d] of list){
    const owned=state.buildings.filter(b=>b.type===key).length,limit=buildingLimit(key,state.core),unlocked=state.core>=d.unlock,full=owned>=limit,priceCurrency=RESOURCE_GLYPH[currencyOf(key)];
-   html+='<article class="item"><div class="ico" style="color:'+d.color+'">'+d.emoji+'</div><main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(unlocked?FMT(buildCost(key))+' '+priceCurrency+' · '+owned+'/'+limit:'主堡 '+d.unlock+' 級解鎖')+'</div></main><button data-build="'+key+'" class="'+(placing===key?'active':'')+'" '+(!unlocked||full?'disabled':'')+'>'+(placing===key?'取消':full?'已滿':unlocked?'放置':'未解鎖')+'</button></article>';
+   html+='<article class="item"><div class="ico" style="color:'+d.color+'">'+d.emoji+'</div><main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(unlocked?FMT(buildCost(key,key==='builderhut'?Math.max(1,owned-1):1))+' '+priceCurrency+' · '+owned+'/'+limit:'主堡 '+d.unlock+' 級解鎖')+'</div></main><button data-build="'+key+'" class="'+(placing===key?'active':'')+'" '+(!unlocked||full?'disabled':'')+'>'+(placing===key?'取消':full?'已滿':unlocked?'放置':'未解鎖')+'</button></article>';
   }
  }
  return html;
@@ -75,13 +75,20 @@ function armyPanel(){
 }
 function researchPanel(){
  const lab=state.buildings.find(b=>b.type==='archive'&&!b.finish),job=state.researchJob;
- let html='<div class="notice">符文研習院研究能永久強化兵種生命與攻擊。研究不佔用工匠名額。</div>';
+ let html='<div class="notice">符文研習院可以研究兵種與法術；研究消耗以太或夜霧，不佔用工匠名額。</div>';
  if(!lab)html+='<div class="empty">尚未建成符文研習院（主堡 3 級解鎖）。</div>';
- if(job)html+='<div class="detail-row"><span>研究中：'+TROOPS[job.type].name+'</span><strong>'+when((job.finish-Date.now())/1000)+'</strong></div>';
+ if(job)html+='<div class="detail-row"><span>研究中：'+(job.kind==='spell'?SPELLS[job.type]?.name:TROOPS[job.type]?.name)+'</span><strong>'+when((job.finish-Date.now())/1000)+'</strong></div>';
+ html+='<div class="subheading"><b>兵種研究</b></div>';
  for(const [key,d] of Object.entries(TROOPS)){
-  const lvl=state.research[key]||1,cost=300*lvl*lvl;
-  html+='<article class="item"><div class="ico" style="color:'+d.color+'">'+d.emoji+'</div><main><strong>'+d.name+' Lv.'+lvl+'</strong><small>生命 '+unitStats(key,lvl).hp+' · 傷害 '+unitStats(key,lvl).damage+'</small><div class="meta">下一級：◈ '+FMT(cost)+'</div></main><button data-research="'+key+'" '+(!lab||job||state.core<d.unlock||lvl>=state.core?'disabled':'')+'>研究</button></article>';
- }return html;
+  const lvl=state.research[key]||1,shadow=d.unlock>=7,cost=shadow?Math.round(60*lvl*lvl):researchCost(lvl),glyph=shadow?'☾':'◈';
+  html+='<article class="item"><div class="ico" style="color:'+d.color+'">'+d.emoji+'</div><main><strong>'+d.name+' Lv.'+lvl+'</strong><small>生命 '+unitStats(key,lvl).hp+' · 傷害 '+unitStats(key,lvl).damage+'</small><div class="meta">下一級：'+glyph+' '+FMT(cost)+'</div></main><button data-research="'+key+'" '+(!lab||job||state.core<d.unlock||lvl>=state.core?'disabled':'')+'>研究</button></article>';
+ }
+ html+='<div class="subheading"><b>法術研究</b></div>';
+ for(const [key,d] of Object.entries(SPELLS)){
+  const lvl=state.spellResearch?.[key]||1,shadow=d.unlock>=8,cost=shadow?Math.round(60*lvl*lvl):researchCost(lvl),glyph=shadow?'☾':'◈';
+  html+='<article class="item"><div class="ico" style="color:#d5b1de">'+d.emoji+'</div><main><strong>'+d.name+' Lv.'+lvl+'</strong><small>'+d.desc+'</small><div class="meta">下一級：'+glyph+' '+FMT(cost)+'</div></main><button data-research-spell="'+key+'" '+(!lab||job||state.core<d.unlock||lvl>=state.core?'disabled':'')+'>研究</button></article>';
+ }
+ return html;
 }
 function questsPanel(){
  const top=state.battleHistory[0],list=state.log.slice(0,18);
@@ -139,6 +146,7 @@ $('#panel').addEventListener('click',e=>{
  if(btn.dataset.build)setPlacement(btn.dataset.build);
  if(btn.dataset.recruit)doAction(()=>recruit(state,btn.dataset.recruit,1));
  if(btn.dataset.research)doAction(()=>researchTroop(state,btn.dataset.research));
+ if(btn.dataset.researchSpell)doAction(()=>researchSpell(state,btn.dataset.researchSpell));
  if(btn.dataset.troop){selectedTroop=btn.dataset.troop;update(true);}
  if(btn.dataset.spell){selectedTroop='spell:'+btn.dataset.spell;update(true);}
  if(btn.dataset.hero){selectedTroop='hero:'+btn.dataset.hero;update(true);}
