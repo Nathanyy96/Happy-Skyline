@@ -25,7 +25,7 @@ export const BUILDINGS = {
   stormspire: {name:'雷雲尖塔',emoji:'ϟ',size:3,unlock:15,limit:2,hp:1720,price:13500,defense:{damage:86,range:7.1,speed:2.8},category:'防禦',color:'#8fcbea',desc:'釋放高壓雷鳴。'},
   traps: {name:'隱石陷阱',emoji:'✳',size:1,unlock:3,limit:30,hp:200,price:190,defense:{damage:35,range:1.4,speed:1.8},category:'防禦',color:'#a8ac92',desc:'靠近時啟動的隱藏陷阱。'},
   spellworks: {name:'秘術祭壇',emoji:'☽',size:3,unlock:4,limit:1,hp:730,price:900,category:'軍事',color:'#c8a7d9',desc:'釋放火雨、療癒與霜凝等原創法術。'},
-  sanctuary: {name:'遠征英雄殿',emoji:'♛',size:3,unlock:5,limit:1,hp:1100,price:1800,category:'軍事',color:'#d8b995',desc:'召集強大的英雄參與遠征。'},
+  sanctuary: {name:'遠征英雄殿',emoji:'♛',size:3,unlock:4,limit:1,hp:1100,price:1800,category:'軍事',color:'#d8b995',desc:'召集強大的英雄參與遠征。'},
   guardian: {name:'巡星聖壇',emoji:'☯',size:3,unlock:12,limit:1,hp:1260,price:8500,category:'軍事',color:'#afbcde',desc:'召喚守護之力。'},
   wall: {name:'石脊城牆',emoji:'▥',size:1,unlock:2,limit:350,hp:300,price:95,category:'防禦',color:'#a3a8ad',desc:'阻擋地面部隊，形成防禦陣線。'}
 };
@@ -53,12 +53,12 @@ export const SPELLS = {
   quake:{name:'地脈震盪',emoji:'⌁',unlock:12,cost:510,damage:600,radius:3.1,desc:'強力震碎地面建築與城牆。'}
 };
 export const HEROES = {
-  aurora:{name:'曙光劍姬',emoji:'♛',unlock:5,hp:1250,damage:95,speed:1.8,range:1.0,delay:1.0,color:'#f2cf91',ability:'黎明斬',desc:'高生命近戰英雄，技能造成範圍傷害。'},
-  tempest:{name:'雲階獵手',emoji:'♜',unlock:9,hp:820,damage:130,speed:2.0,range:4.6,delay:1.25,color:'#a6c9e2',ability:'迅羽連射',desc:'遠程英雄，技能快速掃射周圍防禦。'},
-  emberlord:{name:'赤砂統帥',emoji:'♞',unlock:7,hp:1550,damage:120,speed:1.3,range:1.1,delay:1.3,color:'#e9a785',ability:'烈焰戰吼',desc:'前線重裝英雄，技能強化周圍盟友。'},
-  moonshade:{name:'月影游俠',emoji:'☾',unlock:11,hp:880,damage:145,speed:2.4,range:4.3,delay:1.1,color:'#b3b4ea',ability:'影月分身',desc:'敏捷遠距英雄，技能快速攻擊目標。'},
-  zenith:{name:'天穹守護者',emoji:'☀',unlock:17,hp:1920,damage:185,speed:1.5,range:3.0,delay:1.35,color:'#e6ca9e',ability:'天穹震擊',desc:'最強的要塞英雄，釋放巨大範圍衝擊波。'},
-  oracle:{name:'星痕先知',emoji:'✧',unlock:14,hp:1050,damage:84,speed:1.8,range:3.9,delay:1.3,color:'#d9b3eb',ability:'眾星庇護',desc:'魔力英雄，技能治療隊伍。'}
+  aurora:{name:'曙光劍姬',emoji:'♛',unlock:4,hp:1250,damage:95,speed:1.8,range:1.0,delay:1.0,color:'#f2cf91',ability:'黎明斬',desc:'高生命近戰英雄，技能造成範圍傷害。'},
+  tempest:{name:'雲階獵手',emoji:'♜',unlock:8,hp:820,damage:130,speed:2.0,range:4.6,delay:1.25,color:'#a6c9e2',ability:'迅羽連射',desc:'遠程英雄，技能快速掃射周圍防禦。'},
+  emberlord:{name:'赤砂統帥',emoji:'♞',unlock:13,prefer:'defense',hp:1550,damage:120,speed:1.3,range:1.1,delay:1.3,color:'#e9a785',ability:'烈焰戰吼',desc:'前線重裝英雄，技能強化周圍盟友。'},
+  moonshade:{name:'月影游俠',emoji:'☾',unlock:9,flying:true,hp:880,damage:145,speed:2.4,range:4.3,delay:1.1,color:'#b3b4ea',ability:'影月分身',desc:'敏捷遠距英雄，技能快速攻擊目標。'},
+  zenith:{name:'天穹守護者',emoji:'☀',unlock:15,flying:true,hp:1920,damage:185,speed:1.5,range:3.0,delay:1.35,color:'#e6ca9e',ability:'天穹震擊',desc:'最強的要塞英雄，釋放巨大範圍衝擊波。'},
+  oracle:{name:'星痕先知',emoji:'✧',unlock:11,hp:1050,damage:84,speed:1.8,range:3.9,delay:1.3,color:'#d9b3eb',ability:'眾星庇護',desc:'魔力英雄，技能治療隊伍。'}
 };
 // Reference model: 2026-11-16 CoC Home Village game-data values, not copyrighted assets.
 // Only build costs and build durations are halved; storage capacities are NOT halved.
