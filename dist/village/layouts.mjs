@@ -1,5 +1,5 @@
 // 152 ORIGINAL procedural rival villages: eight tactical families for each of 19 town levels.
-import {BUILDINGS,MAP_SIZE,buildingLimit,LAYOUTS_PER_TIER} from './data.mjs';
+import {BUILDINGS,MAP_SIZE,buildingLimit,maxLevelFor,LAYOUTS_PER_TIER} from './data.mjs';
 export const LAYOUTS=[
  {name:'環形護心陣',kind:'ring'},
  {name:'蒼翼雙堡陣',kind:'wings'},
@@ -43,7 +43,7 @@ export function generateLayout(tier,variant){
  if(!Number.isInteger(tier)||tier<1||tier>19||!Number.isInteger(variant)||variant<0||variant>=LAYOUTS_PER_TIER)throw Error('invalid opponent tier/layout');
  const base=[],d=BUILDINGS,root=variant%2?19:20;let seed=1;
  function add(type,x,y){if(tier<d[type].unlock||!clear(base,type,x,y))return false;
-  const level=type==='hearth'?tier:Math.min(tier*2,Math.max(1,Math.round(tier*.75+rand(x,y,variant+tier)*tier*.45)));
+  const level=type==='hearth'?tier:Math.min(maxLevelFor(type,tier),tier*2,Math.max(1,Math.round(tier*.75+rand(x,y,variant+tier)*tier*.45)));
   base.push({id:base.length+1,type,x,y,level,hp:Math.round(d[type].hp*(1+.33*(level-1)))});return true;
  }
  add('hearth',root,root);
