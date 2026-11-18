@@ -19,6 +19,11 @@ const assert=require('node:assert/strict');
    if(patch.core){s.core=patch.core;const main=s.buildings.find(b=>b.type==='hearth');main.level=patch.core;delete main.finish;}
    if(patch.crystal!==undefined)s.resources.crystal=patch.crystal;
    if(patch.army)s.army=patch.army;
+   if(patch.structures)for(const b of patch.structures)s.buildings.push({...b,id:++s.seq});
+   if(patch.heroes)s.heroes=patch.heroes;
+   if(patch.petLevels)s.petLevels=patch.petLevels;
+   if(patch.petAssignments)s.petAssignments=patch.petAssignments;
+   if(patch.squadLevels)s.squadLevels=patch.squadLevels;
    localStorage.setItem(key,JSON.stringify(s));
   });
 
@@ -119,17 +124,38 @@ const assert=require('node:assert/strict');
     (await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')))).buildings.length===builderSave.buildings.length);
 
   // High-end scene: load an advanced save to assert TH19 UI and computer rival generation.
-  await page.evaluate(()=>localStorage.setItem('__mistvale_ci_patch',JSON.stringify({core:19,army:{warden:20,archer:30}})));
+  await page.evaluate(()=>localStorage.setItem('__mistvale_ci_patch',JSON.stringify({core:19,army:{warden:20,archer:30,titan:1},structures:[{type:'menagerie',x:29,y:34,level:12},{type:'squadforge',x:33,y:34,level:1}],heroes:{aurora:{level:1}},petLevels:{emberfox:1},petAssignments:{aurora:'emberfox'},squadLevels:{granite:2}})));
   await page.reload({waitUntil:'domcontentloaded'});
   await page.locator('#level').waitFor();
   check('TH19 mature village UI remains functional',(await page.locator('#level').innerText()).includes('19'));
   await page.locator('#tabs [data-tab="army"]').click();
   check('TH19 includes endgame original unit roster',await page.locator('[data-recruit="celestial"]').count()===1);
+  check('TH19 includes twelve original squad cards',await page.locator('[data-squad]').count()===12);
+  check('TH19 includes a twelve-pet companion roster',await page.locator('[data-pet-owner="emberfox"]').count()===1);
+
   await page.screenshot({path:'/tmp/mistvale-th19.png',fullPage:true});
   await page.locator('#raid-toggle').click();
   await page.locator('#battle-banner').waitFor({state:'visible'});
   const endgameMatch=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')).battle);
   check('TH19 enemy match never exceeds level 19',endgameMatch.tier>=18&&endgameMatch.tier<=19);
+  await page.locator('[data-hero="aurora"]').click();
+  const endRect=await page.locator('#world').boundingBox();
+  const endFit=Math.max(.18,Math.min(1.05,Math.min(endRect.width/(44*37*1.08),endRect.height/(44*20*.6))));
+  const endX=endRect.x+endRect.width/2+(1.5-22)*37*endFit/2;
+  const endY=endRect.y+endRect.height/2+(1.5+22-44)*20*endFit/2;
+  await page.mouse.click(endX,endY);
+  await page.waitForTimeout(200);
+  const petBattle=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')).battle);
+  check('an actual hero tap deploys an animated bonded pet',
+    petBattle.units.some(u=>u.hero&&u.type==='aurora')
+    &&petBattle.units.some(u=>u.pet==='emberfox'));
+  await page.locator('[data-squad="granite"]').click();
+  await page.mouse.click(endX,endY);
+  await page.waitForTimeout(180);
+  const squadBattle=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')).battle);
+  check('actual TH19 squad button deploys three linked troops',
+    squadBattle.squadsUsed.length===1&&squadBattle.units.filter(u=>u.squad==='granite').length===3);
+  await page.screenshot({path:'/tmp/mistvale-pets-squads.png',fullPage:true});
   await page.locator('#retreat').click();
 
   const mobile=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
