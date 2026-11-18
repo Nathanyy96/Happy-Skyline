@@ -6,6 +6,8 @@ import {BUILDINGS,TROOPS,SPELLS,HEROES,SIEGES,SIEGE_WORKSHOP_COSTS,SIEGE_WORKSHO
   LAYOUTS_PER_TIER,buildCost,buildTime,buildingLimit,currencyOf,maxLevelFor} from '../data.mjs';
 import {generateLayout} from '../layouts.mjs';
 import {buildingAppearance,buildingUpgradeSprites} from '../appearance.mjs';
+import {hasDefenseModel} from '../defense-models.mjs';
+import {defensePose,defenseFaces} from '../defense-renderer.mjs';
 import {createGame,normalize,stats,tick,fits,build,upgrade,recruit,researchTroop,enemyBase,
   beginRaid,matchRival,rerollRival,deploy,tickRaid,finishRaid,trainSquad,trainSpell,castSpell,unlockHero,
   deployHero,heroAbility,setHeroFlight,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense,allocateRivalLoot,beginRevenge,raidDestructionPercent,countedRaidBuildings,dismissTroop,dismissSpell,dismissSquad,dailyStarProgress,awardDailyStars,saveVillageLayout,applyVillageLayout,move,defenseAuraMultiplier,trainSiege,dismissSiege,deploySiege} from '../engine.mjs';
@@ -193,7 +195,7 @@ test('Static deployment remains byte-identical to validated game source',()=>{
  const assets=[...Object.keys({...BUILDINGS,...TROOPS,...HEROES,...PETS,...SIEGES,...SPELLS}),'grass',...buildingUpgradeSprites];
  const names=assets.map(name=>name+'.webp').sort();
  assert.deepEqual(readdirSync(new URL('../sprites/',import.meta.url)).sort(),names);
- const files=['index.html','style.css','data.mjs','engine.mjs','view.mjs','art.mjs','appearance.mjs','layouts.mjs','main.mjs',...names.map(name=>'sprites/'+name)];
+ const files=['index.html','style.css','data.mjs','engine.mjs','view.mjs','art.mjs','appearance.mjs','defense-models.mjs','defense-renderer.mjs','raid-routing.mjs','layouts.mjs','main.mjs',...names.map(name=>'sprites/'+name)];
  for(const file of files){
   const src=readFileSync(new URL('../'+file,import.meta.url));
   const copy=readFileSync(new URL('../../../deploy-staging/public/village/'+file,import.meta.url));
@@ -843,4 +845,67 @@ test('Cannons hit only ground and mortar shells land after travel outside a mini
  assert.equal(near.hp,115);
  assert.equal(close.hp,150);
  assert.equal(overBlast.hp,150);
+});
+
+test('Defense meshes turn, recoil, and change structure across levels',()=>{
+ const types=Object.keys(BUILDINGS).filter(hasDefenseModel);
+ for(const type of types){
+  const model=defenseFaces(type,1,defensePose(type,-.45,0,null,0));
+  assert.ok(model.length>8,type+' must produce multiple projected 3D faces');
+  const cap=maxLevelFor(type,19),looks=new Set();
+  for(let level=1;level<=cap;level++){
+   looks.add(JSON.stringify(defenseFaces(type,level,defensePose(type,-.45,0,null,0))));
+  }
+  assert.equal(looks.size,cap,type+' must change visibly on every upgrade');
+ }
+ const ready=defensePose('cannon',.3,0,null,0);
+ const fired=defensePose('cannon',.3,1,1,0);
+ assert.ok(fired.kick>0);
+ assert.equal(defensePose('cannon',.3,1.35,1,0).kick,0);
+ assert.notDeepEqual(defenseFaces('cannon',1,ready),defenseFaces('cannon',1,fired));
+ assert.notDeepEqual(defenseFaces('cannon',1,ready),defenseFaces('cannon',1,{...ready,yaw:2}));
+});
+
+test('Ground attackers route around walls, while ranged attackers fire over them',()=>{
+ const makeRaid=(unitType,x,y,target,wallTiles)=>{
+  const s=createGame();s.core=3;s.army={[unitType]:1};
+  assert.equal(beginRaid(s,{tier:3,variant:0}),null);
+  assert.equal(deploy(s,unitType,.5,.5),null);
+  const battle=s.battle,unit=battle.units[0];
+  Object.assign(unit,{x,y});
+  const walls=wallTiles.map(([x,y],i)=>({id:i+2,type:'wall',x,y,level:1,hp:300}));
+  const defense={id:1,type:'cannon',x:target[0],y:target[1],level:1,hp:560,frozenUntil:1000};
+  battle.enemy=[defense,...walls];
+  return {s,walls,defense,unit};
+ };
+ const barrier=Array.from({length:10},(_,i)=>[10,i+6]);
+ const open=makeRaid('titan',4.5,10.5,[15,10],barrier);
+ for(let i=0;i<120&&open.defense.hp===560;i++){
+  tickRaid(open.s,.2);
+  assert.ok(!open.walls.some(w=>Math.floor(open.unit.x)===w.x&&Math.floor(open.unit.y)===w.y),'melee unit crosses an occupied wall');
+ }
+ assert.ok(open.defense.hp<560,'melee attacker should reach the cannon by taking the open route');
+ assert.ok(open.walls.every(w=>w.hp===300),'route around the barrier must leave the walls intact');
+
+ const ranged=makeRaid('archer',8.5,10.5,[11,10],barrier);
+ tickRaid(ranged.s,.2);
+ assert.ok(ranged.defense.hp<560);
+ assert.ok(ranged.walls.every(w=>w.hp===300));
+
+ const ring=[];
+ for(let n=17;n<=22;n++){
+  ring.push([17,n],[22,n]);
+  if(n>17&&n<22)ring.push([n,17],[n,22]);
+ }
+ const sealed=makeRaid('titan',14.5,20.5,[19,19],ring);
+ for(let i=0;i<20;i++)tickRaid(sealed.s,.2);
+ assert.ok(sealed.walls.some(w=>w.hp<300),'melee attacker should breach a fully enclosed defense');
+
+ const choice=makeRaid('titan',14.5,20.5,[19,19],ring);
+ const exposed={id:99,type:'sentry',x:5,y:22,level:1,hp:660,frozenUntil:1000};
+ choice.s.battle.enemy.push(exposed);
+ for(let i=0;i<65&&exposed.hp===660;i++)tickRaid(choice.s,.2);
+ assert.ok(exposed.hp<660,'attack an exposed defense before breaking into a sealed one');
+ assert.ok(choice.walls.every(w=>w.hp===300));
+
 });

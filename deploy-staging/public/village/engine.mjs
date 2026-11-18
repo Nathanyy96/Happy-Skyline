@@ -1,5 +1,6 @@
 import {GAME_VERSION,MAP_SIZE,BUILDINGS,TROOPS,SPELLS,HEROES,PETS,petCost,petTime,SQUADS,squadCost,squadTime,squadHousing,SIEGES,CORE_CAPACITY,STORAGE_CAPACITY,ACHIEVEMENTS,STORAGE_LOOT_PCT,GOLD_LOOT_CAP,SHADOW_LOOT_PCT,SHADOW_LOOT_CAP,MAGIC_SHIELD_MS,RAID_COOLDOWN_MS,NEW_VILLAGE_GRACE_MS,LOOT_CART_FRACTION,buildingLimit,buildCost,buildTime,unitStats,currencyOf,maxLevelFor,storageCapacity,researchCost,researchTime} from './data.mjs';
 import {generateLayout,LAYOUTS} from './layouts.mjs';
+import {blockedWall,approachDefense} from './raid-routing.mjs';
 const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const copy=o=>JSON.parse(JSON.stringify(o));
@@ -319,16 +320,6 @@ export function deploy(s,type,x,y){
  b.units.push({id:b.units.length+1,type,x,y,hp:d.hp,maxHp:d.hp,cd:0,mode:'walk',flying:!!d.flying});
  b.started=true;b.available[type]--;s.army[type]--;if(!s.army[type])delete s.army[type];return null;
 }
-// A sparse wall index avoids the O(units * buildings * ray-steps) bottleneck.
-function blockedWall(wallMap,from,to){
- const steps=Math.ceil(distance(from,to)*4);
- for(let i=1;i<steps;i++){
-  const t=i/steps,x=from.x+(to.x-from.x)*t,y=from.y+(to.y-from.y)*t;
-  const wall=wallMap.get(Math.floor(x)+','+Math.floor(y));
-  if(wall&&wall.hp>0)return wall;
- }
- return null;
-}
 function nearest(items,from,predicate){
  let found=null,best=Infinity;
  for(const b of items)if(!predicate||predicate(b)){
@@ -340,7 +331,7 @@ function nearest(items,from,predicate){
 function incomingDamage(unit,damage,time){
  return damage/(SIEGES[unit.type]?.armor||1)*(unit.wardUntil>time?.4:1);
 }
-function targetFor(b,u,d,living,walls){
+function targetFor(b,u,d,living){
  if(!living.length)return null;
  if(d.heal){
   // The healer follows the forward army even while it is healthy, instead of
@@ -358,9 +349,6 @@ function targetFor(b,u,d,living,walls){
  if(d.prefer==='resource')target=nearest(living,u,q=>!!BUILDINGS[q.type].storage||!!BUILDINGS[q.type].produces);
  if(!target&&d.prefer==='defense')target=nearest(living,u,q=>!!BUILDINGS[q.type].defense);
  if(!target)target=nearest(living,u,q=>q.type!=='wall')||nearest(living,u);
- if(target&&!(u.flying??d.flying)&&!d.crossWalls&&!u.siege&&target.type!=='wall'){
-  const wall=blockedWall(walls,u,center(target));if(wall)target=wall;
- }
  return target;
 }
 // Walls and traps never contribute to battle destruction stars.
@@ -391,13 +379,41 @@ export function tickRaid(s,dt=0.05){
  const living=b.enemy.filter(q=>q.hp>0),targetable=living.filter(q=>q.type!=='traps'),walls=new Map();
  for(const w of living)if(w.type==='wall')walls.set(w.x+','+w.y,w);
  for(const u of b.units){if(u.hp<=0)continue;
-  const d=u.pet?petStats(u.pet,s.petLevels?.[u.pet]||1):SIEGES[u.type]?SIEGES[u.type]:HEROES[u.type]?heroStats(u.type,(s.heroes[u.type]||{}).level||1):unitStats(u.type,s.research[u.type]||1),target=targetFor(b,u,d,targetable,walls);
+  const d=u.pet?petStats(u.pet,s.petLevels?.[u.pet]||1):SIEGES[u.type]?SIEGES[u.type]:HEROES[u.type]?heroStats(u.type,(s.heroes[u.type]||{}).level||1):unitStats(u.type,s.research[u.type]||1);
+  let target=targetFor(b,u,d,targetable);
   if(!target)continue;
-  const pos=target.type&&BUILDINGS[target.type]?center(target):target;
-  const dst=distance(u,pos);
+  let pos=BUILDINGS[target.type]?center(target):target;
+  let attackRange=d.range+(BUILDINGS[target.type]?.size||0)*.3;
+  let dst=distance(u,pos),waypoint=null;
+  const shootsOverWalls=d.range>=2;
+  if(!d.heal&&!(u.flying??d.flying)&&!d.crossWalls&&!u.siege&&target.type!=='wall'&&(!shootsOverWalls||dst>attackRange+.0001)){
+   const wall=blockedWall(walls,u,pos);
+   if(wall){
+    waypoint=approachDefense(b,walls,u,pos,attackRange,shootsOverWalls);
+    if(!waypoint){
+     if(BUILDINGS[target.type]?.defense){
+      const exposed=nearest(targetable,u,candidate=>{
+       if(candidate===target||!BUILDINGS[candidate.type]?.defense)return false;
+       const location=center(candidate),range=d.range+BUILDINGS[candidate.type].size*.3;
+       return (shootsOverWalls&&distance(u,location)<=range)||!blockedWall(walls,u,location);
+      });
+      if(exposed)target=exposed;
+      else target=wall;
+     }else target=wall;
+     pos=center(target);dst=distance(u,pos);
+     attackRange=d.range+BUILDINGS[target.type].size*.3;
+    }
+   }
+  }
   u.cd=Math.max(0,u.cd-dt);
-  const attackRange=d.range+(target.type&&BUILDINGS[target.type]?BUILDINGS[target.type].size*0.3:0);
-  if(dst>attackRange){const pace=Math.min(dst-attackRange,d.speed*dt*(u.hasteEnd>b.time?1.6:1));u.x+=(pos.x-u.x)/dst*pace;u.y+=(pos.y-u.y)/dst*pace;u.mode='walk';}
+  if(waypoint||dst>attackRange+.0001){
+   const goal=waypoint||pos,remaining=waypoint?distance(u,goal):dst;
+   if(remaining>.0001){
+    const pace=Math.min(remaining-(waypoint?0:attackRange),d.speed*dt*(u.hasteEnd>b.time?1.6:1));
+    u.x+=(goal.x-u.x)/remaining*pace;u.y+=(goal.y-u.y)/remaining*pace;
+   }
+   u.mode='walk';
+  }
   else{u.mode='attack';if(u.cd<=0){
    if(d.heal){target.hp=Math.min(target.maxHp,target.hp+d.heal);}
    else{
@@ -425,7 +441,9 @@ export function tickRaid(s,dt=0.05){
  });
  for(const obj of b.enemy){const def=BUILDINGS[obj.type].defense;if(!def||obj.hp<=0||obj.frozenUntil>b.time)continue;obj.cd=Math.max(0,(obj.cd||0)-dt);
   const p=center(obj),u=b.units.filter(x=>x.hp>0&&distance(x,p)<=def.range&&distance(x,p)>=(def.minRange||0)&&(!def.airOnly||x.flying)&&(!def.groundOnly||!x.flying)&&!(x.stealthEnd>b.time)).sort((a,c)=>distance(a,p)-distance(c,p))[0];
+  if(u){obj.aimX=u.x;obj.aimY=u.y;}
   if(u&&obj.cd<=0){
+   obj.firedAt=b.time;
    const damage=Math.round(def.damage*Math.pow(1.08,Math.max(0,obj.level-1))*defenseAuraMultiplier(b,obj));
    if(obj.type==='mortar'){
     b.mortarShells.push({origin:p,target:{x:u.x,y:u.y},damage,radius:def.splash,launched:b.time,impact:b.time+.9});

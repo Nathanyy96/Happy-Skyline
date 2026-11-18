@@ -3,7 +3,7 @@
 const fs=require('node:fs'),path=require('node:path');
 const root=__dirname,from=path.join(root,'dist','village'),
  to=path.join(root,'deploy-staging','public','village');
-const files=['index.html','style.css','data.mjs','engine.mjs','view.mjs','art.mjs','appearance.mjs','layouts.mjs','main.mjs'];
+const files=['index.html','style.css','data.mjs','engine.mjs','view.mjs','art.mjs','appearance.mjs','defense-models.mjs','defense-renderer.mjs','raid-routing.mjs','layouts.mjs','main.mjs'];
 const sprites=fs.readdirSync(path.join(from,'sprites')).filter(name=>name.endsWith('.webp'));
 files.push(...sprites.map(name=>path.join('sprites',name)));
 fs.mkdirSync(path.join(to,'sprites'),{recursive:true});

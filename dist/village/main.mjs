@@ -2,6 +2,8 @@ import {BUILDINGS,TROOPS,SPELLS,HEROES,SIEGES,PETS,petCost,SQUADS,squadCost,squa
 import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,heroUnlockRequirement,upgradeHero,setHeroFlight,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,trainSquad,upgradeSquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,processOfflineDefense,beginRevenge,raidDestructionPercent,raidStars,dismissTroop,dismissSpell,dismissSquad,trainSiege,dismissSiege,deploySiege,dailyStarProgress,saveVillageLayout,applyVillageLayout} from './engine.mjs';
 import {createRenderer} from './view.mjs';
 import {paintVillageBuilding,paintUnit,paintPotion,artReady} from './art.mjs';
+import {hasDefenseModel} from './defense-models.mjs';
+import {defensePose,paintDefenseModel} from './defense-renderer.mjs';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='mistvale.keep.v1';let state,tab='build',selected=null,placing=null,moving=null,selectedTroop='warden',toastTimer=0,lastClock=performance.now(),lastUI=0,lastSave=0;
 try{state=normalize(JSON.parse(localStorage.getItem(KEY)));}catch{state=createGame();}
@@ -18,7 +20,8 @@ function portrait(kind,type,level=1){
  if(!portraits.has(key)){
   const canvas=document.createElement('canvas');canvas.width=84;canvas.height=84;
   const ctx=canvas.getContext('2d');
-  if(kind==='building')paintVillageBuilding(ctx,type,42,67,.72,level);
+  if(kind==='building'&&hasDefenseModel(type))paintDefenseModel(ctx,type,level,42,66,.62,defensePose(type,-.45,0,null,0));
+  else if(kind==='building')paintVillageBuilding(ctx,type,42,67,.72,level);
   else if(kind==='spell')paintPotion(ctx,type,42,69,1.48);
   else paintUnit(ctx,kind==='pet'?'pet:'+type:type,42,64,1.05,0);
   portraits.set(key,canvas.toDataURL());

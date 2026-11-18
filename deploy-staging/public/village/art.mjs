@@ -1,8 +1,10 @@
 import {BUILDINGS,TROOPS,HEROES,PETS,SIEGES,SPELLS} from './data.mjs';
 import {buildingAppearance,buildingUpgradeSprites} from './appearance.mjs';
+import {hasDefenseModel} from './defense-models.mjs';
 
 const sprites=new Map();
-const types=[...Object.keys({...BUILDINGS,...TROOPS,...HEROES,...PETS,...SIEGES,...SPELLS}),'grass',...buildingUpgradeSprites];
+const types=[...Object.keys({...BUILDINGS,...TROOPS,...HEROES,...PETS,...SIEGES,...SPELLS}),'grass',...buildingUpgradeSprites]
+ .filter(type=>!hasDefenseModel(type.replace(/-(reinforced|elite)$/, '')));
 export const artReady=Promise.all(types.map(async type=>{
  const image=new Image();
  image.src=new URL('sprites/'+type+'.webp',import.meta.url);
