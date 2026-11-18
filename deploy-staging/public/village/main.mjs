@@ -175,6 +175,25 @@ $('#raid-toggle').addEventListener('click',toggleRaid);$('#retreat').addEventLis
 $('#next-rival').addEventListener('click',()=>doAction(()=>rerollRival(state)));
 $('#zoom-in').onclick=()=>renderer.setZoom(1.18);$('#zoom-out').onclick=()=>renderer.setZoom(.85);$('#recenter').onclick=()=>renderer.reset();
 $('#save').onclick=()=>{save();inform('村莊已儲存');};
+$('#export-save').onclick=()=>{
+ const payload=JSON.stringify({...state,exportedAt:Date.now()});
+ const blob=new Blob([payload],{type:'application/json'}),url=URL.createObjectURL(blob);
+ const a=document.createElement('a');a.href=url;a.download='mistvale-keep-'+new Date().toISOString().slice(0,10)+'.mistvale.json';
+ a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);inform('村莊備份已下載');
+};
+$('#import-save').onclick=()=>$('#import-input').click();
+$('#import-input').addEventListener('change',async e=>{
+ const file=e.target.files?.[0];e.target.value='';if(!file)return;
+ if(file.size>6*1024*1024){inform('備份檔超過 6 MiB，請確認檔案內容');return;}
+ try {
+  const raw=JSON.parse(await file.text());
+  if(!raw||!Array.isArray(raw.buildings)||!raw.buildings.some(b=>b.type==='hearth')||!raw.resources)throw Error('不是有效的霧嶺遠征村莊備份');
+  const next=normalize(raw);
+  if(!next.buildings.every(b=>BUILDINGS[b.type]&&Number.isInteger(b.x)&&Number.isInteger(b.y)))throw Error('備份內含無效建築資料');
+  state=next;selected=null;placing=null;moving=null;tab='build';renderer.reset();
+  tick(state);save();update(true);inform('村莊備份已匯入');
+ }catch(err){inform('匯入失敗：'+err.message);}
+});
 $('#reset').onclick=()=>$('#confirm').showModal();$('#cancel-reset').onclick=()=>$('#confirm').close();
 $('#confirm-reset').onclick=()=>{state=createGame();tab='build';selected=null;placing=null;moving=null;renderer.reset();save();$('#confirm').close();update(true);inform('已開啟全新的霧嶺村莊');};
 window.addEventListener('keydown',e=>{if(e.key==='Escape'){placing=null;moving=null;selected=null;update(true);}if(e.key==='+'||e.key==='=')renderer.setZoom(1.12);if(e.key==='-')renderer.setZoom(.9);});
