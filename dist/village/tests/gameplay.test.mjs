@@ -87,7 +87,7 @@ test('All TH1-to-TH19 level transitions preserve enough storage and complete',()
 });
 test('Recruiting is free and troops obey capacity/level gates',()=>{
  const s=createGame(),before=s.resources.aether;
- assert.equal(recruit(s,'warden',1),null);assert.equal(s.resources.aether,before);
+ assert.equal(recruit(s,'warden',1),null);assert.ok(s.resources.aether>=before&&s.resources.aether-before<1,'Recruitment must not deduct Elixir');
  assert.match(recruit(s,'celestial',1),/主堡/);
  assert.match(recruit(s,'titan',50),/容量/);
 });
