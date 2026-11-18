@@ -83,11 +83,11 @@ function armyPanel(){
    if(level){
     html+='<div class="pet-actions"><select aria-label="指派 '+p.name+' 給英雄" data-pet-owner="'+key+'"><option value="">不指派</option>'+
      owners.map(([k,h])=>'<option value="'+k+'" '+(selectedOwner===k?'selected':'')+'>'+h.name+'</option>').join('')+
-     '</select><button data-pet-assign="'+key+'" '+(owners.length?'':'disabled')+'>指派</button>'+
-     '<button data-pet-upgrade="'+key+'" '+(petJob||level>=15?'disabled':'')+'>升級</button></div>';
+     '</select><button data-pet-assign="'+key+'" '+(owners.length&&!raid?'':'disabled')+'>指派</button>'+
+     '<button data-pet-upgrade="'+key+'" '+(petJob||level>=15||raid?'disabled':'')+'>升級</button></div>';
    }
    html+='</main>';
-   if(!level)html+='<button data-pet-unlock="'+key+'" '+(!available?'disabled':'')+'>召喚</button>';
+   if(!level)html+='<button data-pet-unlock="'+key+'" '+(!available||raid?'disabled':'')+'>召喚</button>';
    html+='</article>';
   }
  }
@@ -209,7 +209,7 @@ $('#panel').addEventListener('click',e=>{
  if(btn.dataset.petUpgrade)doAction(()=>upgradePet(state,btn.dataset.petUpgrade));
  if(btn.dataset.petAssign){
   const input=btn.closest('.item')?.querySelector('[data-pet-owner]');
-  if(input)doAction(()=>assignPet(state,input.value,btn.dataset.petAssign));
+  if(input)doAction(()=>input.value?assignPet(state,input.value,btn.dataset.petAssign):assignPet(state,Object.keys(state.petAssignments||{}).find(h=>state.petAssignments[h]===btn.dataset.petAssign)||Object.keys(state.heroes||{})[0],null));
  }
  if(btn.dataset.troop){selectedTroop=btn.dataset.troop;update(true);}
  if(btn.dataset.squad){selectedTroop='squad:'+btn.dataset.squad;update(true);}
