@@ -1,4 +1,4 @@
-import {GAME_VERSION,MAP_SIZE,BUILDINGS,TROOPS,SPELLS,HEROES,SQUADS,squadCost,squadTime,CORE_CAPACITY,STORAGE_CAPACITY,ACHIEVEMENTS,buildingLimit,buildCost,buildTime,unitStats,currencyOf,maxLevelFor,storageCapacity,researchCost,researchTime} from './data.mjs';
+import {GAME_VERSION,MAP_SIZE,BUILDINGS,TROOPS,SPELLS,HEROES,PETS,petCost,petTime,SQUADS,squadCost,squadTime,CORE_CAPACITY,STORAGE_CAPACITY,ACHIEVEMENTS,buildingLimit,buildCost,buildTime,unitStats,currencyOf,maxLevelFor,storageCapacity,researchCost,researchTime} from './data.mjs';
 import {generateLayout,LAYOUTS} from './layouts.mjs';
 const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -15,7 +15,7 @@ export function createGame(){
   {id:7,type:'aethervault',x:27,y:26,level:1},
   {id:8,type:'builderhut',x:9,y:26,level:1},
   {id:9,type:'builderhut',x:34,y:26,level:1}
- ],army:{warden:8,archer:6},research:{},researchJob:null,spellResearch:{},squadLevels:{},squadJob:null,heroes:{},spells:{},achievements:[],battle:null,battleHistory:[],wins:0,mission:0,log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
+ ],army:{warden:8,archer:6},research:{},researchJob:null,spellResearch:{},squadLevels:{},squadJob:null,petLevels:{},petJob:null,petAssignments:{},heroes:{},spells:{},achievements:[],battle:null,battleHistory:[],wins:0,mission:0,log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
 }
 export function normalize(raw){
  if(!raw||!Array.isArray(raw.buildings)||!raw.resources) return createGame();
@@ -28,7 +28,7 @@ export function normalize(raw){
    if(fits(s,'builderhut',x,y))s.buildings.push({id:++s.seq,type:'builderhut',x,y,level:1});
   }
  }
- s.army=s.army||{};s.research=s.research||{};s.spellResearch=s.spellResearch||{};s.squadLevels=s.squadLevels||{};s.squadJob=s.squadJob||null;s.researchJob=s.researchJob||null;
+ s.army=s.army||{};s.research=s.research||{};s.spellResearch=s.spellResearch||{};s.squadLevels=s.squadLevels||{};s.squadJob=s.squadJob||null;s.petLevels=s.petLevels||{};s.petJob=s.petJob||null;s.petAssignments=s.petAssignments||{};s.researchJob=s.researchJob||null;
  s.battle=s.battle&&Array.isArray(s.battle.enemy)&&Array.isArray(s.battle.units)?s.battle:null;
  s.battleHistory=s.battleHistory||[];s.log=s.log||[];s.heroes=s.heroes||{};s.spells=s.spells||{};s.achievements=Array.isArray(s.achievements)?s.achievements:[];s.lootStreak=s.lootStreak||0;
  s.resources.gold=Math.max(0,Number(s.resources.gold)||0);s.resources.aether=Math.max(0,Number(s.resources.aether)||0);
@@ -61,6 +61,7 @@ export function tick(s,now=Date.now()){
   log(s,(spell?SPELLS[job.type].name:TROOPS[job.type].name)+'研究完成');s.researchJob=null;
  }
  if(s.squadJob&&s.squadJob.finish<=now){const job=s.squadJob;s.squadLevels[job.type]=(s.squadLevels[job.type]||1)+1;s.squadJob=null;log(s,SQUADS[job.type].name+'戰團研究完成');}
+ if(s.petJob&&s.petJob.finish<=now){const job=s.petJob;s.petLevels[job.type]=(s.petLevels[job.type]||1)+1;s.petJob=null;log(s,PETS[job.type].name+'靈獸培育完成');}
  const st=stats(s,now);
  s.resources.gold=clamp(s.resources.gold+span*st.rateGold,0,st.goldCap);
  s.resources.aether=clamp(s.resources.aether+span*st.rateAether,0,st.aetherCap);
@@ -200,6 +201,7 @@ function targetFor(b,u,d,living,walls){
   .reduce((best,v)=>!best||v.hp/v.maxHp<best.hp/best.maxHp?v:best,null);
  let target;
  if(d.prefer==='wall')target=nearest(living,u,q=>q.type==='wall');
+ if(d.prefer==='resource')target=nearest(living,u,q=>!!BUILDINGS[q.type].storage||!!BUILDINGS[q.type].produces);
  if(!target&&d.prefer==='defense')target=nearest(living,u,q=>!!BUILDINGS[q.type].defense);
  if(!target)target=nearest(living,u,q=>q.type!=='wall')||nearest(living,u);
  if(target&&!d.flying&&target.type!=='wall'){
@@ -215,7 +217,7 @@ export function tickRaid(s,dt=0.05){
  const living=b.enemy.filter(q=>q.hp>0),walls=new Map();
  for(const w of living)if(w.type==='wall')walls.set(w.x+','+w.y,w);
  for(const u of b.units){if(u.hp<=0)continue;
-  const d=HEROES[u.type]?heroStats(u.type,(s.heroes[u.type]||{}).level||1):unitStats(u.type,s.research[u.type]||1),target=targetFor(b,u,d,living,walls);
+  const d=u.pet?petStats(u.pet,s.petLevels?.[u.pet]||1):HEROES[u.type]?heroStats(u.type,(s.heroes[u.type]||{}).level||1):unitStats(u.type,s.research[u.type]||1),target=targetFor(b,u,d,living,walls);
   if(!target)continue;
   const pos=target.type?center(target):target;
   const dst=distance(u,pos);
@@ -224,7 +226,7 @@ export function tickRaid(s,dt=0.05){
   if(dst>attackRange){const pace=Math.min(dst-attackRange,d.speed*dt*(u.hasteEnd>b.time?1.6:1));u.x+=(pos.x-u.x)/dst*pace;u.y+=(pos.y-u.y)/dst*pace;u.mode='walk';}
   else{u.mode='attack';if(u.cd<=0){
    if(d.heal){target.hp=Math.min(target.maxHp,target.hp+d.heal);}
-   else{target.hp=Math.max(0,target.hp-d.damage*(u.hasteEnd>b.time?1.6:1)*(u.squadDamage||1));b.shots.push({a:{x:u.x,y:u.y},b:pos,color:d.color});}
+   else{target.hp=Math.max(0,target.hp-d.damage*(u.hasteEnd>b.time?1.6:1)*(u.squadDamage||1));if(d.stun&&target.type)target.frozenUntil=b.time+d.stun;b.shots.push({a:{x:u.x,y:u.y},b:pos,color:d.color});}
    u.cd=d.delay;
   }}
  }
@@ -233,6 +235,11 @@ export function tickRaid(s,dt=0.05){
   if(u&&obj.cd<=0){const damage=Math.round(def.damage*Math.pow(1.08,Math.max(0,obj.level-1)));u.hp=Math.max(0,u.hp-damage);
    if(def.splash)for(const other of b.units)if(other!==u&&other.hp>0&&distance(other,u)<1.25)other.hp=Math.max(0,other.hp-Math.round(damage*0.5));
    obj.cd=def.speed;b.shots.push({a:p,b:{x:u.x,y:u.y},color:'#ffab81'});}
+ }
+ // Dawn spirit's once-per-raid rescue restores its paired Hero on defeat.
+ for(const hero of b.units)if(hero.hero&&hero.hp<=0&&!hero.revived){
+  const phoenix=b.units.find(u=>u.pet==='dawnphoenix'&&u.petOwnerId===hero.id&&u.hp>0);
+  if(phoenix){hero.hp=Math.round(hero.maxHp*.35);hero.revived=true;phoenix.hp=0;b.shots.push({a:{x:hero.x,y:hero.y},b:{x:hero.x,y:hero.y-1},color:'#ffd4a1'});}
  }
  const left=b.enemy.filter(x=>x.hp>0).length,destruction=1-left/b.original;
  const available=Object.values(b.available).reduce((n,v)=>n+v,0);
@@ -304,6 +311,39 @@ export function deploySquad(s,type,x,y){
  b.squadsUsed.push({type,at:b.time,level});
  return null;
 }
+export function petStats(type,level=1){
+ const d=PETS[type];if(!d)return null;
+ return {...d,hp:Math.round(d.hp*(1+.15*(level-1))),damage:Math.round(d.damage*(1+.15*(level-1))),
+  heal:Math.round((d.heal||0)*(1+.13*(level-1)))};
+}
+export function unlockPet(s,type){
+ tick(s);const d=PETS[type];if(!d)return '未知靈獸';
+ const house=s.buildings.find(b=>b.type==='menagerie'&&!b.finish);
+ if(s.core<d.unlock||!house||house.level<d.house)return '需升級主堡或靈獸庭院';
+ if(s.petLevels?.[type])return '已經獲得這隻靈獸';
+ const cost=petCost(d.house);
+ if(cost>stats(s).shadowCap)return '夜霧容量不足';
+ if(s.resources.shadow<cost)return '夜霧不足';
+ s.resources.shadow-=cost;s.petLevels[type]=1;log(s,'召喚靈獸：'+d.name);return null;
+}
+export function upgradePet(s,type){
+ tick(s);const d=PETS[type],lvl=s.petLevels?.[type];if(!d||!lvl)return '尚未解鎖靈獸';
+ if(s.petJob)return '已有一隻靈獸正在培育';
+ if(lvl>=15)return '靈獸已達最高等級';
+ const cost=petCost(lvl+1);
+ if(cost>stats(s).shadowCap)return '夜霧容量不足';
+ if(s.resources.shadow<cost)return '夜霧不足';
+ s.resources.shadow-=cost;s.petJob={type,finish:Date.now()+petTime(lvl+1)*1000};
+ log(s,d.name+'培育開始：'+(lvl+1)+' 級');return null;
+}
+export function assignPet(s,heroType,petType){
+ if(!HEROES[heroType]||!s.heroes?.[heroType])return '先解鎖這名英雄';
+ if(!s.petAssignments)s.petAssignments={};
+ if(!petType){delete s.petAssignments[heroType];return null;}
+ if(!PETS[petType]||!s.petLevels?.[petType])return '尚未解鎖該靈獸';
+ for(const [hero,pet] of Object.entries(s.petAssignments))if(hero!==heroType&&pet===petType)delete s.petAssignments[hero];
+ s.petAssignments[heroType]=petType;return null;
+}
 export function heroStats(type,level=1){
  const d=HEROES[type];if(!d)return null;
  return {...d,hp:Math.round(d.hp*(1+.12*(level-1))),damage:Math.round(d.damage*(1+.13*(level-1)))};
@@ -346,7 +386,15 @@ export function deployHero(s,type,x,y){
  if(b.heroesUsed.length>=4)return '每場遠征最多部署四名英雄';
  const margin=Math.min(x,y,MAP_SIZE-x,MAP_SIZE-y);if(margin>5.5)return '請在外圍部署英雄';
  const st=heroStats(type,h.level);
- b.units.push({id:b.units.length+1,type,x,y,hp:st.hp,maxHp:st.hp,cd:0,mode:'walk',hero:true,flying:!!st.flying,abilityUsed:false});
+ const hero={id:b.units.length+1,type,x,y,hp:st.hp,maxHp:st.hp,cd:0,mode:'walk',hero:true,flying:!!st.flying,abilityUsed:false};
+ b.units.push(hero);
+ const pet=s.petAssignments?.[type],level=s.petLevels?.[pet];
+ if(pet&&PETS[pet]&&level){
+  const p=petStats(pet,level);
+  b.units.push({id:b.units.length+1,type:'pet:'+pet,pet,petOwnerId:hero.id,x:x+.22,y:y+.15,
+   hp:p.hp,maxHp:p.hp,cd:0,mode:'walk',flying:!!p.flying});
+  if(p.stealth)hero.stealthEnd=b.time+8;
+ }
  b.heroesUsed.push(type);b.started=true;return null;
 }
 // Six distinct, once-per-battle original hero skills.

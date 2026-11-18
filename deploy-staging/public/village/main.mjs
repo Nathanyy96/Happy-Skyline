@@ -1,5 +1,5 @@
-import {BUILDINGS,TROOPS,SPELLS,HEROES,SQUADS,squadCost,ACHIEVEMENTS,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
-import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,upgradeSquad} from './engine.mjs';
+import {BUILDINGS,TROOPS,SPELLS,HEROES,PETS,petCost,SQUADS,squadCost,ACHIEVEMENTS,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
+import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,upgradeSquad,unlockPet,upgradePet,assignPet} from './engine.mjs';
 import {createRenderer} from './view.mjs';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='mistvale.keep.v1';let state,tab='build',selected=null,placing=null,moving=null,selectedTroop='warden',toastTimer=0,lastClock=performance.now(),lastUI=0,lastSave=0;
@@ -63,13 +63,34 @@ function armyPanel(){
  html+='<hr><div class="subheading"><b>遠征英雄</b><small>六名原創角色</small></div>';
  for(const [key,d] of Object.entries(HEROES)){
   const h=state.heroes?.[key],unlocked=state.core>=d.unlock,used=raid?.heroesUsed?.includes(key);
-  html+='<article class="item"><div class="ico" style="color:'+d.color+'">'+d.emoji+'</div><main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(h?'Lv.'+h.level+(h.finish?' · 升級 '+when((h.finish-Date.now())/1000):''):'主堡 '+d.unlock+' 級解鎖')+'</div></main>';
+  html+='<article class="item"><div class="ico" style="color:'+d.color+'">'+d.emoji+'</div><main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(h?'Lv.'+h.level+(h.finish?' · 升級 '+when((h.finish-Date.now())/1000):'')+(state.petAssignments?.[key]?' · 靈獸 '+PETS[state.petAssignments[key]].name:''):'主堡 '+d.unlock+' 級解鎖')+'</div></main>';
   if(raid)html+=used?'<button data-hero-ability="'+key+'">技能</button>':'<button data-hero="'+key+'" '+(!h||h.finish||raid.heroesUsed?.length>=4?'disabled':'')+' class="'+(selectedTroop==='hero:'+key?'active':'')+'">部署</button>';
   else html+=h?'<button data-upgrade-hero="'+key+'" '+(h.finish?'disabled':'')+'>升級</button>':'<button data-unlock-hero="'+key+'" '+(!unlocked?'disabled':'')+'>解鎖</button>';
   html+='</article>';
  }
 
 
+ if(state.core>=14){
+  const house=state.buildings.find(b=>b.type==='menagerie'&&!b.finish),petJob=state.petJob;
+  const owners=Object.entries(HEROES).filter(([key])=>state.heroes?.[key]);
+  html+='<hr><div class="subheading"><b>靈獸庭院 · TH14+</b><small>十二種原創英雄夥伴</small></div>';
+  if(!house)html+='<div class="notice">請先建成靈獸庭院。升級庭院後可解鎖更多寵物。</div>';
+  if(petJob)html+='<div class="notice">靈獸培育中：'+PETS[petJob.type].name+' · '+when((petJob.finish-Date.now())/1000)+'</div>';
+  for(const [key,p] of Object.entries(PETS)){
+   const level=state.petLevels?.[key]||0,available=!!house&&house.level>=p.house&&state.core>=p.unlock;
+   const selectedOwner=Object.keys(state.petAssignments||{}).find(h=>state.petAssignments[h]===key)||'';
+   html+='<article class="item"><div class="ico" style="color:'+p.color+'">'+p.emoji+'</div><main><strong>'+p.name+(level?' Lv.'+level:'')+'</strong><small>'+p.desc+'</small><div class="meta">'+(available?level?'已擁有 · 指派給英雄':'召喚 ☾ '+FMT(petCost(p.house)):'主堡 '+p.unlock+' 級 · 庭院 '+p.house+' 級解鎖')+'</div>';
+   if(level){
+    html+='<div class="pet-actions"><select aria-label="指派 '+p.name+' 給英雄" data-pet-owner="'+key+'"><option value="">不指派</option>'+
+     owners.map(([k,h])=>'<option value="'+k+'" '+(selectedOwner===k?'selected':'')+'>'+h.name+'</option>').join('')+
+     '</select><button data-pet-assign="'+key+'" '+(owners.length&&!raid?'':'disabled')+'>指派</button>'+
+     '<button data-pet-upgrade="'+key+'" '+(petJob||level>=15||raid?'disabled':'')+'>升級</button></div>';
+   }
+   html+='</main>';
+   if(!level)html+='<button data-pet-unlock="'+key+'" '+(!available||raid?'disabled':'')+'>召喚</button>';
+   html+='</article>';
+  }
+ }
  if(state.core>=19){
   const hall=state.buildings.some(b=>b.type==='squadforge'&&!b.finish);
   html+='<hr><div class="subheading"><b>星誓戰團 · TH19</b><small>12 種原創協同部隊</small></div>';
@@ -184,6 +205,17 @@ $('#panel').addEventListener('click',e=>{
  if(btn.dataset.research)doAction(()=>researchTroop(state,btn.dataset.research));
  if(btn.dataset.researchSpell)doAction(()=>researchSpell(state,btn.dataset.researchSpell));
  if(btn.dataset.researchSquad)doAction(()=>upgradeSquad(state,btn.dataset.researchSquad));
+ if(btn.dataset.petUnlock)doAction(()=>unlockPet(state,btn.dataset.petUnlock));
+ if(btn.dataset.petUpgrade)doAction(()=>upgradePet(state,btn.dataset.petUpgrade));
+ if(btn.dataset.petAssign){
+  const input=btn.closest('.item')?.querySelector('[data-pet-owner]');
+  if(input){
+   const current=Object.keys(state.petAssignments||{}).find(h=>state.petAssignments[h]===btn.dataset.petAssign);
+   if(input.value)doAction(()=>assignPet(state,input.value,btn.dataset.petAssign));
+   else if(current)doAction(()=>assignPet(state,current,null));
+   else inform('請先選擇要指派的英雄');
+  }
+ }
  if(btn.dataset.troop){selectedTroop=btn.dataset.troop;update(true);}
  if(btn.dataset.squad){selectedTroop='squad:'+btn.dataset.squad;update(true);}
  if(btn.dataset.spell){selectedTroop='spell:'+btn.dataset.spell;update(true);}

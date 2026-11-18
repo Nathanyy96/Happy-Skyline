@@ -68,3 +68,8 @@ hr{border:0;border-top:1px solid #3d595d;margin:14px 0}
  .battle-banner{max-width:96%;overflow:hidden}
 }
 @media(max-width:360px){.brandwords strong{font-size:15px}.res>span{display:none}.worldtop h1{font-size:19px}.worldactions{flex-direction:column}.mapwrap{aspect-ratio:.94}}
+
+.pet-actions{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:5px;margin-top:9px;align-items:center}
+.pet-actions select{min-width:0;max-width:100%;border-radius:8px;border:1px solid #6a8581;background:#20353e;color:#e9f1e5;padding:6px;font:11px system-ui}
+.pet-actions button{padding:7px 8px;font-size:10px}
+@media(max-width:450px){.pet-actions{grid-template-columns:minmax(0,1fr) auto}.pet-actions button:last-child{grid-column:2}}
