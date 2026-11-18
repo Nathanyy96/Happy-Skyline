@@ -14,6 +14,8 @@ export const BUILDINGS = {
   camp: {name:'集結廣場',emoji:'⚑',size:3,unlock:2,limit:4,hp:650,price:380,category:'軍事',color:'#9bca8a',desc:'擴大軍隊容納人數。'},
   archive: {name:'符文研習院',emoji:'✧',size:3,unlock:3,limit:1,hp:680,price:900,category:'軍事',color:'#a799e1',desc:'研究兵種屬性，讓戰士更強。'},
   sentry: {name:'松木哨塔',emoji:'♜',size:2,unlock:1,limit:7,hp:660,price:230,defense:{damage:13,range:5.4,speed:0.95},category:'防禦',color:'#91ba82',desc:'遠距離射擊接近的敵人。'},
+  cannon: {name:'銅脊砲塔',emoji:'●',size:2,unlock:1,limit:7,hp:560,price:250,defense:{damage:18,range:5.2,speed:1.1,groundOnly:true},category:'防禦',color:'#a68157',desc:'平射砲，逐發打擊地面單體。'},
+  mortar: {name:'山雷迫擊砲',emoji:'◉',size:3,unlock:3,limit:4,hp:720,price:1000,defense:{damage:35,range:9,minRange:3,speed:4,splash:1.75,groundOnly:true},category:'防禦',color:'#728888',desc:'高角度發射砲彈，落地打擊一群地面敵人。近距離有射擊死角。'},
   ballista: {name:'破甲弩台',emoji:'➶',size:2,unlock:2,limit:6,hp:730,price:480,defense:{damage:26,range:5.7,speed:1.75},category:'防禦',color:'#c68b61',desc:'對單體目標造成強力傷害。'},
   ember: {name:'熾焰法塔',emoji:'♨',size:2,unlock:4,limit:5,hp:650,price:1300,defense:{damage:17,range:4.3,speed:1.15,splash:1},category:'防禦',color:'#df8175',desc:'以火焰攻擊小範圍目標。'},
   prism: {name:'星稜光塔',emoji:'✶',size:2,unlock:7,limit:4,hp:920,price:4500,defense:{damage:45,range:6.3,speed:2.1},category:'防禦',color:'#9b92df',desc:'高階能量防禦。'},

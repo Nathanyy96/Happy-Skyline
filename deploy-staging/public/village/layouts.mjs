@@ -47,7 +47,7 @@ export function generateLayout(tier,variant){
   base.push({id:base.length+1,type,x,y,level,hp:Math.round(d[type].hp*(1+.33*(level-1)))});return true;
  }
  add('hearth',root,root);
- const arr=['sentry','ballista','goldvault','aethervault','goldmine','well','skyward','barracks','camp','ember','archive','watchfire','spellworks','shadowwell','shadowvault','prism','sanctuary','wardstone','stormspire','guardian','menagerie','squadforge','traps'];
+ const arr=['sentry','cannon','mortar','ballista','goldvault','aethervault','goldmine','well','skyward','barracks','camp','ember','archive','watchfire','spellworks','shadowwell','shadowvault','prism','sanctuary','wardstone','stormspire','guardian','menagerie','squadforge','traps'];
  for(const type of arr){
   if(d[type].unlock>tier)continue;
   const limit=buildingLimit(type,tier);

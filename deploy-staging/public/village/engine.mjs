@@ -407,12 +407,27 @@ export function tickRaid(s,dt=0.05){
    u.cd=d.delay;
   }}
  }
+ b.mortarShells=(b.mortarShells||[]).filter(shell=>{
+  if(b.time<shell.impact)return true;
+  for(const unit of b.units){
+   if(unit.hp>0&&!unit.flying&&distance(unit,shell.target)<=shell.radius){
+    unit.hp=Math.max(0,unit.hp-shell.damage/(SIEGES[unit.type]?.armor||1));
+   }
+  }
+  b.mortarFlash={...shell.target,radius:shell.radius,until:b.time+.35};
+  return false;
+ });
  for(const obj of b.enemy){const def=BUILDINGS[obj.type].defense;if(!def||obj.hp<=0||obj.frozenUntil>b.time)continue;obj.cd=Math.max(0,(obj.cd||0)-dt);
-  const p=center(obj),u=b.units.filter(x=>x.hp>0&&distance(x,p)<=def.range&&(!def.airOnly||x.flying)&&!(x.stealthEnd>b.time)).sort((a,c)=>distance(a,p)-distance(c,p))[0];
+  const p=center(obj),u=b.units.filter(x=>x.hp>0&&distance(x,p)<=def.range&&distance(x,p)>=(def.minRange||0)&&(!def.airOnly||x.flying)&&(!def.groundOnly||!x.flying)&&!(x.stealthEnd>b.time)).sort((a,c)=>distance(a,p)-distance(c,p))[0];
   if(u&&obj.cd<=0){
    const damage=Math.round(def.damage*Math.pow(1.08,Math.max(0,obj.level-1))*defenseAuraMultiplier(b,obj));
+   if(obj.type==='mortar'){
+    b.mortarShells.push({origin:p,target:{x:u.x,y:u.y},damage,radius:def.splash,launched:b.time,impact:b.time+.9});
+    obj.cd=def.speed;
+    continue;
+   }
    u.hp=Math.max(0,u.hp-damage/(SIEGES[u.type]?.armor||1));
-   if(def.splash)for(const other of b.units)if(other!==u&&other.hp>0&&distance(other,u)<1.25)other.hp=Math.max(0,other.hp-Math.round(damage*0.5));
+   if(def.splash)for(const other of b.units)if(other!==u&&other.hp>0&&distance(other,u)<=def.splash&&Boolean(other.flying)===Boolean(u.flying))other.hp=Math.max(0,other.hp-Math.round(damage*0.5));
    if(obj.type==='traps'){
     obj.triggered=true;obj.hp=0; // Hidden proximity traps are one-use.
    }else obj.cd=def.speed;

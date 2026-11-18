@@ -770,3 +770,29 @@ test('Nine original siege machines are workshop-gated, can be edited, and only o
  assert.equal(save.sieges.crusher,1);
  assert.equal(save.battle.siegeUsed,'airship');
 });
+
+test('Cannons hit only ground and mortar shells land after travel outside a minimum range',()=>{
+ const s=createGame();s.core=3;
+ assert.equal(beginRaid(s,{tier:3,variant:0}),null);
+ const battle=s.battle;
+ battle.started=true;
+ const defender=(type,x,y)=>({type,x,y,level:1,hp:800});
+ battle.enemy=[defender('mortar',10,10),defender('cannon',25,25)];
+ const attacker=(x,y,flying=false)=>({type:'warden',x,y,flying,hp:150,maxHp:150,cd:10});
+ const close=attacker(12,12),target=attacker(16,12),near=attacker(17,12);
+ const flying=attacker(26,27,true),overBlast=attacker(16,12,true),ground=attacker(26,29);
+ battle.units=[close,target,near,flying,overBlast,ground];
+ tickRaid(s,0);
+ assert.equal(battle.mortarShells.length,1);
+ assert.deepEqual(battle.mortarShells[0].target,{x:16,y:12});
+ assert.equal(target.hp,150);
+ assert.equal(ground.hp,132);
+ assert.equal(flying.hp,150);
+ battle.time=battle.mortarShells[0].impact;
+ tickRaid(s,0);
+ assert.equal(battle.mortarShells.length,0);
+ assert.equal(target.hp,115);
+ assert.equal(near.hp,115);
+ assert.equal(close.hp,150);
+ assert.equal(overBlast.hp,150);
+});

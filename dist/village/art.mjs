@@ -83,6 +83,97 @@ export function paintUnit(ctx,type,x,y,zoom,phase,attacking=false){
  if(hero){ctx.strokeStyle='#f6e0ad';ctx.lineWidth=1;ctx.beginPath();ctx.arc(0,-19,10,Math.PI*1.1,Math.PI*1.9);ctx.stroke();}
  ctx.restore();
 }
+export const modeledVillageBuildings=new Set(['hearth','builderhut','barracks','goldvault','aethervault','goldmine','well']);
+export function paintVillageBuilding(ctx,type,x,y,zoom,level,frame){
+ if(type==='goldmine')return paintRoof(ctx,type,x,y-9*zoom,zoom*1.4,frame,level);
+ ctx.save();ctx.translate(x,y);ctx.scale(zoom,zoom);
+ const edge='#263a43',stone='#84918e',roof='#526d76';
+ oval(ctx,2,8,type==='hearth'?34:24,10,'#122a3277');
+ if(type==='well'){
+  oval(ctx,0,2,23,11,'#607b84');
+  oval(ctx,0,-1,17,7,'#253f4a');
+  for(const side of [-1,1]){
+   line(ctx,side*14,0,side*10,-24,'#314f5c',5);
+   oval(ctx,side*10,-24,4,4,'#96cad3');
+  }
+  const lift=Math.sin(frame*.055)*3;
+  path(ctx,[[0,-27+lift],[-8,-14+lift],[0,-7+lift],[8,-14+lift]],'#a3e5e9',edge);
+  line(ctx,0,-24+lift,0,-10+lift,'#e6ffff',1.6);
+ }else if(type==='goldvault'||type==='aethervault'){
+  const crystal=type==='aethervault';
+  path(ctx,[[-22,-2],[-17,-16],[2,-25],[19,-16],[23,-1],[2,10]],crystal?'#628d9d':'#9c7852',edge);
+  path(ctx,[[-17,-16],[2,-25],[19,-16],[1,-9]],crystal?'#90b7c7':'#d4b36b',edge);
+  line(ctx,-9,-18,-5,5,'#3a545b',3);line(ctx,11,-21,15,4,'#3a545b',3);
+  oval(ctx,2,-4,4,4,crystal?'#b8fcff':'#ffe5a0');
+ }else{
+  const keep=type==='hearth',wide=keep?29:type==='barracks'?26:18,high=keep?45:23;
+  path(ctx,[[-wide,-1],[-wide,-high],[0,-high-10],[wide,-high],[wide,-1],[0,12]],stone,edge);
+  path(ctx,[[0,-high+8],[wide,-high],[wide,-1],[0,12]],'#596c71',edge);
+  path(ctx,[[-wide-3,-high],[-wide+6,-high-14],[0,-high-22],[wide-7,-high-11],[wide+3,-high],[0,-high+8]],keep?'#365965':roof,edge);
+  path(ctx,[[-8,8],[-8,-6],[-3,-12],[3,-11],[7,-5],[7,8],[0,12]],'#384850',edge);
+  for(const side of [-1,1])oval(ctx,side*(wide-8),-high+13,3,4,'#f8d698');
+  if(keep){
+   for(const side of [-1,1]){
+    const cx=side*23;
+    path(ctx,[[cx-6,-20],[cx-6,-49],[cx,-61],[cx+6,-49],[cx+6,-19]],'#6c8585',edge);
+    line(ctx,cx,-59,cx,-64-Math.min(level,8),'#e6ce90',2);
+   }
+  }else{
+   line(ctx,wide-8,-high-5,wide-8,-high-22,'#c2ae83',2);
+   path(ctx,[[wide-8,-high-22],[wide+3,-high-18],[wide-8,-high-15]],type==='barracks'?'#c0826e':'#90b29a');
+  }
+ }
+ ctx.restore();
+}
+export function paintDefense(ctx,type,x,y,zoom,frame,level){
+ ctx.save();ctx.translate(x,y);ctx.scale(zoom,zoom);
+ const trim=level>=8?'#dcc693':'#ac9873',steel='#50626d',edge='#233b45';
+ oval(ctx,1,5,24,8,'#172e3755');
+ path(ctx,[[-25,0],[0,-13],[25,0],[24,6],[0,17],[-24,6]],'#53655e',edge);
+ path(ctx,[[-25,0],[0,-13],[25,0],[0,12]],'#879186',edge);
+ switch(type){
+ case 'cannon':
+ case 'watchfire':
+  oval(ctx,0,-4,16,8,'#4b4c45');
+  path(ctx,[[-12,-4],[-9,-13],[10,-13],[15,-2],[0,5]],trim,edge);
+  path(ctx,[[-12,-17],[18,-24],[24,-15],[-7,-7]],type==='cannon'?'#a98254':steel,edge);
+  oval(ctx,21,-20,5,6,trim);oval(ctx,22,-20,3,4,'#182934');
+  line(ctx,0,-18,4,-10,edge,2);break;
+ case 'mortar':
+  path(ctx,[[-18,-2],[-12,-13],[11,-13],[18,-2],[1,7]],steel,edge);
+  path(ctx,[[-10,-15],[-4,-34],[13,-31],[10,-11],[0,-6]],'#6f8389',edge);
+  oval(ctx,5,-33,10,6,'#b0b4ac');oval(ctx,5,-34,7,3.8,'#192c37');
+  line(ctx,-9,-20,11,-16,trim,3);line(ctx,-12,-5,-20,2,trim,3);break;
+ case 'sentry':
+  for(const side of [-1,1]){
+   line(ctx,side*16,2,side*11,-37,'#594639',5);
+   line(ctx,side*15,-6,-side*11,-31,'#836f51',2);
+  }
+  path(ctx,[[-20,-37],[0,-46],[20,-37],[0,-27]],'#a28760',edge);
+  path(ctx,[[-21,-41],[-13,-51],[-13,-41],[0,-36],[13,-42],[13,-51],[21,-45],[21,-35],[0,-25],[-21,-35]],'#698476',edge);
+  line(ctx,0,-48,13,-55,trim,2);break;
+ case 'ballista':
+ case 'skyward': {
+  const rise=type==='skyward'?14:0;
+  line(ctx,-10,0,0,-17-rise,steel,6);line(ctx,10,0,0,-17-rise,steel,6);
+  path(ctx,[[-23,-24-rise],[-9,-16-rise],[8,-18-rise],[22,-31-rise],[12,-20-rise],[0,-12-rise],[-14,-14-rise]],trim,edge);
+  line(ctx,-22,-24-rise,22,-31-rise,'#efe1bf',1.5);
+  line(ctx,-7,-10-rise,14,-32-rise,steel,4);
+  path(ctx,[[10,-30-rise],[18,-36-rise],[15,-26-rise]],type==='skyward'?'#b5e6eb':'#e6c995',edge);break;
+ }
+ default: {
+  const height=type==='wardstone'?18:type==='ember'?31:type==='prism'?42:54;
+  const glow=type==='ember'?'#ffab79':type==='stormspire'?'#b8f4ff':'#d4b6fb';
+  for(const side of [-1,1]){
+   path(ctx,[[side*19,1],[side*15,-height*.65],[side*6,-height*.62],[side*10,6]],steel,edge);
+  }
+  path(ctx,[[-10,-1],[-7,-height+8],[0,-height],[7,-height+8],[10,-1],[0,8]],'#546e7c',edge);
+  path(ctx,[[0,-height-14],[-8,-height+1],[0,-height+12],[8,-height+1]],glow,edge);
+  oval(ctx,0,-height+3,5+Math.sin(frame*.11),2,'#fff1dd');break;
+ }
+ }
+ ctx.restore();
+}
 export function paintRoof(ctx,type,x,y,scale,phase,level=1){
  const d=BUILDINGS[type];if(!d)return;
  ctx.save();ctx.translate(x,y);ctx.scale(Math.max(.3,scale),Math.max(.3,scale));ctx.lineJoin='round';ctx.lineCap='round';
