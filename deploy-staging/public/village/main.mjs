@@ -1,5 +1,5 @@
 import {BUILDINGS,TROOPS,SPELLS,HEROES,ACHIEVEMENTS,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
-import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,claimAchievement,achievementProgress} from './engine.mjs';
+import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress} from './engine.mjs';
 import {createRenderer} from './view.mjs';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='mistvale.keep.v1';let state,tab='build',selected=null,placing=null,moving=null,selectedTroop='warden',toastTimer=0,lastClock=performance.now(),lastUI=0,lastSave=0;
@@ -129,9 +129,10 @@ function update(force=false){
  $('#world-subtitle').textContent=raid?'選擇兵種，從地圖外圍部署':'建造村莊 · 招募軍隊 · 探索群山';
  $('#raid-toggle').textContent=raid?'⚔ 交戰中':'⚔ 開始遠征';$('#raid-toggle').disabled=!!raid;
  $('#battle-banner').hidden=!raid;
- if(raid){const remain=Math.max(0,raid.maxTime-raid.time);$('#battle-timer').textContent=String(Math.floor(remain/60)).padStart(2,'0')+':'+String(Math.floor(remain%60)).padStart(2,'0');
+ if(raid){const remain=Math.max(0,raid.started?raid.maxTime-raid.time:(raid.scout??30));$('#battle-timer').textContent=String(Math.floor(remain/60)).padStart(2,'0')+':'+String(Math.floor(remain%60)).padStart(2,'0');
   const pct=raidProgress(),coreDead=!raid.enemy.some(x=>x.type==='hearth'&&x.hp>0),stars=(pct>=50?1:0)+(coreDead?1:0)+(pct===100?1:0);
-  $('#battle-progress').textContent='摧毀 '+pct+'%';$('#battle-stars').textContent='★'.repeat(stars)+'☆'.repeat(3-stars);}
+  $('#battle-progress').textContent=raid.started?'摧毀 '+pct+'%':'偵查中 · 尚未出兵';
+  $('#next-rival').hidden=!!raid.started;$('#battle-stars').textContent='★'.repeat(stars)+'☆'.repeat(3-stars);}
  $('#clock').textContent=raid?'Lv.'+raid.tier+' · '+raid.layoutName:'遠征戰績 '+state.wins+' 勝';
  $('#hint').textContent=raid?'點選兵種後在地圖外圍部署':moving?'選擇新位置搬移建築':placing?'點擊空地興建 '+BUILDINGS[placing].name:'點擊建築查看資訊 · 拖曳移動 · 滾輪縮放';
  renderer.setScene({state,mode,selected,placing,selectedTroop});
@@ -171,6 +172,7 @@ $('#selected').addEventListener('click',e=>{
 });
 function retreat(){if(!state.battle)return;const result=finishRaid(state,true);save();update(true);inform('遠征結算：'+result.stars+' 星，摧毀 '+result.percent+'%。');}
 $('#raid-toggle').addEventListener('click',toggleRaid);$('#retreat').addEventListener('click',retreat);
+$('#next-rival').addEventListener('click',()=>doAction(()=>rerollRival(state)));
 $('#zoom-in').onclick=()=>renderer.setZoom(1.18);$('#zoom-out').onclick=()=>renderer.setZoom(.85);$('#recenter').onclick=()=>renderer.reset();
 $('#save').onclick=()=>{save();inform('村莊已儲存');};
 $('#reset').onclick=()=>$('#confirm').showModal();$('#cancel-reset').onclick=()=>$('#confirm').close();
