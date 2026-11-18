@@ -149,8 +149,21 @@ export function beginRaid(s,rival=null){
  const loot=(value)=>Math.round((2800*Math.pow(1.6,Math.max(0,tier-1)))*value);
  s.battle={tier,variant:match.variant,layoutName:layout.name,enemy,original:enemy.length,
   units:[],available:copy(s.army),availableSpells:copy(s.spells||{}),availableHeroes:Object.keys(s.heroes||{}).filter(k=>!s.heroes[k].finish),spellsUsed:{},heroesUsed:[],activeEffects:[],
-  time:0,maxTime:180,loot:{gold:loot(1),aether:loot(.95),shadow:tier>=7?Math.round(loot(.025)):0},shots:[]};
+  time:0,scout:30,started:false,maxTime:180,loot:{gold:loot(1),aether:loot(.95),shadow:tier>=7?Math.round(loot(.025)):0},shots:[]};
  return null;
+}
+export function rerollRival(s){
+ const previous=s.battle;
+ if(!previous)return '尚未配對對手';
+ if(previous.started||previous.units.length||previous.heroesUsed?.length||Object.values(previous.spellsUsed||{}).some(Boolean))
+  return '已開始進攻，無法更換對手';
+ const option=[];
+ for(let tier=Math.max(1,s.core-1);tier<=Math.min(19,s.core+1);tier++)
+  for(let variant=0;variant<8;variant++)
+   if(tier!==previous.tier||variant!==previous.variant)option.push({tier,variant});
+ const pick=option[Math.floor(Math.random()*option.length)];
+ s.battle=null;
+ return beginRaid(s,pick);
 }
 export function deploy(s,type,x,y){
  const b=s.battle;if(!b)return '尚未開始戰鬥';
@@ -160,7 +173,7 @@ export function deploy(s,type,x,y){
  if(margin>5.5)return '只能從地圖外圍部署';
  const level=s.research[type]||1,d=unitStats(type,level);
  b.units.push({id:b.units.length+1,type,x,y,hp:d.hp,maxHp:d.hp,cd:0,mode:'walk',flying:!!d.flying});
- b.available[type]--;s.army[type]--;if(!s.army[type])delete s.army[type];return null;
+ b.started=true;b.available[type]--;s.army[type]--;if(!s.army[type])delete s.army[type];return null;
 }
 // A sparse wall index avoids the O(units * buildings * ray-steps) bottleneck.
 function blockedWall(wallMap,from,to){
@@ -195,7 +208,9 @@ function targetFor(b,u,d,living,walls){
 }
 export function tickRaid(s,dt=0.05){
  const b=s.battle;if(!b||b.finished)return null;
- dt=clamp(dt,0,0.25);b.time+=dt;b.shots=[];
+ dt=clamp(dt,0,0.25);b.shots=[];
+ if(!b.started){b.scout=Math.max(0,(b.scout??30)-dt);if(b.scout<=0)b.started=true;return {scouting:!b.started,time:b.time};}
+ b.time+=dt;
  const living=b.enemy.filter(q=>q.hp>0),walls=new Map();
  for(const w of living)if(w.type==='wall')walls.set(w.x+','+w.y,w);
  for(const u of b.units){if(u.hp<=0)continue;
@@ -292,7 +307,7 @@ export function deployHero(s,type,x,y){
  const margin=Math.min(x,y,MAP_SIZE-x,MAP_SIZE-y);if(margin>5.5)return '請在外圍部署英雄';
  const st=heroStats(type,h.level);
  b.units.push({id:b.units.length+1,type,x,y,hp:st.hp,maxHp:st.hp,cd:0,mode:'walk',hero:true,flying:false,abilityUsed:false});
- b.heroesUsed.push(type);return null;
+ b.heroesUsed.push(type);b.started=true;return null;
 }
 export function heroAbility(s,type){
  const b=s.battle,d=HEROES[type];if(!b||!d)return '戰鬥尚未開始';
@@ -307,7 +322,7 @@ export function heroAbility(s,type){
 export function castSpell(s,type,x,y){
  const b=s.battle,d=SPELLS[type];if(!b)return '戰鬥尚未開始';if(!d||!(b.availableSpells||{})[type])return '法術數量不足';
  if(x<0||y<0||x>=MAP_SIZE||y>=MAP_SIZE)return '請在戰場內施法';
- b.availableSpells[type]--;s.spells[type]--;if(!s.spells[type])delete s.spells[type];b.spellsUsed[type]=(b.spellsUsed[type]||0)+1;
+ b.started=true;b.availableSpells[type]--;s.spells[type]--;if(!s.spells[type])delete s.spells[type];b.spellsUsed[type]=(b.spellsUsed[type]||0)+1;
  for(const obj of b.enemy)if(obj.hp>0&&distance({x,y},center(obj))<=d.radius){
   if(d.damage)obj.hp=Math.max(0,obj.hp-d.damage*(1+.12*((s.spellResearch?.[type]||1)-1)));
   
