@@ -134,7 +134,7 @@ const assert=require('node:assert/strict');
   check('TH19 mature village UI remains functional',(await page.locator('#level').innerText()).includes('19'));
   await page.locator('#tabs [data-tab="army"]').click();
   check('TH19 includes endgame original unit roster',await page.locator('[data-recruit="celestial"]').count()===1);
-  check('TH19 includes twelve original squad cards',await page.locator('[data-squad]').count()===12);
+  check('TH19 includes twelve original squad cards',await page.locator('[data-squad-card]').count()===12);
   check('TH19 includes a twelve-pet companion roster',await page.locator('[data-pet-owner="emberfox"]').count()===1);
 
   await page.screenshot({path:'/tmp/mistvale-th19.png',fullPage:true});

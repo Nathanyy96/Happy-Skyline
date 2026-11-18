@@ -99,7 +99,7 @@ function armyPanel(){
    const members=unit.troops.reduce((acc,k)=>(acc[k]=(acc[k]||0)+1,acc),{});
    const ready=hall&&raid&&Object.entries(members).every(([k,n])=>(raid.available[k]||0)>=n);
    const level=state.squadLevels?.[key]||1;
-   html+='<article class="item"><div class="ico" style="color:#d5c18c">'+unit.emoji+'</div><main><strong>'+unit.name+' Lv.'+level+'</strong><small>'+unit.troops.map(k=>TROOPS[k].name).join(' + ')+'</small><div class="meta">'+unit.desc+'</div></main>';
+   html+='<article class="item" data-squad-card="'+key+'"><div class="ico" style="color:#d5c18c">'+unit.emoji+'</div><main><strong>'+unit.name+' Lv.'+level+'</strong><small>'+unit.troops.map(k=>TROOPS[k].name).join(' + ')+'</small><div class="meta">'+unit.desc+'</div></main>';
    if(raid)html+='<button data-squad="'+key+'" '+(ready?'':'disabled')+' class="'+(selectedTroop==='squad:'+key?'active':'')+'">協同部署</button>';
    else html+='<small style="max-width:55px">需集齊成員</small>';
    html+='</article>';
