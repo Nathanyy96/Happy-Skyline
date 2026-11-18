@@ -214,7 +214,7 @@ export function tickRaid(s,dt=0.05){
  }
  for(const obj of b.enemy){const def=BUILDINGS[obj.type].defense;if(!def||obj.hp<=0||obj.frozenUntil>b.time)continue;obj.cd=Math.max(0,(obj.cd||0)-dt);
   const p=center(obj),u=b.units.filter(x=>x.hp>0&&distance(x,p)<=def.range&&(!def.airOnly||x.flying)).sort((a,c)=>distance(a,p)-distance(c,p))[0];
-  if(u&&obj.cd<=0){const damage=Math.round(def.damage*Math.pow(1.25,obj.level-1));u.hp=Math.max(0,u.hp-damage);
+  if(u&&obj.cd<=0){const damage=Math.round(def.damage*Math.pow(1.08,Math.max(0,obj.level-1)));u.hp=Math.max(0,u.hp-damage);
    if(def.splash)for(const other of b.units)if(other!==u&&other.hp>0&&distance(other,u)<1.25)other.hp=Math.max(0,other.hp-Math.round(damage*0.5));
    obj.cd=def.speed;b.shots.push({a:p,b:{x:u.x,y:u.y},color:'#ffab81'});}
  }
