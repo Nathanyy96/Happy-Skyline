@@ -52,6 +52,23 @@ function armyPanel(){
   else html+='<div class="quantity"><button data-recruit="'+key+'" '+(!unlocked?'disabled':'')+'>＋1</button></div>';
   html+='</article>';
  }
+
+ html+='<hr><div class="subheading"><b>遠征法術</b><small>法術空間 '+Object.values(state.spells||{}).reduce((n,v)=>n+v*2,0)+' / '+Math.min(11,2+Math.floor(state.core/2))+'</small></div>';
+ for(const [key,d] of Object.entries(SPELLS)){
+  const unlocked=state.core>=d.unlock,n=raid?(raid.availableSpells?.[key]||0):(state.spells?.[key]||0);
+  html+='<article class="item"><div class="ico" style="color:#e1b3ec">'+d.emoji+'</div><main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(unlocked?'已準備 '+n+' 個':'主堡 '+d.unlock+' 級解鎖')+'</div></main>';
+  html+=raid?'<button data-spell="'+key+'" class="'+(selectedTroop==='spell:'+key?'active':'')+'" '+(!n?'disabled':'')+'>選擇</button>':'<button data-train-spell="'+key+'" '+(!unlocked?'disabled':'')+'>準備</button>';
+  html+='</article>';
+ }
+ html+='<hr><div class="subheading"><b>遠征英雄</b><small>六名原創角色</small></div>';
+ for(const [key,d] of Object.entries(HEROES)){
+  const h=state.heroes?.[key],unlocked=state.core>=d.unlock,used=raid?.heroesUsed?.includes(key);
+  html+='<article class="item"><div class="ico" style="color:'+d.color+'">'+d.emoji+'</div><main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(h?'Lv.'+h.level+(h.finish?' · 升級 '+when((h.finish-Date.now())/1000):''):'主堡 '+d.unlock+' 級解鎖')+'</div></main>';
+  if(raid)html+=used?'<button data-hero-ability="'+key+'">技能</button>':'<button data-hero="'+key+'" '+(!h||h.finish?'disabled':'')+' class="'+(selectedTroop==='hero:'+key?'active':'')+'">部署</button>';
+  else html+=h?'<button data-upgrade-hero="'+key+'" '+(h.finish?'disabled':'')+'>升級</button>':'<button data-unlock-hero="'+key+'" '+(!unlocked?'disabled':'')+'>解鎖</button>';
+  html+='</article>';
+ }
+
  if(!raid){html+='<div class="army-footer"><button class="button primary" data-start-raid>⚔ 出發遠征</button></div>';}
  else{html+='<div class="army-footer"><div class="detail-row"><span>目標摧毀率</span><b id="army-progress">'+raidProgress()+'%</b></div><button class="ghost" data-retreat style="width:100%;margin-top:9px">撤退並結算</button></div>';}
  return html;
@@ -123,6 +140,12 @@ $('#panel').addEventListener('click',e=>{
  if(btn.dataset.recruit)doAction(()=>recruit(state,btn.dataset.recruit,1));
  if(btn.dataset.research)doAction(()=>researchTroop(state,btn.dataset.research));
  if(btn.dataset.troop){selectedTroop=btn.dataset.troop;update(true);}
+ if(btn.dataset.spell){selectedTroop='spell:'+btn.dataset.spell;update(true);}
+ if(btn.dataset.hero){selectedTroop='hero:'+btn.dataset.hero;update(true);}
+ if(btn.dataset.trainSpell)doAction(()=>trainSpell(state,btn.dataset.trainSpell));
+ if(btn.dataset.unlockHero)doAction(()=>unlockHero(state,btn.dataset.unlockHero));
+ if(btn.dataset.upgradeHero)doAction(()=>upgradeHero(state,btn.dataset.upgradeHero));
+ if(btn.dataset.heroAbility)doAction(()=>heroAbility(state,btn.dataset.heroAbility));
  if(btn.hasAttribute('data-start-raid'))toggleRaid();
  if(btn.hasAttribute('data-retreat'))retreat();
 });
