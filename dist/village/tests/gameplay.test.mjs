@@ -7,7 +7,7 @@ import {BUILDINGS,TROOPS,SPELLS,HEROES,SQUADS,squadCost,squadTime,squadHousing,P
 import {generateLayout} from '../layouts.mjs';
 import {createGame,normalize,stats,tick,fits,build,upgrade,recruit,researchTroop,enemyBase,
   beginRaid,matchRival,rerollRival,deploy,tickRaid,finishRaid,trainSquad,trainSpell,castSpell,unlockHero,
-  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense} from '../engine.mjs';
+  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense,allocateRivalLoot} from '../engine.mjs';
 test('Original data reference costs/times halve once, capacity never halves',()=>{
   assert.equal(buildCost('hearth',2),500);
   assert.equal(buildTime('hearth',2),5);
@@ -465,4 +465,31 @@ test('Real defense reports, unclaimed cart and shield survive JSON save/reload',
  assert.deepEqual(restored.lootCart,s.lootCart);
  assert.deepEqual(restored.realDefenseHistory,s.realDefenseHistory);
  assert.equal(restored.shieldUntil,s.shieldUntil);
+});
+
+test('152 computer bases distribute finite loot to real storage and collector building targets',()=>{
+ for(let tier=1;tier<=19;tier++)for(let v=0;v<8;v++){
+  const layout=generateLayout(tier,v).buildings;
+  const estimated=allocateRivalLoot(layout,tier,v);
+  for(const type of ['gold','aether','shadow']){
+   const sum=layout.reduce((n,x)=>n+(x.lootDrops?.[type]||0),0);
+   assert.equal(sum,estimated[type],tier+' / '+v+' / '+type);
+   assert.ok(sum>=0&&Number.isFinite(sum));
+  }
+ }
+});
+test('Enemy buildings pay out individually, not in proportion to unrelated damaged buildings',()=>{
+ const s=createGame();
+ assert.equal(beginRaid(s,{tier:1,variant:3}),null);
+ const b=s.battle,core=b.enemy.find(x=>x.type==='hearth'),mine=b.enemy.find(x=>x.type==='goldmine');
+ assert.ok(mine?.lootDrops?.gold>0);
+ const reward=mine.lootDrops.gold;
+ b.enemy.filter(x=>x.type==='sentry'||x.type==='builderhut').forEach(x=>x.hp=0);
+ const allNonResource=b.enemy.filter(x=>x.hp<=0);
+ assert.ok(allNonResource.every(x=>!(x.lootDrops?.gold||x.lootDrops?.aether)));
+ mine.hp=0;
+ const result=finishRaid(s,true);
+ assert.equal(result.earned.gold,reward);
+ assert.equal(result.earned.aether,0);
+ assert.ok(result.percent>0&&result.percent<100);
 });
