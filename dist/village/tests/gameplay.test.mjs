@@ -1,13 +1,13 @@
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
-import {BUILDINGS,TROOPS,SPELLS,HEROES,SQUADS,squadCost,squadTime,ACHIEVEMENTS,MAP_SIZE,CORE_COSTS,CORE_TIMES,CORE_CAPACITY,
+import {BUILDINGS,TROOPS,SPELLS,HEROES,SQUADS,squadCost,squadTime,PETS,petCost,petTime,ACHIEVEMENTS,MAP_SIZE,CORE_COSTS,CORE_TIMES,CORE_CAPACITY,
   STORAGE_COUNT_BY_CORE,STORAGE_LEVEL_BY_CORE,STORAGE_CAPACITY,MINE_LEVEL_BY_CORE,
   LAYOUTS_PER_TIER,buildCost,buildTime,buildingLimit,currencyOf,maxLevelFor} from '../data.mjs';
 import {generateLayout} from '../layouts.mjs';
 import {createGame,normalize,stats,tick,fits,build,upgrade,recruit,researchTroop,enemyBase,
   beginRaid,matchRival,rerollRival,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,
-  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad} from '../engine.mjs';
+  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet} from '../engine.mjs';
 test('Original data reference costs/times halve once, capacity never halves',()=>{
   assert.equal(buildCost('hearth',2),500);
   assert.equal(buildTime('hearth',2),5);
@@ -284,4 +284,56 @@ test('Squad study uses independent queue with a finish time',()=>{
  assert.match(upgradeSquad(s,'gale'),/正在研究/);
  s.squadJob.finish=Date.now()-1;tick(s,Date.now());
  assert.equal(s.squadLevels.granite,2);assert.equal(s.squadJob,null);
+});
+
+test('All twelve original hero pets unlock progressively between TH14 and TH19',()=>{
+ assert.equal(Object.keys(PETS).length,12);assert.equal(BUILDINGS.menagerie.unlock,14);
+ const gates=Object.values(PETS).map(d=>d.unlock);
+ assert.equal(Math.min(...gates),14);assert.equal(Math.max(...gates),19);
+ assert.equal(petCost(1),30);assert.equal(petTime(1),3600);
+ for(const d of Object.values(PETS))assert.ok(d.house>=1&&d.house<=12&&d.hp>0&&d.speed>0);
+});
+test('Pet house unlocks and upgrade queue use paid dark resource and half-time evolution',()=>{
+ const s=createGame();s.core=19;s.buildings.find(b=>b.type==='hearth').level=19;
+ s.buildings.push({id:999,type:'menagerie',x:30,y:30,level:12});
+ s.resources.shadow=stats(s).shadowCap;
+ assert.equal(unlockPet(s,'emberfox'),null);
+ assert.equal(s.petLevels.emberfox,1);
+ assert.match(unlockPet(s,'emberfox'),/已經獲得/);
+ assert.equal(upgradePet(s,'emberfox'),null);
+ assert.match(upgradePet(s,'cloudowl'),/尚未解鎖/);
+ assert.ok(s.petJob?.finish>Date.now());
+ s.petJob.finish=Date.now()-1;tick(s,Date.now());
+ assert.equal(s.petLevels.emberfox,2);assert.equal(s.petJob,null);
+});
+test('One pet bonds with one hero, then joins battle as a real animated combat unit',()=>{
+ const s=createGame();s.core=19;s.buildings.find(b=>b.type==='hearth').level=19;
+ s.buildings.push({id:999,type:'menagerie',x:30,y:30,level:12});
+ s.heroes={aurora:{level:1},tempest:{level:1}};
+ s.petLevels={emberfox:1,cloudowl:1};
+ assert.equal(assignPet(s,'aurora','emberfox'),null);
+ assert.equal(assignPet(s,'tempest','emberfox'),null);
+ assert.equal(s.petAssignments.aurora,undefined,'A pet cannot accompany two heroes');
+ assert.equal(s.petAssignments.tempest,'emberfox');
+ assert.equal(assignPet(s,'tempest',null),null);
+ assert.equal(assignPet(s,'aurora','cloudowl'),null);
+ assert.equal(beginRaid(s,{tier:19,variant:0}),null);
+ assert.equal(deployHero(s,'aurora',.5,.5),null);
+ assert.equal(s.battle.units.filter(u=>u.pet==='cloudowl').length,1);
+ const pet=s.battle.units.find(u=>u.pet==='cloudowl');
+ assert.ok(pet.flying&&pet.hp>0);
+ tickRaid(s,.2);assert.ok(s.battle?.units.length>=2);
+ const save=normalize(JSON.parse(JSON.stringify(s)));
+ assert.equal(save.petAssignments.aurora,'cloudowl');
+});
+test('Dawn spirit revives its attached hero once after a fatal hit',()=>{
+ const s=createGame();s.core=19;s.buildings.find(b=>b.type==='hearth').level=19;
+ s.heroes={aurora:{level:1}};s.petLevels={dawnphoenix:1};s.petAssignments={aurora:'dawnphoenix'};
+ assert.equal(beginRaid(s,{tier:19,variant:1}),null);
+ assert.equal(deployHero(s,'aurora',.5,.5),null);
+ const hero=s.battle.units.find(u=>u.hero);hero.hp=0;
+ tickRaid(s,.2);
+ assert.ok(hero.hp>0&&hero.revived,'An assigned dawn spirit should revive its hero');
+ const pet=s.battle.units.find(u=>u.pet==='dawnphoenix');
+ assert.equal(pet.hp,0,'Revival consumes the spirit');
 });
