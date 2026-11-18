@@ -231,7 +231,7 @@ test('Player may deploy four of six heroes, but never five in the same attack',(
  assert.match(heroAbility(s,names[0]),/已施放/);
 });
 
-test('Original heroes have official 2026 Home Village unlock gates but entirely new designs',()=>{
+test('Original heroes require their configured stronghold and hero hall levels',()=>{
  assert.equal(BUILDINGS.sanctuary.unlock,7);
  assert.deepEqual([HEROES.aurora.unlock,HEROES.tempest.unlock,HEROES.moonshade.unlock,
   HEROES.oracle.unlock,HEROES.emberlord.unlock,HEROES.zenith.unlock],[7,8,9,11,13,15]);
