@@ -1,5 +1,5 @@
 import {BUILDINGS,TROOPS,SPELLS,HEROES,ACHIEVEMENTS,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
-import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress} from './engine.mjs';
+import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal} from './engine.mjs';
 import {createRenderer} from './view.mjs';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='mistvale.keep.v1';let state,tab='build',selected=null,placing=null,moving=null,selectedTroop='warden',toastTimer=0,lastClock=performance.now(),lastUI=0,lastSave=0;
@@ -64,7 +64,7 @@ function armyPanel(){
  for(const [key,d] of Object.entries(HEROES)){
   const h=state.heroes?.[key],unlocked=state.core>=d.unlock,used=raid?.heroesUsed?.includes(key);
   html+='<article class="item"><div class="ico" style="color:'+d.color+'">'+d.emoji+'</div><main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(h?'Lv.'+h.level+(h.finish?' · 升級 '+when((h.finish-Date.now())/1000):''):'主堡 '+d.unlock+' 級解鎖')+'</div></main>';
-  if(raid)html+=used?'<button data-hero-ability="'+key+'">技能</button>':'<button data-hero="'+key+'" '+(!h||h.finish?'disabled':'')+' class="'+(selectedTroop==='hero:'+key?'active':'')+'">部署</button>';
+  if(raid)html+=used?'<button data-hero-ability="'+key+'">技能</button>':'<button data-hero="'+key+'" '+(!h||h.finish||raid.heroesUsed?.length>=4?'disabled':'')+' class="'+(selectedTroop==='hero:'+key?'active':'')+'">部署</button>';
   else html+=h?'<button data-upgrade-hero="'+key+'" '+(h.finish?'disabled':'')+'>升級</button>':'<button data-unlock-hero="'+key+'" '+(!unlocked?'disabled':'')+'>解鎖</button>';
   html+='</article>';
  }
@@ -102,6 +102,12 @@ function questsPanel(){
  for(const quest of ACHIEVEMENTS){
   const n=achievementProgress(state,quest),done=state.achievements?.includes(quest.id),ready=n>=quest.goal;
   html+='<article class="item"><div class="ico" style="color:#edcbf7">✦</div><main><strong>'+quest.name+'</strong><small>'+quest.desc+'</small><div class="meta">進度 '+Math.min(n,quest.goal)+'/'+quest.goal+' · 獎勵 ✦ '+quest.crystal+'</div></main><button data-achievement="'+quest.id+'" '+(!ready||done?'disabled':'')+'>'+(done?'已領取':ready?'領取':'未完成')+'</button></article>';
+ }
+ html+='<div class="subheading" style="margin-top:22px"><b>防禦演習</b><small>真實電腦進攻模擬</small></div>';
+ html+='<div class="notice">電腦將使用目前主堡解鎖的兵種，實際攻擊你現在的村莊。模擬使用與遠征相同的射擊、生命和索敵規則，不會消耗你的資源或軍隊。</div>';
+ html+='<button class="button primary" data-defense style="width:100%;margin-top:10px">⚔ 測試我的村莊防禦</button>';
+ for(const report of (state.defenseHistory||[]).slice(0,6)){
+  html+='<div class="detail-row"><span>'+new Date(report.at).toLocaleString('zh-TW')+' · 電腦 '+report.tier+' 級</span><b>'+report.stars+' 星 / '+report.percent+'% 被摧毀</b></div>';
  }
  html+='<div class="subheading" style="margin-top:22px"><b>事件日誌</b></div>';
  html+=list.map(x=>'<div class="detail-row"><span>'+esc(x)+'</span></div>').join('');
@@ -161,6 +167,15 @@ $('#panel').addEventListener('click',e=>{
  if(btn.dataset.upgradeHero)doAction(()=>upgradeHero(state,btn.dataset.upgradeHero));
  if(btn.dataset.heroAbility)doAction(()=>heroAbility(state,btn.dataset.heroAbility));
  if(btn.dataset.achievement)doAction(()=>claimAchievement(state,btn.dataset.achievement));
+ if(btn.hasAttribute('data-defense')){
+  inform('正在執行電腦防禦演習…');
+  setTimeout(()=>{
+   const result=defenseRehearsal(state,Math.floor(Date.now()/10000));
+   if(result.error)inform(result.error);
+   else{save();inform('防禦演習完成：電腦摧毀 '+result.percent+'%，獲得 '+result.stars+' 星');}
+   update(true);
+  },50);
+ }
  if(btn.hasAttribute('data-start-raid'))toggleRaid();
  if(btn.hasAttribute('data-retreat'))retreat();
 });
