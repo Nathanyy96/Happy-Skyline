@@ -291,7 +291,7 @@ function targetFor(b,u,d,living,walls){
   const possible=friends.length?friends:b.units.filter(v=>v.hp>0&&v.id!==u.id&&!(TROOPS[v.type]?.heal));
   const wounded=possible.filter(v=>v.hp<v.maxHp);
   return wounded.length?wounded.reduce((best,v)=>!best||v.hp/v.maxHp<best.hp/best.maxHp?v:best,null):
-   nearest(possible,u);
+   possible.reduce((best,v)=>!best||distance(u,v)<distance(u,best)?v:best,null);
  }
  let target;
  if(d.prefer==='wall')target=nearest(living,u,q=>q.type==='wall');
