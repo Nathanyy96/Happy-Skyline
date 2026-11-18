@@ -7,7 +7,7 @@ import {BUILDINGS,TROOPS,SPELLS,HEROES,SQUADS,squadCost,squadTime,squadHousing,P
 import {generateLayout} from '../layouts.mjs';
 import {createGame,normalize,stats,tick,fits,build,upgrade,recruit,researchTroop,enemyBase,
   beginRaid,matchRival,rerollRival,deploy,tickRaid,finishRaid,trainSquad,trainSpell,castSpell,unlockHero,
-  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense,allocateRivalLoot} from '../engine.mjs';
+  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense,allocateRivalLoot,beginRevenge} from '../engine.mjs';
 test('Original data reference costs/times halve once, capacity never halves',()=>{
   assert.equal(buildCost('hearth',2),500);
   assert.equal(buildTime('hearth',2),5);
@@ -492,4 +492,22 @@ test('Enemy buildings pay out individually, not in proportion to unrelated damag
  assert.equal(result.earned.gold,reward);
  assert.equal(result.earned.aether,0);
  assert.ok(result.percent>0&&result.percent<100);
+});
+
+test('A real defense with stolen loot enables one revenge attack against a CPU base snapshot',()=>{
+ const s=createGame(),now=Date.now();
+ s.shieldUntil=now-1;s.nextDefenseAt=now-1;
+ s.resources.gold=2400;s.resources.aether=2200;
+ const loss=resolveDefenseAttack(s,11,now);
+ assert.ok(loss&&loss.shieldActivated);
+ assert.ok(loss.attacker&&Math.abs(loss.attacker.tier-s.core)<=1);
+ const preservedShield=s.shieldUntil;
+ assert.equal(beginRevenge(s,loss.at),null);
+ assert.ok(s.battle?.revengeFor===loss.at);
+ assert.ok(s.battle.loot.gold>=loss.lost.gold,'Revenge should offer the stolen loot amount');
+ assert.ok(s.battle.loot.aether>=loss.lost.aether,'Revenge should offer the stolen elixir amount');
+ assert.equal(s.shieldUntil,preservedShield,'Attacking must not break protection');
+ assert.match(beginRevenge(s,loss.at),/已經報復過/);
+ finishRaid(s,true);
+ assert.equal(s.battleHistory[0].revengeFor,loss.at);
 });
