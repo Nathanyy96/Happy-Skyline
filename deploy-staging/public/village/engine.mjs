@@ -266,6 +266,15 @@ function targetFor(b,u,d,living,walls){
  }
  return target;
 }
+// Walls and sprung traps do not contribute to battle destruction stars.
+export function countedRaidBuildings(battle){
+ return battle?.enemy?.filter(x=>x.type!=='wall'&&x.type!=='traps')||[];
+}
+export function raidDestructionPercent(battle){
+ const targets=countedRaidBuildings(battle);
+ if(!targets.length)return 0;
+ return Math.round(100*targets.filter(x=>x.hp<=0).length/targets.length);
+}
 export function tickRaid(s,dt=0.05){
  const b=s.battle;if(!b||b.finished)return null;
  dt=clamp(dt,0,0.25);b.shots=[];
@@ -298,15 +307,19 @@ export function tickRaid(s,dt=0.05){
   const phoenix=b.units.find(u=>u.pet==='dawnphoenix'&&u.petOwnerId===hero.id&&u.hp>0);
   if(phoenix){hero.hp=Math.round(hero.maxHp*.35);hero.revived=true;phoenix.hp=0;b.shots.push({a:{x:hero.x,y:hero.y},b:{x:hero.x,y:hero.y-1},color:'#ffd4a1'});}
  }
- const left=b.enemy.filter(x=>x.hp>0).length,destruction=1-left/b.original;
- const available=Object.values(b.available).reduce((n,v)=>n+v,0)+Object.values(b.availableSquads||{}).reduce((n,v)=>n+v,0);
+ const remaining=countedRaidBuildings(b).filter(x=>x.hp>0).length;
+ const percent=raidDestructionPercent(b);
+ const available=Object.values(b.available).reduce((n,v)=>n+v,0)
+  +Object.values(b.availableSquads||{}).reduce((n,v)=>n+v,0)
+  +(b.availableHeroes||[]).filter(type=>!b.heroesUsed.includes(type)).length
+  +Object.values(b.availableSpells||{}).reduce((n,v)=>n+v,0);
  const alive=b.units.some(u=>u.hp>0);
- if(left===0||b.time>=b.maxTime||(!alive&&!available&&b.time>1)){return finishRaid(s);}
- return {percent:Math.round(destruction*100),time:b.time};
+ if(remaining===0||b.time>=b.maxTime||(!alive&&!available&&b.time>1)){return finishRaid(s);}
+ return {percent,time:b.time};
 }
 export function finishRaid(s,retreat=false){
  const b=s.battle;if(!b)return null;
- const destroyed=b.original-b.enemy.filter(x=>x.hp>0).length,percent=Math.round(destroyed/b.original*100);
+ const percent=raidDestructionPercent(b);
  const coreDestroyed=!b.enemy.some(x=>x.type==='hearth'&&x.hp>0),stars=(percent>=50?1:0)+(coreDestroyed?1:0)+(percent===100?1:0);
  const hasLootDrops=b.enemy.some(x=>x.lootDrops);
  const earned={gold:0,aether:0,shadow:0};
