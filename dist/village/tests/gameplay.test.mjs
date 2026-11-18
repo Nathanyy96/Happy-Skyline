@@ -7,7 +7,7 @@ import {BUILDINGS,TROOPS,SPELLS,HEROES,ACHIEVEMENTS,MAP_SIZE,CORE_COSTS,CORE_TIM
 import {generateLayout} from '../layouts.mjs';
 import {createGame,normalize,stats,tick,fits,build,upgrade,recruit,researchTroop,enemyBase,
   beginRaid,matchRival,rerollRival,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,
-  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell} from '../engine.mjs';
+  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal} from '../engine.mjs';
 test('Original data reference costs/times halve once, capacity never halves',()=>{
   assert.equal(buildCost('hearth',2),500);
   assert.equal(buildTime('hearth',2),5);
@@ -196,4 +196,32 @@ test('Player can inspect and skip AI bases before deploying, not after',()=>{
  assert.equal(s.battle.started,true);
  assert.match(rerollRival(s),/無法更換/);
  tickRaid(s,.24);assert.ok(s.battle.time>0);
+});
+
+test('Computer defense rehearsal attacks actual player construction without changing army or resources',()=>{
+ const s=createGame(),before={...s.resources},army={...s.army},num=s.buildings.length;
+ const report=defenseRehearsal(s,1337);
+ assert.equal(report.error,undefined);
+ assert.equal(report.tier,1);
+ assert.ok(report.units>0);
+ assert.ok(report.percent>=0&&report.percent<=100);
+ assert.ok(report.stars>=0&&report.stars<=3);
+ assert.equal(report.total,num);
+ assert.deepEqual(s.resources,before,'A defense practice must not cost resources');
+ assert.deepEqual(s.army,army,'A defense practice must not consume troops');
+ assert.equal(s.buildings.length,num,'A defense practice must not destroy real buildings');
+ assert.equal(s.defenseHistory.length,1);
+ const restored=normalize(JSON.parse(JSON.stringify(s)));
+ assert.equal(restored.defenseHistory.length,1,'The defense report must survive reload');
+});
+test('Player may deploy four of six heroes, but never five in the same attack',()=>{
+ const s=createGame();s.core=19;s.buildings.find(b=>b.type==='hearth').level=19;
+ s.heroes=Object.fromEntries(Object.keys(HEROES).map(name=>[name,{level:1}]));
+ assert.equal(beginRaid(s,{tier:19,variant:3}),null);
+ const names=Object.keys(HEROES);
+ for(const name of names.slice(0,4))assert.equal(deployHero(s,name,.5,.5),null);
+ assert.match(deployHero(s,names[4],.5,.5),/最多部署四名/);
+ assert.equal(s.battle.heroesUsed.length,4);
+ assert.equal(heroAbility(s,names[0]),null);
+ assert.match(heroAbility(s,names[0]),/已施放/);
 });
