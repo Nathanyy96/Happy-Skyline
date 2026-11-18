@@ -122,6 +122,17 @@ export const STORAGE_LEVEL_BY_CORE=[0,1,3,6,8,9,10,11,11,11,11,12,13,14,15,16,17
 export const MINE_LEVEL_BY_CORE=[0,1,4,6,8,10,10,11,12,12,13,14,15,15,16,16,17,17,18,18];
 export const MINE_COUNT_BY_CORE=[0,1,2,3,4,5,6,6,6,7,7,7,7,7,7,7,7,7,7,7];
 export const STORAGE_COUNT_BY_CORE=[0,1,1,2,2,2,2,2,3,4,4,4,4,4,4,4,4,4,4,4];
+// Approximate post-2025 Home Village loot-eligible storage limits.
+// TH1-18 percentages/caps follow publicly documented client 18.600.3;
+// TH19 uses conservative TH18 cap pending updated published game data.
+export const STORAGE_LOOT_PCT=[0,.20,.20,.20,.20,.20,.20,.18,.16,.14,.14,.14,.14,.14,.14,.14,.14,.14,.14,.14];
+export const GOLD_LOOT_CAP=[0,200000,200000,200000,200000,200000,200000,360000,480000,560000,595000,700000,980000,1260000,1400000,1540000,1610000,1680000,1750000,1750000];
+export const SHADOW_LOOT_PCT=[0,0,0,0,0,0,0,.06,.06,.05,.05,.05,.05,.05,.05,.05,.05,.05,.05,.05];
+export const SHADOW_LOOT_CAP=[0,0,0,0,0,0,0,2000,2400,4700,5000,5500,6000,7500,8700,9200,9500,9800,10100,10100];
+export const MAGIC_SHIELD_MS=8*60*60*1000;
+export const RAID_COOLDOWN_MS=4*60*60*1000;
+export const NEW_VILLAGE_GRACE_MS=6*60*60*1000;
+export const LOOT_CART_FRACTION=.20;
 export const RESOURCE_GLYPH={gold:'◆',aether:'◈',shadow:'☾',crystal:'✦'};
 export function storageCapacity(level){return STORAGE_CAPACITY[Math.min(20,Math.max(1,level))];}
 export function currencyOf(type){
