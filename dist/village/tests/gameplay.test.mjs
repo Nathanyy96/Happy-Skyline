@@ -7,7 +7,7 @@ import {BUILDINGS,TROOPS,SPELLS,HEROES,SQUADS,squadCost,squadTime,squadHousing,P
 import {generateLayout} from '../layouts.mjs';
 import {createGame,normalize,stats,tick,fits,build,upgrade,recruit,researchTroop,enemyBase,
   beginRaid,matchRival,rerollRival,deploy,tickRaid,finishRaid,trainSquad,trainSpell,castSpell,unlockHero,
-  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense,allocateRivalLoot,beginRevenge,raidDestructionPercent,countedRaidBuildings,dismissTroop,dismissSpell,dismissSquad} from '../engine.mjs';
+  deployHero,heroAbility,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense,allocateRivalLoot,beginRevenge,raidDestructionPercent,countedRaidBuildings,dismissTroop,dismissSpell,dismissSquad,dailyStarProgress,awardDailyStars} from '../engine.mjs';
 test('Original data reference costs/times halve once, capacity never halves',()=>{
   assert.equal(buildCost('hearth',2),500);
   assert.equal(buildTime('hearth',2),5);
@@ -641,4 +641,26 @@ test('Combat engine executes real attacking/healing/unit AI across all TH1–19 
   assert.ok(Number.isFinite(s.lastRaid.percent)&&s.lastRaid.percent>=0&&s.lastRaid.percent<=100,'Invalid destruction rate at TH '+tier);
   for(const amount of Object.values(s.resources))assert.ok(Number.isFinite(amount)&&amount>=0,'Negative/NaN resources at TH '+tier);
  }
+});
+
+test('Daily original star bonuses award 2-star and 5-star once and persist',()=>{
+ const s=createGame(),t0=new Date(2026,10,18,13,0,0).getTime();
+ const beginning={...s.resources};
+ assert.deepEqual(awardDailyStars(s,1,t0),[]);
+ assert.equal(dailyStarProgress(s,t0).stars,1);
+ const first=awardDailyStars(s,1,t0);
+ assert.equal(first.length,1);assert.equal(first[0].goal,2);
+ assert.ok(s.resources.crystal===beginning.crystal+4);
+ assert.equal(awardDailyStars(s,1,t0).length,0);
+ const last=awardDailyStars(s,2,t0);
+ assert.equal(last.length,1);assert.equal(last[0].goal,5);
+ assert.ok(s.resources.crystal===beginning.crystal+13);
+ assert.deepEqual(awardDailyStars(s,3,t0),[]);
+ assert.equal(dailyStarProgress(s,t0).stars,5);
+ assert.equal(dailyStarProgress(s,t0).claimed2,true);
+ assert.equal(dailyStarProgress(s,t0).claimed5,true);
+ const snapshot=normalize(JSON.parse(JSON.stringify(s)));
+ assert.equal(dailyStarProgress(snapshot,t0).lastRewards.length,2);
+ assert.equal(dailyStarProgress(snapshot,t0+24*60*60*1000).stars,0);
+ assert.equal(snapshot.dailyStarBonus.claimed2,false);
 });

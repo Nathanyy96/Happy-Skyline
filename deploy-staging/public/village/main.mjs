@@ -1,5 +1,5 @@
 import {BUILDINGS,TROOPS,SPELLS,HEROES,PETS,petCost,SQUADS,squadCost,squadHousing,ACHIEVEMENTS,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
-import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,trainSquad,upgradeSquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,processOfflineDefense,beginRevenge,raidDestructionPercent,dismissTroop,dismissSpell,dismissSquad} from './engine.mjs';
+import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,upgradeHero,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,trainSquad,upgradeSquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,processOfflineDefense,beginRevenge,raidDestructionPercent,dismissTroop,dismissSpell,dismissSquad,dailyStarProgress} from './engine.mjs';
 import {createRenderer} from './view.mjs';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='mistvale.keep.v1';let state,tab='build',selected=null,placing=null,moving=null,selectedTroop='warden',toastTimer=0,lastClock=performance.now(),lastUI=0,lastSave=0;
@@ -138,7 +138,13 @@ function researchPanel(){
 }
 function questsPanel(){
  const top=state.battleHistory[0],list=state.log.slice(0,18);
- let html='<div class="subheading"><b>冒險紀錄</b><small>永久保存於本機</small></div>';
+ const daily=dailyStarProgress(state);
+ let html='<div class="subheading"><b>每日遠征星章</b><small>'+daily.stars+' / 5 星</small></div>';
+ html+='<div class="notice">每日從普通遠征或報復戰累積星星，達到 2 星、5 星可自動領取原創補給獎賞。每天重置一次，不限制普通遠征次數。</div>';
+ html+='<div class="detail-row"><span>2 星補給</span><b>'+(daily.claimed2?'✓ 已領取':'尚未領取')+'</b></div>';
+ html+='<div class="detail-row"><span>5 星補給</span><b>'+(daily.claimed5?'✓ 已領取':'尚未領取')+'</b></div>';
+ html+='<div class="progress"><span style="width:'+(daily.stars*20)+'%"></span></div>';
+ html+='<div class="subheading" style="margin-top:20px"><b>冒險紀錄</b><small>永久保存於本機</small></div>';
  html+='<div class="detail-row"><span>成功遠征</span><b>'+state.wins+' 次</b></div>';
  html+='<div class="detail-row"><span>建築總數</span><b>'+state.buildings.length+'</b></div>';
  html+='<div class="detail-row"><span>已招募軍隊</span><b>'+stats(state).armyUsed+' / '+stats(state).armyCap+'</b></div>';

@@ -15,7 +15,7 @@ export function createGame(){
   {id:7,type:'aethervault',x:27,y:26,level:1},
   {id:8,type:'builderhut',x:9,y:26,level:1},
   {id:9,type:'builderhut',x:34,y:26,level:1}
- ],army:{warden:8,archer:6},squadArmy:{},research:{},researchJob:null,spellResearch:{},squadLevels:{},squadJob:null,petLevels:{},petJob:null,petAssignments:{},heroes:{},spells:{},achievements:[],battle:null,battleHistory:[],wins:0,mission:0,shieldUntil:now+NEW_VILLAGE_GRACE_MS,nextDefenseAt:now+NEW_VILLAGE_GRACE_MS,lootCart:{gold:0,aether:0,shadow:0},collectorFloat:{gold:0,aether:0,shadow:0},realDefenseHistory:[],log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
+ ],army:{warden:8,archer:6},squadArmy:{},research:{},researchJob:null,spellResearch:{},squadLevels:{},squadJob:null,petLevels:{},petJob:null,petAssignments:{},heroes:{},spells:{},achievements:[],battle:null,battleHistory:[],wins:0,mission:0,dailyStarBonus:null,shieldUntil:now+NEW_VILLAGE_GRACE_MS,nextDefenseAt:now+NEW_VILLAGE_GRACE_MS,lootCart:{gold:0,aether:0,shadow:0},collectorFloat:{gold:0,aether:0,shadow:0},realDefenseHistory:[],log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
 }
 export function normalize(raw){
  if(!raw||!Array.isArray(raw.buildings)||!raw.resources) return createGame();
@@ -38,6 +38,7 @@ export function normalize(raw){
  s.lootCart=s.lootCart&&typeof s.lootCart==='object'?s.lootCart:{gold:0,aether:0,shadow:0};
  s.collectorFloat=s.collectorFloat&&typeof s.collectorFloat==='object'?s.collectorFloat:{gold:0,aether:0,shadow:0};
  s.realDefenseHistory=Array.isArray(s.realDefenseHistory)?s.realDefenseHistory:[];
+ s.dailyStarBonus=s.dailyStarBonus&&typeof s.dailyStarBonus==='object'?s.dailyStarBonus:null;
  for(const type of ['gold','aether','shadow']){
   s.lootCart[type]=Math.max(0,Math.floor(Number(s.lootCart[type])||0));
   s.collectorFloat[type]=clamp(Math.max(0,Number(s.collectorFloat[type])||0),0,s.resources[type]);
@@ -354,6 +355,47 @@ export function tickRaid(s,dt=0.05){
  if(remaining===0||b.time>=b.maxTime||(!alive&&!available&&b.time>1)){return finishRaid(s);}
  return {percent,time:b.time};
 }
+// The 2026 home-village reference uses both 2-star and 5-star daily goals.
+// Rewards below are ORIGINAL Mistvale currencies and scale with available TH storage.
+function localDayKey(now){
+ const d=new Date(now),two=n=>String(n).padStart(2,'0');
+ return d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate());
+}
+export function dailyStarProgress(s,now=Date.now()){
+ const key=localDayKey(now);
+ if(!s.dailyStarBonus||s.dailyStarBonus.day!==key)
+  s.dailyStarBonus={day:key,stars:0,claimed2:false,claimed5:false,lastRewards:[]};
+ const bonus=s.dailyStarBonus;
+ bonus.stars=Math.max(0,Math.min(5,Number(bonus.stars)||0));
+ bonus.claimed2=!!bonus.claimed2;bonus.claimed5=!!bonus.claimed5;
+ if(!Array.isArray(bonus.lastRewards))bonus.lastRewards=[];
+ return bonus;
+}
+export function awardDailyStars(s,stars,now=Date.now()){
+ const progress=dailyStarProgress(s,now);
+ const count=Number(stars);
+ if(!Number.isFinite(count)||count<=0)return [];
+ progress.stars=Math.min(5,progress.stars+Math.floor(count));
+ const rewards=[];
+ for(const goal of [2,5]){
+  const field=goal===2?'claimed2':'claimed5';
+  if(progress.stars<goal||progress[field])continue;
+  progress[field]=true;
+  const st=stats(s),mult=goal===2?1:1.8;
+  const loot={
+   gold:Math.min(st.goldCap-s.resources.gold,Math.round(st.goldCap*.075*mult)),
+   aether:Math.min(st.aetherCap-s.resources.aether,Math.round(st.aetherCap*.075*mult)),
+   shadow:Math.max(0,Math.min(st.shadowCap-s.resources.shadow,Math.round(st.shadowCap*.04*mult))),
+   crystal:goal===2?4:9
+  };
+  for(const kind of ['gold','aether','shadow'])s.resources[kind]+=Math.max(0,loot[kind]);
+  s.resources.crystal+=loot.crystal;
+  const earned={goal,day:progress.day,loot,at:now};
+  progress.lastRewards.push(earned);rewards.push(earned);
+  log(s,'每日 '+goal+' 星獎賞：◆'+loot.gold+' ◈'+loot.aether+' ☾'+loot.shadow+' ✦'+loot.crystal);
+ }
+ return rewards;
+}
 export function finishRaid(s,retreat=false){
  const b=s.battle;if(!b)return null;
  const percent=raidDestructionPercent(b);
@@ -366,7 +408,8 @@ export function finishRaid(s,retreat=false){
  }else for(const kind of Object.keys(earned))earned[kind]=Math.floor((b.loot[kind]||0)*percent/100);
  const st=stats(s);s.resources.gold=Math.min(st.goldCap,s.resources.gold+earned.gold);s.resources.aether=Math.min(st.aetherCap,s.resources.aether+earned.aether);s.resources.shadow=Math.min(st.shadowCap,s.resources.shadow+earned.shadow);
  if(stars>0){s.wins++;s.resources.crystal+=stars*2;}
- const summary={percent,stars,earned,retreat,at:Date.now(),tier:b.tier,variant:b.variant,layoutName:b.layoutName,revengeFor:b.revengeFor||null};
+ const starRewards=awardDailyStars(s,stars);
+ const summary={percent,stars,earned,retreat,at:Date.now(),tier:b.tier,variant:b.variant,layoutName:b.layoutName,revengeFor:b.revengeFor||null,starRewards};
  s.battleHistory.unshift(summary);s.battleHistory=s.battleHistory.slice(0,20);
  log(s,'遠征結束：'+stars+' 星，摧毀 '+percent+'%，獲得輝金 '+earned.gold);
  s.battle=null;s.lastRaid=summary;return summary;
