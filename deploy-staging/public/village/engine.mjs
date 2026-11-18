@@ -135,6 +135,35 @@ export function recruit(s,type,count=1){
  // Free instant troop training follows the current Home Village rules.
  s.army[type]=(s.army[type]||0)+n;return null;
 }
+// Instant training needs editable queues: players must be able to change a
+// full army without sacrificing troops in a battle.
+export function dismissTroop(s,type,count=1){
+ if(s.battle)return '戰鬥中無法調整預備軍隊';
+ if(!TROOPS[type])return '未知兵種';
+ const n=Number(count);if(!Number.isInteger(n)||n<1)return '請輸入有效的數量';
+ if((s.army[type]||0)<n)return '可移除的兵種不足';
+ s.army[type]-=n;
+ if(!s.army[type])delete s.army[type];
+ return null;
+}
+export function dismissSpell(s,type,count=1){
+ if(s.battle)return '戰鬥中無法調整法術';
+ if(!SPELLS[type])return '未知法術';
+ const n=Number(count);if(!Number.isInteger(n)||n<1)return '請輸入有效的數量';
+ if((s.spells[type]||0)<n)return '可移除的法術不足';
+ s.spells[type]-=n;
+ if(!s.spells[type])delete s.spells[type];
+ return null;
+}
+export function dismissSquad(s,type,count=1){
+ if(s.battle)return '戰鬥中無法調整戰團';
+ if(!SQUADS[type])return '未知戰團';
+ const n=Number(count);if(!Number.isInteger(n)||n<1)return '請輸入有效的數量';
+ if((s.squadArmy[type]||0)<n)return '可移除的戰團不足';
+ s.squadArmy[type]-=n;
+ if(!s.squadArmy[type])delete s.squadArmy[type];
+ return null;
+}
 export function researchTroop(s,type){
  tick(s);const d=TROOPS[type];if(!d)return '未知兵種';
  if(s.core<d.unlock)return '主堡等級不足';
@@ -254,8 +283,16 @@ function nearest(items,from,predicate){
 }
 function targetFor(b,u,d,living,walls){
  if(!living.length)return null;
- if(d.heal)return b.units.filter(v=>v.hp>0&&v.id!==u.id&&v.hp<v.maxHp)
-  .reduce((best,v)=>!best||v.hp/v.maxHp<best.hp/best.maxHp?v:best,null);
+ if(d.heal){
+  // The healer follows the forward army even while it is healthy, instead of
+  // remaining abandoned at the deployment edge until somebody is wounded.
+  const friends=b.units.filter(v=>v.hp>0&&v.id!==u.id&&!v.pet&&!v.hero&&
+   !(TROOPS[v.type]?.heal));
+  const possible=friends.length?friends:b.units.filter(v=>v.hp>0&&v.id!==u.id&&!(TROOPS[v.type]?.heal));
+  const wounded=possible.filter(v=>v.hp<v.maxHp);
+  return wounded.length?wounded.reduce((best,v)=>!best||v.hp/v.maxHp<best.hp/best.maxHp?v:best,null):
+   possible.reduce((best,v)=>!best||distance(u,v)<distance(u,best)?v:best,null);
+ }
  let target;
  if(d.prefer==='wall')target=nearest(living,u,q=>q.type==='wall');
  if(d.prefer==='resource')target=nearest(living,u,q=>!!BUILDINGS[q.type].storage||!!BUILDINGS[q.type].produces);
