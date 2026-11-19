@@ -112,6 +112,15 @@ const baseURL=process.env.MISTVALE_BASE_URL||'http://127.0.0.1:4173';
   await page.reload({waitUntil:'domcontentloaded'});
   check('battle history survives reload',(await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')))).battleHistory.length===1);
 
+  check('raid retains the complete prepared army',ended.army.warden===8);
+  await page.locator('#raid-toggle').click();
+  await page.locator('[data-repeat-army]').click();
+  const repeated=await page.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')));
+  check('one click recalls the saved deployment after reload',
+   repeated.battle.units.length===1&&repeated.battle.deployments[0].x===ended.lastArmyPlan[0].x&&
+   repeated.battle.deployments[0].y===ended.lastArmyPlan[0].y);
+  await page.locator('#retreat').click();
+
   // Advance a test save (without waiting real-world hours) to exercise earned crystals
   // and the actual canvas placement flow for an extra premium builder.
   await page.evaluate(()=>localStorage.setItem('__mistvale_ci_patch',JSON.stringify({core:2,crystal:550})));
@@ -299,6 +308,19 @@ const baseURL=process.env.MISTVALE_BASE_URL||'http://127.0.0.1:4173';
   await appearancePage.locator('#selected [data-finish]').click();
   check('finished upgrade applies the exact preview artwork',(await current.getAttribute('src'))===promisedArt);
   await map.screenshot({path:join(tmpdir(),'mistvale-grid-level-2.png')});
+  const armyTab=appearancePage.locator('#tabs [data-tab="army"]');
+  const archer=appearancePage.locator('[data-recruit="archer"]');
+  await armyTab.click();
+  check('TH2 still requires Barracks 2 for archers',await archer.isDisabled());
+  const mapZoom=Math.min(2.4,2.2*Math.max(.18,Math.min(1.05,box.width/(44*37*1.08),box.height/(44*20*.6))));
+  await appearancePage.mouse.click(box.x+box.width/2+(21.5-28.5)*37*mapZoom/2,
+   box.y+box.height/2+(21.5+28.5-44)*20*mapZoom/2);
+  await appearancePage.locator('#selected [data-upgrade]').click();
+  await appearancePage.locator('#selected [data-finish]').click();
+  check('finishing Barracks 2 enables archer recruitment',await archer.isEnabled());
+  await archer.click();
+  const unlocked=await appearancePage.evaluate(()=>JSON.parse(localStorage.getItem('mistvale.keep.v1')));
+  check('recruiting the newly unlocked archer adds it to the prepared army',unlocked.army.archer===1);
   await appearanceContext.close();
   check('no browser runtime exceptions',errors.length===0);
   console.log('ALL REAL-BROWSER SMOKE TESTS PASSED');

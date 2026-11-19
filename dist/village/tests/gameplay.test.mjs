@@ -3,13 +3,13 @@ import {readFileSync,readdirSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {BUILDINGS,TROOPS,SPELLS,HEROES,SIEGES,SIEGE_WORKSHOP_COSTS,SIEGE_WORKSHOP_LEVEL_CAP,SQUADS,squadCost,squadTime,squadHousing,PETS,petCost,petTime,ACHIEVEMENTS,MAP_SIZE,CORE_COSTS,CORE_TIMES,CORE_CAPACITY,
   STORAGE_COUNT_BY_CORE,STORAGE_LEVEL_BY_CORE,STORAGE_CAPACITY,MINE_LEVEL_BY_CORE,
-  LAYOUTS_PER_TIER,buildCost,buildTime,buildingLimit,currencyOf,maxLevelFor} from '../data.mjs';
+  LAYOUTS_PER_TIER,troopResearchCap,buildCost,buildTime,buildingLimit,currencyOf,maxLevelFor} from '../data.mjs';
 import {generateLayout} from '../layouts.mjs';
 import {buildingAppearance,buildingUpgradeSprites} from '../appearance.mjs';
 import {hasDefenseModel} from '../defense-models.mjs';
 import {defensePose,defenseFaces} from '../defense-renderer.mjs';
 import {createGame,normalize,stats,tick,fits,build,upgrade,recruit,researchTroop,enemyBase,
-  beginRaid,matchRival,rerollRival,deploy,tickRaid,finishRaid,trainSquad,trainSpell,castSpell,unlockHero,
+  beginRaid,matchRival,rerollRival,deploy,tickRaid,finishRaid,reuseArmyPlan,trainSquad,trainSpell,castSpell,unlockHero,
   deployHero,heroAbility,setHeroFlight,claimAchievement,achievementProgress,researchSpell,defenseRehearsal,upgradeSquad,deploySquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,resolveDefenseAttack,processOfflineDefense,allocateRivalLoot,beginRevenge,raidDestructionPercent,countedRaidBuildings,dismissTroop,dismissSpell,dismissSquad,dailyStarProgress,awardDailyStars,saveVillageLayout,applyVillageLayout,move,defenseAuraMultiplier,trainSiege,dismissSiege,deploySiege} from '../engine.mjs';
 test('Original data reference costs/times halve once, capacity never halves',()=>{
   assert.equal(buildCost('hearth',2),500);
@@ -145,7 +145,7 @@ test('Earn achievements, claim crystals, purchase extra builders while original 
  assert.equal(s.resources.crystal,before+60);
  assert.match(claimAchievement(s,'apprentice'),/已領取/);
  s.resources.crystal=500;
- s.buildings.filter(b=>b.type==='hearth'||b.type==='sentry').forEach(b=>b.finish=Date.now()+3600000);
+ s.buildings.filter(b=>b.type==='hearth'||b.type==='cannon').forEach(b=>b.finish=Date.now()+3600000);
  assert.equal(stats(s).busy,2);
  assert.equal(build(s,'builderhut',37,37),null);
  assert.equal(stats(s).builders,3);
@@ -195,7 +195,7 @@ test('Static deployment remains byte-identical to validated game source',()=>{
  const assets=[...Object.keys({...BUILDINGS,...TROOPS,...HEROES,...PETS,...SIEGES,...SPELLS}),'grass',...buildingUpgradeSprites];
  const names=assets.map(name=>name+'.webp').sort();
  assert.deepEqual(readdirSync(new URL('../sprites/',import.meta.url)).sort(),names);
- const files=['index.html','style.css','data.mjs','engine.mjs','view.mjs','art.mjs','appearance.mjs','defense-models.mjs','defense-renderer.mjs','raid-routing.mjs','layouts.mjs','main.mjs',...names.map(name=>'sprites/'+name)];
+ const files=['index.html','style.css','data.mjs','progression-reference.mjs','engine.mjs','view.mjs','art.mjs','appearance.mjs','defense-models.mjs','defense-renderer.mjs','raid-routing.mjs','layouts.mjs','main.mjs',...names.map(name=>'sprites/'+name)];
  for(const file of files){
   const src=readFileSync(new URL('../'+file,import.meta.url));
   const copy=readFileSync(new URL('../../../deploy-staging/public/village/'+file,import.meta.url));
@@ -324,7 +324,7 @@ test('Squad trains separately, uses discounted housing and deploys three members
  assert.equal(s.battle.units.length,3);
  assert.equal(s.battle.squadsUsed[0].level,2);
  assert.ok(s.battle.units.every(u=>u.squad==='granite'&&u.hp>0&&u.maxHp>0));
- assert.equal(s.squadArmy.granite,undefined);
+ assert.equal(s.squadArmy.granite,1);
  const size=s.battle.units.length;
  assert.match(deploySquad(s,'granite',.5,.5),/沒有可用/);
  assert.equal(s.battle.units.length,size);
@@ -733,7 +733,7 @@ test('Daily original star bonuses award 2-star and 5-star once and persist',()=>
 });
 
 test('Three editable village layout slots persist and reject overlapping or outdated positions',()=>{
- const s=createGame(),b=s.buildings.find(x=>x.type==='sentry'),origin={x:b.x,y:b.y};
+ const s=createGame(),b=s.buildings.find(x=>x.type==='cannon'),origin={x:b.x,y:b.y};
  assert.equal(saveVillageLayout(s,1),null);
  assert.equal(move(s,b.id,37,35),null);
  assert.notDeepEqual({x:b.x,y:b.y},origin);
@@ -908,4 +908,82 @@ test('Ground attackers route around walls, while ranged attackers fire over them
  assert.ok(exposed.hp<660,'attack an exposed defense before breaking into a sealed one');
  assert.ok(choice.walls.every(w=>w.hp===300));
 
+});
+
+test('Raid army and valid last deployment positions persist and can be reused once',()=>{
+ const s=createGame();
+ s.army={warden:3};
+ assert.equal(beginRaid(s,{tier:1,variant:0}),null);
+ assert.equal(deploy(s,'warden',1.5,20.5),null);
+ assert.equal(deploy(s,'warden',20.5,1.5),null);
+ assert.equal(s.army.warden,3);
+ assert.equal(s.battle.available.warden,1);
+ finishRaid(s,true);
+ const restored=normalize(JSON.parse(JSON.stringify(s)));
+ assert.deepEqual(restored.lastArmyPlan,[
+  {kind:'troop',type:'warden',x:1.5,y:20.5},
+  {kind:'troop',type:'warden',x:20.5,y:1.5}
+ ]);
+ assert.equal(beginRaid(restored,{tier:1,variant:1}),null);
+ assert.deepEqual(reuseArmyPlan(restored),{placed:2,skipped:0});
+ assert.equal(restored.battle.units.length,2);
+ assert.ok(reuseArmyPlan(restored).error);
+ finishRaid(restored,true);
+ assert.equal(restored.army.warden,3);
+
+ restored.army.warden=1;
+ assert.equal(beginRaid(restored,{tier:1,variant:0}),null);
+ assert.deepEqual(reuseArmyPlan(restored),{placed:1,skipped:1});
+ assert.equal(restored.battle.units.length,1);
+});
+
+test('Mapped building progression follows the pinned data at all nineteen tiers and remains affordable',()=>{
+ const src=JSON.parse(readFileSync(new URL('../../../design/mistvale-progression/home-village.json',import.meta.url),'utf8'));
+ for(const [type,name] of Object.entries(src.runtime.structures)){
+  const row=[...src.structures,...src.traps].find(item=>item.name===name);
+  const unlocked=type==='sanctuary'?7:row.unlockTH;
+  for(const th of src.tiers){
+   const cap=th<unlocked?0:row.caps[th-1];
+   assert.equal(buildingLimit(type,th),th<unlocked?0:row.quantities[th-1],type+' count at TH'+th);
+   if(type!=='hearth')assert.equal(maxLevelFor(type,th),cap,type+' max at TH'+th);
+   const capacity=CORE_CAPACITY[th]+buildingLimit('goldvault',th)*STORAGE_CAPACITY[maxLevelFor('goldvault',th)];
+   for(const level of row.levels.filter(x=>x.level<=cap)){
+    assert.equal(buildCost(type,level.level),Math.round(level.cost/2));
+    assert.equal(buildTime(type,level.level),Math.ceil(level.seconds/2));
+    assert.ok(buildCost(type,level.level)<=capacity,type+' at TH'+th+' storage');
+   }
+  }
+ }
+ for(const [type,name] of Object.entries(src.runtime.troops)){
+  const row=src.troops.find(item=>item.name===name);
+  assert.equal(TROOPS[type].unlock,row.unlockTH);
+  assert.deepEqual(src.tiers.map(th=>troopResearchCap(type,th)),row.caps);
+ }
+});
+
+test('Archer unlock needs TH2 and Barracks 2, and Barbarian research uses its published lab gate',()=>{
+ const s=createGame(),hall=s.buildings.find(b=>b.type==='hearth'),barracks=s.buildings.find(b=>b.type==='barracks');
+ assert.ok(!s.army.archer);
+ assert.match(recruit(s,'archer'),/主堡 2/);
+ hall.level=s.core=2;
+ assert.match(recruit(s,'archer'),/營舍 2/);
+ barracks.level=2;
+ assert.equal(recruit(s,'archer'),null);
+ hall.level=s.core=3;
+ s.resources.aether=1500;
+ assert.match(researchTroop(s,'warden'),/研習院/);
+ s.buildings.push({id:99,type:'archive',x:31,y:31,level:1});
+ assert.equal(researchTroop(s,'warden'),null);
+ s.researchJob.finish=Date.now()-1;tick(s);
+ assert.equal(s.research.warden,2);
+ assert.match(researchTroop(s,'warden'),/已達目前上限/);
+});
+
+test('TH19 may upgrade no more than 150 walls to level 20',()=>{
+ const s=createGame();s.core=19;s.buildings.find(b=>b.type==='hearth').level=19;
+ for(let i=0;i<151;i++)s.buildings.push({id:1000+i,type:'wall',x:i%40,y:Math.floor(i/40),level:i<149?20:19});
+ s.resources.gold=buildCost('wall',20);
+ assert.equal(upgrade(s,1149),null);
+ assert.match(upgrade(s,1150),/150 段上限/);
+ assert.equal(s.buildings.find(b=>b.id===1150).level,19);
 });

@@ -1,4 +1,4 @@
-import {GAME_VERSION,MAP_SIZE,BUILDINGS,TROOPS,SPELLS,HEROES,PETS,petCost,petTime,SQUADS,squadCost,squadTime,squadHousing,SIEGES,CORE_CAPACITY,STORAGE_CAPACITY,ACHIEVEMENTS,STORAGE_LOOT_PCT,GOLD_LOOT_CAP,SHADOW_LOOT_PCT,SHADOW_LOOT_CAP,MAGIC_SHIELD_MS,RAID_COOLDOWN_MS,NEW_VILLAGE_GRACE_MS,LOOT_CART_FRACTION,buildingLimit,buildCost,buildTime,unitStats,currencyOf,maxLevelFor,storageCapacity,researchCost,researchTime} from './data.mjs';
+import {GAME_VERSION,MAP_SIZE,MAX_LEVEL_20_WALLS,BUILDINGS,TROOPS,SPELLS,HEROES,PETS,petCost,petTime,SQUADS,squadCost,squadTime,squadHousing,SIEGES,CORE_CAPACITY,STORAGE_CAPACITY,ACHIEVEMENTS,STORAGE_LOOT_PCT,GOLD_LOOT_CAP,SHADOW_LOOT_PCT,SHADOW_LOOT_CAP,MAGIC_SHIELD_MS,RAID_COOLDOWN_MS,NEW_VILLAGE_GRACE_MS,LOOT_CART_FRACTION,buildingLimit,buildCost,buildTime,unitStats,troopBarracksLevel,troopResearchCap,troopLaboratoryLevel,troopResearchCurrency,currencyOf,maxLevelFor,storageCapacity,researchCost,researchTime} from './data.mjs';
 import {generateLayout,LAYOUTS} from './layouts.mjs';
 import {blockedWall,approachDefense} from './raid-routing.mjs';
 const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
@@ -11,12 +11,12 @@ export function createGame(){
   {id:2,type:'goldmine',x:15,y:20,level:1},
   {id:3,type:'well',x:27,y:20,level:1},
   {id:4,type:'barracks',x:20,y:27,level:1},
-  {id:5,type:'sentry',x:16,y:16,level:1},
+  {id:5,type:'cannon',x:16,y:16,level:1},
   {id:6,type:'goldvault',x:15,y:26,level:1},
   {id:7,type:'aethervault',x:27,y:26,level:1},
   {id:8,type:'builderhut',x:9,y:26,level:1},
   {id:9,type:'builderhut',x:34,y:26,level:1}
- ],army:{warden:8,archer:6},squadArmy:{},sieges:{},research:{},researchJob:null,spellResearch:{},squadLevels:{},squadJob:null,petLevels:{},petJob:null,petAssignments:{},heroes:{},spells:{},achievements:[],battle:null,battleHistory:[],savedLayouts:[],wins:0,mission:0,dailyStarBonus:null,shieldUntil:now+NEW_VILLAGE_GRACE_MS,nextDefenseAt:now+NEW_VILLAGE_GRACE_MS,lootCart:{gold:0,aether:0,shadow:0},collectorFloat:{gold:0,aether:0,shadow:0},realDefenseHistory:[],log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
+ ],army:{warden:8},squadArmy:{},sieges:{},research:{},researchJob:null,spellResearch:{},squadLevels:{},squadJob:null,petLevels:{},petJob:null,petAssignments:{},heroes:{},spells:{},achievements:[],battle:null,battleHistory:[],savedLayouts:[],wins:0,mission:0,dailyStarBonus:null,shieldUntil:now+NEW_VILLAGE_GRACE_MS,nextDefenseAt:now+NEW_VILLAGE_GRACE_MS,lootCart:{gold:0,aether:0,shadow:0},collectorFloat:{gold:0,aether:0,shadow:0},realDefenseHistory:[],log:['歡迎來到霧嶺。建設要塞，率領遠征隊探索群山。']};
 }
 export function normalize(raw){
  if(!raw||!Array.isArray(raw.buildings)||!raw.resources) return createGame();
@@ -30,6 +30,7 @@ export function normalize(raw){
   }
  }
  s.army=s.army||{};s.squadArmy=s.squadArmy||{};s.sieges=s.sieges||{};s.research=s.research||{};s.spellResearch=s.spellResearch||{};s.squadLevels=s.squadLevels||{};s.squadJob=s.squadJob||null;s.petLevels=s.petLevels||{};s.petJob=s.petJob||null;s.petAssignments=s.petAssignments||{};s.researchJob=s.researchJob||null;
+ s.lastArmyPlan=Array.isArray(s.lastArmyPlan)?s.lastArmyPlan.slice(0,600).filter(validDeployment):[];
  s.battle=s.battle&&Array.isArray(s.battle.enemy)&&Array.isArray(s.battle.units)?s.battle:null;
  s.battleHistory=s.battleHistory||[];s.savedLayouts=Array.isArray(s.savedLayouts)?s.savedLayouts.slice(0,3):[];s.log=s.log||[];s.heroes=s.heroes||{};s.spells=s.spells||{};s.achievements=Array.isArray(s.achievements)?s.achievements:[];s.lootStreak=s.lootStreak||0;
  s.resources.gold=Math.max(0,Number(s.resources.gold)||0);s.resources.aether=Math.max(0,Number(s.resources.aether)||0);
@@ -141,6 +142,7 @@ export function upgrade(s,id){
  if(b.type==='builderhut')return '工匠小屋不可升級';
  if(b.type==='hearth'&&b.level>=19)return '主堡已達上限';
  if(b.type!=='hearth'&&b.level>=maxLevelFor(b.type,s.core))return '此建築已達當前主堡的等級上限';
+ if(b.type==='wall'&&b.level===19&&s.buildings.filter(x=>x.type==='wall'&&x.level>=20).length>=MAX_LEVEL_20_WALLS)return '20 級城牆已達 '+MAX_LEVEL_20_WALLS+' 段上限';
  if(stats(s).busy>=stats(s).builders&&b.type!=='wall')return '所有工匠都在施工中';
  const next=b.level+1,cost=buildCost(b.type,next),currency=currencyOf(b.type),st=stats(s);
  if(cost>st[currency+'Cap'])return '容量不足：先升級'+(currency==='gold'?'金輝庫':'以太晶庫')+'，再進行升級';
@@ -155,10 +157,17 @@ export function finishNow(s,id){
  if(s.resources.crystal<gems)return '星晶不足';
  s.resources.crystal-=gems;b.finish=Date.now();tick(s);return null;
 }
+export function troopTrainingRequirement(s,type){
+ const d=TROOPS[type];if(!d)return '未知兵種';
+ if(s.core<d.unlock)return '需要主堡 '+d.unlock+' 級';
+ const level=troopBarracksLevel(type);
+ if(!s.buildings.some(b=>b.type==='barracks'&&!b.newBuild&&b.level>=level))return '需要遠征營舍 '+level+' 級';
+ return null;
+}
 export function recruit(s,type,count=1){
- tick(s);const d=TROOPS[type];if(!d)return '未知兵種';
- if(s.core<d.unlock)return '主堡尚未解鎖此兵種';
- if(!s.buildings.some(b=>b.type==='barracks'&&!b.finish))return '需要已完成的遠征營舍';
+ tick(s);
+ const requirement=troopTrainingRequirement(s,type);if(requirement)return requirement;
+ const d=TROOPS[type];
  const st=stats(s),n=Math.floor(count);if(n<1||n>50)return '招募數量必須介於 1 與 50';
  if(st.armyUsed+n*d.space>st.armyCap)return '軍隊空間不足';
  // Free instant troop training follows the current Home Village rules.
@@ -191,7 +200,7 @@ export function deploySiege(s,type,x,y){
  if(b.siegeUsed)return '單場遠征只能使用一台攻城機器';
  if(x<0||y<0||x>=MAP_SIZE||y>=MAP_SIZE||Math.min(x,y,MAP_SIZE-x,MAP_SIZE-y)>5.5)return '請從地圖外圍部署攻城機器';
  b.units.push({id:b.units.length+1,type,x,y,hp:d.hp,maxHp:d.hp,cd:0,mode:'walk',flying:!!d.flying,siege:true});
- b.availableSieges[type]--;s.sieges[type]--;if(!s.sieges[type])delete s.sieges[type];
+ b.availableSieges[type]--;rememberDeployment(b,'siege',type,x,y);
  b.siegeUsed=type;b.started=true;return null;
 }
 export function dismissTroop(s,type,count=1){
@@ -226,8 +235,12 @@ export function researchTroop(s,type){
  if(s.core<d.unlock)return '主堡等級不足';
  if(!s.buildings.some(b=>b.type==='archive'&&!b.finish))return '需要完成符文研習院';
  if(s.researchJob)return '研究院正在研究其他兵種';
- const level=s.research[type]||1;if(level>=s.core)return '此兵種研究等級已達目前上限';
- const currency=type==='aurora'?'aether':'shadow',cost=currency==='shadow'?Math.round(60*level*level):researchCost(level);
+ const level=s.research[type]||1;
+ if(level>=troopResearchCap(type,s.core))return '此兵種研究等級已達目前上限';
+ const requirement=troopTrainingRequirement(s,type);if(requirement)return requirement;
+ const laboratory=troopLaboratoryLevel(type,level+1);
+ if(!s.buildings.some(b=>b.type==='archive'&&!b.finish&&b.level>=laboratory))return '需要符文研習院 '+laboratory+' 級';
+ const currency=troopResearchCurrency(type),cost=currency==='shadow'?Math.round(60*level*level):researchCost(level);
  if(cost>stats(s)[currency+'Cap'])return '研究資源的儲存容量不足，請先升級儲存設施';
  if(s.resources[currency]<cost)return currency==='shadow'?'夜霧不足':'以太不足';
  s.resources[currency]-=cost;s.researchJob={kind:'troop',type,finish:Date.now()+researchTime(level)*1000};return null;
@@ -318,7 +331,35 @@ export function deploy(s,type,x,y){
  if(margin>5.5)return '只能從地圖外圍部署';
  const level=s.research[type]||1,d=unitStats(type,level);
  b.units.push({id:b.units.length+1,type,x,y,hp:d.hp,maxHp:d.hp,cd:0,mode:'walk',flying:!!d.flying});
- b.started=true;b.available[type]--;s.army[type]--;if(!s.army[type])delete s.army[type];return null;
+ b.started=true;b.available[type]--;rememberDeployment(b,'troop',type,x,y);return null;
+}
+const deploymentKinds={troop:[TROOPS,deploy],siege:[SIEGES,deploySiege],
+ squad:[SQUADS,deploySquad],hero:[HEROES,deployHero]};
+function validDeployment(order){
+ return Boolean(order&&Object.hasOwn(deploymentKinds,order.kind)&&
+  Object.hasOwn(deploymentKinds[order.kind][0],order.type)&&
+  Number.isFinite(order.x)&&Number.isFinite(order.y)&&order.x>=0&&order.y>=0&&
+  order.x<=MAP_SIZE&&order.y<=MAP_SIZE);
+}
+function rememberDeployment(battle,kind,type,x,y){
+ if(!battle.deployments)battle.deployments=[];
+ if(battle.deployments.length<600)battle.deployments.push({kind,type,x,y});
+}
+export function canReuseArmyPlan(s){
+ const b=s.battle;
+ return Boolean(b&&s.lastArmyPlan?.length&&!b.deployments?.length&&!b.units.length&&
+  !Object.values(b.spellsUsed||{}).some(Boolean));
+}
+export function reuseArmyPlan(s){
+ if(!canReuseArmyPlan(s))return {error:'只有尚未部署的遠征可以沿用上次出兵'};
+ let placed=0,skipped=0;
+ for(const order of s.lastArmyPlan){
+  if(!validDeployment(order)){skipped++;continue;}
+  const launch=deploymentKinds[order.kind][1];
+  if(launch(s,order.type,order.x,order.y))skipped++;
+  else placed++;
+ }
+ return {placed,skipped};
 }
 function nearest(items,from,predicate){
  let found=null,best=Infinity;
@@ -545,6 +586,7 @@ export function finishRaid(s,retreat=false){
  if(stars>0){s.wins++;s.resources.crystal+=stars*2;}
  const starRewards=awardDailyStars(s,stars);
  const summary={percent,stars,earned,retreat,at:Date.now(),tier:b.tier,variant:b.variant,layoutName:b.layoutName,revengeFor:b.revengeFor||null,starRewards};
+ if(b.deployments?.length)s.lastArmyPlan=b.deployments.slice(0,600).filter(validDeployment);
  s.battleHistory.unshift(summary);s.battleHistory=s.battleHistory.slice(0,20);
  log(s,'遠征結束：'+stars+' 星，摧毀 '+percent+'%，獲得輝金 '+earned.gold);
  s.battle=null;s.lastRaid=summary;return summary;
@@ -598,8 +640,7 @@ export function deploySquad(s,type,x,y){
   const xx=clamp(x+(i-1)*.27,.15,MAP_SIZE-.15),yy=clamp(y+(i-1)*.27,.15,MAP_SIZE-.15);
   b.units.push({id:b.units.length+1,type:unit,x:xx,y:yy,hp:d.hp,maxHp:d.hp,cd:0,mode:'walk',flying:!!d.flying});
  }
- b.started=true;b.availableSquads[type]--;s.squadArmy[type]--;
- if(!s.squadArmy[type])delete s.squadArmy[type];
+ b.started=true;b.availableSquads[type]--;rememberDeployment(b,'squad',type,x,y);
  const group=b.units.slice(first),level=s.squadLevels?.[type]||1;
  for(const u of group){
   u.squad=type;u.squadLevel=level;
@@ -709,7 +750,7 @@ export function deployHero(s,type,x,y){
    hp:p.hp,maxHp:p.hp,cd:0,mode:'walk',flying:!!p.flying});
   if(p.stealth)hero.stealthEnd=b.time+8;
  }
- b.heroesUsed.push(type);b.started=true;return null;
+ b.heroesUsed.push(type);b.started=true;rememberDeployment(b,'hero',type,x,y);return null;
 }
 // Six distinct, once-per-battle original hero skills.
 export function heroAbility(s,type){
@@ -760,7 +801,7 @@ export function heroAbility(s,type){
 export function castSpell(s,type,x,y){
  const b=s.battle,d=SPELLS[type];if(!b)return '戰鬥尚未開始';if(!d||!(b.availableSpells||{})[type])return '法術數量不足';
  if(x<0||y<0||x>=MAP_SIZE||y>=MAP_SIZE)return '請在戰場內施法';
- b.started=true;b.availableSpells[type]--;s.spells[type]--;if(!s.spells[type])delete s.spells[type];b.spellsUsed[type]=(b.spellsUsed[type]||0)+1;
+ b.started=true;b.availableSpells[type]--;b.spellsUsed[type]=(b.spellsUsed[type]||0)+1;
  for(const obj of b.enemy)if(obj.hp>0&&distance({x,y},center(obj))<=d.radius){
   if(d.damage)obj.hp=Math.max(0,obj.hp-d.damage*(1+.12*((s.spellResearch?.[type]||1)-1)));
   

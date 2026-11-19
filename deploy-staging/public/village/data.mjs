@@ -1,8 +1,11 @@
+import {BUILDING_PROGRESSION,TROOP_PROGRESSION} from './progression-reference.mjs';
+
 // Mistvale Keep — original game rules, art and names. No third-party game assets.
 export const GAME_VERSION = 3;
 export const ECONOMY_FACTOR = 0.5;
 export const LAYOUTS_PER_TIER = 8;
 export const MAP_SIZE = 44;
+export const MAX_LEVEL_20_WALLS=150;
 export const BUILDINGS = {
   builderhut: {name:'工匠小屋',emoji:'⚒',size:2,unlock:1,limit:5,hp:340,price:500,category:'核心',color:'#bba483',desc:'雇用更多工匠。第三、四、五間小屋消耗星晶。'},
   hearth: {name:'星火主堡',emoji:'✦',size:3,unlock:1,limit:1,hp:1400,price:0,produces:null,category:'核心',color:'#dbad63',desc:'村莊的心臟。升級後解鎖更多建築與兵種。'},
@@ -34,6 +37,10 @@ export const BUILDINGS = {
   siegeworkshop: {name:'玄鐵機關坊',emoji:'⚙',size:4,unlock:12,limit:1,hp:1050,price:2400000,category:'軍事',color:'#b8a68f',desc:'打造九款原創攻城機關，單場遠征最多部署一台。'},
   wall: {name:'石脊城牆',emoji:'▥',size:1,unlock:2,limit:350,hp:300,price:95,category:'防禦',color:'#a3a8ad',desc:'阻擋地面部隊，形成防禦陣線。'}
 };
+for(const [key,table] of Object.entries(BUILDING_PROGRESSION)){
+ BUILDINGS[key].unlock=table.unlock;
+ BUILDINGS[key].limit=table.counts.at(-1);
+}
 export const TROOPS = {
   warden: {name:'盾刃衛士',emoji:'⚔',unlock:1,cost:22,space:1,hp:150,damage:19,speed:2.1,range:0.65,delay:0.8,color:'#f4cf9c',desc:'均衡的近戰前鋒。'},
   archer: {name:'風羽弓手',emoji:'➶',unlock:1,cost:33,space:1,hp:85,damage:16,speed:2.25,range:3.5,delay:1.05,color:'#a5e5b5',desc:'從遠處狙擊敵人。'},
@@ -50,6 +57,11 @@ export const TROOPS = {
   celestial: {name:'黎明巨靈',emoji:'✺',unlock:19,cost:1800,space:16,hp:1950,damage:245,speed:1.4,range:1.6,delay:1.7,color:'#f1df9a',desc:'主堡十九級解鎖的神秘巨靈。'},
   shade: {name:'影刃斥候',emoji:'✧',unlock:10,cost:480,space:6,hp:280,damage:105,speed:3.0,range:0.85,delay:0.9,color:'#b5a5d6',desc:'高速突襲敵方核心。'}
 };
+for(const [key,table] of Object.entries(TROOP_PROGRESSION))TROOPS[key].unlock=table.unlock;
+export const troopBarracksLevel=type=>TROOP_PROGRESSION[type]?.barracks||1;
+export const troopResearchCap=(type,tier)=>TROOP_PROGRESSION[type]?.caps[tier]??tier;
+export const troopLaboratoryLevel=(type,level)=>TROOP_PROGRESSION[type]?.laboratory[level]||1;
+export const troopResearchCurrency=type=>TROOP_PROGRESSION[type]||TROOPS[type].unlock<7?'aether':'shadow';
 // Nine ORIGINAL siege vehicles. Workshop levels follow the 2026-11-16 game
 // data; every attack permits at most one siege vehicle.
 export const SIEGES={
@@ -63,9 +75,9 @@ export const SIEGES={
  troopcaster:{name:'星門投兵台',emoji:'✧',workshop:8,unlock:16,hp:2300,damage:100,speed:1.7,range:3.0,delay:1.5,spawn:'mystic',desc:'破損後釋出三名術士。',color:'#b7a7e3'},
  skybarge:{name:'天翔風帆舟',emoji:'❖',workshop:9,unlock:17,hp:2900,damage:285,speed:2.0,range:2.9,delay:2.0,flying:true,prefer:'core',splash:1.4,spawn:'gryphon',desc:'高階飛空機關，毀壞後釋出獅鷲。',color:'#c3cbe9'}
 };
-export const SIEGE_WORKSHOP_COSTS=[0,2400000,3100000,3600000,6500000,8000000,8500000,9500000,13000000,18500000];
-export const SIEGE_WORKSHOP_TIMES=[0,172800,216000,237600,259200,388800,410400,432000,604800,907200];
-export const SIEGE_WORKSHOP_LEVEL_CAP=[0,0,0,0,0,0,0,0,0,0,0,0,3,5,6,7,8,9,9,9];
+export const SIEGE_WORKSHOP_COSTS=BUILDING_PROGRESSION.siegeworkshop.costs;
+export const SIEGE_WORKSHOP_TIMES=BUILDING_PROGRESSION.siegeworkshop.times;
+export const SIEGE_WORKSHOP_LEVEL_CAP=BUILDING_PROGRESSION.siegeworkshop.caps;
 export const SPELLS = {
   meteor:{name:'火雨符咒',emoji:'☄',unlock:4,cost:160,damage:260,radius:2.6,desc:'對指定範圍的敵方建築造成爆發傷害。'},
   bloom:{name:'春息祝禱',emoji:'✚',unlock:5,cost:210,heal:360,radius:3.1,desc:'治療指定範圍內的友方部隊。'},
@@ -73,6 +85,7 @@ export const SPELLS = {
   frost:{name:'霜寂封印',emoji:'❄',unlock:8,cost:320,freeze:9,radius:2.8,desc:'使指定範圍防禦失效九秒。'},
   quake:{name:'地脈震盪',emoji:'⌁',unlock:12,cost:510,damage:600,radius:3.1,desc:'強力震碎地面建築與城牆。'}
 };
+for(const spell of Object.values(SPELLS))spell.unlock=Math.max(spell.unlock,BUILDINGS.spellworks.unlock);
 export const HEROES = {
   aurora:{name:'曙光劍姬',emoji:'♛',unlock:7,hall:1,hp:1250,damage:95,speed:1.8,range:1.0,delay:1.0,color:'#f2cf91',ability:'黎明斬',desc:'高生命近戰英雄，技能造成範圍傷害。'},
   tempest:{name:'雲階獵手',emoji:'♜',unlock:8,hall:2,hp:820,damage:130,speed:2.0,range:4.6,delay:1.25,color:'#a6c9e2',ability:'迅羽連射',desc:'遠程英雄，技能快速掃射周圍防禦。'},
@@ -115,8 +128,8 @@ export const SQUADS = {
   chaser:{name:'逐電獵群',emoji:'✥',unlock:16,troops:['lancer','lancer','shade'],bonus:'haste',desc:'高速追擊並突破前線。'},
   twilight:{name:'暮影雙翼',emoji:'❖',unlock:18,troops:['gryphon','comet','mystic'],bonus:'stealth',desc:'飛空與法術支援的協同編制。'}
 };
-export const SQUAD_FORGE_COSTS=[0,1700000,3000000,3800000,6000000,7500000,10000000,12500000,15000000,16000000,20000000,26000000,32000000];
-export const SQUAD_FORGE_TIMES=[0,172800,259200,432000,518400,604800,648000,691200,820800,864000,950400,1166400,1382400];
+export const SQUAD_FORGE_COSTS=BUILDING_PROGRESSION.squadforge.costs;
+export const SQUAD_FORGE_TIMES=BUILDING_PROGRESSION.squadforge.times;
 export function squadCost(level=1){return Math.round(2_000_000*Math.pow(1.7,level-1)*ECONOMY_FACTOR);}
 export function squadTime(level=1){return Math.ceil(86_400*Math.pow(1.5,level-1)*ECONOMY_FACTOR);}
 export function squadHousing(type){
@@ -126,21 +139,21 @@ export function squadHousing(type){
 // Reference model: 2026-11-16 CoC Home Village game-data values, not copyrighted assets.
 // Only build costs and build durations are halved; storage capacities are NOT halved.
 // Pet House reference levels: 2026-11-16 in-game data, upgrade prices/times cut in half.
-export const PET_HOUSE_COSTS=[0,3000000,4000000,5000000,6000000,7000000,8000000,9000000,10000000,11000000,12000000,15000000,23000000];
-export const PET_HOUSE_TIMES=[0,86400,172800,259200,302400,345600,388800,432000,475200,518400,604800,691200,1080000];
+export const PET_HOUSE_COSTS=BUILDING_PROGRESSION.menagerie.costs;
+export const PET_HOUSE_TIMES=BUILDING_PROGRESSION.menagerie.times;
 export const PET_HOUSE_CAP_BY_TH={14:4,15:8,16:10,17:11,18:12,19:12};
-export const CORE_COSTS = [0,0,1000,4000,25000,150000,500000,1000000,2000000,2500000,3500000,4000000,6000000,9000000,11500000,13000000,15000000,16000000,20000000,27000000];
-export const CORE_TIMES = [0,0,10,1800,10800,21600,43200,64800,86400,172800,259200,432000,518400,561600,604800,648000,734400,820800,864000,1123200];
+export const CORE_COSTS=BUILDING_PROGRESSION.hearth.costs;
+export const CORE_TIMES=BUILDING_PROGRESSION.hearth.times;
 export const CORE_CAPACITY=[0,1000,2500,10000,50000,100000,300000,500000,750000,1000000,1500000,2000000,2000000,2000000,3000000,3000000,4000000,4000000,5000000,5000000];
 export const STORAGE_CAPACITY=[0,1500,3000,6000,12000,25000,45000,100000,225000,450000,850000,1750000,2000000,3000000,4000000,4500000,5000000,5500000,6000000,6500000,7000000];
-export const STORAGE_COSTS=[0,300,750,1500,3000,6000,12000,25000,50000,100000,250000,500000,1000000,1800000,2800000,3000000,4000000,5500000,8500000,12500000,18000000];
-export const STORAGE_TIMES=[0,10,120,300,900,1800,3600,7200,10800,14400,18000,21600,43200,64800,86400,172800,259200,345600,367200,648000,950400];
-export const MINE_COSTS=[0,150,300,700,1400,3000,7000,14000,28000,56000,75000,85000,170000,400000,800000,1200000,2000000,4200000,8500000];
-export const MINE_TIMES=[0,5,15,60,120,300,900,1800,3600,5400,7200,10800,14400,18000,21600,36000,86400,172800,259200];
-export const STORAGE_LEVEL_BY_CORE=[0,1,3,6,8,9,10,11,11,11,11,12,13,14,15,16,17,18,19,20];
-export const MINE_LEVEL_BY_CORE=[0,1,4,6,8,10,10,11,12,12,13,14,15,15,16,16,17,17,18,18];
-export const MINE_COUNT_BY_CORE=[0,1,2,3,4,5,6,6,6,7,7,7,7,7,7,7,7,7,7,7];
-export const STORAGE_COUNT_BY_CORE=[0,1,1,2,2,2,2,2,3,4,4,4,4,4,4,4,4,4,4,4];
+export const STORAGE_COSTS=BUILDING_PROGRESSION.goldvault.costs;
+export const STORAGE_TIMES=BUILDING_PROGRESSION.goldvault.times;
+export const MINE_COSTS=BUILDING_PROGRESSION.goldmine.costs;
+export const MINE_TIMES=BUILDING_PROGRESSION.goldmine.times;
+export const STORAGE_LEVEL_BY_CORE=BUILDING_PROGRESSION.goldvault.caps;
+export const MINE_LEVEL_BY_CORE=BUILDING_PROGRESSION.goldmine.caps;
+export const MINE_COUNT_BY_CORE=BUILDING_PROGRESSION.goldmine.counts;
+export const STORAGE_COUNT_BY_CORE=BUILDING_PROGRESSION.goldvault.counts;
 // Approximate post-2025 Home Village loot-eligible storage limits.
 // TH1-18 percentages/caps follow publicly documented client 18.600.3;
 // TH19 uses conservative TH18 cap pending updated published game data.
@@ -156,7 +169,9 @@ export const RESOURCE_GLYPH={gold:'◆',aether:'◈',shadow:'☾',crystal:'✦'}
 export function storageCapacity(level){return STORAGE_CAPACITY[Math.min(20,Math.max(1,level))];}
 export function currencyOf(type){
  if(type==='builderhut')return 'crystal';
- if(['goldmine','goldvault','shadowwell','shadowvault','barracks','camp','archive','spellworks','sanctuary','guardian','menagerie','squadforge','siegeworkshop'].includes(type))return 'aether';
+ const resource=BUILDING_PROGRESSION[type]?.resource;
+ if(resource==='Elixir'||type==='guardian')return 'aether';
+ if(resource==='Dark Elixir')return 'shadow';
  return 'gold';
 }
 // A purchasable upgrade always fits within four fully upgraded storages and the
@@ -165,16 +180,9 @@ export function maxLevelFor(type,tier){
  tier=Math.max(1,Math.min(19,Math.floor(tier)));
  if(type==='hearth')return 19;
  if(type==='builderhut')return 1;
- if(type==='sanctuary')return Math.max(0,tier-6);
- if(type==='menagerie')return PET_HOUSE_CAP_BY_TH[tier]||0;
- if(type==='squadforge')return tier>=8?Math.min(12,tier-7):0;
- if(type==='siegeworkshop')return SIEGE_WORKSHOP_LEVEL_CAP[tier]||0;
- if(type==='goldmine'||type==='well')return MINE_LEVEL_BY_CORE[tier];
- if(type==='goldvault'||type==='aethervault')return STORAGE_LEVEL_BY_CORE[tier];
- if(type==='wall')return Math.min(20,tier+1);
+ if(BUILDING_PROGRESSION[type])return BUILDING_PROGRESSION[type].caps[tier];
  const d=BUILDINGS[type];if(!d||tier<d.unlock)return 0;
- const archetypeCaps={sentry:23,ballista:22,ember:19,skyward:16,watchfire:15,prism:12,wardstone:10,stormspire:5,
- traps:12,barracks:19,camp:14,archive:17,spellworks:10,guardian:9,shadowwell:12,shadowvault:14};
+ const archetypeCaps={ballista:22,watchfire:15,prism:12,wardstone:10,stormspire:5,guardian:9};
  const top=archetypeCaps[type]||18;
  const budget=CORE_CAPACITY[tier]+STORAGE_COUNT_BY_CORE[tier]*storageCapacity(STORAGE_LEVEL_BY_CORE[tier]);
  let limit=Math.max(1,Math.floor(1+(top-1)*(tier-d.unlock+1)/Math.max(1,20-d.unlock)));
@@ -184,43 +192,23 @@ export function maxLevelFor(type,tier){
 export const FMT = n => Math.round(n).toLocaleString('zh-TW');
 export function buildingLimit(type,tier) {
   const d=BUILDINGS[type]; if(!d||tier<d.unlock)return 0;
-  if(type==='hearth'||type==='archive')return 1;
   if(type==='builderhut')return 5;
-  if(type==='wall')return Math.min(350,10+tier*18);
-  if(type==='shadowwell')return Math.min(4,1+Math.floor((tier-7)/4));
-  if(type==='shadowvault')return Math.min(3,1+Math.floor((tier-7)/5));
-  if(type==='traps')return Math.min(30,3+(tier-3)*2);
-  if(type==='goldmine'||type==='well')return MINE_COUNT_BY_CORE[tier];
-  if(type==='goldvault'||type==='aethervault')return STORAGE_COUNT_BY_CORE[tier];
-  if(type==='barracks')return tier>=8?2:1;
-  if(type==='camp')return Math.min(4,1+Math.floor(tier/3));
+  if(BUILDING_PROGRESSION[type])return BUILDING_PROGRESSION[type].counts[tier]||0;
   if(type==='prism')return Math.min(4,1+Math.floor((tier-7)/3));
   return Math.min(d.limit,1+Math.floor((tier-d.unlock)/2));
 }
 export function buildCost(type,level=1) {
   const d=BUILDINGS[type];if(!d)throw Error('未知建築 '+type);
   if(type==='builderhut')return [500,1000,2000][Math.min(2,Math.max(0,level-1))];
-  let base;
-  if(type==='hearth')base=CORE_COSTS[Math.min(19,Math.max(1,level))];
-  else if(type==='menagerie')base=PET_HOUSE_COSTS[Math.min(12,Math.max(1,level))];
-  else if(type==='squadforge')base=SQUAD_FORGE_COSTS[Math.min(12,Math.max(1,level))];
-  else if(type==='siegeworkshop')base=SIEGE_WORKSHOP_COSTS[Math.min(9,Math.max(1,level))];
-  else if(type==='goldmine'||type==='well')base=MINE_COSTS[Math.min(18,Math.max(1,level))];
-  else if(type==='goldvault'||type==='aethervault')base=STORAGE_COSTS[Math.min(20,Math.max(1,level))];
-  else base=d.price*Math.pow(1.5,Math.max(0,level-1));
-  return Math.max(base===0?0:1,Math.round(base*ECONOMY_FACTOR));
+  const costs=BUILDING_PROGRESSION[type]?.costs;
+  const base=costs?costs[Math.max(1,Math.min(level,costs.length-1))]:d.price*Math.pow(1.5,Math.max(0,level-1));
+  return Math.round(base*ECONOMY_FACTOR);
 }
 export function buildTime(type,level=1) {
-  if(type==='wall'||type==='builderhut')return 0;
-  let base;
-  if(type==='hearth')base=CORE_TIMES[Math.min(19,Math.max(1,level))];
-  else if(type==='menagerie')base=PET_HOUSE_TIMES[Math.min(12,Math.max(1,level))];
-  else if(type==='squadforge')base=SQUAD_FORGE_TIMES[Math.min(12,Math.max(1,level))];
-  else if(type==='siegeworkshop')base=SIEGE_WORKSHOP_TIMES[Math.min(9,Math.max(1,level))];
-  else if(type==='goldmine'||type==='well')base=MINE_TIMES[Math.min(18,Math.max(1,level))];
-  else if(type==='goldvault'||type==='aethervault')base=STORAGE_TIMES[Math.min(20,Math.max(1,level))];
-  else base=Math.min(950400,60*Math.pow(1.65,level-1));
-  return Math.max(base===0?0:1,Math.ceil(base*ECONOMY_FACTOR));
+  if(type==='builderhut')return 0;
+  const times=BUILDING_PROGRESSION[type]?.times;
+  const base=times?times[Math.max(1,Math.min(level,times.length-1))]:Math.min(950400,60*Math.pow(1.65,level-1));
+  return Math.ceil(base*ECONOMY_FACTOR);
 }
 export function unitStats(type,level=1) {
   const d=TROOPS[type],mult=1+0.19*(level-1);

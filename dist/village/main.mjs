@@ -1,5 +1,5 @@
-import {BUILDINGS,TROOPS,SPELLS,HEROES,SIEGES,PETS,petCost,SQUADS,squadCost,squadHousing,ACHIEVEMENTS,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost} from './data.mjs';
-import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,trainSpell,castSpell,unlockHero,heroUnlockRequirement,upgradeHero,setHeroFlight,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,trainSquad,upgradeSquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,processOfflineDefense,beginRevenge,raidDestructionPercent,raidStars,dismissTroop,dismissSpell,dismissSquad,trainSiege,dismissSiege,deploySiege,dailyStarProgress,saveVillageLayout,applyVillageLayout} from './engine.mjs';
+import {BUILDINGS,TROOPS,SPELLS,HEROES,SIEGES,PETS,petCost,SQUADS,squadCost,squadHousing,ACHIEVEMENTS,FMT,RESOURCE_GLYPH,currencyOf,maxLevelFor,buildingLimit,buildCost,buildTime,unitStats,researchCost,troopResearchCap,troopLaboratoryLevel,troopResearchCurrency} from './data.mjs';
+import {createGame,normalize,tick,stats,fits,build,move,upgrade,finishNow,recruit,troopTrainingRequirement,researchTroop,researchSpell,beginRaid,deploy,tickRaid,finishRaid,canReuseArmyPlan,reuseArmyPlan,trainSpell,castSpell,unlockHero,heroUnlockRequirement,upgradeHero,setHeroFlight,deployHero,heroAbility,heroStats,matchRival,rerollRival,claimAchievement,achievementProgress,defenseRehearsal,deploySquad,trainSquad,upgradeSquad,unlockPet,upgradePet,assignPet,availableDefenseLoot,collectCollectors,claimLootCart,processOfflineDefense,beginRevenge,raidDestructionPercent,raidStars,dismissTroop,dismissSpell,dismissSquad,trainSiege,dismissSiege,deploySiege,dailyStarProgress,saveVillageLayout,applyVillageLayout} from './engine.mjs';
 import {createRenderer} from './view.mjs';
 import {paintVillageBuilding,paintUnit,paintPotion,artReady} from './art.mjs';
 import {hasDefenseModel} from './defense-models.mjs';
@@ -74,11 +74,12 @@ function buildPanel(){
 }
 function armyPanel(){
  const st=stats(state),raid=state.battle;
- let html='<div class="notice">'+(raid?'點選下方兵種，然後在地圖外圍點擊部署。戰鬥結束後將自動結算。':'招募立即完成且不收費；只有已部署的部隊會在遠征中消耗。')+'</div>';
+ let html='<div class="notice">'+(raid?'點選下方兵種，然後在地圖外圍點擊部署。戰鬥結束後將自動結算。':'招募即時且免費。每場遠征結束後會保留目前的軍隊編成。')+'</div>';
+ if(canReuseArmyPlan(state))html+='<button class="button primary" data-repeat-army>沿用上次出兵 · '+state.lastArmyPlan.length+' 個指令</button>';
  html+='<div class="detail-row"><b>軍隊容量</b><b>'+st.armyUsed+' / '+st.armyCap+'</b></div>';
  for(const [key,d] of Object.entries(TROOPS)){
-  const unlocked=state.core>=d.unlock,n=raid?(raid.available[key]||0):(state.army[key]||0),lvl=state.research[key]||1;
-  html+='<article class="item">'+portrait('unit',key)+'<main><strong>'+d.name+' <small style="display:inline">Lv.'+lvl+'</small></strong><small>'+d.desc+'</small><div class="meta">'+(unlocked?(raid?'剩餘 '+n+' 人':'免費招募 · 容量 '+d.space+' · 現有 '+n):'主堡 '+d.unlock+' 級解鎖')+'</div></main>';
+  const lock=troopTrainingRequirement(state,key),unlocked=!lock,n=raid?(raid.available[key]||0):(state.army[key]||0),lvl=state.research[key]||1;
+  html+='<article class="item">'+portrait('unit',key)+'<main><strong>'+d.name+' <small style="display:inline">Lv.'+lvl+'</small></strong><small>'+d.desc+'</small><div class="meta">'+(unlocked?(raid?'剩餘 '+n+' 人':'免費招募 · 容量 '+d.space+' · 現有 '+n):lock)+'</div></main>';
   if(raid)html+='<button data-troop="'+key+'" class="'+(selectedTroop===key?'active':'')+'" '+(!n?'disabled':'')+'>'+(selectedTroop===key?'已選擇':'部署')+'</button>';
   else html+='<div class="quantity"><button aria-label="移除 '+d.name+'" data-dismiss-troop="'+key+'" '+(!n?'disabled':'')+'>－</button><b>'+n+'</b><button data-recruit="'+key+'" '+(!unlocked?'disabled':'')+'>＋</button></div>';
   html+='</article>';
@@ -162,8 +163,8 @@ function researchPanel(){
  if(job)html+='<div class="detail-row"><span>研究中：'+(job.kind==='spell'?SPELLS[job.type]?.name:TROOPS[job.type]?.name)+'</span><strong>'+when((job.finish-Date.now())/1000)+'</strong></div>';
  html+='<div class="subheading"><b>兵種研究</b></div>';
  for(const [key,d] of Object.entries(TROOPS)){
-  const lvl=state.research[key]||1,shadow=d.unlock>=7,cost=shadow?Math.round(60*lvl*lvl):researchCost(lvl),glyph=shadow?'☾':'◈';
-  html+='<article class="item">'+portrait('unit',key)+'<main><strong>'+d.name+' Lv.'+lvl+'</strong><small>生命 '+unitStats(key,lvl).hp+' · 傷害 '+unitStats(key,lvl).damage+'</small><div class="meta">下一級：'+glyph+' '+FMT(cost)+'</div></main><button data-research="'+key+'" '+(!lab||job||state.core<d.unlock||lvl>=state.core?'disabled':'')+'>研究</button></article>';
+  const lvl=state.research[key]||1,shadow=troopResearchCurrency(key)==='shadow',cost=shadow?Math.round(60*lvl*lvl):researchCost(lvl),glyph=shadow?'☾':'◈';
+  html+='<article class="item">'+portrait('unit',key)+'<main><strong>'+d.name+' Lv.'+lvl+'</strong><small>生命 '+unitStats(key,lvl).hp+' · 傷害 '+unitStats(key,lvl).damage+'</small><div class="meta">下一級：'+glyph+' '+FMT(cost)+'</div></main><button data-research="'+key+'" '+(!lab||job||troopTrainingRequirement(state,key)||lab.level<troopLaboratoryLevel(key,lvl+1)||lvl>=troopResearchCap(key,state.core)?'disabled':'')+'>研究</button></article>';
  }
  html+='<div class="subheading"><b>法術研究</b></div>';
  for(const [key,d] of Object.entries(SPELLS)){
@@ -331,6 +332,14 @@ $('#panel').addEventListener('click',e=>{
    else{save();inform('防禦演習完成：電腦摧毀 '+result.percent+'%，獲得 '+result.stars+' 星');}
    update(true);
   },50);
+ }
+ if(btn.hasAttribute('data-repeat-army')){
+  const result=reuseArmyPlan(state);
+  if(result.error)inform(result.error);
+  else{
+   save();update(true);
+   inform(result.placed?'已沿用 '+result.placed+' 個出兵指令'+(result.skipped?'，略過 '+result.skipped+' 個不可用指令':''):'目前軍隊無法套用上次的出兵紀錄');
+  }
  }
  if(btn.hasAttribute('data-start-raid'))toggleRaid();
  if(btn.hasAttribute('data-retreat'))retreat();
