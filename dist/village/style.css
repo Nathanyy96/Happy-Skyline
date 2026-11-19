@@ -78,3 +78,58 @@ hr{border:0;border-top:1px solid #3d595d;margin:14px 0}
 .building-looks>div{display:flex;flex:1;min-width:0;align-items:center;gap:5px;color:#dce7d9;font-size:11px}
 .building-looks .ico{display:grid;place-items:center;width:36px;height:36px;flex:none;border-radius:6px;background:#263d3e}
 .building-looks img{width:34px;height:34px}
+/* Village surface and contextual controls */
+[hidden]{display:none!important}
+#app{position:relative;isolation:isolate;min-height:100dvh}
+.layout{display:block;position:relative;max-width:none;padding:0}
+.worldpane{position:relative;gap:0}
+.mapwrap{height:max(460px,100dvh);min-height:0;max-height:none;aspect-ratio:auto;border:0;border-radius:0;box-shadow:none}
+.topbar{position:absolute;z-index:2;inset:0 0 auto;min-height:0;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 18px;border:0;background:none;pointer-events:none;flex-wrap:nowrap}
+.brand{min-width:0;gap:8px;flex:0 0 auto;align-items:center}
+.brand button,.topbar .resbar{pointer-events:auto}
+.resbar{flex:0 1 auto;display:grid;grid-template-columns:repeat(2,max-content);gap:4px;order:0;justify-content:end}
+.res{padding:3px 8px;min-width:0;width:auto;border-radius:8px;background:#152630e8}
+.res>span{font-size:15px;display:block}.res b{font-size:12px}.res small{font-size:9px}
+.worldtop{position:absolute;z-index:1;top:65px;left:18px;padding:0;pointer-events:none}
+.worldtop h1{font-size:clamp(15px,2vw,24px);text-shadow:0 2px 5px #000}
+.mapdecor.right{top:145px;right:18px}
+.mapcontrols{right:18px;bottom:112px}
+.hint{left:18px;bottom:100px;max-width:75%}
+.toast{bottom:140px;pointer-events:none}
+.battle-banner{top:132px;max-width:calc(100% - 24px);gap:8px;flex-wrap:wrap;justify-content:center;white-space:normal}
+#app:has(.deployment:not([hidden])) .mapdecor.right{top:186px}
+.village-dock{position:absolute;z-index:2;inset:auto 18px 28px;display:flex;justify-content:space-between;pointer-events:none}
+.dock-button{pointer-events:auto;min-width:108px;min-height:54px;border:1px solid #d9af7f;border-radius:12px 12px 19px 12px;padding:7px 15px;font-size:21px;font-weight:850;background:#573b36;color:#ffe6c2;box-shadow:0 4px 0 #271d20,0 8px 16px #0006}
+.dock-button span{font-size:15px;vertical-align:middle}
+.dock-button.build-action{background:#243f43;color:#c9f0e7;border-color:#80b9ab;box-shadow:0 4px 0 #122628,0 8px 16px #0006}
+.dock-button:hover,.dock-button[aria-expanded=true]{filter:brightness(1.25)}
+.statusbar{position:absolute;inset:auto 18px 4px;padding:0;pointer-events:none;color:#e4eee7;text-shadow:0 1px 4px #000}
+.sidebar{position:absolute;z-index:4;inset:auto 18px 92px auto;width:min(410px,calc(100% - 36px));height:min(560px,calc(100% - 175px));min-height:0;max-height:none}
+.sidebar:has([data-tab=army].active),.sidebar:has([data-tab=quests].active){left:18px;right:auto}
+.sidetop{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;gap:10px}
+.sidetop h2{font-size:19px}
+#close-management{min-width:44px;min-height:44px;padding:4px;font-size:24px}
+.panel{min-height:0;max-height:none;overscroll-behavior:contain}
+.army-launch{width:100%;margin:0 0 12px}
+.selected{position:absolute;z-index:2;bottom:94px;left:50%;transform:translateX(-50%);width:min(440px,calc(100% - 36px));border:1px solid #78998b;border-radius:12px;max-height:45%;overflow:auto}
+.deployment{position:absolute;z-index:2;inset:auto 12px 22px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;pointer-events:none}
+.deployment>.button,.deployment-cards{pointer-events:auto}
+.deployment-cards{display:flex;gap:6px;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;padding:5px;background:#10242de8;border:1px solid #729289;border-radius:10px}
+.deployment-card{position:relative;flex:0 0 76px;display:grid;justify-items:center;gap:1px;min-height:70px;padding:3px;border:1px solid #587771;border-radius:7px;background:#253a40;color:#ecf1e0;font-size:10px}
+.deployment-card b{position:absolute;top:3px;right:3px;background:#142329;border-radius:4px;padding:0 3px;color:#f3dbab}
+.deployment-card.active{border-color:#e8d299;background:#435f55;box-shadow:inset 0 0 0 1px #e8d299}
+.deployment-cards p{margin:4px 8px}
+#app:has(.deployment:not([hidden])) .hint,#app:has(.deployment:not([hidden])) .mapcontrols{bottom:133px}
+#app:has(.deployment:not([hidden])) .toast{bottom:165px}
+.toolbar{flex-wrap:wrap}
+button:focus-visible{outline:2px solid #fff1bc;outline-offset:2px}
+@media(max-width:600px){
+ .topbar{padding:8px}.worldtop{top:57px;left:8px}
+ .level{font-size:11px;padding:6px}.brand{gap:4px}.brand .ghost{padding:7px 9px}
+ .resbar{gap:3px}.res{padding:2px 4px;gap:3px}.res b{font-size:10px}.res>span{font-size:12px}
+ .mapdecor.right{top:120px;right:8px}.battle-banner{top:114px}
+ #app:has(.deployment:not([hidden])) .mapdecor.right{top:158px}
+ .mapcontrols{right:8px}.mapcontrols button{width:42px;height:42px}
+ .village-dock{inset-inline:8px}.sidebar,.sidebar:has([data-tab].active){inset-inline:8px;width:auto}
+ .statusbar{inset-inline:8px;font-size:9px}.hint{left:8px}
+}

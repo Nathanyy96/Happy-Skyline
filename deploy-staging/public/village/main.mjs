@@ -34,7 +34,7 @@ function doAction(fn){const error=fn();if(error)inform(error);else{save();update
 function toggleRaid(){
  if(state.battle){inform('正在遠征，可以在上方選擇撤退');return;}
  if(!doAction(()=>beginRaid(state)))return;
- selected=null;placing=null;moving=null;tab='army';selectedTroop=Object.keys(state.battle.available).find(k=>state.battle.available[k]>0)||'warden';inform('遠征開始！請選擇兵種，點擊地圖外圍部署。');
+ selected=null;placing=null;moving=null;tab='army';selectedTroop=Object.keys(state.battle.available).find(k=>state.battle.available[k]>0)||'warden';update(true);inform('遠征開始！請選擇兵種，點擊地圖外圍部署。');
 }
 function dragBuilding(id,pos){
  if(state.battle||selected!==id)return;
@@ -48,10 +48,36 @@ function tap(pos){
  if(placing){if(doAction(()=>build(state,placing,pos.x,pos.y))){const remain=buildingLimit(placing,state.core)-state.buildings.filter(b=>b.type===placing).length;
   if(!remain){placing=null;inform('此類建築已達數量上限');}else inform('已安排施工，仍可繼續放置');update(true);}return;}
  const hit=state.buildings.slice().reverse().find(b=>{const size=BUILDINGS[b.type].size;return pos.x>=b.x&&pos.y>=b.y&&pos.x<b.x+size&&pos.y<b.y+size;});
- selected=hit?.id||null;update(true);
+ selected=hit?.id||null;closeManagement();update(true);
 }
-function selectTab(name){if(state.battle&&name!=='army'){inform('遠征期間請先完成戰鬥');return;}tab=name;update(true);}
-function setPlacement(type){if(state.battle)return;placing=placing===type?null:type;moving=null;selected=null;inform(placing?'在地圖上點擊空地放置：'+BUILDINGS[type].name:'已退出放置模式');update(true);}
+function selectTab(name){
+ if(state.battle)return;
+ tab=name;$('#management').hidden=false;$('#panel').scrollTop=0;update(true);
+}
+function closeManagement(){
+ $('#management').hidden=true;
+ $('#raid-toggle').setAttribute('aria-expanded','false');
+ $('#build-toggle').setAttribute('aria-expanded','false');
+}
+function setPlacement(type){if(state.battle)return;placing=placing===type?null:type;moving=null;selected=null;closeManagement();inform(placing?'在地圖上點擊空地放置：'+BUILDINGS[type].name:'已退出放置模式');update(true);}
+function deploymentPanel(raid){
+ const cards=[];
+ const card=(kind,key,name,count,action=kind,disabled=!count)=>{
+  const active=selectedTroop===(kind==='troop'?key:kind+':'+key);
+  cards.push('<button class="deployment-card'+(active?' active':'')+'" data-'+action+'="'+key+'" aria-pressed="'+active+'" '+(disabled?'disabled':'')+'>'+
+   portrait(kind==='spell'?'spell':'unit',key)+'<span>'+name+'</span><b>'+ (action==='hero-ability'?'技能':'×'+count)+'</b></button>');
+ };
+ for(const [key,d] of Object.entries(TROOPS))if(state.army[key])card('troop',key,d.name,raid.available[key]||0);
+ for(const [key,d] of Object.entries(HEROES)){
+  const h=state.heroes?.[key],used=raid.heroesUsed?.includes(key);
+  if(h&&!h.finish)card('hero',key,d.name,1,used?'hero-ability':'hero',!used&&raid.heroesUsed?.length>=4);
+ }
+ for(const [key,d] of Object.entries(SPELLS))if(state.spells?.[key])card('spell',key,d.name,raid.availableSpells?.[key]||0);
+ for(const [key,d] of Object.entries(SIEGES))if(state.sieges?.[key])card('siege',key,d.name,raid.availableSieges?.[key]||0,'siege',raid.siegeUsed||!raid.availableSieges?.[key]);
+ for(const [key,d] of Object.entries(SQUADS))if(state.squadArmy?.[key])card('squad',key,d.name,raid.availableSquads?.[key]||0);
+ return (canReuseArmyPlan(state)?'<button class="button primary" data-repeat-army>沿用上次出兵</button>':'')+
+  '<div class="deployment-cards">'+(cards.join('')||'<p>目前沒有可部署的部隊</p>')+'</div>';
+}
 function progress(b){if(!b.finish)return '';const total=buildTime(b.type,b.level+(b.level===1?0:1))*1000;const remaining=b.finish-Date.now();return '<small>⚒ '+when(remaining/1000)+'完成</small><div class="progress"><span style="width:'+Math.max(3,Math.min(100,(1-remaining/Math.max(total,1000))*100))+'%"></span></div>';}
 function buildPanel(){
  const st=stats(state);
@@ -73,32 +99,29 @@ function buildPanel(){
  return html;
 }
 function armyPanel(){
- const st=stats(state),raid=state.battle;
- let html='<div class="notice">'+(raid?'點選下方兵種，然後在地圖外圍點擊部署。戰鬥結束後將自動結算。':'招募即時且免費。每場遠征結束後會保留目前的軍隊編成。')+'</div>';
- if(canReuseArmyPlan(state))html+='<button class="button primary" data-repeat-army>沿用上次出兵 · '+state.lastArmyPlan.length+' 個指令</button>';
+ const st=stats(state);
+ let html='<button class="button primary army-launch" data-start-raid>搜尋對手</button><div class="notice">招募即時且免費。每場遠征結束後會保留目前的軍隊編成。</div>';
  html+='<div class="detail-row"><b>軍隊容量</b><b>'+st.armyUsed+' / '+st.armyCap+'</b></div>';
  for(const [key,d] of Object.entries(TROOPS)){
-  const lock=troopTrainingRequirement(state,key),unlocked=!lock,n=raid?(raid.available[key]||0):(state.army[key]||0),lvl=state.research[key]||1;
-  html+='<article class="item">'+portrait('unit',key)+'<main><strong>'+d.name+' <small style="display:inline">Lv.'+lvl+'</small></strong><small>'+d.desc+'</small><div class="meta">'+(unlocked?(raid?'剩餘 '+n+' 人':'免費招募 · 容量 '+d.space+' · 現有 '+n):lock)+'</div></main>';
-  if(raid)html+='<button data-troop="'+key+'" class="'+(selectedTroop===key?'active':'')+'" '+(!n?'disabled':'')+'>'+(selectedTroop===key?'已選擇':'部署')+'</button>';
-  else html+='<div class="quantity"><button aria-label="移除 '+d.name+'" data-dismiss-troop="'+key+'" '+(!n?'disabled':'')+'>－</button><b>'+n+'</b><button data-recruit="'+key+'" '+(!unlocked?'disabled':'')+'>＋</button></div>';
+  const lock=troopTrainingRequirement(state,key),unlocked=!lock,n=(state.army[key]||0),lvl=state.research[key]||1;
+  html+='<article class="item">'+portrait('unit',key)+'<main><strong>'+d.name+' <small style="display:inline">Lv.'+lvl+'</small></strong><small>'+d.desc+'</small><div class="meta">'+(unlocked?('免費招募 · 容量 '+d.space+' · 現有 '+n):lock)+'</div></main>';
+  html+='<div class="quantity"><button aria-label="移除 '+d.name+'" data-dismiss-troop="'+key+'" '+(!n?'disabled':'')+'>－</button><b>'+n+'</b><button data-recruit="'+key+'" '+(!unlocked?'disabled':'')+'>＋</button></div>';
   html+='</article>';
  }
 
  html+='<hr><div class="subheading"><b>遠征法術</b><small>法術空間 '+Object.values(state.spells||{}).reduce((n,v)=>n+v*2,0)+' / '+Math.min(11,2+Math.floor(state.core/2))+'</small></div>';
  for(const [key,d] of Object.entries(SPELLS)){
-  const unlocked=state.core>=d.unlock,n=raid?(raid.availableSpells?.[key]||0):(state.spells?.[key]||0);
+  const unlocked=state.core>=d.unlock,n=(state.spells?.[key]||0);
   html+='<article class="item">'+portrait('spell',key)+'<main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(unlocked?'已準備 '+n+' 個':'主堡 '+d.unlock+' 級解鎖')+'</div></main>';
-  html+=raid?'<button data-spell="'+key+'" class="'+(selectedTroop==='spell:'+key?'active':'')+'" '+(!n?'disabled':'')+'>選擇</button>':'<div class="quantity"><button aria-label="移除 '+d.name+'" data-dismiss-spell="'+key+'" '+(!n?'disabled':'')+'>－</button><b>'+n+'</b><button data-train-spell="'+key+'" '+(!unlocked?'disabled':'')+'>＋</button></div>';
+  html+='<div class="quantity"><button aria-label="移除 '+d.name+'" data-dismiss-spell="'+key+'" '+(!n?'disabled':'')+'>－</button><b>'+n+'</b><button data-train-spell="'+key+'" '+(!unlocked?'disabled':'')+'>＋</button></div>';
   html+='</article>';
  }
  html+='<hr><div class="subheading"><b>遠征英雄</b><small>六名原創角色</small></div>';
  for(const [key,d] of Object.entries(HEROES)){
-  const h=state.heroes?.[key],unlocked=!heroUnlockRequirement(state,key),used=raid?.heroesUsed?.includes(key);
+  const h=state.heroes?.[key],unlocked=!heroUnlockRequirement(state,key);
   html+='<article class="item">'+portrait('unit',key)+'<main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(h?'Lv.'+h.level+(h.finish?' · 升級 '+when((h.finish-Date.now())/1000):'')+(state.petAssignments?.[key]?' · 靈獸 '+PETS[state.petAssignments[key]].name:''):'主堡 '+d.unlock+' 級 / 英雄殿 '+d.hall+' 級解鎖')+'</div></main>';
-  if(raid)html+=used?'<button data-hero-ability="'+key+'">技能</button>':'<button data-hero="'+key+'" '+(!h||h.finish||raid.heroesUsed?.length>=4?'disabled':'')+' class="'+(selectedTroop==='hero:'+key?'active':'')+'">部署</button>';
-  else html+=h?'<button data-upgrade-hero="'+key+'" '+(h.finish?'disabled':'')+'>升級</button>':'<button data-unlock-hero="'+key+'" '+(!unlocked?'disabled':'')+'>解鎖</button>';
-  if(!raid&&h&&key==='zenith')html+='<button class="ghost" data-hero-flight="'+(h.flightMode===false?'air':'ground')+'">'+(h.flightMode===false?'切換為飛行':'切換為地面')+'</button>';
+  html+=h?'<button data-upgrade-hero="'+key+'" '+(h.finish?'disabled':'')+'>升級</button>':'<button data-unlock-hero="'+key+'" '+(!unlocked?'disabled':'')+'>解鎖</button>';
+  if(h&&key==='zenith')html+='<button class="ghost" data-hero-flight="'+(h.flightMode===false?'air':'ground')+'">'+(h.flightMode===false?'切換為飛行':'切換為地面')+'</button>';
   html+='</article>';
  }
 
@@ -116,11 +139,11 @@ function armyPanel(){
    if(level){
     html+='<div class="pet-actions"><select aria-label="指派 '+p.name+' 給英雄" data-pet-owner="'+key+'"><option value="">不指派</option>'+
      owners.map(([k,h])=>'<option value="'+k+'" '+(selectedOwner===k?'selected':'')+'>'+h.name+'</option>').join('')+
-     '</select><button data-pet-assign="'+key+'" '+(owners.length&&!raid?'':'disabled')+'>指派</button>'+
-     '<button data-pet-upgrade="'+key+'" '+(petJob||level>=15||raid?'disabled':'')+'>升級</button></div>';
+     '</select><button data-pet-assign="'+key+'" '+(owners.length?'':'disabled')+'>指派</button>'+
+     '<button data-pet-upgrade="'+key+'" '+(petJob||level>=15?'disabled':'')+'>升級</button></div>';
    }
    html+='</main>';
-   if(!level)html+='<button data-pet-unlock="'+key+'" '+(!available||raid?'disabled':'')+'>召喚</button>';
+   if(!level)html+='<button data-pet-unlock="'+key+'" '+(!available?'disabled':'')+'>召喚</button>';
    html+='</article>';
   }
  }
@@ -130,11 +153,10 @@ function armyPanel(){
   if(!hall)html+='<div class="notice">請先建成星誓戰團營，才能使用戰團協同部署。</div>';
   for(const [key,unit] of Object.entries(SQUADS)){
    const ready=hall&&forge.level>=unit.unlock-7&&state.core>=unit.unlock; 
-   const available=raid?(raid.availableSquads?.[key]||0):(state.squadArmy?.[key]||0);
+   const available=(state.squadArmy?.[key]||0);
    const level=state.squadLevels?.[key]||1;
-   html+='<article class="item" data-squad-card="'+key+'"><div class="ico" style="color:#d5c18c">'+unit.emoji+'</div><main><strong>'+unit.name+' Lv.'+level+'</strong><small>'+unit.troops.map(k=>TROOPS[k].name).join(' + ')+'</small><div class="meta">'+unit.desc+' · 容量 '+squadHousing(key)+' · '+(raid?'剩餘 '+available+' 隊':'已招募 '+available+' 隊')+'</div></main>';
-   if(raid)html+='<button data-squad="'+key+'" '+(ready&&available>0?'':'disabled')+' class="'+(selectedTroop==='squad:'+key?'active':'')+'">協同部署</button>';
-   else html+='<div class="quantity"><button aria-label="移除 '+unit.name+'" data-dismiss-squad="'+key+'" '+(!available?'disabled':'')+'>－</button><b>'+available+'</b><button data-recruit-squad="'+key+'" '+(ready?'':'disabled')+'>'+(ready?'＋':'未解鎖')+'</button></div>';
+   html+='<article class="item" data-squad-card="'+key+'"><div class="ico" style="color:#d5c18c">'+unit.emoji+'</div><main><strong>'+unit.name+' Lv.'+level+'</strong><small>'+unit.troops.map(k=>TROOPS[k].name).join(' + ')+'</small><div class="meta">'+unit.desc+' · 容量 '+squadHousing(key)+' · '+'已招募 '+available+' 隊'+'</div></main>';
+   html+='<div class="quantity"><button aria-label="移除 '+unit.name+'" data-dismiss-squad="'+key+'" '+(!available?'disabled':'')+'>－</button><b>'+available+'</b><button data-recruit-squad="'+key+'" '+(ready?'':'disabled')+'>'+(ready?'＋':'未解鎖')+'</button></div>';
    html+='</article>';
   }
  }
@@ -145,15 +167,12 @@ function armyPanel(){
   if(!workshop)html+='<div class="notice">請先建成玄鐵機關坊，才能準備攻城機器。</div>';
   for(const [key,d] of Object.entries(SIEGES)){
    const ready=!!workshop&&workshop.level>=d.workshop&&state.core>=d.unlock;
-   const n=raid?(raid.availableSieges?.[key]||0):(state.sieges?.[key]||0);
+   const n=(state.sieges?.[key]||0);
    html+='<article class="item" data-siege-card="'+key+'">'+portrait('unit',key)+'<main><strong>'+d.name+'</strong><small>'+d.desc+'</small><div class="meta">'+(ready?'已準備 '+n+' 台 · 機關坊 Lv.'+d.workshop:'主堡 '+d.unlock+' · 機關坊 Lv.'+d.workshop+' 解鎖')+'</div></main>';
-   if(raid)html+='<button data-siege="'+key+'" '+(!n||raid.siegeUsed?'disabled':'')+' class="'+(selectedTroop==='siege:'+key?'active':'')+'">部署</button>';
-   else html+='<div class="quantity"><button data-dismiss-siege="'+key+'" '+(!n?'disabled':'')+'>－</button><b>'+n+'</b><button data-train-siege="'+key+'" '+(!ready?'disabled':'')+'>＋</button></div>';
+   html+='<div class="quantity"><button data-dismiss-siege="'+key+'" '+(!n?'disabled':'')+'>－</button><b>'+n+'</b><button data-train-siege="'+key+'" '+(!ready?'disabled':'')+'>＋</button></div>';
    html+='</article>';
   }
  }
- if(!raid){html+='<div class="army-footer"><button class="button primary" data-start-raid>⚔ 出發遠征</button></div>';}
- else{html+='<div class="army-footer"><div class="detail-row"><span>目標摧毀率</span><b id="army-progress">'+raidProgress()+'%</b></div><button class="ghost" data-retreat style="width:100%;margin-top:9px">撤退並結算</button></div>';}
  return html;
 }
 function researchPanel(){
@@ -250,10 +269,13 @@ function update(force=false){
  $('#shadow').textContent=FMT(Math.floor(state.resources.shadow||0))+' / '+FMT(st.shadowCap);
  $('#builders').textContent=(st.builders-st.busy)+' / '+st.builders;
  $('#income').textContent='◆ +'+Math.round(st.rateGold*3600)+'/時 · ◈ +'+Math.round(st.rateAether*3600)+'/時 · ☾ +'+Math.round(st.rateShadow*3600)+'/時';
- $('#level').textContent='主堡 LV. '+state.core;$('#map-state').textContent=raid?'遠征交戰中':'要塞管理';
+ $('#level').textContent='主堡 LV. '+state.core;
  $('#world-title').textContent=raid?'遠征 · 迷霧邊境':'你的霧嶺要塞';
- $('#world-subtitle').textContent=raid?'選擇兵種，從地圖外圍部署':'建造村莊 · 招募軍隊 · 探索群山';
- $('#raid-toggle').textContent=raid?'⚔ 交戰中':'⚔ 開始遠征';$('#raid-toggle').disabled=!!raid;
+ $('#village-dock').hidden=!!raid;
+ $('#deployment').hidden=!raid;
+ if(raid)closeManagement();
+ $('#raid-toggle').setAttribute('aria-expanded',String(!$('#management').hidden&&['army','quests'].includes(tab)));
+ $('#build-toggle').setAttribute('aria-expanded',String(!$('#management').hidden&&['build','research'].includes(tab)));
  $('#battle-banner').hidden=!raid;
  if(raid){const remain=Math.max(0,raid.started?raid.maxTime-raid.time:(raid.scout??30));$('#battle-timer').textContent=String(Math.floor(remain/60)).padStart(2,'0')+':'+String(Math.floor(remain%60)).padStart(2,'0');
   const pct=raidProgress(),stars=raidStars(raid,pct);
@@ -265,16 +287,20 @@ function update(force=false){
  renderer.setScene({state,mode,selected,placing,moving,selectedTroop});
  const now=performance.now();
  if(!force&&now-lastUI<950)return;lastUI=now;
- const titles={build:['建造與發展','擴建村莊，打造屬於你的防線。'],army:['遠征軍隊','組成你的戰士與魔法部隊。'],research:['符文研究','研究更強大的部隊能力。'],quests:['遠征日誌','記錄你的建設與作戰歷程。']};
+ const titles={build:'建造與發展',army:'遠征軍隊',research:'符文研究',quests:'遠征日誌'};
  if(raid)tab='army';
- $('#panel-title').textContent=(titles[tab]||titles.build)[0];$('#panel-subtitle').textContent=(titles[tab]||titles.build)[1];
+ $('#panel-title').textContent=titles[tab];
  $('#tabs').querySelectorAll('button').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);b.disabled=!!raid&&b.dataset.tab!=='army';});
  const panel=$('#panel'),scroll=panel.scrollTop;
- panel.innerHTML=tab==='build'?buildPanel():tab==='army'?armyPanel():tab==='research'?researchPanel():questsPanel();
+ if(raid){
+  const tray=$('#deployment'),horizontal=tray.querySelector('.deployment-cards')?.scrollLeft||0;
+  const html=deploymentPanel(raid);
+  if(tray.innerHTML!==html){tray.innerHTML=html;tray.querySelector('.deployment-cards').scrollLeft=horizontal;}
+ }else if(!$('#management').hidden)panel.innerHTML=tab==='build'?buildPanel():tab==='army'?armyPanel():tab==='research'?researchPanel():questsPanel();
  panel.scrollTop=scroll;selectedPanel();
 }
 $('#tabs').addEventListener('click',e=>{const btn=e.target.closest('[data-tab]');if(btn)selectTab(btn.dataset.tab);});
-$('#panel').addEventListener('click',e=>{
+function handlePanelClick(e){
  const btn=e.target.closest('button');if(!btn)return;
  if(btn.dataset.build)setPlacement(btn.dataset.build);
  if(btn.dataset.saveLayout)doAction(()=>saveVillageLayout(state,Number(btn.dataset.saveLayout)));
@@ -342,8 +368,9 @@ $('#panel').addEventListener('click',e=>{
   }
  }
  if(btn.hasAttribute('data-start-raid'))toggleRaid();
- if(btn.hasAttribute('data-retreat'))retreat();
-});
+}
+$('#panel').addEventListener('click',handlePanelClick);
+$('#deployment').addEventListener('click',handlePanelClick);
 $('#selected').addEventListener('click',e=>{
  const btn=e.target.closest('button');if(!btn)return;
  if(btn.dataset.upgrade)doAction(()=>upgrade(state,Number(btn.dataset.upgrade)));
@@ -351,7 +378,11 @@ $('#selected').addEventListener('click',e=>{
  if(btn.dataset.move){moving=Number(btn.dataset.move);placing=null;selected=null;inform('在地圖上選擇建築的新位置');update(true);}
 });
 function retreat(){if(!state.battle)return;const result=finishRaid(state,true);save();update(true);inform('遠征結算：'+result.stars+' 星，摧毀 '+result.percent+'%。');}
-$('#raid-toggle').addEventListener('click',toggleRaid);$('#retreat').addEventListener('click',retreat);
+$('#raid-toggle').onclick=()=>selectTab('army');
+$('#build-toggle').onclick=()=>selectTab('build');
+$('#close-management').onclick=closeManagement;
+$('#settings-toggle').onclick=()=>$('#settings').showModal();
+$('#retreat').addEventListener('click',retreat);
 $('#next-rival').addEventListener('click',()=>doAction(()=>rerollRival(state)));
 $('#zoom-in').onclick=()=>renderer.setZoom(1.18);$('#zoom-out').onclick=()=>renderer.setZoom(.85);$('#recenter').onclick=()=>renderer.reset();
 $('#save').onclick=()=>{save();inform('村莊已儲存');};
@@ -370,13 +401,13 @@ $('#import-input').addEventListener('change',async e=>{
   if(!raw||!Array.isArray(raw.buildings)||!raw.buildings.some(b=>b.type==='hearth')||!raw.resources)throw Error('不是有效的霧嶺遠征村莊備份');
   const next=normalize(raw);
   if(!next.buildings.every(b=>BUILDINGS[b.type]&&Number.isInteger(b.x)&&Number.isInteger(b.y)))throw Error('備份內含無效建築資料');
-  state=next;selected=null;placing=null;moving=null;tab='build';renderer.reset();
+  state=next;selected=null;placing=null;moving=null;tab='build';closeManagement();$('#settings').close();renderer.reset();
   tick(state);save();update(true);inform('村莊備份已匯入');
  }catch(err){inform('匯入失敗：'+err.message);}
 });
 $('#reset').onclick=()=>$('#confirm').showModal();$('#cancel-reset').onclick=()=>$('#confirm').close();
 $('#confirm-reset').onclick=()=>{state=createGame();tab='build';selected=null;placing=null;moving=null;renderer.reset();save();$('#confirm').close();update(true);inform('已開啟全新的霧嶺村莊');};
-window.addEventListener('keydown',e=>{if(e.key==='Escape'){placing=null;moving=null;selected=null;update(true);}if(e.key==='+'||e.key==='=')renderer.setZoom(1.12);if(e.key==='-')renderer.setZoom(.9);});
+window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]')){closeManagement();placing=null;moving=null;selected=null;update(true);}if(e.key==='+'||e.key==='=')renderer.setZoom(1.12);if(e.key==='-')renderer.setZoom(.9);});
 window.addEventListener('beforeunload',save);
 function loop(time){
  const dt=Math.min(.1,(time-lastClock)/1000);lastClock=time;
