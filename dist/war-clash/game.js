@@ -2084,7 +2084,7 @@ function simulation(dt) {
       u.z += vz * step;
       u.mesh.rotation.y = Math.atan2(tx - u.x, tz - u.z) + Math.PI;
     }
-    if (fighting && ["jet", "bomber", "interceptor"].includes(u.type)) {
+    if (fighting && u.mode !== "raidRetreat" && ["jet", "bomber", "interceptor"].includes(u.type)) {
       const center = nearest ? { x: nearest.x, z: nearest.z } : city;
       if (center) {
         u.orbit = (u.orbit ?? 0) + dt * 1.2;
@@ -2124,7 +2124,7 @@ function simulation(dt) {
       u.cooldown <= 0 &&
       u.ammo >= 1 &&
       !u.rally &&
-      !["resupply", "repair"].includes(u.mode)
+      !["resupply", "repair", "raidRetreat"].includes(u.mode)
     ) {
       if (nearest) {
         const victim = nearest;

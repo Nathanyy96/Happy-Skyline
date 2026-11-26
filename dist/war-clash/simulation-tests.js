@@ -59,6 +59,17 @@ await test("敵方攻勢結束後啟動九十秒整補期", () => {
   step(0.1);
   assert(t.saveState().recoveryUntil - t.saveState().time > 89, "recovery starts after last raider");
 });
+await test("撤退中的敵方戰機脫離交戰並停止射擊", () => {
+  const x = t.base.x + 15;
+  const jet = g.addUnit("jet", true, x, t.base.z);
+  jet.mode = "raidRetreat";
+  jet.cooldown = 0;
+  const ammo = jet.ammo;
+  g.addUnit("tank", false, x, t.base.z + 2);
+  step(0.2);
+  assert(jet.x > x, "jet heads toward its refuge");
+  assert(jet.ammo === ammo, "retreating jet did not fire");
+});
 await test("港口只能占用預定泊位一次，重複建造不扣款", () => {
   const port = () => document.querySelector('#cards [data-item="port"]');
   const startingMoney = t.saveState().money;
