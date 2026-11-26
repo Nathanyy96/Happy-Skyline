@@ -81,6 +81,22 @@ function validate(state) {
     state.upgradeLevel > 3
   )
     throw Error("資源數值無效");
+  const limit = 40 + state.upgradeLevel * 4;
+  // Older saves lack recruitment fields and keep the original defaults.
+  if (
+    (state.recruits !== undefined && (!Number.isInteger(state.recruits) || state.recruits < 0 || state.recruits > 60)) ||
+    (state.recruitTimer !== undefined && (!Number.isFinite(state.recruitTimer) || state.recruitTimer < 0 || state.recruitTimer > 18)) ||
+    (state.recoveryUntil !== undefined && (!Number.isFinite(state.recoveryUntil) || state.recoveryUntil < 0)) ||
+    (state.raidActive !== undefined && typeof state.raidActive !== "boolean")
+  ) throw Error("招募或整補資料無效");
+  if (state.training !== undefined && (
+    !Array.isArray(state.training) || state.training.length > limit ||
+    state.training.some((entry) =>
+      !entry || !TYPES.has(entry.type) ||
+      !Number.isFinite(entry.remaining) || entry.remaining < 0 || entry.remaining > 12 ||
+      (entry.facility != null && !BUILDINGS.has(entry.facility))
+    )
+  )) throw Error("訓練佇列資料無效");
   for (const u of state.units)
     if (
       !TYPES.has(u.type) ||

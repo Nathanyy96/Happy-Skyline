@@ -122,6 +122,19 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       training: [{ type: "tank", remaining: 4 }],
     };
     assert.deepEqual(readCampaignFile(pack(staffing)), staffing);
+    for (const invalid of [
+      { recruits: 61 },
+      { recruitTimer: -1 },
+      { recoveryUntil: -1 },
+      { raidActive: "true" },
+      { training: [{ type: "tank", remaining: 13 }] },
+      { training: [{ type: "unknown", remaining: 4 }] },
+      { training: Array.from({ length: 53 }, () => ({ type: "tank", remaining: 4 })) },
+    ]) {
+      const invalidState = { ...state, ...invalid };
+      assert.throws(() => readCampaignFile(pack(invalidState)));
+      assert.throws(() => require("./war-clash-service.cjs").validate(invalidState));
+    }
     const withExtraField = { ...state, cities: state.cities.map((city) => ({ ...city, mesh: null })) };
     assert.deepEqual(readCampaignFile(pack(withExtraField)), state);
     assert.throws(() => readCampaignFile(pack({ ...state, buildings: [] })));
