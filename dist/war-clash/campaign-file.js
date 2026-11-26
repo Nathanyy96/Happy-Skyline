@@ -1,0 +1,143 @@
+const TYPES = new Set([
+  "tank",
+  "apc",
+  "jet",
+  "heli",
+  "ship",
+  "heavy",
+  "recon",
+  "artillery",
+  "infantry",
+  "attackheli",
+  "transportheli",
+  "interceptor",
+  "bomber",
+  "truck",
+  "recovery",
+  "destroyer",
+  "carrier",
+  "landing",
+  "transport",
+  "aa",
+  "sam",
+  "radartruck",
+  "longmissile",
+  "drone",
+  "aainfantry",
+]);
+const BUILDINGS = new Set([
+  "hq",
+  "factory",
+  "airfield",
+  "port",
+  "refinery",
+  "radar",
+  "missile",
+  "mine",
+  "power",
+  "camp",
+  "arms",
+  "supply",
+  "repair",
+]);
+function validate(state) {
+  if (
+    !state ||
+    state.version !== 3 ||
+    !Array.isArray(state.cities) ||
+    state.cities.length !== 18 ||
+    !Array.isArray(state.units) ||
+    state.units.length > 80 ||
+    !Array.isArray(state.buildings) ||
+    state.buildings.length > 90
+  )
+    throw Error("存檔格式或數量無效");
+  if(state.units.filter(u=>!u.enemy).length>40)throw Error("我方部隊超過四十支上限");
+  const walk = (o, depth = 0) => {
+    if (depth > 8) throw Error("存檔層級無效");
+    if (typeof o === "number" && !Number.isFinite(o))
+      throw Error("存檔數字無效");
+    if (typeof o === "string" && (o.length > 80 || /[<>\u0000-\u001f]/.test(o)))
+      throw Error("存檔文字無效");
+    if (o && typeof o === "object")
+      for (const [k, v] of Object.entries(o)) {
+        if (["__proto__", "prototype", "constructor"].includes(k))
+          throw Error("存檔欄位無效");
+        walk(v, depth + 1);
+      }
+  };
+  walk(state);
+  if (
+    !Number.isFinite(state.money) ||
+    state.money < 0 ||
+    state.money > 1e10 ||
+    !Number.isFinite(state.time) ||
+    state.time < 0 ||
+    !Number.isFinite(state.supplyStock) ||
+    state.supplyStock < 0 ||
+    state.supplyStock > 3000 ||
+    !Number.isInteger(state.upgradeLevel) ||
+    state.upgradeLevel < 0 ||
+    state.upgradeLevel > 3
+  )
+    throw Error("資源數值無效");
+  for (const u of state.units)
+    if (
+      !TYPES.has(u.type) ||
+      typeof u.enemy !== "boolean" ||
+      !Number.isFinite(u.hp) ||
+      u.hp < 0 ||
+      u.hp > 2000 ||
+      !Number.isFinite(u.ammo) ||
+      u.ammo < 0 ||
+      u.ammo > 200 ||
+      ![u.x, u.z].every((v) => Number.isFinite(v) && Math.abs(v) < 1000) ||
+      !(
+        u.target === null ||
+        (Number.isInteger(u.target) && u.target >= 0 && u.target < 18)
+      )
+    )
+      throw Error("部隊資料無效");
+  for (const b of state.buildings)
+    if (!BUILDINGS.has(b.type) || ![b.x, b.z, b.hp].every(Number.isFinite))
+      throw Error("基地資料無效");
+  if (state.buildings.filter((b) => b.type === "hq").length !== 1)
+    throw Error("指揮中心資料無效");
+  for (const c of state.cities)
+    if (
+      !Number.isFinite(c.hp) ||
+      c.hp < 0 ||
+      !Number.isFinite(c.fort) ||
+      c.fort < 0 ||
+      typeof c.owned !== "boolean" ||
+      typeof c.scouted !== "boolean"
+    )
+      throw Error("城鎮資料無效");
+  return state;
+}
+
+export const MAX_CAMPAIGN_BYTES = 128 * 1024;
+
+const fields = (value, keys) => Object.fromEntries(
+  keys.filter((key) => Object.hasOwn(value, key)).map((key) => [key, value[key]]),
+);
+
+export function readCampaignFile(json) {
+  if (new TextEncoder().encode(json).length > MAX_CAMPAIGN_BYTES)
+    throw Error("備份檔超過 128 KiB。");
+  const file = JSON.parse(json);
+  if (file?.format !== "war-clash-campaign" || file.version !== 1)
+    throw Error("這不是支援的 War Clash 備份檔。");
+  const state = validate(file.campaign);
+  return {
+    ...fields(state, ["version", "money", "time", "supplyStock", "upgradeLevel", "lastEnemy"]),
+    cities: state.cities.map((city) => fields(city, ["hp", "fort", "owned", "scouted", "stock"])),
+    buildings: state.buildings.map((building) => fields(building, ["type", "x", "z", "hp", "ammo"])),
+    units: state.units.map((unit) => {
+      const result = fields(unit, ["type", "enemy", "x", "z", "hp", "ammo", "target", "mode", "disabled", "reserve", "unloaded", "formation", "resumeTarget"]);
+      if (result.resumeTarget != null && (!Number.isInteger(result.resumeTarget) || result.resumeTarget < 0 || result.resumeTarget >= state.cities.length))
+        throw Error("部隊的返回目標無效。");
+      return result;
+    }),
+  };
+}

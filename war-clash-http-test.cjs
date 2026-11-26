@@ -50,6 +50,7 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       "/war-clash/models.js",
       "/war-clash/navigation.js",
       "/war-clash/cloud.js",
+      "/war-clash/campaign-file.js",
       "/war-clash/vendor/three.module.js",
     ]) {
       const r = await request(p);
@@ -102,6 +103,15 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
     assert.equal((await r.json()).revision, 1);
     const saved = await (await request("/api/war-clash/save")).json();
     assert.deepEqual(saved.save.state, state);
+    const { readCampaignFile } = await import("./dist/war-clash/campaign-file.js");
+    const pack = (campaign) =>
+      JSON.stringify({ format: "war-clash-campaign", version: 1, campaign });
+    assert.deepEqual(readCampaignFile(pack(state)), state);
+    const withExtraField = { ...state, cities: state.cities.map((city) => ({ ...city, mesh: null })) };
+    assert.deepEqual(readCampaignFile(pack(withExtraField)), state);
+    assert.throws(() => readCampaignFile(pack({ ...state, buildings: [] })));
+    assert.throws(() => readCampaignFile(pack({ ...state, units: [{ ...state.units[0], resumeTarget: 99 }] })));
+    assert.throws(() => readCampaignFile(" ".repeat(128 * 1024 + 1)), /128 KiB/);
     assert.equal(
       (await (await request("/api/me/saves")).json()).length,
       0,

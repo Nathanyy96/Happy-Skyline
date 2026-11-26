@@ -1,10 +1,46 @@
+import { MAX_CAMPAIGN_BYTES, readCampaignFile } from "./campaign-file.js";
 import { gameStorage } from "./storage.js";
 export function installCloud({ save, notify, replaceState, pause }) {
   const wrap = document.createElement("div");
   wrap.className = "cloudtools";
   wrap.innerHTML =
-    '<span id="cloudstatus">戰役存檔：本機</span><button id="cloudsave">上傳存檔</button><button id="cloudload">載入雲端</button>';
+    '<span id="cloudstatus">戰役存檔：本機</span><button id="cloudsave">上傳存檔</button><button id="cloudload">載入雲端</button><button id="exportcampaign">匯出備份</button><button id="importcampaign">還原備份</button>';
   document.querySelector(".logistics").append(wrap);
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".json,application/json";
+  input.hidden = true;
+  wrap.append(input);
+  wrap.querySelector("#exportcampaign").onclick = () => {
+    save();
+    try {
+      const campaign = JSON.parse(gameStorage.getItem("warclash-save"));
+      const data = JSON.stringify({ format: "war-clash-campaign", version: 1, campaign });
+      readCampaignFile(data);
+      const url = URL.createObjectURL(new Blob([data], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "war-clash-campaign.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      notify("目前的戰役無法匯出。");
+    }
+  };
+  wrap.querySelector("#importcampaign").onclick = () => input.click();
+  input.onchange = async () => {
+    const file = input.files[0];
+    input.value = "";
+    if (!file) return;
+    try {
+      if (file.size > MAX_CAMPAIGN_BYTES) throw Error("備份檔超過 128 KiB。");
+      const state = readCampaignFile(await file.text());
+      if (window.confirm("要用此備份取代目前的本機戰役嗎？"))
+        replaceState(state, () => gameStorage.removeItem("warclash-cloud-sync"));
+    } catch (error) {
+      notify("無法還原備份。 " + error.message);
+    }
+  };
   const status = wrap.querySelector("span");
   let revision = 0,
     ready = false,

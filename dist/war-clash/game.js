@@ -2538,19 +2538,22 @@ installCloud({
     paused = v;
     return old;
   },
-  replaceState: (state) => {
+  replaceState: (state, onSuccess) => {
     save();
+    const previous = gameStorage.getItem("warclash-save") || "";
     gameStorage.setItem(
       "warclash-local-before-cloud",
-      gameStorage.getItem("warclash-save") || "",
+      previous,
     );
     resetting = true;
     if (!gameStorage.setItem("warclash-save", JSON.stringify(state))) {
+      gameStorage.setItem("warclash-save", previous);
       resetting = false;
       return notify(
         "瀏覽器未允許本機儲存，請啟用網站儲存後再載入；目前戰役仍保留。",
       );
     }
+    onSuccess?.();
     location.reload();
   },
 });
