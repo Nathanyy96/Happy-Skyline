@@ -40,6 +40,16 @@ async function test(name, fn) {
   draw();
   await new Promise((r) => setTimeout(r, 0));
 }
+await test("港口只能占用預定泊位一次，重複建造不扣款", () => {
+  const port = () => document.querySelector('#cards [data-item="port"]');
+  const startingMoney = t.saveState().money;
+  port().click();
+  assert(g.buildings.filter((building) => building.type === "port").length === 1, "first port built");
+  assert(t.saveState().money === startingMoney - t.buildSpecs.port.cost, "first port charged once");
+  port().click();
+  assert(g.buildings.filter((building) => building.type === "port").length === 1, "second port rejected");
+  assert(t.saveState().money === startingMoney - t.buildSpecs.port.cost, "duplicate port not charged");
+});
 await test("25 型獨立模型均有有效幾何、邊界與材質", () => {
   let count = 0;
   for (const type of Object.keys(t.specs)) {
