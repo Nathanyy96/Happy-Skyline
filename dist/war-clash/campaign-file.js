@@ -131,10 +131,14 @@ export function readCampaignFile(json) {
   const state = validate(file.campaign);
   return {
     ...fields(state, ["version", "money", "time", "supplyStock", "upgradeLevel", "lastEnemy"]),
+    ...(Array.isArray(state.formations) && {
+      formations: state.formations.filter(Boolean).slice(0, 80)
+        .map((formation) => fields(formation, ["id", "t"])),
+    }),
     cities: state.cities.map((city) => fields(city, ["hp", "fort", "owned", "scouted", "stock"])),
     buildings: state.buildings.map((building) => fields(building, ["type", "x", "z", "hp", "ammo"])),
     units: state.units.map((unit) => {
-      const result = fields(unit, ["type", "enemy", "x", "z", "hp", "ammo", "target", "mode", "disabled", "reserve", "unloaded", "formation", "resumeTarget", "raidGroup"]);
+      const result = fields(unit, ["type", "enemy", "x", "z", "hp", "ammo", "target", "mode", "disabled", "reserve", "unloaded", "formation", "resumeTarget", "raidGroup", "rally", "rallyX", "rallyZ"]);
       if (result.resumeTarget != null && (!Number.isInteger(result.resumeTarget) || result.resumeTarget < 0 || result.resumeTarget >= state.cities.length))
         throw Error("部隊的返回目標無效。");
       return result;

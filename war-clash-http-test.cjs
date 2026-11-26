@@ -107,6 +107,12 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
     const pack = (campaign) =>
       JSON.stringify({ format: "war-clash-campaign", version: 1, campaign });
     assert.deepEqual(readCampaignFile(pack(state)), state);
+    const rallying = {
+      ...state,
+      formations: [{ id: 7, t: 2.5 }],
+      units: [{ ...state.units[0], formation: 7, rally: true, rallyX: -170, rallyZ: 65 }],
+    };
+    assert.deepEqual(readCampaignFile(pack(rallying)), rallying);
     const withExtraField = { ...state, cities: state.cities.map((city) => ({ ...city, mesh: null })) };
     assert.deepEqual(readCampaignFile(pack(withExtraField)), state);
     assert.throws(() => readCampaignFile(pack({ ...state, buildings: [] })));

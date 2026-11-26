@@ -1379,6 +1379,8 @@ function save() {
       JSON.stringify({
         version: 3,
         lastEnemy,
+        formations: formations.filter((formation) => !formation.launched)
+          .map(({ id, t }) => ({ id, t })),
         upgradeLevel,
         supplyStock,
         money,
@@ -1415,6 +1417,9 @@ function save() {
               formation,
               resumeTarget,
               raidGroup,
+              rally,
+              rallyX,
+              rallyZ,
             }) => ({
               type,
               enemy,
@@ -1430,6 +1435,9 @@ function save() {
               formation: formation ?? null,
               resumeTarget: resumeTarget ?? null,
               raidGroup: raidGroup ?? null,
+              rally: !!rally,
+              rallyX,
+              rallyZ,
             }),
           ),
       }),
@@ -1485,11 +1493,26 @@ try {
           formation: u.formation ?? null,
           resumeTarget: u.resumeTarget ?? null,
           raidGroup: Number.isSafeInteger(u.raidGroup) ? u.raidGroup : undefined,
+          rally: u.rally === true,
+          rallyX: Number.isFinite(u.rallyX) ? u.rallyX : undefined,
+          rallyZ: Number.isFinite(u.rallyZ) ? u.rallyZ : undefined,
         });
     });
     formationId = Math.max(formationId, ...units.map((unit) =>
       Number.isSafeInteger(unit.formation) ? unit.formation : 0,
     ));
+    const pending = new Map();
+    if (Array.isArray(s.formations)) {
+      for (const { id, t } of s.formations.filter(Boolean).slice(0, cap)) {
+        if (Number.isSafeInteger(id) && id > 0 && Number.isFinite(t) &&
+            units.some((unit) => unit.rally && unit.formation === id))
+          pending.set(id, { id, t: Math.min(5, Math.max(0, t)), launched: false });
+      }
+    }
+    formations.push(...pending.values());
+    for (const unit of units) {
+      if (unit.rally && !pending.has(unit.formation)) unit.rally = false;
+    }
     loadedCampaign = true;
   }
 } catch {
