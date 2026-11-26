@@ -51,6 +51,24 @@ await test("招募補充預備役，部隊先訓練再部署", () => {
   step(12.1);
   assert(g.units.length === 1 && t.saveState().training === 3, "first unit deployed after training");
 });
+await test("兵工廠被摧毀時保留訓練進度，重建後續訓", () => {
+  const factory = t.addBuilding("factory", t.base.x + 10, t.base.z);
+  document.querySelector('[data-tab="units"]').click();
+  try {
+    document.querySelector('#cards [data-item="tank"]').click();
+    assert(t.saveState().training === 1, "tank order accepted");
+    step(4);
+    factory.hp = 0;
+    step(15);
+    assert(g.units.length === 0 && t.saveState().training === 1, "order paused");
+    t.addBuilding("factory", t.base.x + 10, t.base.z);
+    step(8.1);
+    assert(g.units.length === 1 && g.units[0].type === "tank", "remaining time completed");
+    assert(t.saveState().recruits === 11, "personnel charged once");
+  } finally {
+    document.querySelector('[data-tab="build"]').click();
+  }
+});
 await test("敵方攻勢結束後啟動九十秒整補期", () => {
   const raider = g.addUnit("tank", true, t.base.x + 120, t.base.z);
   raider.mode = "raid";
