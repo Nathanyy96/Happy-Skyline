@@ -2573,10 +2573,9 @@ installCloud({
   replaceState: (state, onSuccess) => {
     save();
     const previous = gameStorage.getItem("warclash-save") || "";
-    gameStorage.setItem(
-      "warclash-local-before-cloud",
-      previous,
-    );
+    if (previous && !gameStorage.setItem("warclash-local-before-cloud", previous)) {
+      return notify("無法保留目前戰役的副本。請先釋出瀏覽器儲存空間，再重試還原。");
+    }
     resetting = true;
     if (!gameStorage.setItem("warclash-save", JSON.stringify(state))) {
       gameStorage.setItem("warclash-save", previous);

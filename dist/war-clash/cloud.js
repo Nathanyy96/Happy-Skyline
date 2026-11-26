@@ -173,11 +173,10 @@ export function installCloud({ save, notify, replaceState, pause }) {
     try {
       const d = await api();
       if (!d.save) return notify("此帳號尚未上傳 War Clash 戰役。");
-      gameStorage.setItem(
+      replaceState(d.save.state, () => gameStorage.setItem(
         "warclash-cloud-sync",
         JSON.stringify({ owner: d.owner, revision: d.save.revision }),
-      );
-      replaceState(d.save.state);
+      ));
     } catch (e) {
       notify(e.message);
     } finally {
