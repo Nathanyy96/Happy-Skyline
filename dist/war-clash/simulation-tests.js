@@ -147,7 +147,7 @@ await test("三支以上才協同出擊，集結後推進", () => {
     g.units.every((u) => u.rally && u.target === 0),
     "rally order",
   );
-  step(5.2);
+  step(8.5);
   assert(
     g.units.every((u) => !u.rally),
     "rally completes",
@@ -295,6 +295,20 @@ await test("卡住超時會啟用通行保護且之後仍可移動", () => {
   const x = u.x;
   step(1);
   assert(u.x > x, "progress resumes");
+});
+await test("地面車隊受地形阻擋時會一起通過並保留隊形", () => {
+  const convoy = ["tank", "heavy", "apc", "infantry"].map((type, index) => {
+    const unit = g.addUnit(type, false, -247, index * 2);
+    unit.target = 0;
+    unit.mode = "attack";
+    unit.formation = 99;
+    unit.offsetX = unit.offsetZ = 0;
+    return unit;
+  });
+  step(3.8);
+  assert(convoy.every((unit) => unit.x === -247), "terrain initially blocks the whole convoy");
+  step(2);
+  assert(convoy.every((unit) => unit.x > -245 && unit.formation === 99), "all units resume their formation route");
 });
 await test("庫存不足時補給受實際製造量約束", () => {
   t.resources({ stock: 0 });

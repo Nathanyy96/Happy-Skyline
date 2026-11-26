@@ -1657,22 +1657,6 @@ function simulation(dt) {
   for (const u of units) {
     if (u.dead) continue;
     const s = specs[u.type];
-    u.bypass = Math.max(0, (u.bypass ?? 0) - dt);
-    u.stallClock = (u.stallClock ?? 0) + dt;
-    if (u.stallClock > 4) {
-      const moved = Math.hypot(u.x - (u.lastX ?? u.x), u.z - (u.lastZ ?? u.z));
-      const onMission = !["idle", "guard", "disabled"].includes(u.mode);
-      if (moved < 0.8 && onMission && !u.disabled && u.cooldown <= 0) {
-        u.bypass = 5;
-        u.rally = false;
-        if (u.formation) u.ignoreFormation = 5;
-        u.stallRecoveries = (u.stallRecoveries ?? 0) + 1;
-      }
-      u.lastX = u.x;
-      u.lastZ = u.z;
-      u.stallClock = 0;
-    }
-    u.ignoreFormation = Math.max(0, (u.ignoreFormation ?? 0) - dt);
     if (u.enemy) {
       if (u.ammo < 1) {
         const dep = cities
@@ -1935,6 +1919,7 @@ function simulation(dt) {
       u.mesh.position.set(u.x, 0.25, u.z);
       continue;
     }
+    u.bypass = Math.max(0, (u.bypass ?? 0) - dt);
     u.cooldown -= dt;
     let nearest = null,
       nd = s.range;
@@ -1981,7 +1966,7 @@ function simulation(dt) {
       if (group.length > 1 && s.domain !== "sea") {
         const cx = group.reduce((a, v) => a + v.x, 0) / group.length,
           cz = group.reduce((a, v) => a + v.z, 0) / group.length;
-        if (Math.hypot(u.x - cx, u.z - cz) > 14) {
+        if (!u.bypass && Math.hypot(u.x - cx, u.z - cz) > 14) {
           tx = cx;
           tz = cz;
         }
@@ -2018,8 +2003,7 @@ function simulation(dt) {
       city &&
       !u.rally &&
       s.domain !== "sea" &&
-      u.formation &&
-      !u.ignoreFormation
+      u.formation
     ) {
       const squad = units.filter(
         (v) =>
@@ -2045,7 +2029,7 @@ function simulation(dt) {
         city = null;
         tx = base.x;
         tz = base.z;
-      } else {
+      } else if (!u.bypass && squad.length) {
         const cx = squad.reduce((a, v) => a + v.x, 0) / squad.length,
           cz = squad.reduce((a, v) => a + v.z, 0) / squad.length;
         if (Math.hypot(u.x - cx, u.z - cz) > (s.domain === "air" ? 15 : 9)) {
@@ -2088,7 +2072,13 @@ function simulation(dt) {
       }
       if (s.domain === "land" && !(u.bypass > 0)) {
         const obstacle = buildings.find(
-          (b) => Math.hypot(u.x + vx * 3 - b.x, u.z + vz * 3 - b.z) < 4,
+          (b) => {
+            const x = u.x - b.x;
+            const z = u.z - b.z;
+            // Units can spawn inside a facility and need to be able to exit it.
+            if (x * x + z * z < 16 && x * vx + z * vz >= 0) return false;
+            return Math.hypot(x + vx * 3, z + vz * 3) < 4;
+          },
         );
         if (obstacle) {
           const turn = vx;
@@ -2096,9 +2086,23 @@ function simulation(dt) {
           vz = turn;
         }
       }
+      if (s.domain === "land" && !u.bypass) {
+        const progress = d - Math.hypot(tx - u.x - vx * step, tz - u.z - vz * step);
+        u.stallClock = progress < step * 0.1 || step === 0
+          ? (u.stallClock ?? 0) + dt
+          : 0;
+        if (u.stallClock >= 4) {
+          u.bypass = 5;
+          u.stallClock = 0;
+          vx = (tx - u.x) / d;
+          vz = (tz - u.z) / d;
+        }
+      }
       u.x += vx * step;
       u.z += vz * step;
       u.mesh.rotation.y = Math.atan2(tx - u.x, tz - u.z) + Math.PI;
+    } else {
+      u.stallClock = 0;
     }
     if (fighting && u.mode !== "raidRetreat" && ["jet", "bomber", "interceptor"].includes(u.type)) {
       const center = nearest ? { x: nearest.x, z: nearest.z } : city;
