@@ -1259,6 +1259,7 @@ addEventListener("keydown", (e) => {
 addEventListener("keyup", (e) => keys.delete(e.key));
 addEventListener("blur", () => keys.clear());
 function togglePause() {
+  if (campaignDefeated()) return showDefeat();
   if (navigation?.isActive()) return;
   paused = !paused;
   $("#pause").textContent = paused ? "▶" : "Ⅱ";
@@ -1287,6 +1288,28 @@ $("#quality").onclick = () => {
     "畫質：" + ["自動", "省效能", "精細"][qualityMode];
 };
 let helpWasPaused = false;
+function campaignDefeated() {
+  return !won && buildings.some((building) => building.type === "hq" && building.hp <= 0);
+}
+
+function restartCampaign() {
+  if (!gameStorage.removeItem("warclash-save")) {
+    notify("無法清除本機戰役，請檢查瀏覽器的儲存設定。");
+    return;
+  }
+  gameStorage.removeItem("warclash-cloud-sync");
+  resetting = true;
+  location.reload();
+}
+
+function showDefeat() {
+  paused = true;
+  showHelp();
+  $("#overlaytitle").textContent = "基地已失守。";
+  $("#overlaytext").textContent = "敵軍摧毀了指揮中心。你可以重新部署，或關閉此視窗以備份戰役。";
+  $("#begin").textContent = "重新部署";
+  $("#begin").onclick = restartCampaign;
+}
 function showHelp(victory = false) {
   helpWasPaused = paused;
   paused = true;
@@ -1317,11 +1340,7 @@ $("#reset").onclick = () => {
   $("#overlaytitle").textContent = "重新開始戰役？";
   $("#overlaytext").textContent = "這會清除本機存檔，重新建立基地與軍隊。";
   $("#begin").textContent = "確認重新開始";
-  $("#begin").onclick = () => {
-    resetting = true;
-    gameStorage.removeItem("warclash-save");
-    location.reload();
-  };
+  $("#begin").onclick = restartCampaign;
 };
 function income() {
   return (
@@ -2090,19 +2109,7 @@ function simulation(dt) {
             "#ef9372",
             () => {
               b.hp -= s.damage * Math.pow(1.14, -upgradeLevel);
-              if (b.hp <= 0 && b.type === "hq" && !won) {
-                paused = true;
-                showHelp();
-                $("#overlaytitle").textContent = "基地已失守。";
-                $("#overlaytext").textContent =
-                  "敵軍摧毀了指揮中心。重新開始，建設防線並保留駐防部隊。";
-                $("#begin").textContent = "重新部署";
-                $("#begin").onclick = () => {
-                  resetting = true;
-                  gameStorage.removeItem("warclash-save");
-                  location.reload();
-                };
-              }
+              if (b.type === "hq" && campaignDefeated()) showDefeat();
             },
           );
           u.cooldown = 1.5;
@@ -2300,7 +2307,7 @@ function frame(now) {
   last = now;
   battleAudio?.setPaused(paused || document.hidden);
   if (document.hidden) return;
-  if (!paused) {
+  if (!paused && !campaignDefeated()) {
     acc += dt;
     let steps = 0;
     while (acc >= 1 / 30 && steps < 3) {
@@ -2547,7 +2554,8 @@ navigation = installNavigation({
 });
 renderCards();
 updateUI();
-if (!gameStorage.getItem("warclash-seen")) showHelp();
+if (campaignDefeated()) showDefeat();
+else if (!gameStorage.getItem("warclash-seen")) showHelp();
 requestAnimationFrame(frame);
 const tacticalToggle = document.createElement("button");
 tacticalToggle.id = "tacticaltoggle";
