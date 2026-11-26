@@ -1,4 +1,4 @@
-import { gameStorage } from "./storage.js";
+import { gameStorage, persistCampaignRestore } from "./storage.js";
 import * as THREE from "./vendor/three.module.js";
 import { createMilitaryModel, optimizeStatic } from "./models.js";
 import { installNavigation } from "./navigation.js";
@@ -2572,18 +2572,16 @@ installCloud({
   },
   replaceState: (state, onSuccess) => {
     save();
-    const previous = gameStorage.getItem("warclash-save") || "";
-    if (previous && !gameStorage.setItem("warclash-local-before-cloud", previous)) {
+    const result = persistCampaignRestore(state);
+    if (result === "backup-failed") {
       return notify("無法保留目前戰役的副本。請先釋出瀏覽器儲存空間，再重試還原。");
     }
-    resetting = true;
-    if (!gameStorage.setItem("warclash-save", JSON.stringify(state))) {
-      gameStorage.setItem("warclash-save", previous);
-      resetting = false;
+    if (result === "restore-failed") {
       return notify(
         "瀏覽器未允許本機儲存，請啟用網站儲存後再載入；目前戰役仍保留。",
       );
     }
+    resetting = true;
     onSuccess?.();
     location.reload();
   },

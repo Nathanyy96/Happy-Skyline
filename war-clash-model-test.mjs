@@ -83,3 +83,38 @@ test("Storage fallback preserves current-session data when browser storage is de
     delete globalThis.window;
   }
 });
+test("Campaign restore preserves the active save on either storage failure", async () => {
+  const active = "warclash-save";
+  const backup = "warclash-local-before-cloud";
+  const oldCampaign = '{"money":4200}';
+  const replacement = { money: 7600 };
+  const disk = new Map([[active, oldCampaign], [backup, "{}"]]);
+  let rejectedKey = backup;
+  globalThis.window = {
+    localStorage: {
+      getItem: (key) => disk.get(key) ?? null,
+      setItem(key, value) {
+        if (key === rejectedKey) throw Error("Storage quota exceeded");
+        disk.set(key, value);
+      },
+    },
+  };
+  try {
+    const { gameStorage, persistCampaignRestore } =
+      await import("./dist/war-clash/storage.js?restore-test");
+    assert.equal(persistCampaignRestore(replacement), "backup-failed");
+    assert.equal(disk.get(active), oldCampaign);
+    assert.equal(disk.get(backup), "{}");
+    rejectedKey = active;
+    assert.equal(persistCampaignRestore(replacement), "restore-failed");
+    assert.equal(disk.get(active), oldCampaign);
+    assert.equal(disk.get(backup), oldCampaign);
+    assert.equal(gameStorage.getItem(active), oldCampaign);
+    rejectedKey = null;
+    assert.equal(persistCampaignRestore(replacement), "restored");
+    assert.deepEqual(JSON.parse(disk.get(active)), replacement);
+    assert.equal(disk.get(backup), oldCampaign);
+  } finally {
+    delete globalThis.window;
+  }
+});

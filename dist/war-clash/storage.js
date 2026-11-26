@@ -35,3 +35,25 @@ export const gameStorage = {
     }
   },
 };
+
+// A restore reloads the page, so its writes must survive beyond this session.
+export function persistCampaignRestore(state) {
+  const activeKey = "warclash-save";
+  const recoveryKey = "warclash-local-before-cloud";
+  const replacement = JSON.stringify(state);
+  const current = gameStorage.getItem(activeKey);
+
+  function write(key, value) {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch {
+      return false;
+    }
+    memory.set(key, value);
+    return true;
+  }
+
+  if (current && !write(recoveryKey, current)) return "backup-failed";
+  if (!write(activeKey, replacement)) return "restore-failed";
+  return "restored";
+}
