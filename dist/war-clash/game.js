@@ -981,8 +981,10 @@ function applyUpgrade(charge = true) {
     upgradeLevel === 3
       ? "全軍已滿級"
       : "總部升級 $" + (250 + upgradeLevel * 150);
-  if (charge)
+  if (charge) {
     notify("總部升至 " + upgradeLevel + " 階：訓練加速、兵力上限 +4、火力 +14%、耐久 +10%。");
+    updateUI();
+  }
 }
 $("#upgrade").onclick = () => applyUpgrade();
 const recruitButton = document.createElement("button");

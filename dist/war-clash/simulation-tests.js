@@ -340,6 +340,16 @@ await test("滿載部隊長時模擬維持彈體與特效上限", () => {
     ok: true,
   });
 });
+await test("升級總部可縮短訓練並增加部隊容量", () => {
+  const startingLimit = Number(document.querySelector("#army").textContent.split(" / ")[1]);
+  document.querySelector("#upgrade").click();
+  assert(Number(document.querySelector("#army").textContent.split(" / ")[1]) === startingLimit + 4, "capacity increased");
+  document.querySelector("#quickarmy").click();
+  step(9.5);
+  assert(g.units.length === 0, "training still underway");
+  step(0.2);
+  assert(g.units.length === 1, "first unit trained in 9.6 seconds");
+});
 t.clear();
 const failed = results.filter((r) => !r.ok).length;
 panel.dataset.result = failed ? "failed" : "passed";
