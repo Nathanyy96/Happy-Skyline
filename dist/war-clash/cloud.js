@@ -17,21 +17,37 @@ export function installCloud({ save, notify, replaceState, pause }) {
       const campaign = JSON.parse(gameStorage.getItem("warclash-save"));
       const data = JSON.stringify({ format: "war-clash-campaign", version: 1, campaign });
       readCampaignFile(data);
-      const url = URL.createObjectURL(new Blob([data], { type: "application/json" }));
       const dialog = document.createElement("dialog");
       dialog.setAttribute("aria-labelledby", "campaign-download-title");
       dialog.innerHTML = `<h2 id="campaign-download-title">戰役備份已準備好</h2>
         <p>將 JSON 檔保存在你能取用的位置。換機後可用「還原備份」載入。</p>
-        <a class="primary" download="war-clash-campaign.json">下載 JSON 備份</a>
+        <a class="primary" download="war-clash-campaign.json">下載目前戰役</a>
+        <p id="previous-campaign" hidden><a download="war-clash-previous-campaign.json">下載上次還原前的戰役</a></p>
         <form method="dialog"><button>關閉</button></form>`;
-      dialog.querySelector("a").href = url;
+      const objectUrls = [];
+      function prepareLink(link, json) {
+        const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+        objectUrls.push(url);
+        link.href = url;
+      }
+      prepareLink(dialog.querySelector("a"), data);
+      const previous = dialog.querySelector("#previous-campaign");
+      try {
+        const campaign = JSON.parse(gameStorage.getItem("warclash-local-before-cloud"));
+        const json = JSON.stringify({ format: "war-clash-campaign", version: 1, campaign });
+        readCampaignFile(json);
+        prepareLink(previous.querySelector("a"), json);
+        previous.hidden = false;
+      } catch {
+        // A new campaign has no previous restore to offer.
+      }
       document.body.append(dialog);
       const wasPaused = pause(true);
       dialog.addEventListener("close", () => {
         pause(wasPaused);
         dialog.remove();
         // Give the browser time to read the blob if the player closes immediately.
-        setTimeout(() => URL.revokeObjectURL(url), 30000);
+        setTimeout(() => objectUrls.forEach((url) => URL.revokeObjectURL(url)), 30000);
       }, { once: true });
       dialog.showModal();
     } catch {
