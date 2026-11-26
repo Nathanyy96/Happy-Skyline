@@ -52,7 +52,7 @@ function validate(state) {
     state.buildings.length > 90
   )
     throw Error("存檔格式或數量無效");
-  if(state.units.filter(u=>!u.enemy).length>40)throw Error("我方部隊超過四十支上限");
+  if (state.units.filter((unit) => !unit.enemy).length > 52) throw Error("我方部隊超過五十二支上限");
   const walk = (o, depth = 0) => {
     if (depth > 8) throw Error("存檔層級無效");
     if (typeof o === "number" && !Number.isFinite(o))
@@ -130,11 +130,12 @@ export function readCampaignFile(json) {
     throw Error("這不是支援的 War Clash 備份檔。");
   const state = validate(file.campaign);
   return {
-    ...fields(state, ["version", "money", "time", "supplyStock", "upgradeLevel", "lastEnemy"]),
+    ...fields(state, ["version", "money", "time", "supplyStock", "upgradeLevel", "lastEnemy", "recruits", "recruitTimer", "recoveryUntil", "raidActive"]),
     ...(Array.isArray(state.formations) && {
       formations: state.formations.filter(Boolean).slice(0, 80)
         .map((formation) => fields(formation, ["id", "t"])),
     }),
+    ...(Array.isArray(state.training) && { training: state.training.filter(Boolean).slice(0, 52).map((entry) => fields(entry, ["type", "remaining"])) }),
     cities: state.cities.map((city) => fields(city, ["hp", "fort", "owned", "scouted", "stock"])),
     buildings: state.buildings.map((building) => fields(building, ["type", "x", "z", "hp", "ammo"])),
     units: state.units.map((unit) => {

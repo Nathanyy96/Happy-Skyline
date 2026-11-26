@@ -177,6 +177,23 @@ let money = 4200,
   scoutTimers = [];
 let toastTime = 10;
 const cap = 80;
+let recruits = 12, recruitTimer = 0, recoveryUntil = 0, raidActive = false;
+const training = [];
+const armyLimit = () => 40 + 4 * upgradeLevel;
+const friendlyCount = () => units.filter((unit) => !unit.enemy && !unit.dead).length;
+function queueTraining(types, cost) {
+  if (money < cost) return notify("資金不足。");
+  if (recruits < types.length) return notify("預備役不足。建造步兵訓練營後可招募。");
+  if (friendlyCount() + training.length + types.length > armyLimit() ||
+      units.length + training.length + types.length > cap)
+    return notify("兵力或全場單位容量不足。");
+  money -= cost;
+  recruits -= types.length;
+  for (const type of types) training.push({ type, remaining: 12 });
+  notify("已加入訓練佇列，完成後部署。");
+  updateUI();
+}
+
 const specs = {
   tank: {
     name: "主力坦克",
@@ -745,7 +762,7 @@ function updateTarget() {
 function addUnit(type, enemy = false, x = null, z = null) {
   if (
     units.length >= cap ||
-    (!enemy && units.filter((u) => !u.enemy && !u.dead).length >= 40)
+    (!enemy && friendlyCount() >= armyLimit())
   )
     return null;
   const s = specs[type],
@@ -854,17 +871,7 @@ function renderCards() {
           } else {
             if (!buildings.some((b) => b.type === s.need))
               return notify(`請先建造${buildSpecs[s.need].name}。`);
-            if (
-              units.filter((u) => !u.enemy).length >= 40 ||
-              units.length >= cap
-            )
-              return notify(
-                "已達部隊上限。每一支部隊都有實體模型，總上限 60 以保護效能。",
-              );
-            money -= s.cost;
-            addUnit(key);
-            notify(`${s.name}已加入待命部隊。`);
-            updateUI();
+            queueTraining([key], s.cost);
           }
         }),
     );
@@ -930,7 +937,7 @@ function quickBuild(key) {
 const toolsbar = document.createElement("div");
 toolsbar.className = "quicktools";
 toolsbar.innerHTML =
-  '<button id="quickarmy">組建先遣隊 $650</button><button id="upgrade">全軍升級 $250</button><button id="autobuild">自動配置：開</button><select id="unitfilter" aria-label="兵種分類"><option value="all">全部兵種</option><option value="land">陸軍</option><option value="air">空軍</option><option value="sea">海軍</option><option value="support">後勤與偵查</option></select>';
+  '<button id="quickarmy">組建先遣隊 $650</button><button id="upgrade">總部升級 $250</button><button id="autobuild">自動配置：開</button><select id="unitfilter" aria-label="兵種分類"><option value="all">全部兵種</option><option value="land">陸軍</option><option value="air">空軍</option><option value="sea">海軍</option><option value="support">後勤與偵查</option></select>';
 $(".dock-top").after(toolsbar);
 $("#unitfilter").onchange = (e) => {
   unitFilter = e.target.value;
@@ -947,13 +954,7 @@ $("#autobuild").onclick = () => {
 };
 $("#quickarmy").onclick = () => {
   if (campaignDefeated()) return showDefeat();
-  if (money < 650) return notify("需要 650 資金，資源持續增加中。");
-  if (units.filter((u) => !u.enemy).length > 36 || units.length > cap - 4)
-    return notify("部隊數已接近上限。");
-  money -= 650;
-  for (const type of ["tank", "tank", "apc", "truck"]) addUnit(type);
-  notify("先遣隊已集結：2 輛坦克、1 輛戰車、1 輛補給車。選擇城鎮即可出擊。");
-  updateUI();
+  queueTraining(["tank", "tank", "apc", "truck"], 650);
 };
 function applyUpgrade(charge = true) {
   if (charge && campaignDefeated()) return showDefeat();
@@ -974,11 +975,23 @@ function applyUpgrade(charge = true) {
   $("#upgrade").textContent =
     upgradeLevel === 3
       ? "全軍已滿級"
-      : "全軍升級 $" + (250 + upgradeLevel * 150);
+      : "總部升級 $" + (250 + upgradeLevel * 150);
   if (charge)
-    notify("全軍升至 " + upgradeLevel + " 階：火力 +14%、耐久 +10%。");
+    notify("總部升至 " + upgradeLevel + " 階：訓練加速、兵力上限 +4、火力 +14%、耐久 +10%。");
 }
 $("#upgrade").onclick = () => applyUpgrade();
+const recruitButton = document.createElement("button");
+recruitButton.textContent = "招募 6 人 $120";
+toolsbar.append(recruitButton);
+recruitButton.onclick = () => {
+  if (campaignDefeated()) return showDefeat();
+  if (!buildings.some((building) => building.type === "camp")) return notify("請先建造步兵訓練營。");
+  if (recruitTimer > 0 || recruits > 54) return notify("招募仍在進行，或預備役已接近上限。");
+  if (money < 120) return notify("招募需要 120 資金。");
+  money -= 120;
+  recruitTimer = 18;
+  updateUI();
+};
 const toolbarStyle = document.createElement("style");
 toolbarStyle.textContent =
   ".quicktools{display:flex;gap:8px;padding:8px 18px 0;align-items:center}.quicktools button,.quicktools select{font:inherit;font-size:11px;padding:6px 10px;background:#24352f;color:#dce7c9;border:1px solid #ffffff24}.quicktools select{margin-left:auto}.quicktools #quickarmy{color:#d9ee91}#toast{bottom:308px}#unitpanel{bottom:315px!important}.dock-top #dockhint{font-size:11px}.target{max-height:calc(100vh - 480px)}@media(max-width:560px){.quicktools{gap:5px;padding:6px 8px 0;flex-wrap:wrap}.quicktools button,.quicktools select{font-size:11px;padding:6px}#autobuild{display:none}.quicktools select{max-width:105px}#toast{bottom:285px}.target{max-height:calc(100vh - 405px)}#unitpanel{bottom:287px!important}}";
@@ -1376,6 +1389,8 @@ function updateUI() {
     Math.floor(supplyStock) +
     " · 基地耐久 " +
     Math.max(0, Math.ceil(buildings.find((b) => b.type === "hq")?.hp ?? 0));
+  $("#supplyinfo").textContent += ` · 整補 ${Math.max(0, Math.ceil(recoveryUntil - time))} 秒`;
+  recruitButton.textContent = `預備役 ${recruits} · 訓練 ${training.length} · ${recruitTimer > 0 ? "招募中" : "招募 6 人 $120"}`;
   const friendly = units.filter((u) => !u.enemy);
   $("#unitinfo").textContent =
     "待命 " +
@@ -1386,7 +1401,7 @@ function updateUI() {
   $("#money").textContent = Math.floor(money).toLocaleString();
   $("#income").textContent = "+" + income();
   $("#army").textContent =
-    units.filter((u) => !u.enemy && !u.dead).length + " / 40";
+    friendlyCount() + " / " + armyLimit();
   const n = cities.filter((c) => c.owned).length;
   $("#progress").textContent = n + " / " + cities.length;
   $("#progressbar").style.width = (n / cities.length) * 100 + "%";
@@ -1412,6 +1427,7 @@ function save() {
       JSON.stringify({
         version: 3,
         lastEnemy,
+        recruits, recruitTimer, recoveryUntil, raidActive, training,
         formations: formations.filter((formation) => !formation.launched)
           .map(({ id, t }) => ({ id, t })),
         upgradeLevel,
@@ -1496,6 +1512,14 @@ try {
     for (let j = 0; j < (s.upgradeLevel ?? 0); j++) applyUpgrade(false);
     time = s.time;
     lastEnemy = s.lastEnemy ?? 0;
+    recruits = Number.isInteger(s.recruits) ? clamp(s.recruits, 0, 60) : 12;
+    recruitTimer = Number.isFinite(s.recruitTimer) ? clamp(s.recruitTimer, 0, 18) : 0;
+    recoveryUntil = Number.isFinite(s.recoveryUntil) ? s.recoveryUntil : 0;
+    raidActive = s.raidActive === true;
+    if (Array.isArray(s.training))
+      for (const entry of s.training.slice(0, armyLimit()))
+        if (Object.hasOwn(specs, entry?.type) && Number.isFinite(entry.remaining))
+          training.push({ type: entry.type, remaining: clamp(entry.remaining, 0, 12) });
     for (const b of buildings) scene.remove(b.mesh);
     buildings.length = 0;
     s.buildings.forEach((b) =>
@@ -1553,6 +1577,28 @@ try {
 }
 function simulation(dt) {
   time += dt;
+  if (recruitTimer > 0 && powered() && buildings.some((building) => building.type === "camp")) {
+    recruitTimer = Math.max(0, recruitTimer - dt);
+    if (!recruitTimer) { recruits = Math.min(60, recruits + 6); notify("6 名新兵已加入預備役。"); }
+  }
+  if (training.length && powered()) {
+    const entry = training[0];
+    entry.remaining = Math.max(0, entry.remaining - dt * (1 + upgradeLevel * 0.25));
+    if (!entry.remaining && addUnit(entry.type)) training.shift();
+  }
+  for (const unit of units) {
+    if (unit.enemy && unit.mode === "raid" && time - lastEnemy >= 150) {
+      unit.mode = "raidRetreat";
+    }
+  }
+  const raiders = units.some((unit) => unit.enemy && !unit.dead &&
+    (unit.mode === "raid" || unit.mode === "raidRetreat"));
+  if (raidActive && !raiders) {
+    recoveryUntil = time + 90;
+    notify("敵軍攻勢結束。基地獲得 90 秒整補期。");
+  }
+  raidActive = raiders;
+
   const manufactured =
     (1 +
       buildings.filter((b) => b.type === "arms").length * (powered() ? 4 : 0)) *
@@ -1817,7 +1863,7 @@ function simulation(dt) {
       updateTarget();
     }
   }
-  if (time - lastEnemy > (lastEnemy === 0 ? 180 : 90) && !won) {
+  if (time - lastEnemy > (lastEnemy === 0 ? 180 : 90) && !won && !raidActive && time >= recoveryUntil) {
     lastEnemy = time;
     const sources = cities.filter((c) => !c.owned);
     if (sources.length) {
@@ -1847,6 +1893,7 @@ function simulation(dt) {
           v.raidGroup = Math.floor(time);
         }
       }
+      raidActive = units.some((unit) => unit.enemy && unit.mode === "raid");
       notify("敵方反攻部隊正在前往基地！部署飛彈陣地或召回軍隊。");
     }
   }
@@ -1878,7 +1925,12 @@ function simulation(dt) {
     let tx = u.x,
       tz = u.z;
     let city = u.target !== null ? cities[u.target] : null;
-    if (u.enemy && u.mode !== "guard" && u.ammo >= 1) {
+    if (u.enemy && u.mode === "raidRetreat") {
+      const refuge = cities.find((city) => !city.owned);
+      tx = specs[u.type].domain === "sea" ? 230 : refuge?.x ?? 230;
+      tz = specs[u.type].domain === "sea" ? 175 : refuge?.z ?? 0;
+      if (Math.hypot(u.x - tx, u.z - tz) < 8) { u.dead = true; continue; }
+    } else if (u.enemy && u.mode !== "guard" && u.ammo >= 1) {
       const seen = buildings
         .filter((b) => Math.hypot(b.x - u.x, b.z - u.z) < 22)
         .sort(
@@ -1986,7 +2038,7 @@ function simulation(dt) {
     )
       fighting = true;
     if (
-      !fighting &&
+      (!fighting || u.mode === "raidRetreat") &&
       d > 1 &&
       !["resupply", "repair"].includes(u.mode) &&
       u.type !== "recovery" &&
@@ -2137,8 +2189,10 @@ function simulation(dt) {
       carrier.type === "carrier" &&
       carrier.target !== null &&
       !carrier.unloaded &&
-      units.length < cap - 2
+      units.length + training.length + 2 <= cap &&
+      friendlyCount() + training.length + 2 <= armyLimit() && recruits >= 2
     ) {
+      recruits -= 2;
       carrier.unloaded = true;
       for (let j = 0; j < 2; j++) {
         const jet = addUnit("jet", false, carrier.x + j * 2, carrier.z);
@@ -2164,8 +2218,10 @@ function simulation(dt) {
       c &&
       !c.owned &&
       Math.hypot(c.x - u.x, c.z - u.z) < limit &&
-      units.length < cap - 3
+      units.length + training.length + 3 <= cap &&
+      friendlyCount() + training.length + 3 <= armyLimit() && recruits >= 3
     ) {
+      recruits -= 3;
       u.unloaded = true;
       const dropZ =
         u.type === "landing"
@@ -2644,7 +2700,7 @@ if (
     addBuilding,
     order,
     selectCity,
-    saveState: () => ({ money, supplyStock, time }),
+    saveState: () => ({ money, supplyStock, time, recruits, recoveryUntil, training: training.length }),
     resources: (v) => {
       if (v.money !== undefined) money = v.money;
       if (v.stock !== undefined) supplyStock = v.stock;
@@ -2713,6 +2769,11 @@ if (
       scoutTimers.length = 0;
       addBuilding("hq", base.x, base.z);
       money = 10000;
+      training.length = 0;
+      recruits = 12;
+      recruitTimer = 0;
+      raidActive = false;
+      recoveryUntil = 0;
       supplyStock = 900;
       lastEnemy = time + 100000;
       won = false;

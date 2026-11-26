@@ -53,7 +53,7 @@ function validate(state) {
     state.buildings.length > 90
   )
     throw Error("存檔格式或數量無效");
-  if(state.units.filter(u=>!u.enemy).length>40)throw Error("我方部隊超過四十支上限");
+  if (state.units.filter((unit) => !unit.enemy).length > 52) throw Error("我方部隊超過五十二支上限");
   const walk = (o, depth = 0) => {
     if (depth > 8) throw Error("存檔層級無效");
     if (typeof o === "number" && !Number.isFinite(o))

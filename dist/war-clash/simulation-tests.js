@@ -40,6 +40,25 @@ async function test(name, fn) {
   draw();
   await new Promise((r) => setTimeout(r, 0));
 }
+await test("招募補充預備役，部隊先訓練再部署", () => {
+  t.addBuilding("camp", t.base.x + 10, t.base.z);
+  document.querySelector(".quicktools button:last-child").click();
+  step(18.1);
+  assert(t.saveState().recruits === 18, "six recruits trained");
+  document.querySelector("#quickarmy").click();
+  assert(t.saveState().recruits === 14 && t.saveState().training === 4, "personnel reserved");
+  assert(g.units.length === 0, "no instant troops");
+  step(12.1);
+  assert(g.units.length === 1 && t.saveState().training === 3, "first unit deployed after training");
+});
+await test("敵方攻勢結束後啟動九十秒整補期", () => {
+  const raider = g.addUnit("tank", true, t.base.x + 120, t.base.z);
+  raider.mode = "raid";
+  step(0.1);
+  raider.dead = true;
+  step(0.1);
+  assert(t.saveState().recoveryUntil - t.saveState().time > 89, "recovery starts after last raider");
+});
 await test("港口只能占用預定泊位一次，重複建造不扣款", () => {
   const port = () => document.querySelector('#cards [data-item="port"]');
   const startingMoney = t.saveState().money;
