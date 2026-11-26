@@ -890,21 +890,24 @@ $(".dock nav")
         renderCards();
       }),
   );
+function hasBuildingSpace(key, x, z) {
+  return buildings.every((building) => {
+    const clearance = key === "airfield" || building.type === "airfield" ? 17 : 7;
+    return Math.hypot(building.x - x, building.z - z) >= clearance;
+  });
+}
+
 function freeSpot(key) {
-  if (key === "port") return { x: base.x - 5, z: 155 };
+  if (key === "port") {
+    const x = base.x - 5, z = 155;
+    return hasBuildingSpace(key, x, z) ? { x, z } : null;
+  }
   const anchor = cities[selected].owned ? cities[selected] : base;
   for (let radius = 10; radius < 52; radius += 8)
     for (let a = 0; a < Math.PI * 2; a += 0.65) {
       const x = anchor.x + Math.cos(a) * radius,
         z = anchor.z + Math.sin(a) * radius;
-      if (
-        land(x, z) &&
-        !buildings.some(
-          (b) =>
-            Math.hypot(b.x - x, b.z - z) <
-            (key === "airfield" || b.type === "airfield" ? 17 : 7),
-        )
-      )
+      if (land(x, z) && hasBuildingSpace(key, x, z))
         return { x, z };
     }
   return null;
@@ -912,7 +915,9 @@ function freeSpot(key) {
 function quickBuild(key) {
   const p = freeSpot(key),
     cost = buildSpecs[key].cost;
-  if (!p) return notify("此區域沒有足夠空間，請選擇另一座已佔領城市。");
+  if (!p) return notify(key === "port"
+    ? "軍事港口的預定泊位已被占用。"
+    : "此區域沒有足夠空間，請選擇另一座已佔領城市。");
   if (buildings.length >= 90)
     return notify("建築上限 90，保留效能空間供實際部隊交戰。");
   if (money < cost) return notify("資金不足，稍候即可繼續。");
@@ -1201,7 +1206,7 @@ renderer.domElement.addEventListener("pointerup", (e) => {
       )
     )
       return notify("請選擇主基地周圍 55 格內的陸地。");
-    if (buildings.some((b) => Math.hypot(b.x - x, b.z - z) < 5))
+    if (!hasBuildingSpace(placement, x, z))
       return notify("此處已有建築，請選擇其他空地。");
     const s = buildSpecs[placement];
     if (money < s.cost) return notify("資金不足。");
