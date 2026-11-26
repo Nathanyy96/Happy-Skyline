@@ -113,6 +113,15 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       units: [{ ...state.units[0], formation: 7, rally: true, rallyX: -170, rallyZ: 65 }],
     };
     assert.deepEqual(readCampaignFile(pack(rallying)), rallying);
+    const staffing = {
+      ...state,
+      recruits: 6,
+      recruitTimer: 8,
+      recoveryUntil: 200,
+      raidActive: false,
+      training: [{ type: "tank", remaining: 4 }],
+    };
+    assert.deepEqual(readCampaignFile(pack(staffing)), staffing);
     const withExtraField = { ...state, cities: state.cities.map((city) => ({ ...city, mesh: null })) };
     assert.deepEqual(readCampaignFile(pack(withExtraField)), state);
     assert.throws(() => readCampaignFile(pack({ ...state, buildings: [] })));
