@@ -1370,6 +1370,7 @@ function updateUI() {
 }
 let resetting = false,
   saveWarning = false;
+let loadedCampaign = false;
 function save() {
   if (resetting) return;
   try {
@@ -1413,6 +1414,7 @@ function save() {
               unloaded,
               formation,
               resumeTarget,
+              raidGroup,
             }) => ({
               type,
               enemy,
@@ -1427,6 +1429,7 @@ function save() {
               unloaded: !!unloaded,
               formation: formation ?? null,
               resumeTarget: resumeTarget ?? null,
+              raidGroup: raidGroup ?? null,
             }),
           ),
       }),
@@ -1466,6 +1469,7 @@ try {
       c.defMesh.visible = c.scouted && c.fort > 0;
       if (c.owned) c.flag.material = mat("#d9ee91");
     });
+    won = cities.every((city) => city.owned);
     for (const u of units) scene.remove(u.mesh);
     units.length = 0;
     s.units.slice(0, cap).forEach((u) => {
@@ -1480,8 +1484,13 @@ try {
           unloaded: u.unloaded ?? false,
           formation: u.formation ?? null,
           resumeTarget: u.resumeTarget ?? null,
+          raidGroup: Number.isSafeInteger(u.raidGroup) ? u.raidGroup : undefined,
         });
     });
+    formationId = Math.max(formationId, ...units.map((unit) =>
+      Number.isSafeInteger(unit.formation) ? unit.formation : 0,
+    ));
+    loadedCampaign = true;
   }
 } catch {
   notify("存檔無法讀取，已建立新戰役。");
@@ -2369,7 +2378,7 @@ for (const b of batches.values()) {
   inst.computeBoundingSphere();
   terrain.add(inst);
 }
-if (!gameStorage.getItem("warclash-save") || !units.some((u) => u.enemy)) {
+if (!loadedCampaign) {
   for (const c of cities)
     if (!c.owned)
       for (let i = 0; i < 2; i++) {
