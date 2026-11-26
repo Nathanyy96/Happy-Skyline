@@ -42,7 +42,7 @@ async function test(name, fn) {
 }
 await test("招募補充預備役，部隊先訓練再部署", () => {
   t.addBuilding("camp", t.base.x + 10, t.base.z);
-  document.querySelector(".quicktools button:last-child").click();
+  document.querySelector("#recruit").click();
   step(18.1);
   assert(t.saveState().recruits === 18, "six recruits trained");
   document.querySelector("#quickarmy").click();

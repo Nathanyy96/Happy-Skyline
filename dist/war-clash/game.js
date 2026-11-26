@@ -981,6 +981,7 @@ function applyUpgrade(charge = true) {
 }
 $("#upgrade").onclick = () => applyUpgrade();
 const recruitButton = document.createElement("button");
+recruitButton.id = "recruit";
 recruitButton.textContent = "招募 6 人 $120";
 toolsbar.append(recruitButton);
 recruitButton.onclick = () => {
@@ -1389,8 +1390,16 @@ function updateUI() {
     Math.floor(supplyStock) +
     " · 基地耐久 " +
     Math.max(0, Math.ceil(buildings.find((b) => b.type === "hq")?.hp ?? 0));
-  $("#supplyinfo").textContent += ` · 整補 ${Math.max(0, Math.ceil(recoveryUntil - time))} 秒`;
-  recruitButton.textContent = `預備役 ${recruits} · 訓練 ${training.length} · ${recruitTimer > 0 ? "招募中" : "招募 6 人 $120"}`;
+  const recoverySeconds = Math.ceil(recoveryUntil - time);
+  if (recoverySeconds > 0) $("#supplyinfo").textContent += ` · 整補剩 ${recoverySeconds} 秒`;
+  const hasCamp = buildings.some((building) => building.type === "camp");
+  const hasPower = powered();
+  const recruitStatus = recruitTimer <= 0
+    ? "招募 6 人 $120"
+    : !hasCamp ? "招募暫停：需訓練營"
+    : !hasPower ? "招募暫停：缺電"
+    : `招募剩 ${Math.ceil(recruitTimer)} 秒`;
+  recruitButton.textContent = `預備役 ${recruits} · ${recruitStatus}`;
   const friendly = units.filter((u) => !u.enemy);
   $("#unitinfo").textContent =
     "待命 " +
@@ -1398,6 +1407,12 @@ function updateUI() {
     " · 補給/維修 " +
     friendly.filter((u) => ["resupply", "repair", "disabled"].includes(u.mode))
       .length;
+  if (training.length) {
+    const next = training[0];
+    const seconds = Math.ceil(next.remaining / (1 + upgradeLevel * 0.25));
+    const status = !hasPower ? "缺電暫停" : seconds > 0 ? `剩 ${seconds} 秒` : "等待部署空間";
+    $("#unitinfo").textContent += ` · 訓練 ${training.length} · ${specs[next.type].name} ${status}`;
+  }
   $("#money").textContent = Math.floor(money).toLocaleString();
   $("#income").textContent = "+" + income();
   $("#army").textContent =
