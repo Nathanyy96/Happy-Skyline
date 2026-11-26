@@ -1,0 +1,638 @@
+import * as THREE from "./vendor/three.module.js";
+const cache = new Map(),
+  materials = new Map();
+const schemes = [
+  { armor: "#626c54", shade: "#394537", metal: "#515c51", mark: "#c3d898" },
+  { armor: "#998263", shade: "#655a46", metal: "#5f6257", mark: "#dba47c" },
+  { armor: "#687d87", shade: "#435960", metal: "#516268", mark: "#a8cfde" },
+  { armor: "#7d745c", shade: "#514c3d", metal: "#575b51", mark: "#d8c88a" },
+];
+const cube = new THREE.BoxGeometry(1, 1, 1),
+  cylinder = new THREE.CylinderGeometry(1, 1, 1, 16),
+  ball = new THREE.SphereGeometry(1, 12, 8);
+function material(color) {
+  if (!materials.has(color)) {
+    const m = new THREE.MeshStandardMaterial({
+      color,
+      roughness: 0.78,
+      metalness: 0.22,
+    });
+    if (
+      schemes.some((p) => p.armor === color) &&
+      typeof document !== "undefined"
+    ) {
+      const c = document.createElement("canvas");
+      c.width = c.height = 256;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#d5d7c8";
+      ctx.fillRect(0, 0, 256, 256);
+      let n = 103;
+      const r = () => {
+        n = (n * 16807) % 2147483647;
+        return n / 2147483647;
+      };
+      for (let i = 0; i < 35; i++) {
+        const x = r() * 256,
+          y = r() * 256;
+        ctx.fillStyle = i % 3 ? "#8f9681" : "#b7bba3";
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        for (let j = 0; j < 7; j++)
+          ctx.lineTo(x + Math.sin(j) * r() * 60, y + Math.cos(j) * r() * 50);
+        ctx.closePath();
+        ctx.fill();
+      }
+      for (let i = 0; i < 10000; i++) {
+        ctx.fillStyle = r() > 0.5 ? "#ffffff15" : "#00000016";
+        ctx.fillRect(r() * 256, r() * 256, 1, 1);
+      }
+      const map = new THREE.CanvasTexture(c);
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.repeat.set(1.4, 1.4);
+      m.map = map;
+      m.bumpMap = map;
+      m.bumpScale = 0.025;
+    }
+    materials.set(color, m);
+  }
+  return materials.get(color);
+}
+function part(g, x, y, z, w, h, d, color, geo = cube) {
+  const m = new THREE.Mesh(geo, material(color));
+  m.position.set(x, y, z);
+  m.scale.set(w, h, d);
+  m.castShadow = m.receiveShadow = true;
+  g.add(m);
+  return m;
+}
+function beam(g, a, b, r, c) {
+  const v = new THREE.Vector3(...b).sub(new THREE.Vector3(...a));
+  const m = part(
+    g,
+    (a[0] + b[0]) / 2,
+    (a[1] + b[1]) / 2,
+    (a[2] + b[2]) / 2,
+    r,
+    v.length(),
+    r,
+    c,
+    cylinder,
+  );
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.normalize());
+  return m;
+}
+function shape(g, coords, depth, color, y = 0) {
+  const s = new THREE.Shape();
+  coords.forEach(([x, z], i) => (i ? s.lineTo(x, z) : s.moveTo(x, z)));
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth,
+    bevelEnabled: true,
+    bevelSegments: 1,
+    steps: 1,
+    bevelSize: 0.05,
+    bevelThickness: 0.05,
+  });
+  geo.rotateX(Math.PI / 2);
+  const m = new THREE.Mesh(geo, material(color));
+  m.position.y = y;
+  m.castShadow = m.receiveShadow = true;
+  g.add(m);
+  return m;
+}
+function wheel(g, x, y, z, r, c) {
+  const m = part(g, x, y, z, r, 0.19, r, c, cylinder);
+  m.rotation.z = Math.PI / 2;
+  return m;
+}
+function tracked(g, p, length = 3.5, width = 2) {
+  part(g, 0, 0.7, 0, width, 0.55, length, p.armor);
+  for (const x of [-width / 2, width / 2]) {
+    part(g, x, 0.42, 0, 0.34, 0.63, length + 0.12, "#252c29");
+    for (let i = 0; i < 6; i++)
+      wheel(
+        g,
+        x + Math.sign(x) * 0.25,
+        0.43,
+        (i / 5 - 0.5) * (length - 0.35),
+        0.28,
+        p.metal,
+      );
+    for (let i = 0; i < 11; i++)
+      part(g, x, 0.77, (i / 10 - 0.5) * length, 0.38, 0.08, 0.13, p.shade);
+  }
+  shape(
+    g,
+    [
+      [-width / 2, -length / 2],
+      [width / 2, -length / 2],
+      [width * 0.55, length * 0.35],
+      [width * 0.35, length / 2],
+      [-width * 0.35, length / 2],
+      [-width * 0.55, length * 0.35],
+    ],
+    0.5,
+    p.armor,
+    1.04,
+  );
+  for (let i = 0; i < 4; i++)
+    part(
+      g,
+      (i % 2 ? 1 : -1) * 0.5,
+      1.07,
+      Math.floor(i / 2) * 1.25 - 0.7,
+      0.55,
+      0.035,
+      0.4,
+      p.shade,
+    );
+  part(g, 0, 1.13, 1, 0.9, 0.05, 0.65, p.metal);
+}
+function wheeled(g, p, length = 3.7, w = 1.9, axles = 3) {
+  part(g, 0, 0.72, 0, w, 0.7, length, p.armor);
+  for (let i = 0; i < axles; i++)
+    for (const x of [-w / 2, w / 2]) {
+      wheel(
+        g,
+        x,
+        0.43,
+        (i / (axles - 1) - 0.5) * (length - 0.7),
+        0.43,
+        "#252d2a",
+      );
+      wheel(
+        g,
+        x * 1.015,
+        0.43,
+        (i / (axles - 1) - 0.5) * (length - 0.7),
+        0.2,
+        p.metal,
+      );
+    }
+  part(g, 0, 1.2, -length * 0.28, w * 0.91, 0.7, length * 0.35, p.armor);
+  part(g, 0, 1.3, -length * 0.46, w * 0.75, 0.35, 0.035, "#65858b");
+  for (const x of [-w * 0.36, w * 0.36])
+    part(g, x, 0.82, -length / 2 - 0.03, 0.22, 0.13, 0.04, "#c6c6a9");
+}
+function tank(g, p, heavy = false) {
+  tracked(g, p, heavy ? 4.3 : 3.5, heavy ? 2.35 : 2);
+  shape(
+    g,
+    [
+      [-0.8, -0.9],
+      [0.8, -0.9],
+      [1, 0.1],
+      [0.65, 1],
+      [-0.65, 1],
+      [-1, 0.1],
+    ],
+    0.48,
+    p.armor,
+    1.56,
+  );
+  part(g, 0, 1.44, -2.2, 0.095, 3, 0.095, p.metal, cylinder).rotation.x =
+    Math.PI / 2;
+  part(g, 0, 1.45, -3.7, 0.24, 0.24, 0.3, p.shade);
+  part(g, -0.45, 1.68, 0.35, 0.31, 0.1, 0.31, p.metal, cylinder);
+  beam(g, [0.5, 1.7, 0.5], [0.5, 3, 0.55], 0.017, p.metal);
+  part(g, -0.4, 1.95, 0.2, 0.08, 0.08, 0.8, p.shade);
+  if (heavy)
+    for (const x of [-1.16, 1.16])
+      for (let i = 0; i < 5; i++)
+        part(g, x, 1.04, (i - 2) * 0.7, 0.2, 0.45, 0.62, p.shade);
+  for (let i = 0; i < 6; i++)
+    part(
+      g,
+      (i % 2 ? 1 : -1) * 0.55,
+      1.18,
+      Math.floor(i / 2) * 0.3 + 0.7,
+      0.34,
+      0.035,
+      0.035,
+      p.shade,
+    );
+  for (const x of [-0.75, 0.75]) {
+    part(g, x, 1.64, -0.4, 0.25, 0.14, 0.25, p.shade);
+    part(g, x, 0.87, -1.76, 0.2, 0.12, 0.05, "#c4c1a3");
+  }
+  part(g, 0.82, 1.52, 0.3, 0.04, 0.22, 0.4, p.mark);
+}
+function soldier(g, p, x = 0, z = 0, aa = false) {
+  const h = new THREE.Group();
+  part(h, 0, 0.95, 0, 0.24, 0.37, 0.17, p.armor, ball);
+  part(h, 0, 1.05, -0.08, 0.38, 0.44, 0.18, p.shade);
+  for (let j = -1; j <= 1; j++)
+    part(h, j * 0.11, 1.02, -0.19, 0.085, 0.13, 0.08, p.armor);
+  part(h, 0, 1.02, 0.15, 0.37, 0.43, 0.18, p.shade);
+  part(h, 0, 1.49, 0, 0.17, 0.22, 0.17, "#b79b7e", ball);
+  part(h, 0, 1.6, 0, 0.22, 0.13, 0.23, p.armor, ball);
+  part(h, 0, 1.5, -0.15, 0.26, 0.06, 0.05, "#34433f");
+  part(h, 0, 1.42, -0.17, 0.035, 0.05, 0.07, "#b79b7e");
+  part(h, 0, 1.68, 0.03, 0.06, 0.04, 0.04, p.mark);
+  for (const side of [-1, 1]) {
+    const leg = new THREE.Group();
+    leg.position.set(side * 0.13, 0.7, 0);
+    leg.userData.limb = true;
+    leg.userData.phase = side > 0 ? Math.PI : 0;
+    beam(leg, [0, 0, 0], [side * 0.04, -0.55, 0], 0.12, p.armor);
+    part(leg, side * 0.04, -0.62, -0.08, 0.15, 0.17, 0.28, "#2e352f");
+    part(leg, 0, -0.3, -0.07, 0.13, 0.16, 0.05, p.shade);
+    h.add(leg);
+  }
+  beam(h, [-0.24, 1.2, 0], [-0.3, 0.95, -0.32], 0.105, p.armor);
+  beam(h, [0.24, 1.2, 0], [0.1, 1.01, -0.42], 0.105, p.armor);
+  part(h, -0.08, 1.05, -0.49, 0.065, 0.1, 0.83, p.metal);
+  part(h, -0.08, 1.14, -0.43, 0.04, 0.045, 0.18, "#252b28");
+  part(h, -0.08, 0.94, -0.35, 0.045, 0.16, 0.11, "#252b28");
+  part(h, -0.3, 0.95, -0.32, 0.08, 0.08, 0.1, "#b79b7e", ball);
+  part(h, 0.1, 1.01, -0.42, 0.08, 0.08, 0.1, "#b79b7e", ball);
+  if (aa) {
+    const t = part(h, 0.29, 1.3, -0.14, 0.2, 0.2, 1.3, p.shade);
+    t.rotation.x = -0.25;
+    part(h, 0.29, 1.3, -0.8, 0.25, 0.25, 0.1, p.mark);
+  }
+  h.position.set(x, 0, z);
+  g.add(h);
+}
+function helicopter(g, p, type) {
+  const heavy = type === "transportheli";
+  part(g, 0, 0.9, 0, 0.85, 0.75, heavy ? 3.1 : 2.2, p.armor, ball);
+  part(g, 0, 0.9, -0.8, 0.7, 0.55, 0.9, "#4e707a", ball);
+  part(g, 0, 1.27, 0.4, 0.8, 0.35, 1.2, p.shade);
+  beam(g, [0, 0.9, 1], [0, 1.3, 3.7], 0.17, p.armor);
+  part(g, 0, 1.7, 3.7, 0.12, 0.85, 0.7, p.armor);
+  part(g, 0, 1.3, 3.25, 1.5, 0.09, 0.4, p.armor);
+  const rotor = new THREE.Group();
+  rotor.position.set(0, 1.75, 0.1);
+  for (let i = 0; i < 4; i++) {
+    const b = part(rotor, 0, 0, -1.4, 0.12, 0.035, 2.8, "#2e3936");
+    b.rotation.y = (i * Math.PI) / 2;
+    b.position.set(
+      Math.sin((i * Math.PI) / 2) * 1.4,
+      0,
+      Math.cos((i * Math.PI) / 2) * 1.4,
+    );
+  }
+  g.add(rotor);
+  rotor.userData.rotor = true;
+  part(g, 0, 1.5, 0.1, 0.12, 0.5, 0.12, p.metal, cylinder);
+  for (const x of [-0.65, 0.65]) {
+    beam(g, [x * 0.7, 0.65, -0.7], [x, 0.13, -0.7], 0.07, p.metal);
+    beam(g, [x * 0.7, 0.65, 0.7], [x, 0.13, 0.7], 0.07, p.metal);
+    part(g, x, 0.13, 0, 0.08, 0.08, 2.5, p.shade);
+  }
+  if (type === "attackheli") {
+    part(g, 0, 0.75, 0.2, 3.6, 0.12, 0.65, p.armor);
+    for (const x of [-1.4, 1.4]) {
+      part(g, x, 0.55, 0, 0.32, 0.32, 1.1, p.shade, cylinder).rotation.x =
+        Math.PI / 2;
+      for (let j = 0; j < 3; j++)
+        part(g, x + (j - 1) * 0.15, 0.48, -0.6, 0.08, 0.08, 0.05, p.metal);
+    }
+    part(g, 0, 0.43, -1.1, 0.14, 0.16, 1.2, p.metal);
+  }
+  if (heavy) {
+    part(g, 0, 1, 0, 1.2, 0.9, 2.2, p.armor);
+    for (const x of [-0.62, 0.62])
+      for (let i = 0; i < 3; i++)
+        part(g, x, 1.13, i * 0.5 - 0.5, 0.025, 0.25, 0.3, "#536e75");
+  }
+}
+function aircraft(g, p, type) {
+  const bomber = type === "bomber",
+    drone = type === "drone",
+    inter = type === "interceptor";
+  shape(
+    g,
+    [
+      [-0.12, -3.2],
+      [0.25, -2.5],
+      [0.42, 1.7],
+      [0.16, 2.8],
+      [-0.16, 2.8],
+      [-0.42, 1.7],
+      [-0.25, -2.5],
+    ],
+    0.3,
+    p.armor,
+    0.6,
+  );
+  shape(
+    g,
+    drone
+      ? [
+          [-5, 0.3],
+          [5, 0.3],
+          [5, 0.7],
+          [-5, 0.7],
+        ]
+      : bomber
+        ? [
+            [-0.3, -1],
+            [5, 1.8],
+            [1.2, 2.2],
+            [-1.2, 2.2],
+            [-5, 1.8],
+          ]
+        : [
+            [-0.2, -1],
+            [3.8, 1.4],
+            [1.1, 1.5],
+            [-1.1, 1.5],
+            [-3.8, 1.4],
+          ],
+    0.1,
+    p.armor,
+    0.55,
+  );
+  part(g, 0, 0.8, -1.5, 0.32, 0.2, 0.9, "#4c707b", ball);
+  for (const x of [-0.35, 0.35]) {
+    part(g, x, 0.55, 2.3, 0.24, 0.24, 0.7, p.metal, cylinder).rotation.x =
+      Math.PI / 2;
+    const tail = part(g, x, 0.95, 2, 0.07, 0.85, 0.9, p.shade);
+    tail.rotation.z = x < 0 ? -0.25 : 0.25;
+  }
+  shape(
+    g,
+    [
+      [-1.6, 1.6],
+      [1.6, 1.6],
+      [1.1, 2.4],
+      [-1.1, 2.4],
+    ],
+    0.08,
+    p.armor,
+    0.6,
+  );
+  if (!drone)
+    for (const x of [-1.5, 1.5]) {
+      part(g, x, 0.3, 0.5, 0.12, 0.12, 1.3, p.metal);
+      part(g, x, 0.3, -0.25, 0.15, 0.15, 0.3, p.mark);
+    }
+  if (bomber) g.scale.set(1.3, 1.15, 1.3);
+  if (inter) g.scale.set(0.85, 1, 1.15);
+  if (drone) {
+    part(g, 0, 0.35, -1, 0.22, 0.22, 0.22, "#252f2e", ball);
+    part(g, 0, 0.6, 2.8, 1.7, 0.06, 0.14, p.metal);
+  }
+}
+function vessel(g, p, type) {
+  const carrier = type === "carrier",
+    landing = type === "landing",
+    destroyer = type === "destroyer";
+  const l = carrier ? 20 : landing ? 6.5 : destroyer ? 11 : 8,
+    w = carrier ? 5.8 : landing ? 3 : 2.5;
+  shape(
+    g,
+    [
+      [-w * 0.43, -l * 0.4],
+      [0, -l * 0.55],
+      [w * 0.43, -l * 0.4],
+      [w * 0.5, l * 0.4],
+      [w * 0.35, l * 0.5],
+      [-w * 0.35, l * 0.5],
+      [-w * 0.5, l * 0.4],
+    ],
+    0.9,
+    p.shade,
+    0.5,
+  );
+  part(g, 0, 0.65, 0, w * 0.85, 0.2, l * 0.85, p.armor);
+  if (carrier) {
+    part(g, 0, 0.83, 0, w, 0.15, l, "#69726b");
+    part(g, 1.75, 1.7, 2, 1.5, 1.8, 4, p.armor);
+    part(g, 1.75, 2.9, 2, 1.7, 0.5, 3, "#759095");
+    beam(g, [1.75, 3.2, 2], [1.75, 5, 2], 0.08, p.metal);
+    for (let i = -8; i < 9; i += 2)
+      part(g, -0.9, 0.93, i, 0.1, 0.02, 0.7, "#d1d3bc");
+    for (const z of [-4, 0, 4]) {
+      const jet = new THREE.Group();
+      aircraft(jet, p, "jet");
+      jet.scale.setScalar(0.4);
+      jet.position.set(1, 0.95, z);
+      jet.rotation.y = -0.3;
+      g.add(jet);
+    }
+  } else if (landing) {
+    part(g, 0, 0.95, 0, 2.6, 0.2, 4.5, "#747f73");
+    for (const x of [-1.3, 1.3]) part(g, x, 1.2, 0, 0.2, 0.7, 5, p.armor);
+    part(g, 0, 1.4, 2, 2.6, 1, 1, p.armor);
+    const ramp = part(g, 0, 0.7, -2.8, 2.6, 0.1, 1.4, p.shade);
+    ramp.rotation.x = 0.35;
+    const vehicle = new THREE.Group();
+    wheeled(vehicle, p, 2.5, 1.3, 2);
+    vehicle.scale.setScalar(0.65);
+    vehicle.position.y = 1;
+    g.add(vehicle);
+  } else {
+    part(g, 0, 1.4, 0.7, 1.6, 1.3, 3, p.armor);
+    part(g, 0, 2.1, 0.3, 1.7, 0.4, 1, "#65858d");
+    beam(g, [0, 2, 1], [0, 4.7, 1], 0.08, p.metal);
+    part(g, 0, 4, 1, 2, 0.1, 0.4, p.shade);
+    part(g, 0, 1.1, -2, 0.8, 0.5, 0.8, p.metal);
+    part(g, 0, 1.4, -2.7, 0.13, 0.13, 1.4, p.metal);
+    for (let i = 0; i < (destroyer ? 6 : 3); i++)
+      part(
+        g,
+        ((i % 2) - 0.5) * 0.6,
+        1.1,
+        2 + Math.floor(i / 2) * 0.5,
+        0.4,
+        0.3,
+        0.4,
+        p.shade,
+      );
+  }
+}
+const vertexMaterial = new THREE.MeshStandardMaterial({
+  color: 0xffffff,
+  vertexColors: true,
+  roughness: 0.78,
+  metalness: 0.2,
+});
+function optimize(root) {
+  root.updateMatrixWorld(true);
+  const buckets = new Map(),
+    dynamic = [];
+  function walk(o) {
+    if (o.userData.rotor || o.userData.limb) {
+      dynamic.push(o);
+      return;
+    }
+    if (o.isMesh) {
+      const key = o.material.map ? o.material.uuid : "solid";
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = {
+          material: o.material.map ? o.material : vertexMaterial,
+          geometries: [],
+        };
+        buckets.set(key, bucket);
+      }
+      const geo = (
+        o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()
+      ).applyMatrix4(o.matrixWorld);
+      if (!o.material.map) {
+        const colors = new Float32Array(geo.attributes.position.count * 3),
+          c = o.material.color;
+        for (let i = 0; i < colors.length; i += 3) {
+          colors[i] = c.r;
+          colors[i + 1] = c.g;
+          colors[i + 2] = c.b;
+        }
+        geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+      }
+      bucket.geometries.push(geo);
+    }
+    for (const child of o.children) walk(child);
+  }
+  walk(root);
+  const out = new THREE.Group();
+  for (const bucket of buckets.values()) {
+    const geo = new THREE.BufferGeometry();
+    for (const name of ["position", "normal", "uv", "color"]) {
+      const list = bucket.geometries;
+      if (!list.every((g) => g.attributes[name])) continue;
+      const total = list.reduce(
+          (a, g) => a + g.attributes[name].array.length,
+          0,
+        ),
+        data = new Float32Array(total);
+      let cursor = 0;
+      for (const g of list) {
+        data.set(g.attributes[name].array, cursor);
+        cursor += g.attributes[name].array.length;
+      }
+      geo.setAttribute(
+        name,
+        new THREE.BufferAttribute(data, name === "uv" ? 2 : 3),
+      );
+    }
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, bucket.material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    out.add(mesh);
+    bucket.geometries.forEach((g) => g.dispose());
+  }
+  for (const r of dynamic) {
+    const temp = new THREE.Group();
+    for (const child of r.children) temp.add(child.clone(true));
+    const m = optimize(temp);
+    m.userData = { ...r.userData };
+    m.position.copy(r.getWorldPosition(new THREE.Vector3()));
+    m.quaternion.copy(r.getWorldQuaternion(new THREE.Quaternion()));
+    out.add(m);
+  }
+  return out;
+}
+export function createMilitaryModel(type, faction = 0) {
+  const key = type + ":" + faction;
+  if (cache.has(key)) return cache.get(key).clone(true);
+  const p = schemes[faction % schemes.length],
+    g = new THREE.Group();
+  if (["tank", "heavy"].includes(type)) tank(g, p, type === "heavy");
+  else if (
+    [
+      "apc",
+      "recon",
+      "transport",
+      "aa",
+      "sam",
+      "radartruck",
+      "longmissile",
+      "artillery",
+      "truck",
+      "recovery",
+    ].includes(type)
+  ) {
+    if (type === "artillery") tracked(g, p, 4.3, 2.2);
+    else
+      wheeled(
+        g,
+        p,
+        type === "longmissile" ? 6 : type === "truck" ? 4.5 : 3.8,
+        type === "longmissile" ? 2.1 : 1.9,
+        type === "recon" ? 2 : type === "longmissile" ? 4 : 3,
+      );
+    if (type === "apc") {
+      part(g, 0, 1.55, 0.3, 0.9, 0.45, 1.1, p.armor);
+      part(g, 0, 1.7, -0.7, 0.09, 0.09, 1.6, p.metal);
+    }
+    if (type === "recon") {
+      part(g, 0, 1.6, 0.5, 0.7, 0.4, 0.7, p.armor);
+      beam(g, [0.5, 1.7, 1], [0.5, 3, 1], 0.025, p.metal);
+      part(g, 0, 1.75, -0.5, 0.08, 0.08, 1.3, p.metal);
+    }
+    if (type === "transport") {
+      part(g, 0, 1.45, 0.6, 1.75, 0.8, 2.1, p.armor);
+      for (const x of [-0.89, 0.89])
+        for (let i = 0; i < 3; i++)
+          part(g, x, 1.5, i * 0.6, 0.035, 0.25, 0.35, "#586e71");
+      part(g, 0, 1.94, 1, 0.5, 0.08, 0.5, p.shade);
+    }
+    if (type === "aa") {
+      part(g, 0, 1.55, 0.4, 1.3, 0.55, 1.5, p.armor);
+      for (const x of [-0.42, -0.2, 0.2, 0.42])
+        beam(g, [x, 1.7, 0.2], [x, 2.8, -1.4], 0.065, p.metal);
+      part(g, 0, 2.1, 1, 0.7, 0.5, 0.2, p.shade);
+    }
+    if (type === "sam")
+      for (const x of [-0.6, 0, 0.6]) {
+        const tube = part(g, x, 1.9, 0.3, 0.42, 0.42, 3, p.shade);
+        tube.rotation.x = -0.45;
+        part(g, x, 2.55, -1.1, 0.3, 0.3, 0.25, p.mark);
+      }
+    if (type === "radartruck") {
+      beam(g, [0, 1.3, 0.5], [0, 3.3, 0.5], 0.1, p.metal);
+      const dish = part(g, 0, 3.5, 0.5, 2, 0.9, 0.15, p.armor);
+      dish.rotation.x = -0.25;
+      for (let i = -2; i <= 2; i++)
+        part(g, i * 0.35, 3.5, 0.4, 0.03, 0.85, 0.03, p.shade);
+    }
+    if (type === "longmissile") {
+      part(g, 0, 1.8, 0.3, 1.8, 0.6, 4.5, p.shade);
+      for (const x of [-0.45, 0.45]) {
+        part(g, x, 2, 0.2, 0.3, 0.3, 4.5, p.armor, cylinder).rotation.x =
+          Math.PI / 2;
+        part(
+          g,
+          x,
+          2,
+          -2.2,
+          0.3,
+          0.3,
+          0.6,
+          p.mark,
+          new THREE.ConeGeometry(1, 1, 12),
+        ).rotation.x = -Math.PI / 2;
+      }
+    }
+    if (type === "artillery") {
+      part(g, 0, 1.6, 0.8, 1.7, 1.1, 2, p.armor);
+      beam(g, [0, 1.9, 0.2], [0, 3.2, -3.8], 0.18, p.metal);
+    }
+    if (type === "truck") {
+      part(g, 0, 1.6, 0.6, 1.7, 1.1, 2.5, p.shade);
+      for (let i = 0; i < 4; i++)
+        part(g, 0, 2.19, i * 0.6 - 0.3, 1.8, 0.07, 0.06, p.armor);
+    }
+    if (type === "recovery") {
+      part(g, 0, 1.5, 0.5, 1.5, 0.6, 2, p.armor);
+      beam(g, [0, 1.8, 0.6], [0, 3.2, 1.7], 0.18, p.mark);
+      beam(g, [0, 3.2, 1.7], [0, 1.3, 2.8], 0.04, p.metal);
+    }
+  } else if (["infantry", "aainfantry"].includes(type)) {
+    for (let i = 0; i < 3; i++)
+      soldier(g, p, (i - 1) * 0.9, (i % 2) * 0.8, type === "aainfantry");
+  } else if (["heli", "attackheli", "transportheli"].includes(type))
+    helicopter(g, p, type);
+  else if (["jet", "interceptor", "bomber", "drone"].includes(type))
+    aircraft(g, p, type);
+  else vessel(g, p, type);
+  const result = optimize(g);
+  result.userData.type = type;
+  cache.set(key, result);
+  return result.clone(true);
+}
+
+export { optimize as optimizeStatic };

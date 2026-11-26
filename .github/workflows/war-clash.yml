@@ -1,0 +1,21 @@
+name: War Clash release checks
+on:
+  push:
+    paths: ['dist/war-clash/**', 'dist/index.html', 'server.cjs', 'war-clash-*.cjs', 'war-clash-*.mjs', '.github/workflows/war-clash.yml']
+  pull_request:
+    paths: ['dist/war-clash/**', 'server.cjs', 'war-clash-*.cjs', 'war-clash-*.mjs']
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Model geometry, storage, HTTP routes and account regressions
+        run: node --test war-clash-model-test.mjs war-clash-http-test.cjs password-auth-test.cjs save-service-test.cjs
+      - name: JavaScript syntax
+        run: |
+          node --check server.cjs
+          node --check war-clash-service.cjs
+          for file in dist/war-clash/*.js; do node --check "$file"; done

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>WAR CLASH — 陸海空聯合作戰</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main id="app">
+      <div id="world"></div>
+      <div id="vignette"></div>
+      <header>
+        <a class="brand" href="./"
+          >WAR<span>CLASH</span><small>聯合作戰指揮中心</small></a
+        >
+        <div class="resources">
+          <div>
+            <i class="dot gold"></i>資金 <strong id="money">4,200</strong>
+          </div>
+          <div>
+            <i class="dot blue"></i>每秒收入 <strong id="income">+24</strong>
+          </div>
+          <div>
+            <i class="dot green"></i>部隊 <strong id="army">0 / 40</strong>
+          </div>
+        </div>
+        <button id="pause" class="square" aria-label="暫停遊戲">Ⅱ</button>
+      </header>
+      <aside class="mission">
+        <div class="live"><span></span> 單人戰役 · 測試版 0.1</div>
+        <h1>群島爭霸</h1>
+        <p>建造你的基地。擴張你的版圖。</p>
+        <div class="progress-label">
+          <span>戰役控制率</span><b id="progress">0 / 18</b>
+        </div>
+        <div class="track"><i id="progressbar"></i></div>
+        <div id="objective">首要目標：佔領鄰近的「灰石鎮」</div>
+        <button id="help">操作指南 ↗</button>
+      </aside>
+      <div class="map-label">北境群島 <span>作戰沙盤 / 3D</span></div>
+      <div id="citylabels"></div>
+      <aside class="target">
+        <div class="target-title">
+          戰術情報 <span id="allegiance">敵方領土</span>
+        </div>
+        <h2 id="targetname">灰石鎮</h2>
+        <p id="targetdesc">赤岩聯邦 · 城鎮</p>
+        <div class="target-stat">
+          <span>防禦強度</span><b id="defense">420</b>
+        </div>
+        <div class="track red"><i id="defensebar"></i></div>
+        <div class="target-stat">
+          <span>佔領後收入</span><b id="reward">+12 / 秒</b>
+        </div>
+        <button id="attack" class="primary">派遣部隊進攻 <span>→</span></button
+        ><small id="attackhint">點選地圖城鎮以切換目標</small>
+      </aside>
+      <div id="toast" role="status">
+        指揮官，基地已就緒。按「組建先遣隊」，選擇城鎮即可協同出擊。
+      </div>
+      <section class="dock">
+        <div class="dock-top">
+          <nav>
+            <button class="tab active" data-tab="build">基地建設</button
+            ><button class="tab" data-tab="units">部隊生產</button>
+          </nav>
+          <span id="dockhint">選擇建築，再點選基地附近的陸地</span
+          ><button id="cancel" hidden>取消建造 ×</button>
+        </div>
+        <div id="cards"></div>
+      </section>
+      <footer>
+        <span><i class="status-dot"></i> <b id="state">作戰進行中</b></span
+        ><span>拖曳旋轉 · 滾輪縮放 · 點選城鎮 · WASD 平移</span
+        ><button id="reset">重新開始</button><span id="clock">00:00</span>
+      </footer>
+      <div id="overlay" hidden>
+        <article>
+          <button id="closehelp" aria-label="關閉">×</button>
+          <h2 id="overlaytitle">歡迎，指揮官。</h2>
+          <p id="overlaytext">從一座基地開始，建立屬於你的軍事版圖。</p>
+          <ol>
+            <li>
+              <b>建設基地</b
+              ><span
+                >點選建築即可自動配置。想自己選位置時，可關閉自動配置；資金持續增加。</span
+              >
+            </li>
+            <li>
+              <b>生產陸海空部隊</b
+              ><span
+                >25 型獨立 3D
+                裝備；可依陸、海、空與後勤篩選。補給車與救援車自動協助前線。</span
+              >
+            </li>
+            <li>
+              <b>征服城鎮與國家</b
+              ><span
+                >偵查城鎮後按出擊，軍隊會先集結。彈藥不足或重傷自動退回補給；地圖含四國十八城。</span
+              >
+            </li>
+          </ol>
+          <p class="note">
+            虛構世界單人沙盤 · 獨立存檔 · 全軍升級僅 3 階 · 可暫停指揮
+          </p>
+          <button id="begin" class="primary">開始指揮 →</button>
+        </article>
+      </div>
+    </main>
+    <script type="module" src="game.js"></script>
+  </body>
+</html>

@@ -1,0 +1,85 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as THREE from "./dist/war-clash/vendor/three.module.js";
+import { createMilitaryModel } from "./dist/war-clash/models.js";
+const types = [
+  "tank",
+  "apc",
+  "jet",
+  "heli",
+  "ship",
+  "heavy",
+  "recon",
+  "artillery",
+  "infantry",
+  "attackheli",
+  "transportheli",
+  "interceptor",
+  "bomber",
+  "truck",
+  "recovery",
+  "destroyer",
+  "carrier",
+  "landing",
+  "transport",
+  "aa",
+  "sam",
+  "radartruck",
+  "longmissile",
+  "drone",
+  "aainfantry",
+];
+test("All 25 models across four factions have finite, budgeted geometry and independent transforms", () => {
+  for (const type of types)
+    for (let faction = 0; faction < 4; faction++) {
+      const a = createMilitaryModel(type, faction),
+        b = createMilitaryModel(type, faction);
+      assert.notEqual(a, b);
+      let count = 0,
+        vertices = 0;
+      a.traverse((o) => {
+        if (!o.isMesh) return;
+        count++;
+        const p = o.geometry.attributes.position;
+        vertices += p.count;
+        assert.ok([...p.array].every(Number.isFinite), type + " positions");
+        assert.equal(
+          o.geometry.attributes.normal.count,
+          p.count,
+          type + " normals",
+        );
+        if (o.material.vertexColors)
+          assert.equal(
+            o.geometry.attributes.color.count,
+            p.count,
+            type + " vertex colors",
+          );
+      });
+      assert.ok(count > 0 && count < 20, type + " draw budget");
+      assert.ok(vertices > 60 && vertices < 450000, type + " vertex budget");
+      const size = new THREE.Box3()
+        .setFromObject(a)
+        .getSize(new THREE.Vector3());
+      assert.ok(size.x > 0 && size.y > 0 && size.z > 0);
+      a.position.x = 150;
+      assert.equal(b.position.x, 0, "cached transforms must not leak");
+    }
+});
+test("Storage fallback preserves current-session data when browser storage is denied", async () => {
+  globalThis.window = {
+    get localStorage() {
+      throw Error("blocked");
+    },
+  };
+  try {
+    const { gameStorage } = await import("./dist/war-clash/storage.js?test");
+    assert.equal(gameStorage.getItem("missing"), null);
+    assert.equal(gameStorage.setItem("campaign", "payload"), false);
+    assert.equal(gameStorage.getItem("campaign"), "payload");
+    assert.equal(gameStorage.persistent, false);
+    gameStorage.removeItem("campaign");
+    assert.equal(gameStorage.getItem("campaign"), null);
+  } finally {
+    delete globalThis.window;
+  }
+});

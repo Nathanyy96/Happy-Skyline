@@ -1,0 +1,293 @@
+import * as THREE from "./vendor/three.module.js";
+const g = window.warClash,
+  t = g.test,
+  results = [];
+const panel = document.createElement("section");
+panel.id = "testresults";
+panel.style.cssText =
+  "position:fixed;inset:20px;z-index:1000;background:#102229f5;padding:24px;overflow:auto;color:#edf5db;font:14px monospace";
+document.body.append(panel);
+function draw() {
+  panel.innerHTML =
+    "<h1>War Clash 模擬回歸測試</h1>" +
+    results
+      .map(
+        (r) =>
+          '<p style="color:' +
+          (r.ok ? "#c4e28b" : "#ffa889") +
+          '">' +
+          (r.ok ? "PASS " : "FAIL ") +
+          r.name +
+          (r.error ? " — " + r.error : "") +
+          "</p>",
+      )
+      .join("");
+}
+function assert(v, m) {
+  if (!v) throw Error(m);
+}
+function step(seconds) {
+  for (let i = 0; i < Math.ceil(seconds * 30); i++) t.simulate(1 / 30);
+}
+async function test(name, fn) {
+  try {
+    t.clear();
+    await fn();
+    results.push({ name, ok: true });
+  } catch (e) {
+    results.push({ name, ok: false, error: e.message });
+  }
+  draw();
+  await new Promise((r) => setTimeout(r, 0));
+}
+await test("25 型獨立模型均有有效幾何、邊界與材質", () => {
+  let count = 0;
+  for (const type of Object.keys(t.specs)) {
+    const m = t.createMilitaryModel(type, 0),
+      b = new THREE.Box3().setFromObject(m),
+      v = b.getSize(new THREE.Vector3());
+    assert(v.x > 0 && v.y > 0 && v.z > 0, type + " empty");
+    let triangles = 0,
+      meshes = 0;
+    m.traverse((o) => {
+      if (o.isMesh) {
+        triangles += o.geometry.attributes.position.count / 3;
+        meshes++;
+      }
+    });
+    assert(triangles > 20 && triangles < 150000, type + " geometry budget");
+    assert(meshes < 20, type + " draw-call budget");
+    count++;
+  }
+  assert(count === 25, "catalog count");
+});
+await test("我方 40 支與全場 80 支上限正確執行", () => {
+  for (let i = 0; i < 45; i++) g.addUnit("tank");
+  assert(g.units.length === 40, "friendly cap");
+  for (let i = 0; i < 45; i++) g.addUnit("tank", true, 150, 80);
+  assert(g.units.length === 80, "global cap");
+  assert(g.addUnit("tank", true) === null, "overflow rejected");
+});
+await test("三支以上才協同出擊，集結後推進", () => {
+  g.addUnit("tank");
+  g.addUnit("apc");
+  t.order("attack");
+  assert(
+    g.units.every((u) => u.target === null),
+    "no lone attack",
+  );
+  g.addUnit("tank");
+  t.order("attack");
+  assert(
+    g.units.every((u) => u.rally && u.target === 0),
+    "rally order",
+  );
+  step(5.2);
+  assert(
+    g.units.every((u) => !u.rally),
+    "rally completes",
+  );
+  assert(
+    g.units.some((u) => u.x > t.base.x + 3),
+    "formation moves",
+  );
+});
+await test("最後一發耗盡後停止射擊並轉入補給", () => {
+  const c = g.cities[0],
+    u = g.addUnit("tank", false, c.x - 8, c.z);
+  u.ammo = 1;
+  u.cooldown = 0;
+  u.target = 0;
+  u.mode = "attack";
+  g.addUnit("tank", true, c.x - 6, c.z);
+  step(0.15);
+  assert(u.ammo < 1, "ammo consumed");
+  assert(["resupply", "repair"].includes(u.mode), "returns for supply");
+});
+await test("不足一發的零碎彈藥也會返回補給", () => {
+  const u = g.addUnit("tank");
+  u.ammo = 0.4;
+  u.mode = "attack";
+  u.target = 0;
+  step(0.1);
+  assert(u.mode === "resupply", "fractional ammo cannot stall");
+});
+await test("主基地可完成基本補給與慢速維修，避免流程卡死", () => {
+  const u = g.addUnit("tank", false, t.base.x, t.base.z);
+  u.hp = 35;
+  u.ammo = 0;
+  u.mode = "repair";
+  step(40);
+  assert(u.hp >= u.max * 0.95, "repaired");
+  assert(u.ammo >= t.specs.tank.ammo - 0.01, "reloaded");
+  assert(u.mode === "idle", "service completes");
+});
+await test("救援拖車會接近失能載具並拖回維修", () => {
+  t.addBuilding("repair", t.base.x + 10, t.base.z);
+  const u = g.addUnit("tank", false, t.base.x + 24, t.base.z);
+  u.hp = 1;
+  u.disabled = true;
+  u.mode = "disabled";
+  g.addUnit("recovery", false, t.base.x, t.base.z);
+  step(25);
+  assert(!u.disabled, "vehicle recovered");
+  assert(u.hp > 1, "repair started");
+  assert(
+    Math.hypot(u.x - t.base.x - 10, u.z - t.base.z) < 6,
+    "towed to repair facility",
+  );
+});
+await test("偵查後才顯示敵方防禦設施", () => {
+  const c = g.cities[0];
+  c.scouted = false;
+  c.fort = 80;
+  c.defMesh.visible = false;
+  t.selectCity(0);
+  document.querySelector("#scout").click();
+  assert(!c.scouted, "not revealed immediately");
+  step(4.1);
+  assert(c.scouted && c.defMesh.visible, "intel revealed after scout");
+});
+await test("實際砲擊能摧毀工事並佔領城鎮", () => {
+  const c = g.cities[0];
+  c.fort = 80;
+  c.hp = 180;
+  for (let i = 0; i < 3; i++) {
+    const u = g.addUnit("heavy", false, c.x - 10, c.z + i);
+    u.target = 0;
+    u.mode = "suppress";
+  }
+  step(12);
+  assert(c.owned, "city captured by physical attacks");
+  assert(c.fort === 0, "fortifications destroyed");
+});
+await test("十八座城鎮皆可透過實際交火佔領並觸發戰役勝利", () => {
+  for (const c of g.cities) {
+    c.owned = false;
+    c.hp = c.max;
+    c.fort = c.maxfort;
+    c.scouted = true;
+  }
+  for (let i = 0; i < g.cities.length; i++) {
+    for (const u of g.units) g.scene.remove(u.mesh);
+    g.units.length = 0;
+    const c = g.cities[i];
+    for (let j = 0; j < 5; j++)
+      g.addUnit(
+        c.x > 245 ? "attackheli" : "heavy",
+        false,
+        c.x - 10 - j * 0.2,
+        c.z + j * 0.8,
+      );
+    g.addUnit("tank", true, c.x + 1, c.z + 1);
+    g.addUnit("infantry", true, c.x + 3, c.z + 1);
+    t.selectCity(i);
+    t.order("attack");
+    step(35);
+    assert(c.owned, c.name + " can be captured");
+  }
+  assert(
+    g.cities.every((c) => c.owned),
+    "whole campaign",
+  );
+  assert(
+    document.querySelector("#overlaytitle").textContent === "群島已統一。",
+    "victory screen",
+  );
+});
+await test("指揮中心被摧毀時有明確失敗與重開操作", () => {
+  const h = g.buildings.find((b) => b.type === "hq");
+  h.hp = 20;
+  for (let j = 0; j < 2; j++) {
+    const e = g.addUnit("tank", true, t.base.x + 3 + j, t.base.z);
+    e.mode = "raid";
+    e.raidGroup = 99;
+    e.cooldown = 0;
+  }
+  step(2);
+  assert(h.hp <= 0, "HQ destroyed");
+  assert(
+    document.querySelector("#overlaytitle").textContent === "基地已失守。",
+    "defeat shown",
+  );
+  assert(
+    document.querySelector("#begin").textContent === "重新部署",
+    "restart available",
+  );
+});
+await test("卡住超時會啟用通行保護且之後仍可移動", () => {
+  const u = g.addUnit("tank", false, t.base.x + 15, t.base.z);
+  u.target = 0;
+  u.mode = "attack";
+  const speed = t.specs.tank.speed;
+  t.specs.tank.speed = 0;
+  try {
+    step(4.2);
+    assert(u.bypass > 0, "anti-stall bypass activates");
+  } finally {
+    t.specs.tank.speed = speed;
+  }
+  const x = u.x;
+  step(1);
+  assert(u.x > x, "progress resumes");
+});
+await test("庫存不足時補給受實際製造量約束", () => {
+  t.resources({ stock: 0 });
+  const u = g.addUnit("tank", false, t.base.x, t.base.z);
+  u.ammo = 0;
+  u.mode = "resupply";
+  step(1);
+  assert(u.ammo <= 1.1, "no infinite ammunition");
+  assert(t.saveState().supplyStock >= 0, "stock stays nonnegative");
+});
+await test("兵力、隊形、運輸卸載與彈藥狀態均可序列化", () => {
+  const u = g.addUnit("transport");
+  u.unloaded = true;
+  u.ammo = 7;
+  u.formation = 3;
+  const state = t.snapshot();
+  assert(state.version === 3 && state.cities.length === 18, "schema");
+  const round = JSON.parse(JSON.stringify(state));
+  assert(
+    round.units[0].unloaded &&
+      round.units[0].ammo === 7 &&
+      round.units[0].formation === 3,
+    "critical fields persisted",
+  );
+});
+await test("滿載部隊長時模擬維持彈體與特效上限", () => {
+  for (let i = 0; i < 40; i++)
+    g.addUnit(
+      i % 2 ? "tank" : "heavy",
+      false,
+      -150 + (i % 8),
+      50 + Math.floor(i / 8),
+    );
+  for (let i = 0; i < 40; i++)
+    g.addUnit(
+      i % 3 ? "tank" : "heli",
+      true,
+      -145 + (i % 8),
+      50 + Math.floor(i / 8),
+    );
+  const start = performance.now();
+  step(30);
+  const elapsed = performance.now() - start;
+  const state = g.getState();
+  assert(state.shots <= 100 && state.effects <= 100, "effect budget");
+  assert(g.units.length <= 80, "unit budget");
+  assert(elapsed < 15000, "simulation runtime " + elapsed);
+  results.push({
+    name: "滿載 30 秒模擬耗時 " + Math.round(elapsed) + " ms",
+    ok: true,
+  });
+});
+t.clear();
+const failed = results.filter((r) => !r.ok).length;
+panel.dataset.result = failed ? "failed" : "passed";
+panel.innerHTML +=
+  "<h2>" +
+  (failed ? "有 " + failed + " 項未通過" : "全部測試通過") +
+  '</h2><p>此測試模式不會修改實際戰役存檔。</p><a style="color:#d9ee91" href="/">返回遊戲</a>';
+document.title = "War Clash tests: " + (failed ? "FAILED" : "PASSED");
+window.testResults = results;

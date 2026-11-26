@@ -1,0 +1,212 @@
+export function installNavigation({
+  THREE,
+  scene,
+  renderer,
+  camera,
+  units,
+  cities,
+  base,
+  specs,
+  createMilitaryModel,
+  getView,
+  setView,
+  pause,
+  notify,
+}) {
+  const $ = (s) => document.querySelector(s);
+  const nav = document.createElement("div");
+  nav.className = "worldnav";
+  nav.innerHTML =
+    '<button id="homeview">返回基地</button><button id="overview">全圖</button><button id="zoomin" aria-label="放大戰場">+</button><button id="zoomout" aria-label="縮小戰場">−</button><button id="gallery">裝備圖鑑</button><a href="/">返回大廳</a>';
+  $(".map-label").after(nav);
+  const map = document.createElement("canvas");
+  map.width = 260;
+  map.height = 150;
+  map.className = "minimap";
+  map.setAttribute("aria-label", "戰略小地圖：點選位置移動鏡頭");
+  map.title = "點選小地圖移動鏡頭";
+  $("#app").append(map);
+  const ctx = map.getContext("2d");
+  function redraw() {
+    ctx.fillStyle = "#233d45";
+    ctx.fillRect(0, 0, 260, 150);
+    ctx.fillStyle = "#5e6c53";
+    ctx.beginPath();
+    ctx.ellipse(116, 75, 104, 57, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(240, 85, 18, 28, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const point = (x, z) => [((x + 280) / 640) * 260, ((z + 200) / 400) * 150];
+    for (const c of cities) {
+      const [x, y] = point(c.x, c.z);
+      ctx.fillStyle = c.owned ? "#d9ee91" : c.scouted ? "#dba280" : "#99a99d";
+      ctx.fillRect(x - 2, y - 2, 4, 4);
+    }
+    for (const u of units) {
+      if (u.enemy && !u.mesh.visible) continue;
+      const [x, y] = point(u.x, u.z);
+      ctx.fillStyle = u.enemy ? "#df997b" : "#d9ee91";
+      ctx.fillRect(x, y, 2, 2);
+    }
+    const [bx, by] = point(base.x, base.z);
+    ctx.strokeStyle = "#f1efcf";
+    ctx.strokeRect(bx - 4, by - 4, 8, 8);
+    const v = getView(),
+      [x, y] = point(v.x, v.z);
+    ctx.strokeStyle = "#ffffff88";
+    ctx.strokeRect(
+      x - v.zoom * 0.12,
+      y - v.zoom * 0.065,
+      v.zoom * 0.24,
+      v.zoom * 0.13,
+    );
+    ctx.fillStyle = "#e0e7d3";
+    ctx.font = "10px sans-serif";
+    ctx.fillText("作戰全圖 · 640 × 400", 9, 14);
+  }
+  let last = 0;
+  map.onclick = (e) => {
+    const r = map.getBoundingClientRect();
+    setView({
+      x: ((e.clientX - r.left) / r.width) * 640 - 280,
+      z: ((e.clientY - r.top) / r.height) * 400 - 200,
+    });
+  };
+  $("#homeview").onclick = () =>
+    setView({ x: base.x + 12, z: base.z, zoom: innerWidth < 560 ? 170 : 100 });
+  $("#zoomin").onclick = () =>
+    setView({ zoom: Math.max(28, getView().zoom * 0.78) });
+  $("#zoomout").onclick = () =>
+    setView({ zoom: Math.min(650, getView().zoom * 1.25) });
+  $("#overview").onclick = () => setView({ x: 35, z: 0, zoom: 600 });
+  const gs = new THREE.Scene();
+  gs.background = new THREE.Color("#18272c");
+  gs.add(new THREE.HemisphereLight("#dceaf0", "#62665a", 2.3));
+  const key = new THREE.DirectionalLight("#fff0d7", 3.5);
+  key.position.set(-12, 20, 15);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  Object.assign(key.shadow.camera, {
+    left: -22,
+    right: 22,
+    top: 22,
+    bottom: -22,
+    near: 1,
+    far: 65,
+  });
+  key.shadow.bias = -0.001;
+  gs.add(key);
+  const fill = new THREE.DirectionalLight("#adcfda", 1.5);
+  fill.position.set(15, 7, -12);
+  gs.add(fill);
+  const platform = new THREE.Mesh(
+    new THREE.CylinderGeometry(1, 1, 0.13, 80),
+    new THREE.MeshStandardMaterial({ color: "#465048", roughness: 0.8 }),
+  );
+  platform.position.y = -0.15;
+  platform.receiveShadow = true;
+  gs.add(platform);
+  const gc = new THREE.PerspectiveCamera(
+    36,
+    innerWidth / innerHeight,
+    0.1,
+    500,
+  );
+  let active = false,
+    index = 0,
+    faction = 0,
+    mesh = null,
+    restore = null;
+  const types = Object.keys(specs);
+  const panel = document.createElement("section");
+  panel.className = "catalogpanel";
+  panel.hidden = true;
+  panel.innerHTML =
+    '<div><h2 id="modelname"></h2><p id="modelstats"></p><p>獨立 3D 模型 · 自動環繞展示 · 四種陣營塗裝</p></div><div class="catalogactions"><button id="prevmodel">← 上一型</button><select id="modelselect" aria-label="選擇裝備"></select><button id="nextmodel">下一型 →</button><button id="paint">切換陣營塗裝</button><button id="closecatalog">返回戰場</button></div>';
+  $("#app").append(panel);
+  $("#modelselect").innerHTML = types
+    .map((t, i) => '<option value="' + i + '">' + specs[t].name + "</option>")
+    .join("");
+  function load() {
+    if (mesh) gs.remove(mesh);
+    const t = types[index];
+    mesh = createMilitaryModel(t, faction);
+    gs.add(mesh);
+    const b = new THREE.Box3().setFromObject(mesh),
+      size = b.getSize(new THREE.Vector3()),
+      max = Math.max(size.x, size.y, size.z);
+    mesh.position.y -= b.min.y;
+    const aspect = innerWidth / innerHeight,
+      dist = max * (aspect < 1 ? 3.6 : 2.2);
+    gc.aspect = aspect;
+    gc.updateProjectionMatrix();
+    gc.position.set(dist * 0.8, dist * 0.5, dist * 0.9);
+    gc.lookAt(0, size.y * 0.4, 0);
+    platform.scale.set(max * 0.85, 1, max * 0.85);
+    $("#modelname").textContent = specs[t].name;
+    $("#modelstats").textContent =
+      index +
+      1 +
+      " / " +
+      types.length +
+      " · " +
+      ["陸地聯軍", "赤岩聯邦", "蒼海共和國", "金原公國"][faction] +
+      " · 耐久 " +
+      specs[t].hp +
+      " · 彈藥 " +
+      specs[t].ammo;
+    $("#modelselect").value = index;
+  }
+  $("#gallery").onclick = () => {
+    restore = pause(true);
+    active = true;
+    $("#pause").disabled = true;
+    document.body.classList.add("gallerymode");
+    panel.hidden = false;
+    load();
+  };
+  $("#closecatalog").onclick = () => {
+    active = false;
+    $("#pause").disabled = false;
+    panel.hidden = true;
+    document.body.classList.remove("gallerymode");
+    pause(restore);
+  };
+  $("#prevmodel").onclick = () => {
+    index = (index + types.length - 1) % types.length;
+    load();
+  };
+  $("#nextmodel").onclick = () => {
+    index = (index + 1) % types.length;
+    load();
+  };
+  $("#modelselect").onchange = (e) => {
+    index = +e.target.value;
+    load();
+  };
+  $("#paint").onclick = () => {
+    faction = (faction + 1) % 4;
+    load();
+  };
+  const style = document.createElement("style");
+  style.textContent =
+    ".worldnav{position:absolute;left:50%;top:104px;transform:translateX(-50%);display:flex;gap:6px;white-space:nowrap}.worldnav button,.worldnav a{padding:7px 10px;font-size:11px;background:#15292be8;border:1px solid #ffffff28;color:#d8e5cc;text-decoration:none}.minimap{position:absolute;left:32px;bottom:325px;width:208px;height:120px;border:1px solid #c7d4b54d;cursor:crosshair}.catalogpanel{position:absolute;bottom:40px;left:32px;right:32px;padding:22px 26px;background:#112126f5;border-top:1px solid #adc79566;display:flex;align-items:center;justify-content:space-between;gap:20px}.catalogpanel[hidden]{display:none}.catalogpanel h2{margin:0 0 9px;font-size:27px}.catalogpanel p{font-size:12px;color:#bdcfc5;margin:5px 0}.catalogactions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px;max-width:500px}.catalogactions button,.catalogactions select{font:inherit;font-size:12px;padding:10px;background:#233a36;border:1px solid #ffffff35;color:#e1ead2}.gallerymode .mission,.gallerymode .target,.gallerymode .dock,.gallerymode #citylabels,.gallerymode .minimap,.gallerymode .worldnav,.gallerymode #toast,.gallerymode #unitpanel{display:none!important}@media(max-width:900px){.worldnav{top:80px}.worldnav button,.worldnav a{padding:6px;font-size:11px}.minimap{width:150px;height:87px;left:18px;bottom:324px}.catalogpanel{left:15px;right:15px;padding:18px;flex-direction:column;align-items:flex-start}.catalogactions{justify-content:flex-start}}@media(max-width:560px){.worldnav{top:76px;left:10px;right:10px;transform:none;justify-content:space-between;gap:3px}.worldnav button,.worldnav a{padding:5px 4px;font-size:11px}.map-label{display:none}.mission{top:122px!important}.target{top:122px!important}.minimap{display:none}.catalogpanel{bottom:40px;gap:10px}.catalogpanel h2{font-size:22px}.catalogpanel p{font-size:11px}.catalogactions button,.catalogactions select{padding:8px;font-size:11px}}";
+  document.head.append(style);
+  return {
+    render(now) {
+      if (now - last > 350) {
+        redraw();
+        last = now;
+      }
+      if (!active) return false;
+      mesh.rotation.y = now * 0.00016;
+      mesh.children.forEach((o) => {
+        if (o.userData.rotor) o.rotation.y = now * 0.025;
+      });
+      renderer.render(gs, gc);
+      return true;
+    },
+    isActive: () => active,
+  };
+}
