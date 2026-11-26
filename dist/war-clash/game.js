@@ -830,6 +830,7 @@ function renderCards() {
     .forEach(
       (b) =>
         (b.onclick = () => {
+          if (campaignDefeated()) return showDefeat();
           const key = b.dataset.item,
             s = entries[key];
           if (money < s.cost)
@@ -940,6 +941,7 @@ $("#autobuild").onclick = () => {
   cancel();
 };
 $("#quickarmy").onclick = () => {
+  if (campaignDefeated()) return showDefeat();
   if (money < 650) return notify("需要 650 資金，資源持續增加中。");
   if (units.filter((u) => !u.enemy).length > 36 || units.length > cap - 4)
     return notify("部隊數已接近上限。");
@@ -949,6 +951,7 @@ $("#quickarmy").onclick = () => {
   updateUI();
 };
 function applyUpgrade(charge = true) {
+  if (charge && campaignDefeated()) return showDefeat();
   if (upgradeLevel >= 3) return notify("已完成全部 3 階升級。");
   const cost = 250 + upgradeLevel * 150;
   if (charge && money < cost) return notify("升級需要 " + cost + " 資金。");
@@ -985,6 +988,7 @@ extraStyle.textContent =
   ".tactics{display:flex;gap:5px;flex-wrap:wrap;margin-top:13px}.tactics button{flex:1;padding:6px 3px;font-size:11px;white-space:nowrap}.target{max-height:calc(100vh - 440px);overflow:auto;scrollbar-width:thin;scrollbar-color:#758b73 #142326}@media(max-height:850px){.target{top:145px;max-height:calc(100vh - 420px)}.target p{margin-bottom:10px}.target h2{margin-top:10px}.target .primary{margin-top:12px}.target small{margin-top:8px}}@media(max-width:560px){.target{top:119px;max-height:calc(100vh - 365px)}.tactics{margin-top:9px}.tactics button{font-size:11px}.target-stat{font-size:11px}.mission{pointer-events:none}.mission button{pointer-events:auto}}";
 document.head.append(extraStyle);
 $("#scout").onclick = () => {
+  if (campaignDefeated()) return showDefeat();
   const c = cities[selected];
   if (c.owned || c.scouted) return notify("此區域情報已掌握。");
   if (money < 100) return notify("偵查需要 100 資金。");
@@ -993,6 +997,7 @@ $("#scout").onclick = () => {
   notify(`偵查小隊前往${c.name}，4 秒後回報。`);
 };
 function order(mode) {
+  if (campaignDefeated()) return showDefeat();
   const c = cities[selected];
   if (c.owned) return;
   const available = units.filter(
@@ -1030,6 +1035,7 @@ function order(mode) {
 $("#attack").onclick = () => order("attack");
 $("#suppress").onclick = () => order("suppress");
 $("#retreat").onclick = () => {
+  if (campaignDefeated()) return showDefeat();
   units
     .filter((u) => !u.enemy)
     .forEach((u) => {
@@ -1180,7 +1186,9 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   const p = worldPoint(e);
   if (!p) return;
   if (placement) {
-      if(buildings.length>=90)return notify("已達建築上限 90；可佔領更多城鎮取得資源。");
+    if (campaignDefeated()) return showDefeat();
+    if (buildings.length >= 90)
+      return notify("已達建築上限 90；可佔領更多城鎮取得資源。");
     let x = p.x,
       z = p.z;
     if (placement === "port") {
@@ -1303,6 +1311,7 @@ function restartCampaign() {
 }
 
 function showDefeat() {
+  if (placement) cancel();
   paused = true;
   showHelp();
   $("#overlaytitle").textContent = "基地已失守。";
