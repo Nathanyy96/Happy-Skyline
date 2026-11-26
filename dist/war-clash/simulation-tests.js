@@ -72,10 +72,17 @@ await test("兵工廠被摧毀時保留訓練進度，重建後續訓", () => {
 await test("敵方攻勢結束後啟動九十秒整補期", () => {
   const raider = g.addUnit("tank", true, t.base.x + 120, t.base.z);
   raider.mode = "raid";
+  // The ordinary cooldown has elapsed, so only the active raid or recovery can prevent a spawn.
+  t.setLastRaidTime(t.saveState().time - 100);
   step(0.1);
+  assert(g.units.filter((unit) => unit.enemy).length === 1, "no overlapping wave");
   raider.dead = true;
   step(0.1);
   assert(t.saveState().recoveryUntil - t.saveState().time > 89, "recovery starts after last raider");
+  step(89);
+  assert(!g.units.some((unit) => unit.enemy), "no new raid during recovery");
+  step(1.1);
+  assert(g.units.some((unit) => unit.enemy && unit.mode === "raid"), "raids resume after recovery");
 });
 await test("撤退中的敵方戰機脫離交戰並停止射擊", () => {
   const x = t.base.x + 15;

@@ -2732,6 +2732,9 @@ if (
     order,
     selectCity,
     saveState: () => ({ money, supplyStock, time, recruits, recoveryUntil, training: training.length }),
+    setLastRaidTime: (value) => {
+      lastEnemy = value;
+    },
     resources: (v) => {
       if (v.money !== undefined) money = v.money;
       if (v.stock !== undefined) supplyStock = v.stock;
