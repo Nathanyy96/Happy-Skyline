@@ -98,11 +98,6 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
         stock: 500,
       })),
     };
-    r = await request("/api/war-clash/save", "PUT", { revision: 0, state });
-    assert.equal(r.status, 200);
-    assert.equal((await r.json()).revision, 1);
-    const saved = await (await request("/api/war-clash/save")).json();
-    assert.deepEqual(saved.save.state, state);
     const { readCampaignFile } = await import("./dist/war-clash/campaign-file.js");
     const pack = (campaign) =>
       JSON.stringify({ format: "war-clash-campaign", version: 1, campaign });
@@ -122,6 +117,11 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       training: [{ type: "tank", remaining: 4 }],
     };
     assert.deepEqual(readCampaignFile(pack(staffing)), staffing);
+    r = await request("/api/war-clash/save", "PUT", { revision: 0, state: staffing });
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).revision, 1);
+    const saved = await (await request("/api/war-clash/save")).json();
+    assert.deepEqual(saved.save.state, staffing);
     for (const invalid of [
       { recruits: 61 },
       { recruitTimer: -1 },
@@ -196,7 +196,7 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       cookie = login.headers.get("set-cookie").split(";")[0];
       const response = await request("/api/war-clash/save");
       assert.equal(response.status, 200);
-      assert.deepEqual(await response.json(), saved, "campaign and revision survive");
+      assert.deepEqual(await response.json(), saved, "recruitment, training, recovery and revision survive");
       await stop();
     }
   } finally {
