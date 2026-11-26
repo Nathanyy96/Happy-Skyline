@@ -135,7 +135,7 @@ export function readCampaignFile(json) {
       formations: state.formations.filter(Boolean).slice(0, 80)
         .map((formation) => fields(formation, ["id", "t"])),
     }),
-    ...(Array.isArray(state.training) && { training: state.training.filter(Boolean).slice(0, 52).map((entry) => fields(entry, ["type", "remaining"])) }),
+    ...(Array.isArray(state.training) && { training: state.training.filter(Boolean).slice(0, 52).map((entry) => fields(entry, ["type", "remaining", "facility"])) }),
     cities: state.cities.map((city) => fields(city, ["hp", "fort", "owned", "scouted", "stock"])),
     buildings: state.buildings.map((building) => fields(building, ["type", "x", "z", "hp", "ammo"])),
     units: state.units.map((unit) => {

@@ -181,7 +181,7 @@ let recruits = 12, recruitTimer = 0, recoveryUntil = 0, raidActive = false;
 const training = [];
 const armyLimit = () => 40 + 4 * upgradeLevel;
 const friendlyCount = () => units.filter((unit) => !unit.enemy && !unit.dead).length;
-function queueTraining(types, cost) {
+function queueTraining(types, cost, facility = null) {
   if (money < cost) return notify("資金不足。");
   if (recruits < types.length) return notify("預備役不足。建造步兵訓練營後可招募。");
   if (friendlyCount() + training.length + types.length > armyLimit() ||
@@ -189,9 +189,14 @@ function queueTraining(types, cost) {
     return notify("兵力或全場單位容量不足。");
   money -= cost;
   recruits -= types.length;
-  for (const type of types) training.push({ type, remaining: 12 });
+  for (const type of types) training.push({ type, remaining: 12, facility });
   notify("已加入訓練佇列，完成後部署。");
   updateUI();
+}
+function canTrain(entry) {
+  return !entry.facility || buildings.some(
+    (building) => building.type === entry.facility && building.hp > 0,
+  );
 }
 
 const specs = {
@@ -871,7 +876,7 @@ function renderCards() {
           } else {
             if (!buildings.some((b) => b.type === s.need))
               return notify(`請先建造${buildSpecs[s.need].name}。`);
-            queueTraining([key], s.cost);
+            queueTraining([key], s.cost, s.need);
           }
         }),
     );
@@ -1408,9 +1413,11 @@ function updateUI() {
     friendly.filter((u) => ["resupply", "repair", "disabled"].includes(u.mode))
       .length;
   if (training.length) {
-    const next = training[0];
+    const available = training.find(canTrain);
+    const next = available ?? training[0];
     const seconds = Math.ceil(next.remaining / (1 + upgradeLevel * 0.25));
-    const status = !hasPower ? "缺電暫停" : seconds > 0 ? `剩 ${seconds} 秒` : "等待部署空間";
+    const status = !available ? `暫停：需${buildSpecs[next.facility].name}`
+      : !hasPower ? "缺電暫停" : seconds > 0 ? `剩 ${seconds} 秒` : "等待部署空間";
     $("#unitinfo").textContent += ` · 訓練 ${training.length} · ${specs[next.type].name} ${status}`;
   }
   $("#money").textContent = Math.floor(money).toLocaleString();
@@ -1534,7 +1541,11 @@ try {
     if (Array.isArray(s.training))
       for (const entry of s.training.slice(0, armyLimit()))
         if (Object.hasOwn(specs, entry?.type) && Number.isFinite(entry.remaining))
-          training.push({ type: entry.type, remaining: clamp(entry.remaining, 0, 12) });
+          training.push({
+            type: entry.type,
+            remaining: clamp(entry.remaining, 0, 12),
+            facility: entry.facility === specs[entry.type].need ? entry.facility : null,
+          });
     for (const b of buildings) scene.remove(b.mesh);
     buildings.length = 0;
     s.buildings.forEach((b) =>
@@ -1597,9 +1608,12 @@ function simulation(dt) {
     if (!recruitTimer) { recruits = Math.min(60, recruits + 6); notify("6 名新兵已加入預備役。"); }
   }
   if (training.length && powered()) {
-    const entry = training[0];
-    entry.remaining = Math.max(0, entry.remaining - dt * (1 + upgradeLevel * 0.25));
-    if (!entry.remaining && addUnit(entry.type)) training.shift();
+    const index = training.findIndex(canTrain);
+    if (index !== -1) {
+      const entry = training[index];
+      entry.remaining = Math.max(0, entry.remaining - dt * (1 + upgradeLevel * 0.25));
+      if (!entry.remaining && addUnit(entry.type)) training.splice(index, 1);
+    }
   }
   for (const unit of units) {
     if (unit.enemy && unit.mode === "raid" && time - lastEnemy >= 150) {
