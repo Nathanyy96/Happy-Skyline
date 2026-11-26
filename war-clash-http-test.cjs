@@ -2,11 +2,30 @@ const test = require("node:test"),
   assert = require("node:assert/strict");
 const { createServer } = require("./server.cjs"),
   { createStore } = require("./save-service.cjs");
+const { mkdtemp, rm } = require("node:fs/promises");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
+const { backup } = require("node:sqlite");
 test("War Clash routes, isolated authenticated cloud saves, validation and revisions", async () => {
-  const store = createStore(":memory:"),
+  const directory = await mkdtemp(join(tmpdir(), "war-clash-save-"));
+  const database = join(directory, "campaign.sqlite");
+  const snapshot = join(directory, "restore.sqlite");
+  let store, server, origin;
+  async function start(filename) {
+    store = createStore(filename);
     server = createServer({ store });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const origin = "http://127.0.0.1:" + server.address().port;
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    origin = "http://127.0.0.1:" + server.address().port;
+  }
+  async function stop() {
+    if (server?.listening) await new Promise((resolve) => server.close(resolve));
+    server = undefined;
+    store?.db.close();
+    store = undefined;
+  }
   let cookie = "";
   async function request(url, method = "GET", body, extra = {}) {
     return fetch(origin + url, {
@@ -23,6 +42,7 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
     });
   }
   try {
+    await start(database);
     assert.equal((await request("/war-clash")).status, 308);
     for (const p of [
       "/war-clash/",
@@ -125,8 +145,24 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       "account isolation",
     );
     assert.equal((await request("/api/war-clash/save", "DELETE")).status, 405);
+    await backup(store.db, snapshot);
+    await stop();
+
+    for (const filename of [database, snapshot]) {
+      await start(filename);
+      const login = await request("/api/session/login", "POST", {
+        name: "wc-test-a",
+        password: "test-password-only",
+      });
+      assert.equal(login.status, 200, "account survives restart or restore");
+      cookie = login.headers.get("set-cookie").split(";")[0];
+      const response = await request("/api/war-clash/save");
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), saved, "campaign and revision survive");
+      await stop();
+    }
   } finally {
-    await new Promise((r) => server.close(r));
-    store.db.close();
+    await stop();
+    await rm(directory, { recursive: true, force: true });
   }
 });
