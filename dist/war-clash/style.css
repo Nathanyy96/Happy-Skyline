@@ -1001,3 +1001,7 @@ footer {
     max-height: calc(100vh - 460px);
   }
 }
+
+/* Footer text must not intercept the save controls layered behind it. */
+footer { pointer-events: none; }
+footer button, footer a { pointer-events: auto; }

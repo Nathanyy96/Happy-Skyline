@@ -18,11 +18,22 @@ export function installCloud({ save, notify, replaceState, pause }) {
       const data = JSON.stringify({ format: "war-clash-campaign", version: 1, campaign });
       readCampaignFile(data);
       const url = URL.createObjectURL(new Blob([data], { type: "application/json" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "war-clash-campaign.json";
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const dialog = document.createElement("dialog");
+      dialog.setAttribute("aria-labelledby", "campaign-download-title");
+      dialog.innerHTML = `<h2 id="campaign-download-title">戰役備份已準備好</h2>
+        <p>將 JSON 檔保存在你能取用的位置。換機後可用「還原備份」載入。</p>
+        <a class="primary" download="war-clash-campaign.json">下載 JSON 備份</a>
+        <form method="dialog"><button>關閉</button></form>`;
+      dialog.querySelector("a").href = url;
+      document.body.append(dialog);
+      const wasPaused = pause(true);
+      dialog.addEventListener("close", () => {
+        pause(wasPaused);
+        dialog.remove();
+        // Give the browser time to read the blob if the player closes immediately.
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+      }, { once: true });
+      dialog.showModal();
     } catch {
       notify("目前的戰役無法匯出。");
     }
