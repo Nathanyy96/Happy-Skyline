@@ -19,3 +19,17 @@ jobs:
           node --check server.cjs
           node --check war-clash-service.cjs
           for file in dist/war-clash/*.js; do node --check "$file"; done
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Chromium test runner
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Run the game regression suite in Chromium
+        run: node war-clash-browser-test.mjs

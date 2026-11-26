@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { chromium } from "playwright";
+
+const require = createRequire(import.meta.url);
+const { createStore } = require("./save-service.cjs");
+const { createServer } = require("./server.cjs");
+const store = createStore(":memory:");
+const server = createServer({ store });
+let browser;
+try {
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  browser = await chromium.launch({
+    args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+  });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const response = await page.goto(
+    `http://127.0.0.1:${server.address().port}/war-clash/?selftest`,
+  );
+  assert.equal(response?.status(), 200);
+  const report = page.locator("#testresults[data-result]");
+  try {
+    await report.waitFor({ timeout: 60_000 });
+  } catch (error) {
+    throw new Error(`Browser suite produced no result. Page errors: ${errors.join("; ")}`, { cause: error });
+  }
+  const output = await report.innerText();
+  console.log(output);
+  assert.match(output, /PASS 港口只能占用預定泊位一次/);
+  assert.equal(await report.getAttribute("data-result"), "passed");
+  assert.deepEqual(errors, []);
+} finally {
+  await browser?.close();
+  if (server.listening) await new Promise((resolve) => server.close(resolve));
+  store.db.close();
+}
