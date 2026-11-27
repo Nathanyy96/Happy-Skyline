@@ -135,6 +135,20 @@ try {
   assert.equal(await page.locator(".target").isVisible(), true);
   await page.locator("#docktoggle").click();
   assert.equal(await page.locator("#cards").isVisible(), true);
+  const normalUrl = new URL("/war-clash/", page.url()).href;
+  await page.close();
+  const campaignPage = await browser.newPage({ viewport: { width: 1024, height: 768 } });
+  campaignPage.on("pageerror", (error) => errors.push(error.message));
+  await campaignPage.goto(normalUrl, { waitUntil: "domcontentloaded" });
+  await campaignPage.locator("#begin").click();
+  const raidConsent = campaignPage.getByRole("checkbox", { name: /允許敵方攻擊/ });
+  assert.equal(await raidConsent.isChecked(), false);
+  await raidConsent.check();
+  await campaignPage.reload({ waitUntil: "domcontentloaded" });
+  assert.equal(await raidConsent.isChecked(), true);
+  await raidConsent.uncheck();
+  await campaignPage.reload({ waitUntil: "domcontentloaded" });
+  assert.equal(await raidConsent.isChecked(), false);
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

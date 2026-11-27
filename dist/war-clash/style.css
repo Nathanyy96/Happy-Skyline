@@ -1058,3 +1058,10 @@ footer button, footer a { pointer-events: auto; }
   pointer-events: auto;
   cursor: pointer;
 }
+
+.mission,
+.mission.expanded {
+  max-height: var(--mission-room, calc(100dvh - 460px));
+  overflow-y: auto;
+  scrollbar-width: thin;
+}

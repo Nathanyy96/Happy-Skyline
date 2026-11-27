@@ -1392,7 +1392,7 @@ const logistics = document.createElement("div");
 logistics.className = "logistics";
 logistics.id = "base-logistics";
 logistics.innerHTML =
-  '<span id="powerinfo"></span><span id="supplyinfo"></span><span id="unitinfo"></span><span id="traininginfo" hidden></span><label for="allowraids"><input id="allowraids" type="checkbox"> 允許敵方攻擊</label><button id="quality">畫質：自動</button>';
+  '<label for="allowraids"><input id="allowraids" type="checkbox"> 允許敵方攻擊</label><span id="powerinfo"></span><span id="supplyinfo"></span><span id="unitinfo"></span><span id="traininginfo" hidden></span><button id="quality">畫質：自動</button>';
 $(".mission").append(logistics);
 const raidSetting = $("#allowraids");
 raidSetting.checked = allowRaids;
@@ -2585,7 +2585,16 @@ let last = performance.now(),
   perf = 0;
 const dock = $(".dock");
 const labelProjection = new THREE.Vector3();
-new ResizeObserver(() => { cityLabelsDirty = true; }).observe(dock);
+const missionPanel = $(".mission");
+function resizeMissionPanel() {
+  const dockTop = dock.getBoundingClientRect().top;
+  const panelRoom = Math.max(0, dockTop - missionPanel.offsetTop - 8);
+  missionPanel.style.setProperty("--mission-room", panelRoom + "px");
+}
+new ResizeObserver(() => {
+  cityLabelsDirty = true;
+  resizeMissionPanel();
+}).observe(dock);
 function positionCityLabels() {
   cityLabelsDirty = false;
   camera.updateMatrixWorld();
@@ -2650,6 +2659,7 @@ function frame(now) {
 }
 addEventListener("resize", () => {
   cityLabelsDirty = true;
+  resizeMissionPanel();
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
