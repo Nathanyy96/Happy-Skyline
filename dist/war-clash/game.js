@@ -2759,6 +2759,10 @@ if (
     specs,
     buildSpecs,
     simulate: simulation,
+    updateHealthBars() {
+      updateBars();
+      return healthBatches;
+    },
     damageUnit,
     addBuilding,
     order,

@@ -310,6 +310,27 @@ await test("地面車隊受地形阻擋時會一起通過並保留隊形", () =>
   step(2);
   assert(convoy.every((unit) => unit.x > -245 && unit.formation === 99), "all units resume their formation route");
 });
+await test("生命條批次正確顯示耐久與偵查範圍", () => {
+  const friendly = g.addUnit("tank", false, 0, 0);
+  const nearby = g.addUnit("tank", true, 10, 0);
+  const hidden = g.addUnit("tank", true, 40, 0);
+  for (const city of g.cities) city.scouted = false;
+  friendly.hp = friendly.max / 2;
+  const [backgrounds, allyFill, enemyFill] = t.updateHealthBars();
+  assert(backgrounds.count === 2 && allyFill.count === 1 && enemyFill.count === 1,
+    "only friendly and detected enemy bars are drawn");
+  assert(friendly.mesh.visible && nearby.mesh.visible && !hidden.mesh.visible,
+    "enemy model visibility matches its bar");
+  const matrix = new THREE.Matrix4();
+  allyFill.getMatrixAt(0, matrix);
+  assert(Math.abs(new THREE.Vector3().setFromMatrixScale(matrix).x - 1) < 0.001,
+    "half-health fill spans half the background width");
+
+  nearby.x = 45;
+  t.updateHealthBars();
+  assert(backgrounds.count === 1 && enemyFill.count === 0 && !nearby.mesh.visible,
+    "obsolete enemy instances disappear when detection is lost");
+});
 await test("庫存不足時補給受實際製造量約束", () => {
   t.resources({ stock: 0 });
   const u = g.addUnit("tank", false, t.base.x, t.base.z);
