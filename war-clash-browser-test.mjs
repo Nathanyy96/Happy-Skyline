@@ -106,13 +106,26 @@ try {
   assert.equal(await page.locator(".target").isVisible(), false);
   assert.equal(await page.locator(".mission").isVisible(), false);
 
+  const cameraView = () => page.evaluate(() => window.warClash.test.cameraView());
+  const beforeDrag = await cameraView();
+  await page.mouse.move(195, 422);
+  await page.mouse.down();
+  await page.mouse.move(240, 450, { steps: 8 });
+  await page.mouse.up();
+  const afterDrag = await cameraView();
+  assert.notEqual(afterDrag.x, beforeDrag.x);
+  assert.equal(afterDrag.yaw, beforeDrag.yaw);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(195, 422, { steps: 8 });
+  await page.mouse.up({ button: "right" });
+  assert.notEqual((await cameraView()).yaw, afterDrag.yaw);
+
   const touch = await page.context().newCDPSession(page);
   await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
   const touchEvent = (type, points) => touch.send("Input.dispatchTouchEvent", {
     type,
     touchPoints: points.map(([x, y], id) => ({ x, y, id })),
   });
-  const cameraView = () => page.evaluate(() => window.warClash.test.cameraView());
   for (const viewport of [{ width: 390, height: 844 }, { width: 1024, height: 768 }]) {
     await page.setViewportSize(viewport);
     const x = viewport.width / 2;

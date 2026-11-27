@@ -1295,7 +1295,8 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
     touchPoints.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (touchPoints.size > 1) dragged = true;
   } else {
-    down = { x: e.clientX, y: e.clientY };
+    if (e.button !== 0 && e.button !== 2) return;
+    down = { x: e.clientX, y: e.clientY, rotate: e.button === 2 };
     dragged = false;
   }
   renderer.domElement.setPointerCapture(e.pointerId);
@@ -1336,11 +1337,11 @@ renderer.domElement.addEventListener("pointermove", (e) => {
       dy = e.clientY - down.y;
     if (Math.abs(dx) + Math.abs(dy) > 3) dragged = true;
     if (dragged) {
-      yaw -= dx * 0.005;
-      focus.z = clamp(focus.z + dy * 0.13, -200, 200);
+      if (down.rotate) yaw -= dx * 0.005;
+      else panCamera(dx, dy);
       cameraUpdate();
     }
-    down = { x: e.clientX, y: e.clientY };
+    if (dragged) { down.x = e.clientX; down.y = e.clientY; }
   }
 });
 renderer.domElement.addEventListener("pointerup", (e) => {
@@ -1348,7 +1349,7 @@ renderer.domElement.addEventListener("pointerup", (e) => {
     if (!touchPoints.delete(e.pointerId) || touchPoints.size) return;
   }
   down = null;
-  if (dragged) return;
+  if (dragged || (e.pointerType !== "touch" && e.button !== 0)) return;
   const p = worldPoint(e);
   if (!p) return;
   if (placement) {
@@ -1396,6 +1397,7 @@ for (const eventName of ["pointercancel", "lostpointercapture"]) {
     dragged = true;
   });
 }
+renderer.domElement.addEventListener("contextmenu", (event) => event.preventDefault());
 renderer.domElement.addEventListener("webglcontextlost", (e) => {
   e.preventDefault();
   paused = true;
