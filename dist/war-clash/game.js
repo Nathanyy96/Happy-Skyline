@@ -1280,14 +1280,14 @@ function panCamera(dx, dy) {
   focus.z = clamp(focus.z + (dx * Math.sin(yaw) - dy * Math.cos(yaw)) * scale, -200, 200);
 }
 const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const groundHit = new THREE.Vector3();
 function worldPoint(e) {
   pointer.set(
     (e.clientX / innerWidth) * 2 - 1,
     (-e.clientY / innerHeight) * 2 + 1,
   );
   ray.setFromCamera(pointer, camera);
-  const p = new THREE.Vector3();
-  return ray.ray.intersectPlane(plane, p);
+  return ray.ray.intersectPlane(plane, groundHit);
 }
 renderer.domElement.addEventListener("pointerdown", (e) => {
   if (e.pointerType === "touch") {
@@ -1302,10 +1302,12 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
   renderer.domElement.setPointerCapture(e.pointerId);
 });
 renderer.domElement.addEventListener("pointermove", (e) => {
-  const p = worldPoint(e);
-  if (placement && p) {
-    ghost.visible = true;
-    ghost.position.copy(p);
+  if (placement) {
+    const point = worldPoint(e);
+    if (point) {
+      ghost.visible = true;
+      ghost.position.copy(point);
+    }
   }
   if (e.pointerType === "touch") {
     const previous = touchPoints.get(e.pointerId);
@@ -1315,7 +1317,13 @@ renderer.domElement.addEventListener("pointermove", (e) => {
     const dy = current.y - previous.y;
     if (!dragged && Math.hypot(dx, dy) < 5) return;
     dragged = true;
-    const partner = [...touchPoints].find(([id]) => id !== e.pointerId)?.[1];
+    let partner;
+    for (const [id, point] of touchPoints) {
+      if (id !== e.pointerId) {
+        partner = point;
+        break;
+      }
+    }
     if (partner) {
       const beforeX = previous.x - partner.x, beforeY = previous.y - partner.y;
       const afterX = current.x - partner.x, afterY = current.y - partner.y;
