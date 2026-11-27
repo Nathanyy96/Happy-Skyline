@@ -75,6 +75,7 @@ await test("兵工廠被摧毀時保留訓練進度，重建後續訓", () => {
 await test("敵方攻勢結束後啟動九十秒整補期", () => {
   const raider = g.addUnit("tank", true, t.base.x + 120, t.base.z);
   raider.mode = "raid";
+  t.setRaidsAllowed(true);
   // The ordinary cooldown has elapsed, so only the active raid or recovery can prevent a spawn.
   t.setLastRaidTime(t.saveState().time - 100);
   step(0.1);
@@ -86,6 +87,23 @@ await test("敵方攻勢結束後啟動九十秒整補期", () => {
   assert(!g.units.some((unit) => unit.enemy), "no new raid during recovery");
   step(1.1);
   assert(g.units.some((unit) => unit.enemy && unit.mode === "raid"), "raids resume after recovery");
+});
+await test("反攻須經玩家同意，城市駐軍在本地巡邏", () => {
+  const city = g.cities[0];
+  const guard = g.addUnit("tank", true, city.x, city.z);
+  guard.mode = "guard";
+  guard.guardCity = 0;
+  t.setLastRaidTime(t.saveState().time - 100);
+  step(2);
+  assert(g.units.length === 1, "enemy raids are off by default");
+  const distance = Math.hypot(guard.x - city.x, guard.z - city.z);
+  assert(distance > 1 && distance <= 12, "garrison patrol remains in its city");
+  document.querySelector("#allowraids").click();
+  t.setLastRaidTime(t.saveState().time - 100);
+  step(0.2);
+  assert(g.units.some((unit) => unit.mode === "raid"), "opt-in allows a raid");
+  document.querySelector("#allowraids").click();
+  assert(!g.units.some((unit) => unit.mode === "raid"), "disabling raids orders retreat");
 });
 await test("撤退中的敵方戰機脫離交戰並停止射擊", () => {
   const x = t.base.x + 15;
@@ -266,6 +284,7 @@ await test("十八座城鎮皆可透過實際交火佔領並觸發戰役勝利",
 await test("指揮中心被摧毀時有明確失敗與重開操作", () => {
   const h = g.buildings.find((b) => b.type === "hq");
   h.hp = 20;
+  t.setRaidsAllowed(true);
   for (let j = 0; j < 2; j++) {
     const e = g.addUnit("tank", true, t.base.x + 3 + j, t.base.z);
     e.mode = "raid";

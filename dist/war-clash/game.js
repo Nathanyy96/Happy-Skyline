@@ -180,6 +180,7 @@ let money = 4200,
 let toastTime = 10;
 const cap = 80;
 let recruits = 12, recruitTimer = 0, recoveryUntil = 0, raidActive = false;
+let allowRaids = gameStorage.getItem("warclash-allow-raids") === "1";
 const training = [];
 const armyLimit = () => 40 + 4 * upgradeLevel;
 const friendlyCount = () => units.filter((unit) => !unit.enemy && !unit.dead).length;
@@ -677,10 +678,13 @@ for (const [i, c] of cities.entries()) {
   c.mesh = new THREE.Group();
   c.mesh.position.set(c.x, 0, c.z);
   c.houses = new THREE.Group();
-  for (let j = 0; j < (i % 5 === 0 ? 18 : 12); j++) {
-    const x = ((j % 4) - 1.5) * 3.4,
-      z = (Math.floor(j / 4) - 1) * 3.7;
-    const h = 2 + rand() * (c.name.includes("首") ? 9 : 4);
+  const capital = c.name.includes("首");
+  const rows = capital ? 6 : 4;
+  box(c.houses, 0, 0.11, 0, 25, 0.12, rows * 4.5 + 2, "#777b70");
+  for (let j = 0; j < rows * 6; j++) {
+    const x = ((j % 6) - 2.5) * 3.7 + (j % 6 < 3 ? -0.7 : 0.7),
+      z = (Math.floor(j / 6) - (rows - 1) / 2) * 4.4;
+    const h = 2 + rand() * (capital ? 9 : 4);
     box(c.houses, x, 0.17, z, 3.2, 0.15, 3.5, "#8d9182");
     box(
       c.houses,
@@ -1017,11 +1021,20 @@ recruitButton.textContent = "招募 6 人 $120";
 toolsbar.append(recruitButton);
 recruitButton.onclick = () => {
   if (campaignDefeated()) return showDefeat();
-  if (!buildings.some((building) => building.type === "camp")) return notify("請先建造步兵訓練營。");
   if (recruitTimer > 0 || recruits > 54) return notify("招募仍在進行，或預備役已接近上限。");
-  if (money < 120) return notify("招募需要 120 資金。");
+  const hasCamp = buildings.some((building) => building.type === "camp");
+  const cost = 120 + (hasCamp ? 0 : buildSpecs.camp.cost);
+  if (money < cost) return notify(`需要 ${cost} 資金才可開始招募。`);
+  const balance = powerBalance();
+  if (balance.used + (hasCamp ? 0 : 5) > balance.available)
+    return notify("供電不足，請先建造燃氣發電站。");
+  if (!hasCamp) {
+    quickBuild("camp");
+    if (!buildings.some((building) => building.type === "camp")) return;
+  }
   money -= 120;
   recruitTimer = 18;
+  notify(paused ? "招募已排入。恢復遊戲後開始計時。" : "已開始招募，18 秒後有 6 人加入預備役。");
   updateUI();
 };
 const toolbarStyle = document.createElement("style");
@@ -1197,6 +1210,12 @@ let ray = new THREE.Raycaster(),
   pointer = new THREE.Vector2(),
   down = null,
   dragged = false;
+const touchPoints = new Map();
+function panCamera(dx, dy) {
+  const scale = zoom / Math.max(1, innerHeight);
+  focus.x = clamp(focus.x - (dx * Math.cos(yaw) + dy * Math.sin(yaw)) * scale, -260, 340);
+  focus.z = clamp(focus.z + (dx * Math.sin(yaw) - dy * Math.cos(yaw)) * scale, -200, 200);
+}
 const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 function worldPoint(e) {
   pointer.set(
@@ -1208,8 +1227,14 @@ function worldPoint(e) {
   return ray.ray.intersectPlane(plane, p);
 }
 renderer.domElement.addEventListener("pointerdown", (e) => {
-  down = { x: e.clientX, y: e.clientY };
-  dragged = false;
+  if (e.pointerType === "touch") {
+    if (!touchPoints.size) dragged = false;
+    touchPoints.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touchPoints.size > 1) dragged = true;
+  } else {
+    down = { x: e.clientX, y: e.clientY };
+    dragged = false;
+  }
   renderer.domElement.setPointerCapture(e.pointerId);
 });
 renderer.domElement.addEventListener("pointermove", (e) => {
@@ -1217,6 +1242,31 @@ renderer.domElement.addEventListener("pointermove", (e) => {
   if (placement && p) {
     ghost.visible = true;
     ghost.position.copy(p);
+  }
+  if (e.pointerType === "touch") {
+    const previous = touchPoints.get(e.pointerId);
+    if (!previous) return;
+    const current = { x: e.clientX, y: e.clientY };
+    const dx = current.x - previous.x;
+    const dy = current.y - previous.y;
+    if (!dragged && Math.hypot(dx, dy) < 5) return;
+    dragged = true;
+    const partner = [...touchPoints].find(([id]) => id !== e.pointerId)?.[1];
+    if (partner) {
+      const beforeX = previous.x - partner.x, beforeY = previous.y - partner.y;
+      const afterX = current.x - partner.x, afterY = current.y - partner.y;
+      const prior = Math.hypot(beforeX, beforeY), next = Math.hypot(afterX, afterY);
+      if (prior > 10 && next > 10) {
+        zoom = clamp(zoom * prior / next, 28, 650);
+        yaw -= Math.atan2(beforeX * afterY - beforeY * afterX, beforeX * afterX + beforeY * afterY);
+      }
+      panCamera(dx / 2, dy / 2);
+    } else {
+      panCamera(dx, dy);
+    }
+    touchPoints.set(e.pointerId, current);
+    cameraUpdate();
+    return;
   }
   if (down) {
     let dx = e.clientX - down.x,
@@ -1231,6 +1281,9 @@ renderer.domElement.addEventListener("pointermove", (e) => {
   }
 });
 renderer.domElement.addEventListener("pointerup", (e) => {
+  if (e.pointerType === "touch") {
+    if (!touchPoints.delete(e.pointerId) || touchPoints.size) return;
+  }
   down = null;
   if (dragged) return;
   const p = worldPoint(e);
@@ -1273,6 +1326,13 @@ renderer.domElement.addEventListener("pointerup", (e) => {
     if (nearest >= 0) selectCity(nearest);
   }
 });
+for (const eventName of ["pointercancel", "lostpointercapture"]) {
+  renderer.domElement.addEventListener(eventName, (event) => {
+    if (!touchPoints.delete(event.pointerId) && !down) return;
+    down = null;
+    dragged = true;
+  });
+}
 renderer.domElement.addEventListener("webglcontextlost", (e) => {
   e.preventDefault();
   paused = true;
@@ -1332,8 +1392,23 @@ const logistics = document.createElement("div");
 logistics.className = "logistics";
 logistics.id = "base-logistics";
 logistics.innerHTML =
-  '<span id="powerinfo"></span><span id="supplyinfo"></span><span id="unitinfo"></span><span id="traininginfo" hidden></span><button id="quality">畫質：自動</button>';
+  '<span id="powerinfo"></span><span id="supplyinfo"></span><span id="unitinfo"></span><span id="traininginfo" hidden></span><label for="allowraids"><input id="allowraids" type="checkbox"> 允許敵方攻擊</label><button id="quality">畫質：自動</button>';
 $(".mission").append(logistics);
+const raidSetting = $("#allowraids");
+raidSetting.checked = allowRaids;
+raidSetting.onchange = () => {
+  allowRaids = raidSetting.checked;
+  gameStorage.setItem("warclash-allow-raids", allowRaids ? "1" : "0");
+  if (allowRaids) {
+    lastEnemy = time;
+    notify("已允許敵方反攻。請注意基地防守。");
+  } else {
+    for (const unit of units) {
+      if (unit.enemy && unit.mode === "raid") unit.mode = "raidRetreat";
+    }
+    notify("敵方反攻已停用，進攻中的部隊會撤離。");
+  }
+};
 const ls = document.createElement("style");
 ls.textContent =
   ".logistics{margin-top:16px;display:flex;flex-direction:column;gap:8px;padding-top:13px;border-top:1px solid #ffffff25;font-size:11px;color:#d9e2cc}.logistics button{font-size:11px;padding:6px;align-self:flex-start}.logistics span{line-height:1.6}@media(max-width:560px){.logistics{max-width:145px;font-size:11px;margin-top:10px;gap:3px}.logistics button{pointer-events:auto}#unitinfo{display:none}}";
@@ -1370,6 +1445,7 @@ function restartCampaign() {
     return;
   }
   gameStorage.removeItem("warclash-cloud-sync");
+  gameStorage.removeItem("warclash-allow-raids");
   resetting = true;
   location.reload();
 }
@@ -1458,7 +1534,7 @@ function updateUI() {
   const hasCamp = buildings.some((building) => building.type === "camp");
   const hasPower = powered();
   const recruitStatus = recruitTimer <= 0
-    ? "招募 6 人 $120"
+    ? (hasCamp ? "招募 6 人 $120" : "建營並招募 $340")
     : !hasCamp ? "招募暫停：需訓練營"
     : !hasPower ? "招募暫停：缺電"
     : `招募剩 ${Math.ceil(recruitTimer)} 秒`;
@@ -1676,7 +1752,7 @@ function simulation(dt) {
     }
   }
   for (const unit of units) {
-    if (unit.enemy && unit.mode === "raid" && time - lastEnemy >= 150) {
+    if (unit.enemy && unit.mode === "raid" && (!allowRaids || time - lastEnemy >= 150)) {
       unit.mode = "raidRetreat";
     }
   }
@@ -1946,7 +2022,7 @@ function simulation(dt) {
       updateTarget();
     }
   }
-  if (time - lastEnemy > (lastEnemy === 0 ? 180 : 90) && !won && !raidActive && time >= recoveryUntil) {
+  if (allowRaids && time - lastEnemy > (lastEnemy === 0 ? 180 : 90) && !won && !raidActive && time >= recoveryUntil) {
     lastEnemy = time;
     const sources = cities.filter((c) => !c.owned);
     if (sources.length) {
@@ -2014,6 +2090,25 @@ function simulation(dt) {
       tx = specs[u.type].domain === "sea" ? 230 : refuge?.x ?? 230;
       tz = specs[u.type].domain === "sea" ? 175 : refuge?.z ?? 0;
       if (Math.hypot(u.x - tx, u.z - tz) < 8) { u.dead = true; continue; }
+    } else if (u.enemy && u.mode === "guard" && u.ammo >= 1) {
+      if (u.guardCity === undefined) {
+        let nearestCity = -1;
+        let distance = Infinity;
+        cities.forEach((city, index) => {
+          const dist = Math.hypot(city.x - u.x, city.z - u.z);
+          if (!city.owned && dist < distance) {
+            nearestCity = index;
+            distance = dist;
+          }
+        });
+        u.guardCity = nearestCity;
+      }
+      const home = cities[u.guardCity];
+      if (home && !home.owned) {
+        const angle = time * 0.23 + u.offsetX;
+        tx = home.x + Math.cos(angle) * 10;
+        tz = home.z + Math.sin(angle) * 10;
+      }
     } else if (u.enemy && u.mode !== "guard" && u.ammo >= 1) {
       const seen = buildings
         .filter((b) => Math.hypot(b.x - u.x, b.z - u.z) < 22)
@@ -2626,6 +2721,7 @@ ups.textContent =
   "#unitpanel{position:absolute;bottom:280px;left:32px;background:#142326f2;padding:12px 16px;border:1px solid #ffffff30;font-size:12px;line-height:1.9;max-width:290px}#unitpanel[hidden]{display:none}#unitpanel b{color:#d9ee91}#unitpanel button{float:right;border:0;margin-left:18px}@media(max-width:560px){#unitpanel{bottom:247px;left:12px;font-size:11px;max-width:250px}}";
 document.head.append(ups);
 renderer.domElement.addEventListener("click", (e) => {
+  if (dragged) return;
   if (dragged || placement) return;
   pointer.set(
     (e.clientX / innerWidth) * 2 - 1,
@@ -2763,6 +2859,21 @@ function addPanelToggle(id, label, panel, container, controls) {
 addPanelToggle("tacticaltoggle", "情報 / 撤退", $(".target"), $(".tactics"),
   "targetdesc defense defensebar reward attackhint suppress retreat");
 addPanelToggle("logisticstoggle", "基地 / 存檔", $(".mission"), $(".mission"), logistics.id);
+const dockControls = document.createElement("div");
+dockControls.className = "battlefield-controls";
+dockControls.innerHTML = '<button id="docktoggle" aria-expanded="true" aria-controls="command-dock">收起建設列</button><button id="viewporttoggle" aria-pressed="false">全螢幕戰場</button>';
+dock.id = "command-dock";
+dock.append(dockControls);
+$("#docktoggle").onclick = (event) => {
+  const collapsed = dock.classList.toggle("collapsed");
+  event.currentTarget.setAttribute("aria-expanded", String(!collapsed));
+  event.currentTarget.textContent = collapsed ? "展開建設列" : "收起建設列";
+};
+$("#viewporttoggle").onclick = (event) => {
+  const cleanView = $("#app").classList.toggle("battlefield-only");
+  event.currentTarget.setAttribute("aria-pressed", String(cleanView));
+  event.currentTarget.textContent = cleanView ? "返回指揮介面" : "全螢幕戰場";
+};
 battleAudio = createBattleAudio();
 installCloud({
   save,
@@ -2820,6 +2931,7 @@ if (
     specs,
     buildSpecs,
     simulate: simulation,
+    cameraView: () => ({ x: focus.x, z: focus.z, zoom, yaw }),
     updateHealthBars() {
       updateBars();
       return healthBatches;
@@ -2829,6 +2941,7 @@ if (
     order,
     selectCity,
     saveState: () => ({ money, supplyStock, time, recruits, recoveryUntil, training: training.length }),
+    setRaidsAllowed: (value) => { allowRaids = value; },
     setLastRaidTime: (value) => {
       lastEnemy = value;
     },
@@ -2904,6 +3017,8 @@ if (
       recruits = 12;
       recruitTimer = 0;
       raidActive = false;
+      allowRaids = false;
+      raidSetting.checked = false;
       recoveryUntil = 0;
       supplyStock = 900;
       lastEnemy = time + 100000;

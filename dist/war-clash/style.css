@@ -1021,3 +1021,40 @@ footer button, footer a { pointer-events: auto; }
     min-height: 44px;
   }
 }
+
+.battlefield-controls {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  display: flex;
+  gap: 6px;
+}
+.battlefield-controls button {
+  min-height: 44px;
+  padding: 0 10px;
+  white-space: nowrap;
+  background: #183035;
+  border: 1px solid #ffffff35;
+}
+.dock.collapsed, .battlefield-only .dock {
+  border: 0;
+  background: transparent;
+}
+.dock.collapsed > :not(.battlefield-controls),
+.battlefield-only .dock > :not(.battlefield-controls),
+.battlefield-only :is(header, .mission, .target, .worldnav, .minimap, footer, #unitpanel, #citylabels, #docktoggle) {
+  display: none !important;
+}
+
+#allowraids {
+  margin: 0;
+  accent-color: #d9ee91;
+}
+.logistics label[for="allowraids"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  pointer-events: auto;
+  cursor: pointer;
+}

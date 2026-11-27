@@ -100,6 +100,41 @@ try {
   assert.equal(await cityPicker.locator("optgroup").count(), 4);
   assert.equal(await cityPicker.locator("option").count(), 18);
   assert.match(await cityPicker.locator('option[value="1"]').textContent(), /橡木驛 · 已佔領/);
+  await page.locator("#docktoggle").click();
+  assert.equal(await page.locator("#cards").isVisible(), false);
+  await page.locator("#viewporttoggle").click();
+  assert.equal(await page.locator(".target").isVisible(), false);
+  assert.equal(await page.locator(".mission").isVisible(), false);
+
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
+  const touchEvent = (type, points) => touch.send("Input.dispatchTouchEvent", {
+    type,
+    touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+  });
+  const cameraView = () => page.evaluate(() => window.warClash.test.cameraView());
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1024, height: 768 }]) {
+    await page.setViewportSize(viewport);
+    const x = viewport.width / 2;
+    const y = viewport.height / 2;
+    const start = await cameraView();
+    await touchEvent("touchStart", [[x, y]]);
+    await touchEvent("touchMove", [[x + 55, y + 35]]);
+    await touchEvent("touchEnd", []);
+    const panned = await cameraView();
+    assert.notEqual(panned.x, start.x);
+    assert.notEqual(panned.z, start.z);
+    await touchEvent("touchStart", [[x - 25, y], [x + 25, y]]);
+    await touchEvent("touchMove", [[x - 55, y - 15], [x + 55, y + 15]]);
+    await touchEvent("touchEnd", []);
+    const adjusted = await cameraView();
+    assert.ok(adjusted.zoom < panned.zoom);
+    assert.notEqual(adjusted.yaw, panned.yaw);
+  }
+  await page.locator("#viewporttoggle").click();
+  assert.equal(await page.locator(".target").isVisible(), true);
+  await page.locator("#docktoggle").click();
+  assert.equal(await page.locator("#cards").isVisible(), true);
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
