@@ -1789,10 +1789,12 @@ function simulation(dt) {
           c.defMesh.visible = c.fort > 0;
         }
     }
+    const needsTruckRepair = u.type === "truck" && u.hp < u.max * 0.28 &&
+      u.mode !== "repair" && u.mode !== "retreat";
     if (
-      s.damage > 0 &&
-      (u.ammo < 1 || u.hp < u.max * 0.28) &&
-      !["resupply", "repair", "retreat"].includes(u.mode)
+      needsTruckRepair ||
+      (s.damage > 0 && (u.ammo < 1 || u.hp < u.max * 0.28) &&
+        !["resupply", "repair", "retreat"].includes(u.mode))
     ) {
       u.resumeTarget = u.target;
       u.mode = u.hp < u.max * 0.28 ? "repair" : "resupply";
@@ -1834,7 +1836,7 @@ function simulation(dt) {
           if (
             u.hp >= u.max * 0.95 &&
             u.ammo >= s.ammo - 0.01 &&
-            (u.type !== "truck" || u.reserve > 100 ||
+            (u.type !== "truck" || u.mode === "repair" || u.reserve > 100 ||
               (u.reserve >= 24 && supplyStock <= 0))
           ) {
             u.mode =
@@ -2674,9 +2676,11 @@ function updateBars() {
       inspected = null;
     } else {
       const name = specs[inspected.type].name;
+      const waitingForPower = ["resupply", "repair"].includes(inspected.mode) && !powered();
       const status = "狀態：" + (inspected.rally
         ? "集結等待隊友"
-        : (statusNames[inspected.mode] ?? inspected.mode));
+        : (statusNames[inspected.mode] ?? inspected.mode)) +
+        (waitingForPower ? " · 基地缺電" : "");
       const reserve = inspected.type === "truck"
         ? " · 車載補給 " + Math.floor(inspected.reserve)
         : "";

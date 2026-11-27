@@ -368,6 +368,18 @@ await test("庫存短缺時補給車帶著可用物資出發", () => {
   assert(truck.mode === "idle" && truck.reserve >= 24 && truck.reserve < 100,
     "a usable partial load can leave when depot stock is exhausted");
 });
+await test("受重傷的補給車先維修，再恢復補給任務", () => {
+  const depot = t.addBuilding("repair", t.base.x + 18, t.base.z);
+  const truck = g.addUnit("truck", false, depot.x, depot.z);
+  truck.hp = truck.max * 0.2;
+  truck.reserve = 25;
+  truck.mode = "resupply";
+  const hp = truck.hp;
+  step(1);
+  assert(truck.mode === "repair" && truck.hp > hp, "damage takes priority over resupply");
+  step(10);
+  assert(truck.hp >= truck.max * 0.95 && truck.mode === "idle", "truck leaves after repair");
+});
 await test("兵力、隊形、運輸卸載與彈藥狀態均可序列化", () => {
   const u = g.addUnit("transport");
   u.unloaded = true;
