@@ -433,6 +433,25 @@ await test("各城鎮援軍分開集結，目標已佔領時恢復待命", () =>
   assert(east.every((unit) => unit.target === 1 && unit.rally), "second front regroups");
   assert(west[0].formation !== east[0].formation, "fronts retain separate formations");
 });
+await test("玩家可派現有部隊駐防已佔領城鎮", () => {
+  t.selectCity(1);
+  const city = g.cities[1];
+  const defender = g.addUnit("tank", false, city.x - 20, city.z);
+  const recruitsBefore = t.saveState().recruits;
+  document.querySelector("#attack").click();
+  assert(defender.mode === "guard" && defender.guardCity === 1, "stationed at owned city");
+  step(1);
+  assert(defender.x > city.x - 20, "existing unit moves to its post");
+  assert(g.units.length === 1 && t.saveState().recruits === recruitsBefore, "no free unit spawns");
+  g.addUnit("tank");
+  g.addUnit("tank");
+  g.addUnit("tank");
+  t.selectCity(0);
+  t.order("attack");
+  assert(defender.mode === "guard" && defender.guardCity === 1, "offensive order leaves garrison assigned");
+  document.querySelector("#retreat").click();
+  assert(defender.mode === "retreat" && defender.guardCity === undefined, "full retreat recalls the garrison");
+});
 await test("兵力、隊形、運輸卸載與彈藥狀態均可序列化", () => {
   const u = g.addUnit("transport");
   u.unloaded = true;

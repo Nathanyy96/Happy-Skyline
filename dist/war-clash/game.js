@@ -777,9 +777,8 @@ function updateTarget() {
       : "未知";
   $("#defensebar").style.width = (c.owned ? 0 : (c.hp / c.max) * 100) + "%";
   $("#reward").textContent = `+${c.reward} / 秒`;
-  $("#attack").disabled = c.owned;
   $("#attack").innerHTML = c.owned
-    ? "已納入我方版圖"
+    ? "指派駐軍"
     : "派遣部隊進攻 <span>→</span>";
   cities.forEach((c, i) => {
     c.label.classList.toggle("selected", i === selected);
@@ -1067,6 +1066,7 @@ function order(mode) {
     (u) =>
       !u.enemy &&
       !u.disabled &&
+      u.guardCity == null &&
       u.ammo >= 1 &&
       u.hp > u.max * 0.35 &&
       specs[u.type].damage > 0 &&
@@ -1095,7 +1095,32 @@ function order(mode) {
     `${available.length} 支部隊先集結，再協同前往${c.name}${mode === "suppress" ? "壓制防禦設施" : "進攻"}。`,
   );
 }
-$("#attack").onclick = () => order("attack");
+function assignGarrison() {
+  if (campaignDefeated()) return showDefeat();
+  const city = cities[selected];
+  let nearest = null;
+  let distance = Infinity;
+  for (const unit of units) {
+    const spec = specs[unit.type];
+    if (unit.enemy || unit.dead || unit.disabled || unit.mode !== "idle" ||
+      unit.ammo < 1 || unit.hp <= unit.max * 0.35 || spec.damage <= 0 ||
+      (spec.domain !== "air" && (spec.domain !== "land" || city.x >= 245))) continue;
+    const candidateDistance = Math.hypot(unit.x - city.x, unit.z - city.z);
+    if (candidateDistance < distance) {
+      nearest = unit;
+      distance = candidateDistance;
+    }
+  }
+  if (!nearest) return notify("需要一支有彈藥且狀態良好的待命部隊。");
+  nearest.mode = "guard";
+  nearest.guardCity = selected;
+  nearest.target = null;
+  nearest.resumeTarget = null;
+  nearest.formation = null;
+  nearest.rally = false;
+  notify(`${specs[nearest.type].name}已奉命前往${city.name}駐防。`);
+}
+$("#attack").onclick = () => cities[selected].owned ? assignGarrison() : order("attack");
 $("#suppress").onclick = () => order("suppress");
 $("#retreat").onclick = () => {
   if (campaignDefeated()) return showDefeat();
@@ -1104,6 +1129,9 @@ $("#retreat").onclick = () => {
     .forEach((u) => {
       u.mode = "retreat";
       u.target = null;
+      u.guardCity = undefined;
+      u.resumeTarget = null;
+      u.rally = false;
     });
   notify("全軍撤退至基地。");
 };
@@ -1929,7 +1957,7 @@ function simulation(dt) {
               u.resumeTarget !== null &&
               !cities[u.resumeTarget]?.owned
                 ? "reinforce"
-                : "idle";
+                : cities[u.guardCity]?.owned ? "guard" : "idle";
             u.target = null;
           }
         }
@@ -2105,6 +2133,15 @@ function simulation(dt) {
       tx = specs[u.type].domain === "sea" ? 230 : refuge?.x ?? 230;
       tz = specs[u.type].domain === "sea" ? 175 : refuge?.z ?? 0;
       if (Math.hypot(u.x - tx, u.z - tz) < 8) { u.dead = true; continue; }
+    } else if (!u.enemy && u.mode === "guard") {
+      const home = cities[u.guardCity];
+      if (home?.owned) {
+        tx = home.x + u.offsetX;
+        tz = home.z + u.offsetZ;
+      } else {
+        u.guardCity = undefined;
+        u.mode = "idle";
+      }
     } else if (u.enemy && u.mode === "guard" && u.ammo >= 1) {
       if (u.guardCity === undefined || cities[u.guardCity]?.owned) {
         let nearestCity = -1;
