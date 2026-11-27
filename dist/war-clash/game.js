@@ -2602,7 +2602,18 @@ const healthBG = new THREE.MeshBasicMaterial({ color: "#25342d" }),
   healthGreen = new THREE.MeshBasicMaterial({ color: "#bfda89" }),
   healthRed = new THREE.MeshBasicMaterial({ color: "#d98e72" }),
   barGeo = new THREE.PlaneGeometry(1, 1);
-const bars = new Map();
+const [healthBackgrounds, friendlyHealth, enemyHealth] =
+  [healthBG, healthGreen, healthRed].map((material) => {
+    const batch = new THREE.InstancedMesh(barGeo, material, cap);
+    batch.count = 0;
+    batch.frustumCulled = false;
+    batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    scene.add(batch);
+    return batch;
+  });
+const healthBatches = [healthBackgrounds, friendlyHealth, enemyHealth];
+const barTransform = new THREE.Object3D();
+const barOffset = new THREE.Vector3();
 function updateBars() {
   if (inspected) {
     if (inspected.dead) {
@@ -2622,36 +2633,33 @@ function updateBars() {
       if (unitStats.textContent !== stats) unitStats.textContent = stats;
     }
   }
+  for (const batch of healthBatches) batch.count = 0;
+  barTransform.quaternion.copy(camera.quaternion);
   for (const u of units) {
-    let b = bars.get(u);
-    if (!b) {
-      b = new THREE.Group();
-      const bg = new THREE.Mesh(barGeo, healthBG),
-        fg = new THREE.Mesh(barGeo, u.enemy ? healthRed : healthGreen);
-      bg.scale.set(2, 0.16, 1);
-      fg.scale.set(2, 0.16, 1);
-      fg.position.z = 0.01;
-      b.add(bg, fg);
-      scene.add(b);
-      bars.set(u, b);
-    }
     const visible =
       !u.enemy ||
       cities.some((c) => c.scouted && Math.hypot(c.x - u.x, c.z - u.z) < 15) ||
       units.some((v) => !v.enemy && Math.hypot(v.x - u.x, v.z - u.z) < 17);
     u.mesh.visible = visible;
-    b.visible = visible;
-    b.position.copy(u.mesh.position);
-    b.position.y += 3;
-    b.quaternion.copy(camera.quaternion);
-    b.children[1].scale.x = 2 * clamp(u.hp / u.max, 0, 1);
-    b.children[1].position.x = -(1 - clamp(u.hp / u.max, 0, 1));
+    if (!visible) continue;
+
+    barTransform.position.copy(u.mesh.position);
+    barTransform.position.y += 3;
+    barTransform.scale.set(2, 0.16, 1);
+    barTransform.updateMatrix();
+    healthBackgrounds.setMatrixAt(healthBackgrounds.count++, barTransform.matrix);
+
+    const ratio = clamp(u.hp / u.max, 0, 1);
+    const fill = u.enemy ? enemyHealth : friendlyHealth;
+    barOffset.set(ratio - 1, 0, 0.01).applyQuaternion(camera.quaternion);
+    barTransform.position.add(barOffset);
+    barTransform.scale.x = 2 * ratio;
+    barTransform.updateMatrix();
+    fill.setMatrixAt(fill.count++, barTransform.matrix);
   }
-  for (const [u, b] of bars)
-    if (!units.includes(u)) {
-      scene.remove(b);
-      bars.delete(u);
-    }
+  for (const batch of healthBatches) {
+    if (batch.count) batch.instanceMatrix.needsUpdate = true;
+  }
 }
 navigation = installNavigation({
   THREE,
