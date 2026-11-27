@@ -170,11 +170,19 @@ try {
   campaignPage.on("pageerror", (error) => errors.push(error.message));
   await campaignPage.goto(normalUrl, { waitUntil: "domcontentloaded" });
   await campaignPage.locator("#begin").click();
+  const recruitButton = campaignPage.locator("#recruit");
+  assert.match(await recruitButton.innerText(), /預備役 12.*建營並招募/);
+  await recruitButton.click();
+  assert.match(await recruitButton.innerText(), /預備役 12.*招募剩/);
+  await campaignPage.getByRole("button", { name: /預備役 18.*招募 6 人/ })
+    .waitFor({ timeout: 90_000 });
+  console.log("PASS 新戰役完成實際招募倒數，預備役從 12 增至 18");
   const raidConsent = campaignPage.getByRole("checkbox", { name: /允許敵方攻擊/ });
   assert.equal(await raidConsent.isChecked(), false);
   await raidConsent.check();
   await campaignPage.reload({ waitUntil: "domcontentloaded" });
   assert.equal(await raidConsent.isChecked(), true);
+  assert.match(await recruitButton.innerText(), /預備役 18/);
   await raidConsent.uncheck();
   await campaignPage.reload({ waitUntil: "domcontentloaded" });
   assert.equal(await raidConsent.isChecked(), false);
