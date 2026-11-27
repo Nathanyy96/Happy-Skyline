@@ -66,11 +66,18 @@ try {
     document.querySelector("#testresults").remove();
   });
   await page.getByRole("button", { name: /組建先遣隊/ }).click();
-  await page.getByRole("button", { name: "基地 / 存檔" }).click();
+  const baseToggle = page.getByRole("button", { name: "基地 / 存檔" });
+  assert.equal(await baseToggle.getAttribute("aria-expanded"), "false");
+  await baseToggle.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await baseToggle.getAttribute("aria-expanded"), "true");
   const mobileTraining = page.locator("#traininginfo");
   assert.match(await mobileTraining.innerText(), /訓練 4/);
   assert.equal(await mobileTraining.isVisible(), true);
   assert.equal(await page.locator("#unitinfo").isVisible(), false);
+  await page.keyboard.press("Space");
+  assert.equal(await baseToggle.getAttribute("aria-expanded"), "false");
+  assert.equal(await mobileTraining.isVisible(), false);
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

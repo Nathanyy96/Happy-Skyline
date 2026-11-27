@@ -1271,6 +1271,10 @@ renderer.domElement.addEventListener(
 );
 const keys = new Set();
 addEventListener("keydown", (e) => {
+  if (e.key === "Escape") cancel();
+  if (e.defaultPrevented || e.target.closest?.(
+    "button, a[href], input, select, textarea, [contenteditable]",
+  )) return;
   if (
     [
       "w",
@@ -1286,7 +1290,6 @@ addEventListener("keydown", (e) => {
     keys.add(e.key);
     e.preventDefault();
   }
-  if (e.key === "Escape") cancel();
   if (e.code === "Space") {
     e.preventDefault();
     togglePause();
@@ -1305,6 +1308,7 @@ function togglePause() {
 $("#pause").onclick = togglePause;
 const logistics = document.createElement("div");
 logistics.className = "logistics";
+logistics.id = "base-logistics";
 logistics.innerHTML =
   '<span id="powerinfo"></span><span id="supplyinfo"></span><span id="unitinfo"></span><span id="traininginfo" hidden></span><button id="quality">畫質：自動</button>';
 $(".mission").append(logistics);
@@ -2692,18 +2696,20 @@ updateUI();
 if (campaignDefeated()) showDefeat();
 else if (!gameStorage.getItem("warclash-seen")) showHelp();
 requestAnimationFrame(frame);
-const tacticalToggle = document.createElement("button");
-tacticalToggle.id = "tacticaltoggle";
-tacticalToggle.textContent = "情報 / 撤退";
-tacticalToggle.onclick = () =>
-  document.querySelector(".target").classList.toggle("expanded");
-document.querySelector(".tactics").append(tacticalToggle);
-const logisticsToggle = document.createElement("button");
-logisticsToggle.id = "logisticstoggle";
-logisticsToggle.textContent = "基地 / 存檔";
-logisticsToggle.onclick = () =>
-  document.querySelector(".mission").classList.toggle("expanded");
-document.querySelector(".mission").append(logisticsToggle);
+function addPanelToggle(id, label, panel, container, controls) {
+  const button = document.createElement("button");
+  button.id = id;
+  button.textContent = label;
+  button.setAttribute("aria-controls", controls);
+  button.setAttribute("aria-expanded", "false");
+  button.onclick = () => {
+    button.setAttribute("aria-expanded", String(panel.classList.toggle("expanded")));
+  };
+  container.append(button);
+}
+addPanelToggle("tacticaltoggle", "情報 / 撤退", $(".target"), $(".tactics"),
+  "targetdesc defense defensebar reward attackhint suppress retreat");
+addPanelToggle("logisticstoggle", "基地 / 存檔", $(".mission"), $(".mission"), logistics.id);
 battleAudio = createBattleAudio();
 installCloud({
   save,
