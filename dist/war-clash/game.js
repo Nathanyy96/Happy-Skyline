@@ -1826,6 +1826,11 @@ function simulation(dt) {
             supplyStock -= n;
             u.ammo += n;
           }
+          if (u.type === "truck" && supplyStock > 0) {
+            const amount = Math.min(120 - u.reserve, 15 * dt, supplyStock);
+            supplyStock -= amount;
+            u.reserve += amount;
+          }
           if (
             u.hp >= u.max * 0.95 &&
             u.ammo >= s.ammo - 0.01 &&
@@ -1856,7 +1861,7 @@ function simulation(dt) {
         }
       }
     }
-    if (u.type === "truck" && !u.disabled) {
+    if (u.type === "truck" && !["resupply", "repair"].includes(u.mode)) {
       if (
         Math.hypot(u.x - base.x, u.z - base.z) < 12 &&
         u.reserve < 120 &&

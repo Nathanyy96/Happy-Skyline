@@ -343,6 +343,22 @@ await test("庫存不足時補給受實際製造量約束", () => {
   assert(u.ammo <= 1.1, "no infinite ammunition");
   assert(t.saveState().supplyStock >= 0, "stock stays nonnegative");
 });
+await test("補給車在補給站裝載後重返前線", () => {
+  const depot = t.addBuilding("supply", t.base.x + 18, t.base.z);
+  const truck = g.addUnit("truck", false, depot.x, depot.z);
+  truck.reserve = 0;
+  truck.mode = "resupply";
+  const lead = g.addUnit("tank", false, depot.x + 25, depot.z);
+  lead.mode = "attack";
+  const stock = t.saveState().supplyStock;
+  step(3);
+  assert(truck.mode === "resupply" && truck.x === depot.x && truck.reserve > 40,
+    "truck stays at the supply facility while loading");
+  assert(t.saveState().supplyStock < stock, "loading consumes real supplies");
+  step(5);
+  assert(truck.mode === "idle" && truck.x > depot.x + 2,
+    "loaded truck moves back toward its front");
+});
 await test("兵力、隊形、運輸卸載與彈藥狀態均可序列化", () => {
   const u = g.addUnit("transport");
   u.unloaded = true;
