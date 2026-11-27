@@ -449,8 +449,14 @@ await test("玩家可派現有部隊駐防已佔領城鎮", () => {
   t.selectCity(0);
   t.order("attack");
   assert(defender.mode === "guard" && defender.guardCity === 1, "offensive order leaves garrison assigned");
-  document.querySelector("#retreat").click();
-  assert(defender.mode === "retreat" && defender.guardCity === undefined, "full retreat recalls the garrison");
+  const other = g.addUnit("tank", false, g.cities[2].x, g.cities[2].z);
+  other.mode = "guard";
+  other.guardCity = 2;
+  t.selectCity(1);
+  assert(document.querySelector("#defense").textContent === "駐軍 1 支", "city shows its own garrison");
+  document.querySelector("#recallguard").click();
+  assert(defender.mode === "retreat" && defender.guardCity === undefined, "selected city's garrison returns");
+  assert(other.mode === "guard" && other.guardCity === 2, "another city stays defended");
 });
 await test("兵力、隊形、運輸卸載與彈藥狀態均可序列化", () => {
   const u = g.addUnit("transport");

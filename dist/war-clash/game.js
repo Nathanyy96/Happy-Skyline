@@ -770,13 +770,17 @@ function updateTarget() {
     : c.scouted
       ? "已偵查"
       : "未知防禦";
+  const stationed = c.owned
+    ? units.filter((unit) => !unit.enemy && !unit.dead && unit.guardCity === selected).length
+    : 0;
   $("#defense").textContent = c.owned
-    ? "已控制"
+    ? `駐軍 ${stationed} 支`
     : c.scouted
       ? `${Math.ceil(c.hp)} + 工事 ${Math.ceil(c.fort)}`
       : "未知";
   $("#defensebar").style.width = (c.owned ? 0 : (c.hp / c.max) * 100) + "%";
   $("#reward").textContent = `+${c.reward} / 秒`;
+  $("#recallguard").hidden = !c.owned || stationed === 0;
   $("#attack").innerHTML = c.owned
     ? "指派駐軍"
     : "派遣部隊進攻 <span>→</span>";
@@ -1043,7 +1047,7 @@ document.head.append(toolbarStyle);
 const extra = document.createElement("div");
 extra.className = "tactics";
 extra.innerHTML =
-  '<button id="scout">偵查 $100</button><button id="suppress">壓制工事</button><button id="retreat">全軍撤退</button>';
+  '<button id="scout">偵查 $100</button><button id="suppress">壓制工事</button><button id="retreat">全軍撤退</button><button id="recallguard" hidden>召回本城駐軍</button>';
 $(".target").append(extra);
 const extraStyle = document.createElement("style");
 extraStyle.textContent =
@@ -1119,21 +1123,31 @@ function assignGarrison() {
   nearest.formation = null;
   nearest.rally = false;
   notify(`${specs[nearest.type].name}已奉命前往${city.name}駐防。`);
+  updateTarget();
 }
 $("#attack").onclick = () => cities[selected].owned ? assignGarrison() : order("attack");
 $("#suppress").onclick = () => order("suppress");
+function recallUnit(unit) {
+  unit.mode = "retreat";
+  unit.target = null;
+  unit.guardCity = undefined;
+  unit.resumeTarget = null;
+  unit.rally = false;
+}
+$("#recallguard").onclick = () => {
+  if (campaignDefeated()) return showDefeat();
+  const city = cities[selected];
+  if (!city.owned) return;
+  const garrison = units.filter((unit) => !unit.enemy && !unit.dead && unit.guardCity === selected);
+  garrison.forEach(recallUnit);
+  notify(`${city.name}的 ${garrison.length} 支駐軍已奉命返回基地。`);
+  updateTarget();
+};
 $("#retreat").onclick = () => {
   if (campaignDefeated()) return showDefeat();
-  units
-    .filter((u) => !u.enemy)
-    .forEach((u) => {
-      u.mode = "retreat";
-      u.target = null;
-      u.guardCity = undefined;
-      u.resumeTarget = null;
-      u.rally = false;
-    });
+  units.filter((unit) => !unit.enemy).forEach(recallUnit);
   notify("全軍撤退至基地。");
+  updateTarget();
 };
 function explode(x, y, z, color = "#edb66e", count = 8) {
   if (Math.hypot(x - focus.x, z - focus.z) < 120) battleAudio?.explosion();
