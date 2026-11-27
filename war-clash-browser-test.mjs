@@ -246,6 +246,11 @@ try {
   assert.equal(await page.evaluate(() => document.activeElement.id), "viewporttoggle");
   await page.locator("#docktoggle").click();
   assert.equal(await page.locator("#cards").isVisible(), true);
+  await page.setViewportSize({ width: 844, height: 390 });
+  assert.equal(await page.locator("#cards").isVisible(), true);
+  assert.equal(await page.locator("#cards .card .icon").first().isVisible(), false);
+  const compactDock = await page.locator("#command-dock").boundingBox();
+  assert.ok(compactDock.height < 195, "landscape dock should leave more than half the height free");
   const normalUrl = new URL("/war-clash/", page.url()).href;
   await page.close();
   const campaignPage = await browser.newPage({ viewport: { width: 1024, height: 768 } });

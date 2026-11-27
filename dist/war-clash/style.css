@@ -1081,3 +1081,32 @@ footer button, footer a { pointer-events: auto; }
   min-width: 44px;
   min-height: 44px;
 }
+
+@media (orientation: landscape) and (max-height: 540px) and (max-width: 1100px) {
+  .dock {
+    bottom: 37px;
+  }
+  .dock .dock-top {
+    height: 38px;
+    padding: 0 10px;
+    gap: 10px;
+  }
+  .dock #dockhint {
+    display: none;
+  }
+  .dock #cards {
+    padding: 4px 8px;
+  }
+  .dock .card {
+    padding: 6px 9px;
+    min-height: 70px;
+  }
+  .dock .card .icon {
+    display: none;
+  }
+  .dock .card .price {
+    position: static;
+    display: block;
+    margin-bottom: 2px;
+  }
+}
