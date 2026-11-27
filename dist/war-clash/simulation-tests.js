@@ -359,6 +359,15 @@ await test("補給車在補給站裝載後重返前線", () => {
   assert(truck.mode === "idle" && truck.x > depot.x + 2,
     "loaded truck moves back toward its front");
 });
+await test("庫存短缺時補給車帶著可用物資出發", () => {
+  t.resources({ stock: 30, money: 0 });
+  const truck = g.addUnit("truck", false, t.base.x, t.base.z);
+  truck.reserve = 0;
+  truck.mode = "resupply";
+  step(2.5);
+  assert(truck.mode === "idle" && truck.reserve >= 24 && truck.reserve < 100,
+    "a usable partial load can leave when depot stock is exhausted");
+});
 await test("兵力、隊形、運輸卸載與彈藥狀態均可序列化", () => {
   const u = g.addUnit("transport");
   u.unloaded = true;

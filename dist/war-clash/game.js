@@ -1834,7 +1834,8 @@ function simulation(dt) {
           if (
             u.hp >= u.max * 0.95 &&
             u.ammo >= s.ammo - 0.01 &&
-            (u.type !== "truck" || u.reserve > 100)
+            (u.type !== "truck" || u.reserve > 100 ||
+              (u.reserve >= 24 && supplyStock <= 0))
           ) {
             u.mode =
               u.resumeTarget !== undefined &&
