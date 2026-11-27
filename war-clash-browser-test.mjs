@@ -169,6 +169,21 @@ try {
   await page.getByRole("button", { name: "全圖", exact: true }).click();
   assert.equal((await cameraView()).zoom, 600);
   await page.waitForFunction(() => window.warClash.cities.every((city) => !city.windowDetails.visible));
+  const windowTriangles = await page.evaluate(() => {
+    let triangles = 0;
+    for (const city of window.warClash.cities) {
+      city.windowDetails.traverse((object) => {
+        if (object.isMesh) {
+          triangles += (object.geometry.index?.count ?? object.geometry.attributes.position.count) / 3;
+        }
+      });
+    }
+    return triangles;
+  });
+  assert.ok(windowTriangles > 0);
+  console.log(`PASS 全圖省略 ${windowTriangles.toLocaleString("en-US")} 個城市窗戶三角形`);
+  await page.getByRole("button", { name: "返回基地", exact: true }).click();
+  await page.waitForFunction(() => window.warClash.cities[0].windowDetails.visible);
   await page.getByRole("button", { name: "放大戰場" }).click();
   assert.ok((await cameraView()).zoom < 600);
   await page.keyboard.press("Escape");
