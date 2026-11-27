@@ -1833,9 +1833,11 @@ function simulation(dt) {
             supplyStock -= amount;
             u.reserve += amount;
           }
+          const enoughAmmo = u.ammo >= s.ammo - 0.01 ||
+            (supplyStock <= 0 && u.ammo >= Math.max(1, Math.ceil(s.ammo / 3)));
           if (
             u.hp >= u.max * 0.95 &&
-            u.ammo >= s.ammo - 0.01 &&
+            enoughAmmo &&
             (u.type !== "truck" || u.mode === "repair" || u.reserve > 100 ||
               (u.reserve >= 24 && supplyStock <= 0))
           ) {

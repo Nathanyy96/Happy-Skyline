@@ -380,6 +380,18 @@ await test("受重傷的補給車先維修，再恢復補給任務", () => {
   step(10);
   assert(truck.hp >= truck.max * 0.95 && truck.mode === "idle", "truck leaves after repair");
 });
+await test("戰鬥部隊可使用短缺庫存完成補給，等候編隊", () => {
+  const ammo = Math.ceil(t.specs.tank.ammo / 3);
+  t.resources({ stock: ammo, money: 0 });
+  const tank = g.addUnit("tank", false, t.base.x, t.base.z);
+  tank.ammo = 0;
+  tank.mode = "resupply";
+  tank.resumeTarget = 0;
+  step(ammo / 8 + 0.5);
+  assert(tank.ammo >= ammo && tank.ammo < t.specs.tank.ammo, "no ammunition is created");
+  assert(tank.mode === "reinforce" && tank.target === null,
+    "a partially supplied tank waits for the reinforcement group");
+});
 await test("兵力、隊形、運輸卸載與彈藥狀態均可序列化", () => {
   const u = g.addUnit("transport");
   u.unloaded = true;
