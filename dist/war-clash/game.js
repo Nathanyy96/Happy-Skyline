@@ -1495,7 +1495,8 @@ const ls = document.createElement("style");
 ls.textContent =
   ".logistics{margin-top:16px;display:flex;flex-direction:column;gap:8px;padding-top:13px;border-top:1px solid #ffffff25;font-size:11px;color:#d9e2cc}.logistics button{font-size:11px;padding:6px;align-self:flex-start}.logistics span{line-height:1.6}@media(max-width:560px){.logistics{max-width:145px;font-size:11px;margin-top:10px;gap:3px}.logistics button{pointer-events:auto}#unitinfo{display:none}}";
 document.head.append(ls);
-let qualityMode = 0;
+const savedQuality = gameStorage.getItem("warclash-quality");
+let qualityMode = savedQuality === "1" ? 1 : savedQuality === "2" ? 2 : 0;
 let autoLow = false;
 function applyQuality() {
   cityLabelsDirty = true;
@@ -1512,10 +1513,12 @@ function applyQuality() {
 }
 $("#quality").onclick = () => {
   qualityMode = (qualityMode + 1) % 3;
+  gameStorage.setItem("warclash-quality", String(qualityMode));
   frames = 0;
   perf = 0;
   applyQuality();
 };
+applyQuality();
 let helpWasPaused = false;
 let helpReturnFocus = null;
 function campaignDefeated() {

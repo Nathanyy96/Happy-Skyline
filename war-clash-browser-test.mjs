@@ -211,6 +211,9 @@ try {
   campaignPage.on("pageerror", (error) => errors.push(error.message));
   await campaignPage.goto(normalUrl, { waitUntil: "domcontentloaded" });
   await campaignPage.locator("#begin").click();
+  const quality = campaignPage.locator("#quality");
+  await quality.click();
+  assert.equal(await quality.innerText(), "畫質：省效能");
   const recruitButton = campaignPage.locator("#recruit");
   assert.match(await recruitButton.innerText(), /預備役 12.*建營並招募/);
   await recruitButton.click();
@@ -224,6 +227,7 @@ try {
   await campaignPage.reload({ waitUntil: "domcontentloaded" });
   assert.equal(await raidConsent.isChecked(), true);
   assert.match(await recruitButton.innerText(), /預備役 18/);
+  assert.equal(await quality.innerText(), "畫質：省效能");
   await raidConsent.uncheck();
   await campaignPage.reload({ waitUntil: "domcontentloaded" });
   assert.equal(await raidConsent.isChecked(), false);
