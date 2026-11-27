@@ -520,6 +520,21 @@ function powerBalance() {
     used: buildings.reduce((a, b) => a + (costs[b.type] ?? 0), 0),
   };
 }
+function nearestServiceFacility(unit, facility, domain) {
+  let depot = null;
+  let nearestDistance = Infinity;
+  for (const building of buildings) {
+    if (building.type !== facility || building.hp <= 0) continue;
+    const dx = building.x - unit.x;
+    const dz = (domain === "sea" ? 155 : building.z) - unit.z;
+    const distance = dx * dx + dz * dz;
+    if (distance < nearestDistance) {
+      depot = building;
+      nearestDistance = distance;
+    }
+  }
+  return depot ?? buildings.find((building) => building.type === "hq" && building.hp > 0);
+}
 function powered() {
   const p = powerBalance();
   return p.available >= p.used;
@@ -1872,10 +1887,7 @@ function simulation(dt) {
       if (victim && !victim.dead) {
         u.tow = victim;
         victim.beingTowed = true;
-        const dest = victim.towing
-          ? (buildings.find((b) => b.type === "repair") ??
-            buildings.find((b) => b.type === "hq"))
-          : victim;
+        const dest = victim.towing ? nearestServiceFacility(u, "repair", "land") : victim;
         if (dest) {
           const dx = dest.x - u.x,
             dz = dest.z - u.z,
@@ -1928,19 +1940,7 @@ function simulation(dt) {
     }
     if (["resupply", "repair"].includes(u.mode)) {
       const facility = u.mode === "repair" ? "repair" : "supply";
-      let depot = null;
-      let nearestDistance = Infinity;
-      for (const building of buildings) {
-        if (building.type !== facility || building.hp <= 0) continue;
-        const dx = building.x - u.x;
-        const dz = (s.domain === "sea" ? 155 : building.z) - u.z;
-        const distance = dx * dx + dz * dz;
-        if (distance < nearestDistance) {
-          depot = building;
-          nearestDistance = distance;
-        }
-      }
-      depot ??= buildings.find((building) => building.type === "hq" && building.hp > 0);
+      const depot = nearestServiceFacility(u, facility, s.domain);
       if (depot) {
         const dx = depot.x - u.x,
           dz = (s.domain === "sea" ? 155 : depot.z) - u.z,

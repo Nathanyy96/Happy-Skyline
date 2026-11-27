@@ -210,6 +210,7 @@ await test("主基地可完成基本補給與慢速維修，避免流程卡死",
 });
 await test("救援拖車會接近失能載具並拖回維修", () => {
   t.addBuilding("repair", t.base.x + 10, t.base.z);
+  const localRepair = t.addBuilding("repair", t.base.x + 30, t.base.z);
   const u = g.addUnit("tank", false, t.base.x + 24, t.base.z);
   u.hp = 1;
   u.disabled = true;
@@ -219,8 +220,8 @@ await test("救援拖車會接近失能載具並拖回維修", () => {
   assert(!u.disabled, "vehicle recovered");
   assert(u.hp > 1, "repair started");
   assert(
-    Math.hypot(u.x - t.base.x - 10, u.z - t.base.z) < 6,
-    "towed to repair facility",
+    Math.hypot(u.x - localRepair.x, u.z - localRepair.z) < 6,
+    "towed to the closer repair facility",
   );
 });
 await test("偵查後才顯示敵方防禦設施", () => {
