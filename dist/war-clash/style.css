@@ -1042,7 +1042,7 @@ footer button, footer a { pointer-events: auto; }
 }
 .dock.collapsed > :not(.battlefield-controls),
 .battlefield-only .dock > :not(.battlefield-controls),
-.battlefield-only :is(header, .mission, .target, .worldnav, .minimap, footer, #unitpanel, #citylabels, #docktoggle) {
+.battlefield-only :is(header, .mission, .target, .minimap, footer, #unitpanel, #citylabels, #docktoggle) {
   display: none !important;
 }
 
@@ -1064,4 +1064,20 @@ footer button, footer a { pointer-events: auto; }
   max-height: var(--mission-room, calc(100dvh - 460px));
   overflow-y: auto;
   scrollbar-width: thin;
+}
+
+.battlefield-only .worldnav {
+  left: max(10px, env(safe-area-inset-left));
+  top: max(10px, env(safe-area-inset-top));
+  right: auto;
+  transform: none;
+  justify-content: flex-start;
+  z-index: 7;
+}
+.battlefield-only .worldnav :is(#gallery, a) {
+  display: none;
+}
+.battlefield-only .worldnav button {
+  min-width: 44px;
+  min-height: 44px;
 }

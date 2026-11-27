@@ -131,6 +131,10 @@ try {
     assert.ok(adjusted.zoom < panned.zoom);
     assert.notEqual(adjusted.yaw, panned.yaw);
   }
+  await page.getByRole("button", { name: "全圖", exact: true }).click();
+  assert.equal((await cameraView()).zoom, 600);
+  await page.getByRole("button", { name: "放大戰場" }).click();
+  assert.ok((await cameraView()).zoom < 600);
   await page.keyboard.press("Escape");
   assert.equal(await page.locator(".target").isVisible(), true);
   assert.equal(await page.evaluate(() => document.activeElement.id), "viewporttoggle");
