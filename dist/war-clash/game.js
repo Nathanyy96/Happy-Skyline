@@ -1451,7 +1451,13 @@ addEventListener("keydown", (e) => {
   }
 });
 addEventListener("keyup", (e) => keys.delete(e.key));
-addEventListener("blur", () => keys.clear());
+function resetCameraInput() {
+  keys.clear();
+  touchPoints.clear();
+  down = null;
+  dragged = true;
+}
+addEventListener("blur", resetCameraInput);
 function togglePause() {
   if (campaignDefeated()) return showDefeat();
   if (navigation?.isActive()) return;
@@ -2765,7 +2771,10 @@ document.addEventListener("visibilitychange", () => {
   frames = 0;
   perf = 0;
   battleAudio?.setPaused(paused || document.hidden);
-  if (document.hidden) save();
+  if (document.hidden) {
+    resetCameraInput();
+    save();
+  }
 }); // Batch the static terrain and vegetation by geometry and material: hundreds of tiles become a handful of draw calls.
 const groundCanvas = document.createElement("canvas");
 groundCanvas.width = groundCanvas.height = 256;

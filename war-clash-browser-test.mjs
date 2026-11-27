@@ -119,6 +119,12 @@ try {
   await page.mouse.move(195, 422, { steps: 8 });
   await page.mouse.up({ button: "right" });
   assert.notEqual((await cameraView()).yaw, afterDrag.yaw);
+  const beforeBlur = await cameraView();
+  await page.mouse.down();
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await page.mouse.move(250, 425, { steps: 3 });
+  await page.mouse.up();
+  assert.deepEqual(await cameraView(), beforeBlur);
 
   const touch = await page.context().newCDPSession(page);
   await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
