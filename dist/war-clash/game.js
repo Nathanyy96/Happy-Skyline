@@ -1302,6 +1302,17 @@ function worldPoint(e) {
   ray.setFromCamera(pointer, camera);
   return ray.ray.intersectPlane(plane, groundHit);
 }
+function getGroundFootprint() {
+  camera.updateMatrixWorld();
+  const corners = [[0, 0], [innerWidth, 0], [innerWidth, innerHeight], [0, innerHeight]];
+  const footprint = [];
+  for (const [clientX, clientY] of corners) {
+    const point = worldPoint({ clientX, clientY });
+    if (!point) return null;
+    footprint.push({ x: point.x, z: point.z });
+  }
+  return footprint;
+}
 function anchorCameraToGround(before, clientX, clientY) {
   camera.updateMatrixWorld();
   const after = worldPoint({ clientX, clientY });
@@ -3037,6 +3048,7 @@ navigation = installNavigation({
   specs,
   createMilitaryModel,
   getView: () => ({ x: focus.x, z: focus.z, zoom }),
+  getGroundFootprint,
   overviewZoom,
   maxCameraZoom,
   setView: (v) => {

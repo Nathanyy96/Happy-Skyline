@@ -10,6 +10,7 @@ export function installNavigation({
   specs,
   createMilitaryModel,
   getView,
+  getGroundFootprint,
   overviewZoom,
   maxCameraZoom,
   setView,
@@ -69,15 +70,15 @@ export function installNavigation({
     const [bx, by] = point(base.x, base.z);
     ctx.strokeStyle = "#f1efcf";
     ctx.strokeRect(bx - 4, by - 4, 8, 8);
-    const v = getView(),
-      [x, y] = point(v.x, v.z);
-    ctx.strokeStyle = "#ffffff88";
-    ctx.strokeRect(
-      x - v.zoom * 0.12,
-      y - v.zoom * 0.065,
-      v.zoom * 0.24,
-      v.zoom * 0.13,
-    );
+    const footprint = getGroundFootprint();
+    if (footprint) {
+      ctx.strokeStyle = "#ffffffaa";
+      ctx.beginPath();
+      ctx.moveTo(...point(footprint[0].x, footprint[0].z));
+      for (const vertex of footprint.slice(1)) ctx.lineTo(...point(vertex.x, vertex.z));
+      ctx.closePath();
+      ctx.stroke();
+    }
     ctx.fillStyle = "#e0e7d3";
     ctx.font = "10px sans-serif";
     ctx.fillText("作戰全圖 · 640 × 400", 9, 14);
