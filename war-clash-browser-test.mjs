@@ -176,6 +176,15 @@ try {
   await page.mouse.up();
   assert.deepEqual(await cameraView(), beforeBlur);
 
+  await page.mouse.move(230, 480);
+  const groundAtCursor = () => page.evaluate(() => window.warClash.test.groundAt(230, 480));
+  const beforeWheel = await groundAtCursor();
+  const zoomBeforeWheel = (await cameraView()).zoom;
+  await page.mouse.wheel(0, -120);
+  await page.waitForFunction((previous) => window.warClash.test.cameraView().zoom < previous, zoomBeforeWheel);
+  const afterWheel = await groundAtCursor();
+  assert.ok(Math.hypot(beforeWheel.x - afterWheel.x, beforeWheel.z - afterWheel.z) < 0.01);
+
   const touch = await page.context().newCDPSession(page);
   await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
   const touchEvent = (type, points) => touch.send("Input.dispatchTouchEvent", {

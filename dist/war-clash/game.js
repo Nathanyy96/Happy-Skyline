@@ -1423,8 +1423,19 @@ renderer.domElement.addEventListener(
   "wheel",
   (e) => {
     e.preventDefault();
-    zoom = clamp(zoom + e.deltaY * 0.12, 28, 650);
+    const nextZoom = clamp(zoom + e.deltaY * 0.12, 28, 650);
+    if (nextZoom === zoom) return;
+    camera.updateMatrixWorld();
+    const before = worldPoint(e)?.clone();
+    zoom = nextZoom;
     cameraUpdate();
+    camera.updateMatrixWorld();
+    const after = worldPoint(e);
+    if (before && after) {
+      focus.x = clamp(focus.x + before.x - after.x, -260, 340);
+      focus.z = clamp(focus.z + before.z - after.z, -200, 200);
+      cameraUpdate();
+    }
   },
   { passive: false },
 );
@@ -3113,6 +3124,11 @@ if (
     simulate: simulation,
     serviceStatus,
     vegetationVisible: () => vegetationBatches.some((batch) => batch.visible),
+    groundAt: (x, y) => {
+      camera.updateMatrixWorld();
+      const point = worldPoint({ clientX: x, clientY: y });
+      return point && { x: point.x, z: point.z };
+    },
     cameraView: () => ({ x: focus.x, z: focus.z, zoom, yaw }),
     updateHealthBars() {
       updateBars();
