@@ -2721,14 +2721,15 @@ let last = performance.now(),
 const dock = $(".dock");
 const labelProjection = new THREE.Vector3();
 const missionPanel = $(".mission");
-function resizeMissionPanel() {
+function updateDockClearance() {
   const dockTop = dock.getBoundingClientRect().top;
   const panelRoom = Math.max(0, dockTop - missionPanel.offsetTop - 8);
+  $("#app").style.setProperty("--dock-clearance", Math.max(0, innerHeight - dockTop) + "px");
   missionPanel.style.setProperty("--mission-room", panelRoom + "px");
 }
 new ResizeObserver(() => {
   cityLabelsDirty = true;
-  resizeMissionPanel();
+  updateDockClearance();
 }).observe(dock);
 function positionCityLabels() {
   cityLabelsDirty = false;
@@ -2804,7 +2805,7 @@ function frame(now) {
 }
 addEventListener("resize", () => {
   cityLabelsDirty = true;
-  resizeMissionPanel();
+  updateDockClearance();
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   updateRenderResolution();

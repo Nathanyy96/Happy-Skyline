@@ -1110,3 +1110,7 @@ footer button, footer a { pointer-events: auto; }
     margin-bottom: 2px;
   }
 }
+
+#app #toast {
+  bottom: calc(var(--dock-clearance, 250px) + 54px);
+}

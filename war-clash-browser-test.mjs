@@ -251,6 +251,11 @@ try {
   assert.equal(await page.locator("#cards .card .icon").first().isVisible(), false);
   const compactDock = await page.locator("#command-dock").boundingBox();
   assert.ok(compactDock.height < 195, "landscape dock should leave more than half the height free");
+  await page.waitForFunction(() => {
+    const toast = document.querySelector("#toast").getBoundingClientRect();
+    const controls = document.querySelector(".battlefield-controls").getBoundingClientRect();
+    return toast.bottom <= controls.top;
+  });
   const normalUrl = new URL("/war-clash/", page.url()).href;
   await page.close();
   const campaignPage = await browser.newPage({ viewport: { width: 1024, height: 768 } });
