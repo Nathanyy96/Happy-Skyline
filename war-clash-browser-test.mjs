@@ -60,6 +60,17 @@ try {
   assert.deepEqual(qualityModes, [
     "畫質：自動（省效能）", "畫質：省效能", "畫質：精細", "畫質：自動（省效能）",
   ]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => {
+    window.warClash.test.clear();
+    document.querySelector("#testresults").remove();
+  });
+  await page.getByRole("button", { name: /組建先遣隊/ }).click();
+  await page.getByRole("button", { name: "基地 / 存檔" }).click();
+  const mobileTraining = page.locator("#traininginfo");
+  assert.match(await mobileTraining.innerText(), /訓練 4/);
+  assert.equal(await mobileTraining.isVisible(), true);
+  assert.equal(await page.locator("#unitinfo").isVisible(), false);
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
