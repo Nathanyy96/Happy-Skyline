@@ -34,12 +34,14 @@ const camera = new THREE.PerspectiveCamera(
   44,
   innerWidth / innerHeight,
   0.5,
-  1800,
+  4200,
 );
 let zoom = 155,
   yaw = 0.26,
   focus = new THREE.Vector3(-150, 0, 50);
 let cityLabelsDirty = true;
+const overviewZoom = () => Math.min(2800, Math.max(600, 740 / camera.aspect));
+const maxCameraZoom = () => Math.max(650, overviewZoom());
 function cameraUpdate() {
   cityLabelsDirty = true;
   camera.position.set(
@@ -48,6 +50,8 @@ function cameraUpdate() {
     focus.z + Math.cos(yaw) * zoom * 0.72,
   );
   camera.lookAt(focus);
+  scene.fog.near = Math.max(400, zoom * 1.15);
+  scene.fog.far = Math.max(1200, zoom * 2);
 }
 cameraUpdate();
 scene.add(new THREE.HemisphereLight("#bdc8cc", "#3b4039", 1.5));
@@ -1347,7 +1351,7 @@ renderer.domElement.addEventListener("pointermove", (e) => {
       const afterX = current.x - partner.x, afterY = current.y - partner.y;
       const prior = Math.hypot(beforeX, beforeY), next = Math.hypot(afterX, afterY);
       if (prior > 10 && next > 10) {
-        zoom = clamp(zoom * prior / next, 28, 650);
+        zoom = clamp(zoom * prior / next, 28, maxCameraZoom());
         yaw -= Math.atan2(beforeX * afterY - beforeY * afterX, beforeX * afterX + beforeY * afterY);
       }
       cameraUpdate();
@@ -1440,7 +1444,7 @@ renderer.domElement.addEventListener(
   "wheel",
   (e) => {
     e.preventDefault();
-    const nextZoom = clamp(zoom + e.deltaY * 0.12, 28, 650);
+    const nextZoom = clamp(zoom + e.deltaY * 0.12, 28, maxCameraZoom());
     if (nextZoom === zoom) return;
     camera.updateMatrixWorld();
     const before = worldPoint(e)?.clone();
@@ -3023,6 +3027,8 @@ navigation = installNavigation({
   specs,
   createMilitaryModel,
   getView: () => ({ x: focus.x, z: focus.z, zoom }),
+  overviewZoom,
+  maxCameraZoom,
   setView: (v) => {
     if (v.x !== undefined) focus.x = v.x;
     if (v.z !== undefined) focus.z = v.z;
@@ -3151,6 +3157,13 @@ if (
       camera.updateMatrixWorld();
       const point = worldPoint({ clientX: x, clientY: y });
       return point && { x: point.x, z: point.z };
+    },
+    citiesFitViewport: () => {
+      camera.updateMatrixWorld();
+      return cities.every((city) => {
+        const point = new THREE.Vector3(city.x, 0, city.z).project(camera);
+        return Math.abs(point.x) < 1 && Math.abs(point.y) < 1 && Math.abs(point.z) < 1;
+      });
     },
     cameraView: () => ({ x: focus.x, z: focus.z, zoom, yaw }),
     updateHealthBars() {

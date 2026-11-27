@@ -9,6 +9,8 @@ export function installNavigation({
   specs,
   createMilitaryModel,
   getView,
+  overviewZoom,
+  maxCameraZoom,
   setView,
   pause,
   notify,
@@ -78,8 +80,8 @@ export function installNavigation({
   $("#zoomin").onclick = () =>
     setView({ zoom: Math.max(28, getView().zoom * 0.78) });
   $("#zoomout").onclick = () =>
-    setView({ zoom: Math.min(650, getView().zoom * 1.25) });
-  $("#overview").onclick = () => setView({ x: 35, z: 0, zoom: 600 });
+    setView({ zoom: Math.min(maxCameraZoom(), getView().zoom * 1.25) });
+  $("#overview").onclick = () => setView({ x: 35, z: 0, zoom: overviewZoom() });
   const gs = new THREE.Scene();
   gs.background = new THREE.Color("#18272c");
   gs.add(new THREE.HemisphereLight("#dceaf0", "#62665a", 2.3));
