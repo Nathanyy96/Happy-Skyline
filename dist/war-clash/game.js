@@ -698,17 +698,18 @@ for (const [i, c] of cities.entries()) {
   c.maxfort = c.fort;
   c.mesh = new THREE.Group();
   c.mesh.position.set(c.x, 0, c.z);
-  c.houses = new THREE.Group();
+  const houses = new THREE.Group();
+  const windows = new THREE.Group();
   const capital = c.name.includes("首");
   const rows = capital ? 6 : 4;
-  box(c.houses, 0, 0.11, 0, 25, 0.12, rows * 4.5 + 2, "#777b70");
+  box(houses, 0, 0.11, 0, 25, 0.12, rows * 4.5 + 2, "#777b70");
   for (let j = 0; j < rows * 6; j++) {
     const x = ((j % 6) - 2.5) * 3.7 + (j % 6 < 3 ? -0.7 : 0.7),
       z = (Math.floor(j / 6) - (rows - 1) / 2) * 4.4;
     const h = 2 + rand() * (capital ? 9 : 4);
-    box(c.houses, x, 0.17, z, 3.2, 0.15, 3.5, "#8d9182");
+    box(houses, x, 0.17, z, 3.2, 0.15, 3.5, "#8d9182");
     box(
-      c.houses,
+      houses,
       x,
       h / 2,
       z,
@@ -717,13 +718,15 @@ for (const [i, c] of cities.entries()) {
       2.4,
       ["#c5b797", "#b8ad91", "#d0c6a7"][j % 3],
     );
-    box(c.houses, x, h + 0.12, z, 2.3, 0.25, 2.6, "#727b68");
+    box(houses, x, h + 0.12, z, 2.3, 0.25, 2.6, "#727b68");
     for (let k = 1; k < h; k += 1.2) {
-      box(c.houses, x, k, z - 1.22, 1.65, 0.32, 0.025, "#62797b");
-      box(c.houses, x + 1.07, k, z, 0.025, 0.32, 1.9, "#62797b");
+      box(windows, x, k, z - 1.22, 1.65, 0.32, 0.025, "#62797b");
+      box(houses, x + 1.07, k, z, 0.025, 0.32, 1.9, "#62797b");
     }
   }
-  c.mesh.add(optimizeStatic(c.houses));
+  c.windowDetails = optimizeStatic(windows);
+  c.windowDetails.traverse((object) => { object.castShadow = false; });
+  c.mesh.add(optimizeStatic(houses), c.windowDetails);
   c.defMesh = new THREE.Group();
   for (const x of [-4.5, 4.5]) {
     box(c.defMesh, x, 0.5, 0, 1, 1, 5, "#7c8270");
@@ -1495,6 +1498,7 @@ document.head.append(ls);
 let qualityMode = 0;
 let autoLow = false;
 function applyQuality() {
+  cityLabelsDirty = true;
   const low = qualityMode === 1 || (qualityMode === 0 && autoLow);
   renderer.setPixelRatio(
     Math.min(devicePixelRatio, low ? 1 : qualityMode === 2 ? 2 : 1.5),
@@ -2700,7 +2704,10 @@ function positionCityLabels() {
   camera.updateMatrixWorld();
   const bottom = dock.offsetTop - 15;
   const width = innerWidth, height = innerHeight;
+  const lowDetail = qualityMode === 1 || (qualityMode === 0 && autoLow);
   for (const c of cities) {
+    c.windowDetails.visible = zoom <= (lowDetail ? 140 : 260) &&
+      Math.hypot(c.x - focus.x, c.z - focus.z) <= zoom;
     const p = labelProjection.set(c.x, 7, c.z).project(camera);
     const x = (p.x * 0.5 + 0.5) * width;
     const y = (-p.y * 0.5 + 0.5) * height;

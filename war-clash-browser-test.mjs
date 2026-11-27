@@ -168,6 +168,7 @@ try {
   }
   await page.getByRole("button", { name: "全圖", exact: true }).click();
   assert.equal((await cameraView()).zoom, 600);
+  await page.waitForFunction(() => window.warClash.cities.every((city) => !city.windowDetails.visible));
   await page.getByRole("button", { name: "放大戰場" }).click();
   assert.ok((await cameraView()).zoom < 600);
   await page.keyboard.press("Escape");
