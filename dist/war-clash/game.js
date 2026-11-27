@@ -39,7 +39,9 @@ const camera = new THREE.PerspectiveCamera(
 let zoom = 155,
   yaw = 0.26,
   focus = new THREE.Vector3(-150, 0, 50);
+let cityLabelsDirty = true;
 function cameraUpdate() {
+  cityLabelsDirty = true;
   camera.position.set(
     focus.x + Math.sin(yaw) * zoom * 0.72,
     zoom * 0.9,
@@ -1311,15 +1313,24 @@ ls.textContent =
   ".logistics{margin-top:16px;display:flex;flex-direction:column;gap:8px;padding-top:13px;border-top:1px solid #ffffff25;font-size:11px;color:#d9e2cc}.logistics button{font-size:11px;padding:6px;align-self:flex-start}.logistics span{line-height:1.6}@media(max-width:560px){.logistics{max-width:145px;font-size:11px;margin-top:10px;gap:3px}.logistics button{pointer-events:auto}#unitinfo{display:none}}";
 document.head.append(ls);
 let qualityMode = 0;
+let autoLow = false;
+function applyQuality() {
+  const low = qualityMode === 1 || (qualityMode === 0 && autoLow);
+  renderer.setPixelRatio(
+    Math.min(devicePixelRatio, low ? 1 : qualityMode === 2 ? 2 : 1.5),
+  );
+  renderer.shadowMap.enabled = !low;
+  $("#quality").textContent = "畫質：" + [
+    autoLow ? "自動（省效能）" : "自動",
+    "省效能",
+    "精細",
+  ][qualityMode];
+}
 $("#quality").onclick = () => {
   qualityMode = (qualityMode + 1) % 3;
-  const lowQ = qualityMode === 1;
-  renderer.setPixelRatio(
-    lowQ ? 1 : Math.min(devicePixelRatio, qualityMode === 2 ? 2 : 1.5),
-  );
-  renderer.shadowMap.enabled = !lowQ;
-  $("#quality").textContent =
-    "畫質：" + ["自動", "省效能", "精細"][qualityMode];
+  frames = 0;
+  perf = 0;
+  applyQuality();
 };
 let helpWasPaused = false;
 function campaignDefeated() {
@@ -2404,11 +2415,29 @@ let navigation = null;
 let last = performance.now(),
   acc = 0,
   frames = 0,
-  perf = 0,
-  low = false;
+  perf = 0;
+const dock = $(".dock");
+const labelProjection = new THREE.Vector3();
+new ResizeObserver(() => { cityLabelsDirty = true; }).observe(dock);
+function positionCityLabels() {
+  cityLabelsDirty = false;
+  camera.updateMatrixWorld();
+  const bottom = dock.offsetTop - 15;
+  const width = innerWidth, height = innerHeight;
+  for (const c of cities) {
+    const p = labelProjection.set(c.x, 7, c.z).project(camera);
+    const x = (p.x * 0.5 + 0.5) * width;
+    const y = (-p.y * 0.5 + 0.5) * height;
+    c.label.style.left = x + "px";
+    c.label.style.top = y + "px";
+    c.label.style.display =
+      p.z > 1 || y < 100 || y > bottom ? "none" : "";
+  }
+}
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min((now - last) / 1000, 0.1);
+  const elapsed = Math.max(0, (now - last) / 1000);
+  const dt = Math.min(elapsed, 0.1);
   last = now;
   battleAudio?.setPaused(paused || document.hidden);
   if (document.hidden) return;
@@ -2435,32 +2464,25 @@ function frame(now) {
     focus.z = clamp(focus.z + dz * dt * 90, -200, 200);
     cameraUpdate();
   }
-  for (const c of cities) {
-    const p = new THREE.Vector3(c.x, 7, c.z).project(camera);
-    c.label.style.left = (p.x * 0.5 + 0.5) * innerWidth + "px";
-    c.label.style.top = (-p.y * 0.5 + 0.5) * innerHeight + "px";
-    const py = (-p.y * 0.5 + 0.5) * innerHeight;
-    c.label.style.display =
-      p.z > 1 || py < 100 || py > document.querySelector(".dock").offsetTop - 15
-        ? "none"
-        : "";
-  }
-  frames++;
-  perf += dt;
-  if (perf > 4) {
-    if (frames / perf < 28 && !low && qualityMode === 0) {
-      low = true;
-      renderer.setPixelRatio(1);
-      renderer.shadowMap.enabled = false;
-      notify("已自動啟用省效能模式：降低解析度並停用陰影。");
+  if (cityLabelsDirty) positionCityLabels();
+  if (qualityMode === 0 && !autoLow) {
+    frames++;
+    perf += elapsed;
+    if (perf >= 4) {
+      if (frames / perf < 28) {
+        autoLow = true;
+        applyQuality();
+        notify("已自動啟用省效能模式：降低解析度並停用陰影。");
+      }
+      frames = 0;
+      perf = 0;
     }
-    frames = 0;
-    perf = 0;
   }
   updateBars();
   if (!navigation?.render(now)) renderer.render(scene, camera);
 }
 addEventListener("resize", () => {
+  cityLabelsDirty = true;
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
@@ -2469,6 +2491,8 @@ addEventListener("beforeunload", save);
 document.addEventListener("visibilitychange", () => {
   last = performance.now();
   acc = 0;
+  frames = 0;
+  perf = 0;
   battleAudio?.setPaused(paused || document.hidden);
   if (document.hidden) save();
 }); // Batch the static terrain and vegetation by geometry and material: hundreds of tiles become a handful of draw calls.

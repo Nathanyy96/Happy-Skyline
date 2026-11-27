@@ -34,6 +34,33 @@ try {
   assert.match(output, /PASS 港口只能占用預定泊位一次/);
   assert.equal(await report.getAttribute("data-result"), "passed");
   assert.deepEqual(errors, []);
+  const qualityModes = await page.evaluate(async () => {
+    let nextFrame;
+    const originalRequestFrame = window.requestAnimationFrame;
+    window.requestAnimationFrame = (callback) => {
+      nextFrame = callback;
+      return 1;
+    };
+    try {
+      await new Promise((resolve) => originalRequestFrame(resolve));
+      const start = performance.now();
+      for (let i = 1; i <= 5; i++) nextFrame(start + i * 1050);
+      const control = document.querySelector("#quality");
+      const modes = [control.textContent];
+      for (let i = 0; i < 3; i++) {
+        control.click();
+        modes.push(control.textContent);
+      }
+      return modes;
+    } finally {
+      window.requestAnimationFrame = originalRequestFrame;
+      if (nextFrame) originalRequestFrame(nextFrame);
+    }
+  });
+  assert.deepEqual(qualityModes, [
+    "畫質：自動（省效能）", "畫質：省效能", "畫質：精細", "畫質：自動（省效能）",
+  ]);
+  assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
   if (server.listening) await new Promise((resolve) => server.close(resolve));
