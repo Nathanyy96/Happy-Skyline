@@ -42,7 +42,9 @@ let zoom = 155,
 let cityLabelsDirty = true;
 const overviewZoom = () => Math.min(2800, Math.max(600, 740 / camera.aspect));
 const maxCameraZoom = () => Math.max(650, overviewZoom());
-function cameraUpdate() {
+let overviewActive = false;
+function cameraUpdate(keepOverview = false) {
+  overviewActive = keepOverview;
   cityLabelsDirty = true;
   camera.position.set(
     focus.x + Math.sin(yaw) * zoom * 0.72,
@@ -2812,6 +2814,10 @@ addEventListener("resize", () => {
   updateDockClearance();
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  if (overviewActive) {
+    zoom = overviewZoom();
+    cameraUpdate(true);
+  }
   updateRenderResolution();
   renderer.setSize(innerWidth, innerHeight);
 });
@@ -3033,7 +3039,7 @@ navigation = installNavigation({
     if (v.x !== undefined) focus.x = v.x;
     if (v.z !== undefined) focus.z = v.z;
     if (v.zoom !== undefined) zoom = v.zoom;
-    cameraUpdate();
+    cameraUpdate(v.overview === true);
   },
   pause: (v) => {
     const old = paused;

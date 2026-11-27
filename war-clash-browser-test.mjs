@@ -241,9 +241,9 @@ try {
     window.warClash.test.vegetationVisible());
   await page.getByRole("button", { name: "放大戰場" }).click();
   assert.ok((await cameraView()).zoom < 600);
-  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "全圖", exact: true }).click();
-  assert.ok((await cameraView()).zoom > 600);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => window.warClash.test.cameraView().zoom > 600);
   assert.equal(await page.evaluate(() => window.warClash.test.citiesFitViewport()), true);
   await page.keyboard.press("Escape");
   assert.equal(await page.locator(".target").isVisible(), true);

@@ -81,7 +81,7 @@ export function installNavigation({
     setView({ zoom: Math.max(28, getView().zoom * 0.78) });
   $("#zoomout").onclick = () =>
     setView({ zoom: Math.min(maxCameraZoom(), getView().zoom * 1.25) });
-  $("#overview").onclick = () => setView({ x: 35, z: 0, zoom: overviewZoom() });
+  $("#overview").onclick = () => setView({ x: 35, z: 0, zoom: overviewZoom(), overview: true });
   const gs = new THREE.Scene();
   gs.background = new THREE.Color("#18272c");
   gs.add(new THREE.HemisphereLight("#dceaf0", "#62665a", 2.3));
