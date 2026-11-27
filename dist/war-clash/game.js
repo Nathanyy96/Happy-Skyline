@@ -1306,7 +1306,7 @@ $("#pause").onclick = togglePause;
 const logistics = document.createElement("div");
 logistics.className = "logistics";
 logistics.innerHTML =
-  '<span id="powerinfo"></span><span id="supplyinfo"></span><span id="unitinfo"></span><button id="quality">畫質：自動</button>';
+  '<span id="powerinfo"></span><span id="supplyinfo"></span><span id="unitinfo"></span><span id="traininginfo" hidden></span><button id="quality">畫質：自動</button>';
 $(".mission").append(logistics);
 const ls = document.createElement("style");
 ls.textContent =
@@ -1425,13 +1425,15 @@ function updateUI() {
     " · 補給/維修 " +
     friendly.filter((u) => ["resupply", "repair", "disabled"].includes(u.mode))
       .length;
+  const trainingInfo = $("#traininginfo");
+  trainingInfo.hidden = training.length === 0;
   if (training.length) {
     const available = training.find(canTrain);
     const next = available ?? training[0];
     const seconds = Math.ceil(next.remaining / (1 + upgradeLevel * 0.25));
     const status = !available ? `暫停：需${buildSpecs[next.facility].name}`
       : !hasPower ? "缺電暫停" : seconds > 0 ? `剩 ${seconds} 秒` : "等待部署空間";
-    $("#unitinfo").textContent += ` · 訓練 ${training.length} · ${specs[next.type].name} ${status}`;
+    trainingInfo.textContent = `訓練 ${training.length} · ${specs[next.type].name} ${status}`;
   }
   $("#money").textContent = Math.floor(money).toLocaleString();
   $("#income").textContent = "+" + income();

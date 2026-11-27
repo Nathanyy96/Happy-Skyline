@@ -48,6 +48,9 @@ await test("招募補充預備役，部隊先訓練再部署", () => {
   document.querySelector("#quickarmy").click();
   assert(t.saveState().recruits === 14 && t.saveState().training === 4, "personnel reserved");
   assert(g.units.length === 0, "no instant troops");
+  const trainingStatus = document.querySelector("#traininginfo");
+  assert(!trainingStatus.hidden && trainingStatus.textContent.includes("訓練 4"),
+    "training progress is shown in the logistics panel");
   step(12.1);
   assert(g.units.length === 1 && t.saveState().training === 3, "first unit deployed after training");
 });
