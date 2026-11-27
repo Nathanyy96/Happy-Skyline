@@ -47,6 +47,11 @@ try {
       for (let i = 1; i <= 5; i++) nextFrame(start + i * 1050);
       const control = document.querySelector("#quality");
       const modes = [control.textContent];
+      const pauseButton = document.querySelector("#pause");
+      pauseButton.click();
+      for (let i = 6; i <= 10; i++) nextFrame(start + i * 1050);
+      modes.push(control.textContent);
+      pauseButton.click();
       for (let i = 0; i < 3; i++) {
         control.click();
         modes.push(control.textContent);
@@ -58,7 +63,7 @@ try {
     }
   });
   assert.deepEqual(qualityModes, [
-    "畫質：自動（省效能）", "畫質：省效能", "畫質：精細", "畫質：自動（省效能）",
+    "畫質：自動", "畫質：自動（省效能）", "畫質：省效能", "畫質：精細", "畫質：自動（省效能）",
   ]);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => {

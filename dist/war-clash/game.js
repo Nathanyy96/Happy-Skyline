@@ -2741,7 +2741,10 @@ function frame(now) {
     cameraUpdate();
   }
   if (cityLabelsDirty) positionCityLabels();
-  if (qualityMode === 0 && !autoLow) {
+  if (paused || campaignDefeated() || navigation?.isActive()) {
+    frames = 0;
+    perf = 0;
+  } else if (qualityMode === 0 && !autoLow) {
     frames++;
     perf += elapsed;
     if (perf >= 4) {
