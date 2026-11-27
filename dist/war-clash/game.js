@@ -2968,7 +2968,7 @@ updateUI();
 if (campaignDefeated()) showDefeat();
 else if (!gameStorage.getItem("warclash-seen")) showHelp();
 requestAnimationFrame(frame);
-function addPanelToggle(id, label, panel, container, controls) {
+function addPanelToggle(id, label, panel, container, controls, before = null) {
   const button = document.createElement("button");
   button.id = id;
   button.textContent = label;
@@ -2977,11 +2977,11 @@ function addPanelToggle(id, label, panel, container, controls) {
   button.onclick = () => {
     button.setAttribute("aria-expanded", String(panel.classList.toggle("expanded")));
   };
-  container.append(button);
+  container.insertBefore(button, before);
 }
 addPanelToggle("tacticaltoggle", "情報 / 撤退", $(".target"), $(".tactics"),
   "targetdesc defense defensebar reward attackhint suppress retreat");
-addPanelToggle("logisticstoggle", "基地 / 存檔", $(".mission"), $(".mission"), logistics.id);
+addPanelToggle("logisticstoggle", "基地 / 存檔", $(".mission"), $(".mission"), logistics.id, logistics);
 const dockControls = document.createElement("div");
 dockControls.className = "battlefield-controls";
 dockControls.innerHTML = '<button id="docktoggle" aria-expanded="true" aria-controls="command-dock">收起建設列</button><button id="viewporttoggle" aria-pressed="false">全螢幕戰場</button>';
@@ -2992,11 +2992,18 @@ $("#docktoggle").onclick = (event) => {
   event.currentTarget.setAttribute("aria-expanded", String(!collapsed));
   event.currentTarget.textContent = collapsed ? "展開建設列" : "收起建設列";
 };
-$("#viewporttoggle").onclick = (event) => {
-  const cleanView = $("#app").classList.toggle("battlefield-only");
-  event.currentTarget.setAttribute("aria-pressed", String(cleanView));
-  event.currentTarget.textContent = cleanView ? "返回指揮介面" : "全螢幕戰場";
-};
+const viewportButton = $("#viewporttoggle");
+function setBattlefieldOnly(active) {
+  $("#app").classList.toggle("battlefield-only", active);
+  viewportButton.setAttribute("aria-pressed", String(active));
+  viewportButton.textContent = active ? "返回指揮介面" : "全螢幕戰場";
+}
+viewportButton.onclick = () => setBattlefieldOnly(viewportButton.getAttribute("aria-pressed") !== "true");
+addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !$("#app").classList.contains("battlefield-only")) return;
+  setBattlefieldOnly(false);
+  viewportButton.focus();
+});
 battleAudio = createBattleAudio();
 installCloud({
   save,

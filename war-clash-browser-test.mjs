@@ -131,8 +131,9 @@ try {
     assert.ok(adjusted.zoom < panned.zoom);
     assert.notEqual(adjusted.yaw, panned.yaw);
   }
-  await page.locator("#viewporttoggle").click();
+  await page.keyboard.press("Escape");
   assert.equal(await page.locator(".target").isVisible(), true);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "viewporttoggle");
   await page.locator("#docktoggle").click();
   assert.equal(await page.locator("#cards").isVisible(), true);
   const normalUrl = new URL("/war-clash/", page.url()).href;
