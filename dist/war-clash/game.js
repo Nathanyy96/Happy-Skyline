@@ -3065,8 +3065,16 @@ function setDockCollapsed(collapsed) {
   dockButton.setAttribute("aria-expanded", String(!collapsed));
   dockButton.textContent = collapsed ? "展開建設列" : "收起建設列";
 }
-setDockCollapsed(matchMedia("(orientation: landscape) and (max-width: 1100px) and (max-height: 800px)").matches);
-dockButton.onclick = () => setDockCollapsed(!dock.classList.contains("collapsed"));
+const compactLandscape = matchMedia("(orientation: landscape) and (max-width: 1100px) and (max-height: 800px)");
+let dockManuallyAdjusted = false;
+setDockCollapsed(compactLandscape.matches);
+compactLandscape.addEventListener("change", (event) => {
+  if (!dockManuallyAdjusted) setDockCollapsed(event.matches);
+});
+dockButton.onclick = () => {
+  dockManuallyAdjusted = true;
+  setDockCollapsed(!dock.classList.contains("collapsed"));
+};
 const viewportButton = $("#viewporttoggle");
 function setBattlefieldOnly(active) {
   $("#app").classList.toggle("battlefield-only", active);

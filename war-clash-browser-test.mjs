@@ -150,6 +150,10 @@ try {
   assert.equal(await cityPicker.locator("optgroup").count(), 4);
   assert.equal(await cityPicker.locator("option").count(), 18);
   assert.match(await cityPicker.locator('option[value="1"]').textContent(), /橡木驛 · 已佔領/);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.locator("#cards").waitFor({ state: "hidden" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator("#cards").waitFor({ state: "visible" });
   await page.locator("#docktoggle").click();
   assert.equal(await page.locator("#cards").isVisible(), false);
   await page.locator("#viewporttoggle").click();
