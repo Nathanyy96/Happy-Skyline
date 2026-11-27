@@ -111,6 +111,7 @@ for (let i = 0; i < 500; i++) {
     z = rand() * 300 - 150;
   if (!land(x, z) || Math.abs(z) < 8 || (x < -155 && z > 35)) continue;
   const tree = new THREE.Group();
+  tree.userData.vegetation = true;
   box(tree, 0, 0.6, 0, 0.25, 1.4, 0.25, "#5c6350");
   for (let j = 0; j < 3; j++)
     box(
@@ -2713,6 +2714,7 @@ function positionCityLabels() {
   const bottom = dock.offsetTop - 15;
   const width = innerWidth, height = innerHeight;
   const lowDetail = qualityMode === 1 || (qualityMode === 0 && autoLow);
+  for (const batch of vegetationBatches) batch.visible = !lowDetail || zoom <= 260;
   for (const c of cities) {
     c.windowDetails.visible = zoom <= (lowDetail ? 140 : 260) &&
       Math.hypot(c.x - focus.x, c.z - focus.z) <= zoom;
@@ -2816,12 +2818,18 @@ mat("#717860").map = groundTex;
 mat("#717860").needsUpdate = true;
 terrain.updateMatrixWorld(true);
 const batches = new Map();
+const vegetationBatches = [];
 terrain.traverse((o) => {
   if (!o.isMesh) return;
   const key = o.geometry.uuid + o.material.uuid;
   let b = batches.get(key);
   if (!b) {
-    b = { geometry: o.geometry, material: o.material, matrices: [] };
+    b = {
+      geometry: o.geometry,
+      material: o.material,
+      matrices: [],
+      vegetation: o.parent.userData.vegetation === true,
+    };
     batches.set(key, b);
   }
   b.matrices.push(o.matrixWorld.clone());
@@ -2838,6 +2846,7 @@ for (const b of batches.values()) {
   inst.receiveShadow = true;
   inst.computeBoundingSphere();
   terrain.add(inst);
+  if (b.vegetation) vegetationBatches.push(inst);
 }
 if (!loadedCampaign) {
   for (const c of cities)
@@ -3103,6 +3112,7 @@ if (
     buildSpecs,
     simulate: simulation,
     serviceStatus,
+    vegetationVisible: () => vegetationBatches.some((batch) => batch.visible),
     cameraView: () => ({ x: focus.x, z: focus.z, zoom, yaw }),
     updateHealthBars() {
       updateBars();
