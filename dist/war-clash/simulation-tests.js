@@ -208,6 +208,21 @@ await test("主基地可完成基本補給與慢速維修，避免流程卡死",
   assert(u.ammo >= t.specs.tank.ammo - 0.01, "reloaded");
   assert(u.mode === "idle", "service completes");
 });
+await test("維修依實際設施和可用資金計算", () => {
+  const station = t.addBuilding("repair", t.base.x + 25, t.base.z);
+  const tank = g.addUnit("tank", false, station.x, station.z);
+  tank.mode = "repair";
+  tank.hp = tank.max / 2;
+  const initialHp = tank.hp;
+  t.resources({ money: 0.3, stock: 3000 });
+  step(1 / 30);
+  assert(Math.abs(tank.hp - initialHp - 0.5) < 0.001, "repair spends only the available budget");
+  assert(t.saveState().money >= 0, "the repair cannot make funds negative");
+  t.resources({ money: 100 });
+  const repairedHp = tank.hp;
+  step(1);
+  assert(Math.abs(tank.hp - repairedHp - 22) < 0.001, "repair facility restores 22 HP per second");
+});
 await test("救援拖車會接近失能載具並拖回維修", () => {
   t.addBuilding("repair", t.base.x + 10, t.base.z);
   const localRepair = t.addBuilding("repair", t.base.x + 30, t.base.z);

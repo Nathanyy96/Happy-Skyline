@@ -1971,20 +1971,21 @@ function simulation(dt) {
           u.z += (dz / d) * s.speed * dt;
           u.mesh.rotation.y = Math.atan2(dx, dz) + Math.PI;
         } else if (powered()) {
-          if (u.hp < u.max && money > 2) {
+          if (u.hp < u.max && money > 0) {
             const n = Math.min(
               u.max - u.hp,
-              (buildings.some((b) => b.type === "repair") ? 22 : 6) * dt,
+              (depot.type === "repair" ? 22 : 6) * dt,
+              money / 0.6,
             );
             u.hp += n;
-            money -= n * 0.6;
+            money = Math.max(0, money - n * 0.6);
           }
           if (supplyStock > 0 && u.ammo < s.ammo) {
             const n = Math.min(s.ammo - u.ammo, 8 * dt, supplyStock);
             supplyStock -= n;
             u.ammo += n;
           }
-          if (u.type === "truck" && supplyStock > 0) {
+          if (u.type === "truck" && u.reserve < 120 && supplyStock > 0) {
             const amount = Math.min(120 - u.reserve, 15 * dt, supplyStock);
             supplyStock -= amount;
             u.reserve += amount;
