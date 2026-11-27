@@ -115,6 +115,7 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       recruitTimer: 8,
       recoveryUntil: 200,
       raidActive: false,
+      allowRaids: true,
       training: [{ type: "tank", remaining: 4 }],
     };
     assert.deepEqual(readCampaignFile(pack(staffing)), staffing);
@@ -129,6 +130,7 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       { recruitTimer: -1 },
       { recoveryUntil: -1 },
       { raidActive: "true" },
+      { allowRaids: "true" },
       { training: [{ type: "tank", remaining: 13 }] },
       { training: [{ type: "unknown", remaining: 4 }] },
       { training: Array.from({ length: 53 }, () => ({ type: "tank", remaining: 4 })) },

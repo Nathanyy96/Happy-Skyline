@@ -87,7 +87,8 @@ function validate(state) {
     (state.recruits !== undefined && (!Number.isInteger(state.recruits) || state.recruits < 0 || state.recruits > 60)) ||
     (state.recruitTimer !== undefined && (!Number.isFinite(state.recruitTimer) || state.recruitTimer < 0 || state.recruitTimer > 18)) ||
     (state.recoveryUntil !== undefined && (!Number.isFinite(state.recoveryUntil) || state.recoveryUntil < 0)) ||
-    (state.raidActive !== undefined && typeof state.raidActive !== "boolean")
+    (state.raidActive !== undefined && typeof state.raidActive !== "boolean") ||
+    (state.allowRaids !== undefined && typeof state.allowRaids !== "boolean")
   ) throw Error("招募或整補資料無效");
   if (state.training !== undefined && (
     !Array.isArray(state.training) || state.training.length > limit ||
@@ -148,7 +149,7 @@ export function readCampaignFile(json) {
     throw Error("這不是支援的 War Clash 備份檔。");
   const state = validate(file.campaign);
   return {
-    ...fields(state, ["version", "money", "time", "supplyStock", "upgradeLevel", "lastEnemy", "recruits", "recruitTimer", "recoveryUntil", "raidActive"]),
+    ...fields(state, ["version", "money", "time", "supplyStock", "upgradeLevel", "lastEnemy", "recruits", "recruitTimer", "recoveryUntil", "raidActive", "allowRaids"]),
     ...(Array.isArray(state.formations) && {
       formations: state.formations.filter(Boolean).slice(0, 80)
         .map((formation) => fields(formation, ["id", "t"])),

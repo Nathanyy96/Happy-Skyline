@@ -180,7 +180,7 @@ let money = 4200,
 let toastTime = 10;
 const cap = 80;
 let recruits = 12, recruitTimer = 0, recoveryUntil = 0, raidActive = false;
-let allowRaids = gameStorage.getItem("warclash-allow-raids") === "1";
+let allowRaids = false;
 const training = [];
 const armyLimit = () => 40 + 4 * upgradeLevel;
 const friendlyCount = () => units.filter((unit) => !unit.enemy && !unit.dead).length;
@@ -1398,7 +1398,6 @@ const raidSetting = $("#allowraids");
 raidSetting.checked = allowRaids;
 raidSetting.onchange = () => {
   allowRaids = raidSetting.checked;
-  gameStorage.setItem("warclash-allow-raids", allowRaids ? "1" : "0");
   if (allowRaids) {
     lastEnemy = time;
     notify("已允許敵方反攻。請注意基地防守。");
@@ -1408,6 +1407,7 @@ raidSetting.onchange = () => {
     }
     notify("敵方反攻已停用，進攻中的部隊會撤離。");
   }
+  save();
 };
 const ls = document.createElement("style");
 ls.textContent =
@@ -1585,7 +1585,7 @@ function save() {
       JSON.stringify({
         version: 3,
         lastEnemy,
-        recruits, recruitTimer, recoveryUntil, raidActive, training,
+        recruits, recruitTimer, recoveryUntil, raidActive, allowRaids, training,
         formations: formations.filter((formation) => !formation.launched)
           .map(({ id, t }) => ({ id, t })),
         upgradeLevel,
@@ -1676,6 +1676,9 @@ try {
     recruitTimer = Number.isFinite(s.recruitTimer) ? clamp(s.recruitTimer, 0, 18) : 0;
     recoveryUntil = Number.isFinite(s.recoveryUntil) ? s.recoveryUntil : 0;
     raidActive = s.raidActive === true;
+    allowRaids = typeof s.allowRaids === "boolean"
+      ? s.allowRaids : gameStorage.getItem("warclash-allow-raids") === "1";
+    raidSetting.checked = allowRaids;
     if (Array.isArray(s.training))
       for (const entry of s.training.slice(0, armyLimit()))
         if (Object.hasOwn(specs, entry?.type) && Number.isFinite(entry.remaining))
@@ -2897,7 +2900,7 @@ installCloud({
   },
   replaceState: (state, onSuccess) => {
     save();
-    const result = persistCampaignRestore(state);
+    const result = persistCampaignRestore({ allowRaids: false, ...state });
     if (result === "backup-failed") {
       return notify("無法保留目前戰役的副本。請先釋出瀏覽器儲存空間，再重試還原。");
     }

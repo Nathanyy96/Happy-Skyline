@@ -88,7 +88,8 @@ function validate(state) {
     (state.recruits !== undefined && (!Number.isInteger(state.recruits) || state.recruits < 0 || state.recruits > 60)) ||
     (state.recruitTimer !== undefined && (!Number.isFinite(state.recruitTimer) || state.recruitTimer < 0 || state.recruitTimer > 18)) ||
     (state.recoveryUntil !== undefined && (!Number.isFinite(state.recoveryUntil) || state.recoveryUntil < 0)) ||
-    (state.raidActive !== undefined && typeof state.raidActive !== "boolean")
+    (state.raidActive !== undefined && typeof state.raidActive !== "boolean") ||
+    (state.allowRaids !== undefined && typeof state.allowRaids !== "boolean")
   ) throw Error("招募或整補資料無效");
   if (state.training !== undefined && (
     !Array.isArray(state.training) || state.training.length > limit ||
