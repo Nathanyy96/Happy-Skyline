@@ -2718,14 +2718,15 @@ function frame(now) {
   battleAudio?.setPaused(paused || document.hidden);
   if (document.hidden) return;
   if (!paused && !campaignDefeated()) {
-    acc += dt;
+    const tick = 1 / 30;
+    // Preserve the partial tick, while limiting catch-up after slow frames.
+    acc += Math.min(elapsed, 6 * tick);
     let steps = 0;
-    while (acc >= 1 / 30 && steps < 3) {
-      simulation(1 / 30);
-      acc -= 1 / 30;
+    while (acc >= tick && steps < 6) {
+      simulation(tick);
+      acc -= tick;
       steps++;
     }
-    if (steps === 3) acc = 0;
     toastTime -= dt;
     if (toastTime <= 0) $("#toast").style.opacity = 0;
   }

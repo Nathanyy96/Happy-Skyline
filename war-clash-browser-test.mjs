@@ -49,7 +49,10 @@ try {
       const modes = [control.textContent];
       const pauseButton = document.querySelector("#pause");
       pauseButton.click();
+      const before = window.warClash.test.saveState().time;
       for (let i = 6; i <= 10; i++) nextFrame(start + i * 1050);
+      const simulated = window.warClash.test.saveState().time - before;
+      if (simulated < 0.95 || simulated > 1.01) throw Error("Slow frame catch-up escaped its expected bounds");
       modes.push(control.textContent);
       pauseButton.click();
       for (let i = 0; i < 3; i++) {
