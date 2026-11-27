@@ -79,6 +79,18 @@ try {
   assert.deepEqual(qualityModes, [
     "畫質：自動", "畫質：自動（省效能）", "畫質：省效能", "畫質：精細", "畫質：自動（省效能）",
   ]);
+  await page.locator("#quality").evaluate((button) => { button.click(); button.click(); });
+  await display.send("Emulation.setDeviceMetricsOverride", {
+    width: 660,
+    height: 720,
+    deviceScaleFactor: 1.25,
+    mobile: false,
+  });
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector("#world canvas");
+    return innerWidth === 660 && canvas.width === 825;
+  });
+  await page.locator("#quality").evaluate((button) => button.click());
   await display.send("Emulation.clearDeviceMetricsOverride");
   await display.detach();
   await page.setViewportSize({ width: 1440, height: 900 });

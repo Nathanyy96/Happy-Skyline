@@ -1498,12 +1498,15 @@ document.head.append(ls);
 const savedQuality = gameStorage.getItem("warclash-quality");
 let qualityMode = savedQuality === "1" ? 1 : savedQuality === "2" ? 2 : 0;
 let autoLow = false;
+function updateRenderResolution() {
+  const low = qualityMode === 1 || (qualityMode === 0 && autoLow);
+  const ratio = Math.min(devicePixelRatio, low ? 1 : qualityMode === 2 ? 2 : 1.5);
+  if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+}
 function applyQuality() {
   cityLabelsDirty = true;
   const low = qualityMode === 1 || (qualityMode === 0 && autoLow);
-  renderer.setPixelRatio(
-    Math.min(devicePixelRatio, low ? 1 : qualityMode === 2 ? 2 : 1.5),
-  );
+  updateRenderResolution();
   renderer.shadowMap.enabled = !low;
   $("#quality").textContent = "畫質：" + [
     autoLow ? "自動（省效能）" : "自動",
@@ -2777,6 +2780,7 @@ addEventListener("resize", () => {
   resizeMissionPanel();
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  updateRenderResolution();
   renderer.setSize(innerWidth, innerHeight);
 });
 addEventListener("beforeunload", save);
