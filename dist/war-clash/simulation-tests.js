@@ -458,6 +458,21 @@ await test("玩家可派現有部隊駐防已佔領城鎮", () => {
   assert(defender.mode === "retreat" && defender.guardCity === undefined, "selected city's garrison returns");
   assert(other.mode === "guard" && other.guardCity === 2, "another city stays defended");
 });
+await test("駐軍會在附近的補給站整補並返回原城", () => {
+  const city = g.cities[1];
+  t.addBuilding("supply", t.base.x + 12, t.base.z);
+  t.addBuilding("supply", city.x - 10, city.z);
+  const guard = g.addUnit("tank", false, city.x - 10, city.z);
+  guard.mode = "guard";
+  guard.guardCity = 1;
+  guard.ammo = 0;
+  step(0.5);
+  assert(guard.mode === "resupply" && guard.ammo > 0 && guard.x === city.x - 10,
+    "unit reloads at the nearer depot");
+  step(t.specs.tank.ammo / 8 + 1);
+  assert(guard.mode === "guard" && guard.guardCity === 1 && guard.x > city.x - 10,
+    "unit resumes the same defensive assignment");
+});
 await test("兵力、隊形、運輸卸載與彈藥狀態均可序列化", () => {
   const u = g.addUnit("transport");
   u.unloaded = true;

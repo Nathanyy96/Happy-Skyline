@@ -1927,10 +1927,20 @@ function simulation(dt) {
       u.rally = false;
     }
     if (["resupply", "repair"].includes(u.mode)) {
-      const depot =
-        buildings.find(
-          (b) => b.type === (u.mode === "repair" ? "repair" : "supply"),
-        ) ?? buildings.find((b) => b.type === "hq");
+      const facility = u.mode === "repair" ? "repair" : "supply";
+      let depot = null;
+      let nearestDistance = Infinity;
+      for (const building of buildings) {
+        if (building.type !== facility || building.hp <= 0) continue;
+        const dx = building.x - u.x;
+        const dz = (s.domain === "sea" ? 155 : building.z) - u.z;
+        const distance = dx * dx + dz * dz;
+        if (distance < nearestDistance) {
+          depot = building;
+          nearestDistance = distance;
+        }
+      }
+      depot ??= buildings.find((building) => building.type === "hq" && building.hp > 0);
       if (depot) {
         const dx = depot.x - u.x,
           dz = (s.domain === "sea" ? 155 : depot.z) - u.z,
