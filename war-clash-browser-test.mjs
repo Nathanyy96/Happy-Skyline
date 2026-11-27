@@ -91,6 +91,12 @@ try {
   await page.keyboard.press("Escape");
   assert.equal(await guide.isVisible(), false);
   assert.equal(await page.evaluate(() => document.activeElement.id), "help");
+  const cityPicker = page.getByRole("combobox", { name: "選擇目標城鎮" });
+  await cityPicker.focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator("#targetname").textContent(), "橡木驛");
+  assert.equal(await cityPicker.inputValue(), "1");
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

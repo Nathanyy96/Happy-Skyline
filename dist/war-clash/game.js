@@ -723,6 +723,17 @@ for (const [i, c] of cities.entries()) {
   $("#citylabels").append(btn);
   c.label = btn;
 }
+const targetCity = $("#targetcity");
+cities.forEach((city, index) => {
+  targetCity.add(new Option(city.name, String(index)));
+});
+targetCity.onchange = () => {
+  const index = Number(targetCity.value);
+  selectCity(index);
+  focus.x = cities[index].x;
+  focus.z = cities[index].z;
+  cameraUpdate();
+};
 function notify(t) {
   $("#toast").textContent = t;
   $("#toast").style.opacity = 1;
@@ -736,6 +747,7 @@ function updateTarget() {
   const c = cities[selected];
   ring.position.set(c.x, 0.25, c.z);
   $("#targetname").textContent = c.name;
+  targetCity.value = String(selected);
   $("#targetdesc").textContent =
     c.nation +
     " · " +

@@ -1005,3 +1005,19 @@ footer {
 /* Footer text must not intercept the save controls layered behind it. */
 footer { pointer-events: none; }
 footer button, footer a { pointer-events: auto; }
+
+#targetcity {
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 6px;
+  font: inherit;
+  font-size: 13px;
+  color: #e1ead2;
+  background: #183035;
+  border: 1px solid #ffffff35;
+}
+@media (max-width: 560px) {
+  #targetcity {
+    min-height: 44px;
+  }
+}
