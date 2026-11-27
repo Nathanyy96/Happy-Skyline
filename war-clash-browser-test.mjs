@@ -34,6 +34,13 @@ try {
   assert.match(output, /PASS 港口只能占用預定泊位一次/);
   assert.equal(await report.getAttribute("data-result"), "passed");
   assert.deepEqual(errors, []);
+  const display = await page.context().newCDPSession(page);
+  await display.send("Emulation.setDeviceMetricsOverride", {
+    width: 640,
+    height: 720,
+    deviceScaleFactor: 2,
+    mobile: false,
+  });
   const qualityModes = await page.evaluate(async () => {
     let nextFrame;
     const originalRequestFrame = window.requestAnimationFrame;
@@ -54,10 +61,14 @@ try {
       const simulated = window.warClash.test.saveState().time - before;
       if (simulated < 0.95 || simulated > 1.01) throw Error("Slow frame catch-up escaped its expected bounds");
       modes.push(control.textContent);
+      const canvas = document.querySelector("#world canvas");
+      if (canvas.width !== innerWidth) throw Error("Low quality must render at CSS pixel width");
       pauseButton.click();
       for (let i = 0; i < 3; i++) {
         control.click();
         modes.push(control.textContent);
+        if (i === 1 && canvas.width !== innerWidth * 2)
+          throw Error("High quality must restore the 2x backing resolution");
       }
       return modes;
     } finally {
@@ -68,6 +79,9 @@ try {
   assert.deepEqual(qualityModes, [
     "畫質：自動", "畫質：自動（省效能）", "畫質：省效能", "畫質：精細", "畫質：自動（省效能）",
   ]);
+  await display.send("Emulation.clearDeviceMetricsOverride");
+  await display.detach();
+  await page.setViewportSize({ width: 1440, height: 900 });
   await report.evaluate((panel) => { panel.hidden = true; });
   const gallery = page.getByRole("button", { name: "裝備圖鑑" });
   await gallery.click();
