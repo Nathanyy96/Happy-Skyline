@@ -165,14 +165,22 @@ export function installNavigation({
     document.body.classList.add("gallerymode");
     panel.hidden = false;
     load();
+    $("#modelselect").focus();
   };
-  $("#closecatalog").onclick = () => {
+  function closeCatalog() {
     active = false;
     $("#pause").disabled = false;
     panel.hidden = true;
     document.body.classList.remove("gallerymode");
     pause(restore);
-  };
+    $("#gallery").focus();
+  }
+  $("#closecatalog").onclick = closeCatalog;
+  panel.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    closeCatalog();
+  });
   $("#prevmodel").onclick = () => {
     index = (index + types.length - 1) % types.length;
     load();

@@ -68,6 +68,14 @@ try {
   assert.deepEqual(qualityModes, [
     "畫質：自動", "畫質：自動（省效能）", "畫質：省效能", "畫質：精細", "畫質：自動（省效能）",
   ]);
+  await report.evaluate((panel) => { panel.hidden = true; });
+  const gallery = page.getByRole("button", { name: "裝備圖鑑" });
+  await gallery.click();
+  assert.equal(await page.locator(".minimap").isVisible(), false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "modelselect");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".minimap").isVisible(), true);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "gallery");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => {
     window.warClash.test.clear();
