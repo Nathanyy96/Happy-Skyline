@@ -224,6 +224,21 @@ await test("救援拖車會接近失能載具並拖回維修", () => {
     "towed to the closer repair facility",
   );
 });
+await test("失能的救援車會釋放載具，讓另一輛接手", () => {
+  const tank = g.addUnit("tank", false, t.base.x + 24, t.base.z);
+  tank.hp = 1;
+  tank.disabled = true;
+  tank.mode = "disabled";
+  const first = g.addUnit("recovery", false, tank.x, tank.z);
+  const second = g.addUnit("recovery", false, tank.x + 1, tank.z);
+  step(0.1);
+  assert(first.tow === tank && tank.towing, "first tow starts");
+  first.disabled = true;
+  step(0.1);
+  assert(first.tow === null && second.tow === tank, "another vehicle takes over");
+  step(25);
+  assert(!tank.disabled && tank.hp > 1, "recovery completes after the handoff");
+});
 await test("偵查後才顯示敵方防禦設施", () => {
   const c = g.cities[0];
   c.scouted = false;

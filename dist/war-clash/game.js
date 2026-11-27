@@ -520,6 +520,12 @@ function powerBalance() {
     used: buildings.reduce((a, b) => a + (costs[b.type] ?? 0), 0),
   };
 }
+function releaseTow(unit) {
+  if (!unit.tow) return;
+  unit.tow.beingTowed = false;
+  unit.tow.towing = false;
+  unit.tow = null;
+}
 function nearestServiceFacility(unit, facility, domain) {
   let depot = null;
   let nearestDistance = Infinity;
@@ -1852,6 +1858,11 @@ function simulation(dt) {
         .forEach((u) => (u.rally = false));
     }
   }
+  for (const unit of units) {
+    const victim = unit.tow;
+    if (victim && (unit.dead || unit.disabled || victim.dead || !victim.disabled))
+      releaseTow(unit);
+  }
   for (const u of units) {
     if (u.dead) continue;
     const s = specs[u.type];
@@ -1880,10 +1891,10 @@ function simulation(dt) {
       }
       continue;
     }
-    if (u.type === "recovery" && !u.disabled) {
+    if (u.type === "recovery" && !u.enemy && !u.disabled) {
       let victim =
         u.tow ??
-        units.find((v) => !v.enemy && v.disabled && v !== u && !v.beingTowed);
+        units.find((v) => !v.enemy && !v.dead && v.disabled && v !== u && !v.beingTowed);
       if (victim && !victim.dead) {
         u.tow = victim;
         victim.beingTowed = true;
@@ -1900,12 +1911,10 @@ function simulation(dt) {
             victim.towing = true;
           } else {
             victim.disabled = false;
-            victim.beingTowed = false;
-            victim.towing = false;
+            releaseTow(u);
             victim.hp = Math.max(10, victim.max * 0.12);
             victim.mode = "repair";
             victim.mesh.rotation.z = 0;
-            u.tow = null;
             notify("受損載具已拖回維修中心。");
           }
           if (victim.towing) {
@@ -2602,6 +2611,7 @@ function simulation(dt) {
     }
   for (let i = units.length - 1; i >= 0; i--)
     if (units[i].dead) {
+      releaseTow(units[i]);
       scene.remove(units[i].mesh);
       units.splice(i, 1);
     }
