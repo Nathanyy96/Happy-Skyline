@@ -1293,6 +1293,15 @@ function worldPoint(e) {
   ray.setFromCamera(pointer, camera);
   return ray.ray.intersectPlane(plane, groundHit);
 }
+function anchorCameraToGround(before, clientX, clientY) {
+  camera.updateMatrixWorld();
+  const after = worldPoint({ clientX, clientY });
+  if (!before || !after) return false;
+  focus.x = clamp(focus.x + before.x - after.x, -260, 340);
+  focus.z = clamp(focus.z + before.z - after.z, -200, 200);
+  cameraUpdate();
+  return true;
+}
 renderer.domElement.addEventListener("pointerdown", (e) => {
   if (e.pointerType === "touch") {
     if (!touchPoints.size) dragged = false;
@@ -1329,6 +1338,11 @@ renderer.domElement.addEventListener("pointermove", (e) => {
       }
     }
     if (partner) {
+      camera.updateMatrixWorld();
+      const anchor = worldPoint({
+        clientX: (previous.x + partner.x) / 2,
+        clientY: (previous.y + partner.y) / 2,
+      })?.clone();
       const beforeX = previous.x - partner.x, beforeY = previous.y - partner.y;
       const afterX = current.x - partner.x, afterY = current.y - partner.y;
       const prior = Math.hypot(beforeX, beforeY), next = Math.hypot(afterX, afterY);
@@ -1336,7 +1350,10 @@ renderer.domElement.addEventListener("pointermove", (e) => {
         zoom = clamp(zoom * prior / next, 28, 650);
         yaw -= Math.atan2(beforeX * afterY - beforeY * afterX, beforeX * afterX + beforeY * afterY);
       }
-      panCamera(dx / 2, dy / 2);
+      cameraUpdate();
+      if (!anchorCameraToGround(anchor, (current.x + partner.x) / 2, (current.y + partner.y) / 2)) {
+        panCamera(dx / 2, dy / 2);
+      }
     } else {
       panCamera(dx, dy);
     }
@@ -1429,13 +1446,7 @@ renderer.domElement.addEventListener(
     const before = worldPoint(e)?.clone();
     zoom = nextZoom;
     cameraUpdate();
-    camera.updateMatrixWorld();
-    const after = worldPoint(e);
-    if (before && after) {
-      focus.x = clamp(focus.x + before.x - after.x, -260, 340);
-      focus.z = clamp(focus.z + before.z - after.z, -200, 200);
-      cameraUpdate();
-    }
+    anchorCameraToGround(before, e.clientX, e.clientY);
   },
   { passive: false },
 );

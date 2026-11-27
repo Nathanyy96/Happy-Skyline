@@ -202,12 +202,18 @@ try {
     const panned = await cameraView();
     assert.notEqual(panned.x, start.x);
     assert.notEqual(panned.z, start.z);
+    const midpointGround = () => page.evaluate(
+      ([x, y]) => window.warClash.test.groundAt(x, y), [x, y],
+    );
+    const beforePinch = await midpointGround();
     await touchEvent("touchStart", [[x - 25, y], [x + 25, y]]);
     await touchEvent("touchMove", [[x - 55, y - 15], [x + 55, y + 15]]);
     await touchEvent("touchEnd", []);
     const adjusted = await cameraView();
     assert.ok(adjusted.zoom < panned.zoom);
     assert.notEqual(adjusted.yaw, panned.yaw);
+    const afterPinch = await midpointGround();
+    assert.ok(Math.hypot(beforePinch.x - afterPinch.x, beforePinch.z - afterPinch.z) < 0.05);
   }
   await page.getByRole("button", { name: "全圖", exact: true }).click();
   assert.equal((await cameraView()).zoom, 600);
