@@ -1498,9 +1498,11 @@ document.head.append(ls);
 const savedQuality = gameStorage.getItem("warclash-quality");
 let qualityMode = savedQuality === "1" ? 1 : savedQuality === "2" ? 2 : 0;
 let autoLow = false;
+let renderDensity = devicePixelRatio;
 function updateRenderResolution() {
+  renderDensity = devicePixelRatio;
   const low = qualityMode === 1 || (qualityMode === 0 && autoLow);
-  const ratio = Math.min(devicePixelRatio, low ? 1 : qualityMode === 2 ? 2 : 1.5);
+  const ratio = Math.min(renderDensity, low ? 1 : qualityMode === 2 ? 2 : 1.5);
   if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
 }
 function applyQuality() {
@@ -2730,6 +2732,7 @@ function frame(now) {
   last = now;
   battleAudio?.setPaused(paused || document.hidden);
   if (document.hidden) return;
+  if (devicePixelRatio !== renderDensity) updateRenderResolution();
   if (!paused && !campaignDefeated()) {
     const tick = 1 / 30;
     // Preserve the partial tick, while limiting catch-up after slow frames.

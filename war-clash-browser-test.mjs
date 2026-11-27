@@ -90,6 +90,14 @@ try {
     const canvas = document.querySelector("#world canvas");
     return innerWidth === 660 && canvas.width === 825;
   });
+  await display.send("Emulation.setDeviceMetricsOverride", {
+    width: 660,
+    height: 720,
+    deviceScaleFactor: 1.5,
+    mobile: false,
+  });
+  await page.waitForFunction(() => innerWidth === 660 &&
+    document.querySelector("#world canvas").width === 990);
   await page.locator("#quality").evaluate((button) => button.click());
   await display.send("Emulation.clearDeviceMetricsOverride");
   await display.detach();
