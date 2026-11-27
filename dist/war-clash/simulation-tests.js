@@ -230,7 +230,7 @@ await test("失能的救援車會釋放載具，讓另一輛接手", () => {
   tank.disabled = true;
   tank.mode = "disabled";
   const first = g.addUnit("recovery", false, tank.x, tank.z);
-  const second = g.addUnit("recovery", false, tank.x + 1, tank.z);
+  const second = g.addUnit("recovery", false, tank.x - 5, tank.z);
   step(0.1);
   assert(first.tow === tank && tank.towing, "first tow starts");
   first.disabled = true;
@@ -238,6 +238,20 @@ await test("失能的救援車會釋放載具，讓另一輛接手", () => {
   assert(first.tow === null && second.tow === tank, "another vehicle takes over");
   step(25);
   assert(!tank.disabled && tank.hp > 1, "recovery completes after the handoff");
+});
+await test("多輛救援車會各自選擇最近且未被接手的載具", () => {
+  const distant = g.addUnit("tank", false, t.base.x + 65, t.base.z);
+  const nearby = g.addUnit("tank", false, t.base.x + 12, t.base.z);
+  for (const tank of [distant, nearby]) {
+    tank.disabled = true;
+    tank.mode = "disabled";
+    tank.hp = 1;
+  }
+  const first = g.addUnit("recovery", false, t.base.x, t.base.z);
+  const second = g.addUnit("recovery", false, t.base.x + 2, t.base.z);
+  step(0.1);
+  assert(first.tow === nearby, "first truck selects the closer casualty");
+  assert(second.tow === distant, "second truck takes the outstanding casualty");
 });
 await test("偵查後才顯示敵方防禦設施", () => {
   const c = g.cities[0];

@@ -1892,9 +1892,21 @@ function simulation(dt) {
       continue;
     }
     if (u.type === "recovery" && !u.enemy && !u.disabled) {
-      let victim =
-        u.tow ??
-        units.find((v) => !v.enemy && !v.dead && v.disabled && v !== u && !v.beingTowed);
+      let victim = u.tow;
+      if (!victim) {
+        let nearest = Infinity;
+        for (const candidate of units) {
+          if (candidate === u || candidate.enemy || candidate.dead ||
+              !candidate.disabled || candidate.beingTowed) continue;
+          const dx = candidate.x - u.x;
+          const dz = candidate.z - u.z;
+          const distance = dx * dx + dz * dz;
+          if (distance < nearest) {
+            nearest = distance;
+            victim = candidate;
+          }
+        }
+      }
       if (victim && !victim.dead) {
         u.tow = victim;
         victim.beingTowed = true;
