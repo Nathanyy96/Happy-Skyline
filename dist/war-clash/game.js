@@ -2876,6 +2876,20 @@ const [healthBackgrounds, friendlyHealth, enemyHealth] =
 const healthBatches = [healthBackgrounds, friendlyHealth, enemyHealth];
 const barTransform = new THREE.Object3D();
 const barOffset = new THREE.Vector3();
+function serviceStatus(unit) {
+  if (unit.mode !== "repair" && unit.mode !== "resupply") return "";
+  const spec = specs[unit.type];
+  const repair = unit.mode === "repair";
+  const depot = nearestServiceFacility(unit, repair ? "repair" : "supply", spec.domain);
+  if (!depot) return "無可用整補設施";
+  const distance = Math.hypot(depot.x - unit.x, (spec.domain === "sea" ? 155 : depot.z) - unit.z);
+  if (distance > 4) return "前往整補設施";
+  if (!powered()) return "基地缺電";
+  if (unit.hp < unit.max * 0.95 && money <= 0) return "等待維修資金";
+  if (supplyStock <= 0 && (unit.ammo < Math.max(1, Math.ceil(spec.ammo / 3)) && spec.ammo > 0 ||
+      unit.type === "truck" && !repair && unit.reserve < 24)) return "等待彈藥庫存";
+  return repair ? "正在維修" : "正在補給";
+}
 function updateBars() {
   if (inspected) {
     if (inspected.dead) {
@@ -2883,11 +2897,11 @@ function updateBars() {
       inspected = null;
     } else {
       const name = specs[inspected.type].name;
-      const waitingForPower = ["resupply", "repair"].includes(inspected.mode) && !powered();
+      const service = serviceStatus(inspected);
       const status = "狀態：" + (inspected.rally
         ? "集結等待隊友"
         : (statusNames[inspected.mode] ?? inspected.mode)) +
-        (waitingForPower ? " · 基地缺電" : "");
+        (service ? " · " + service : "");
       const reserve = inspected.type === "truck"
         ? " · 車載補給 " + Math.floor(inspected.reserve)
         : "";
@@ -3040,6 +3054,7 @@ if (
     specs,
     buildSpecs,
     simulate: simulation,
+    serviceStatus,
     cameraView: () => ({ x: focus.x, z: focus.z, zoom, yaw }),
     updateHealthBars() {
       updateBars();

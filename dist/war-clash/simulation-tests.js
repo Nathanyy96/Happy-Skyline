@@ -223,6 +223,18 @@ await test("維修依實際設施和可用資金計算", () => {
   step(1);
   assert(Math.abs(tank.hp - repairedHp - 22) < 0.001, "repair facility restores 22 HP per second");
 });
+await test("部隊整補提示區分途中、缺彈及維修資金不足", () => {
+  const tank = g.addUnit("tank", false, t.base.x + 20, t.base.z);
+  tank.mode = "resupply";
+  tank.ammo = 0;
+  t.resources({ stock: 0, money: 0 });
+  assert(t.serviceStatus(tank) === "前往整補設施", "en route");
+  tank.x = t.base.x;
+  assert(t.serviceStatus(tank) === "等待彈藥庫存", "supply unavailable");
+  tank.mode = "repair";
+  tank.hp = tank.max / 2;
+  assert(t.serviceStatus(tank) === "等待維修資金", "repair funding unavailable");
+});
 await test("救援拖車會接近失能載具並拖回維修", () => {
   t.addBuilding("repair", t.base.x + 10, t.base.z);
   const localRepair = t.addBuilding("repair", t.base.x + 30, t.base.z);
