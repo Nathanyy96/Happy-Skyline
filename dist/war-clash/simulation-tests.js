@@ -411,6 +411,28 @@ await test("戰鬥部隊可使用短缺庫存完成補給，等候編隊", () =>
   assert(tank.mode === "reinforce" && tank.target === null,
     "a partially supplied tank waits for the reinforcement group");
 });
+await test("各城鎮援軍分開集結，目標已佔領時恢復待命", () => {
+  g.cities[1].owned = false;
+  function readyFor(target) {
+    const unit = g.addUnit("tank");
+    unit.mode = "reinforce";
+    unit.resumeTarget = target;
+    return unit;
+  }
+  const west = [readyFor(0), readyFor(0)];
+  const east = [readyFor(1), readyFor(1)];
+  const obsolete = readyFor(2);
+  step(0.1);
+  assert([...west, ...east].every((unit) => unit.mode === "reinforce"),
+    "two small groups cannot merge to reach the deployment minimum");
+  assert(obsolete.mode === "idle", "friendly target orders are cleared");
+  west.push(readyFor(0));
+  east.push(readyFor(1));
+  step(0.1);
+  assert(west.every((unit) => unit.target === 0 && unit.rally), "first front regroups");
+  assert(east.every((unit) => unit.target === 1 && unit.rally), "second front regroups");
+  assert(west[0].formation !== east[0].formation, "fronts retain separate formations");
+});
 await test("兵力、隊形、運輸卸載與彈藥狀態均可序列化", () => {
   const u = g.addUnit("transport");
   u.unloaded = true;

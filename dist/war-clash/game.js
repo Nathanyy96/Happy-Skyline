@@ -1990,21 +1990,29 @@ function simulation(dt) {
       }
     }
   }
-  const ready = units.filter(
-    (u) => !u.enemy && u.mode === "reinforce" && !u.disabled,
-  );
-  if (ready.length >= 3) {
-    const group = ready.slice(0, 6),
-      id = ++formationId,
-      target = group[0].resumeTarget;
+  const reinforcements = new Map();
+  for (const unit of units) {
+    if (unit.enemy || unit.dead || unit.disabled || unit.mode !== "reinforce") continue;
+    const target = unit.resumeTarget;
+    if (!cities[target] || cities[target].owned) {
+      unit.mode = "idle";
+      unit.resumeTarget = null;
+      continue;
+    }
+    if (!reinforcements.has(target)) reinforcements.set(target, []);
+    reinforcements.get(target).push(unit);
+  }
+  for (const [target, group] of reinforcements) {
+    if (group.length < 3) continue;
+    const id = ++formationId;
     formations.push({ id, t: 3, launched: false });
-    for (const u of group) {
-      u.target = target;
-      u.mode = "attack";
-      u.formation = id;
-      u.rally = true;
-      u.rallyX = base.x + 10;
-      u.rallyZ = base.z;
+    for (const unit of group.slice(0, 6)) {
+      unit.target = target;
+      unit.mode = "attack";
+      unit.formation = id;
+      unit.rally = true;
+      unit.rallyX = base.x + 10;
+      unit.rallyZ = base.z;
     }
   }
   money += income() * dt;
