@@ -256,8 +256,13 @@ try {
   const beforeMapJump = await cameraView();
   await strategicMap.click({ position: { x: 35, y: 75 } });
   assert.notEqual((await cameraView()).x, beforeMapJump.x);
-  await mapToggle.click();
+  await strategicMap.focus();
+  const beforeMapKey = await cameraView();
+  await page.keyboard.press("ArrowRight");
+  assert.equal((await cameraView()).x, beforeMapKey.x + 24);
+  await page.keyboard.press("Escape");
   assert.equal(await strategicMap.isVisible(), false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "maptoggle");
   await page.keyboard.press("Escape");
   assert.equal(await page.locator(".target").isVisible(), true);
   assert.equal(await page.evaluate(() => document.activeElement.id), "viewporttoggle");

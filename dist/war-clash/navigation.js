@@ -27,16 +27,23 @@ export function installNavigation({
   map.height = 150;
   map.className = "minimap";
   map.id = "strategic-map";
-  map.setAttribute("aria-label", "戰略小地圖：點選位置移動鏡頭");
+  map.tabIndex = 0;
+  map.setAttribute("aria-label", "戰略小地圖：點選位置或使用方向鍵移動鏡頭");
   map.title = "點選小地圖移動鏡頭";
   $("#app").append(map);
   const ctx = map.getContext("2d");
   const mapToggle = $("#maptoggle");
-  mapToggle.onclick = () => {
-    const opened = map.classList.toggle("map-open");
+  function setMapOpen(opened) {
+    map.classList.toggle("map-open", opened);
     mapToggle.setAttribute("aria-expanded", String(opened));
-    if (opened) redraw();
-  };
+    if (opened) {
+      redraw();
+      map.focus();
+    } else {
+      mapToggle.focus();
+    }
+  }
+  mapToggle.onclick = () => setMapOpen(!map.classList.contains("map-open"));
   function redraw() {
     ctx.fillStyle = "#233d45";
     ctx.fillRect(0, 0, 260, 150);
@@ -83,6 +90,26 @@ export function installNavigation({
       z: ((e.clientY - r.top) / r.height) * 400 - 200,
     });
   };
+  const directions = {
+    ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+  };
+  map.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && map.classList.contains("map-open") &&
+        $("#app").classList.contains("battlefield-only")) {
+      event.stopPropagation();
+      setMapOpen(false);
+      return;
+    }
+    const direction = directions[event.key];
+    if (!direction) return;
+    event.preventDefault();
+    const view = getView();
+    setView({
+      x: Math.max(-280, Math.min(360, view.x + direction[0] * 24)),
+      z: Math.max(-200, Math.min(200, view.z + direction[1] * 24)),
+    });
+    redraw();
+  });
   $("#homeview").onclick = () =>
     setView({ x: base.x + 12, z: base.z, zoom: innerWidth < 560 ? 170 : 100 });
   $("#zoomin").onclick = () =>
