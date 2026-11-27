@@ -78,6 +78,19 @@ try {
   await page.keyboard.press("Space");
   assert.equal(await baseToggle.getAttribute("aria-expanded"), "false");
   assert.equal(await mobileTraining.isVisible(), false);
+  const helpButton = page.getByRole("button", { name: /操作指南/ });
+  await helpButton.focus();
+  await page.keyboard.press("Enter");
+  const guide = page.getByRole("dialog", { name: "歡迎，指揮官。" });
+  assert.equal(await guide.isVisible(), true);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "closehelp");
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "begin");
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "closehelp");
+  await page.keyboard.press("Escape");
+  assert.equal(await guide.isVisible(), false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "help");
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

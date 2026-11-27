@@ -1337,6 +1337,7 @@ $("#quality").onclick = () => {
   applyQuality();
 };
 let helpWasPaused = false;
+let helpReturnFocus = null;
 function campaignDefeated() {
   return !won && buildings.some((building) => building.type === "hq" && building.hp <= 0);
 }
@@ -1361,9 +1362,14 @@ function showDefeat() {
   $("#begin").onclick = restartCampaign;
 }
 function showHelp(victory = false) {
-  helpWasPaused = paused;
+  const overlay = $("#overlay");
+  if (overlay.hidden) {
+    helpWasPaused = paused;
+    helpReturnFocus = document.activeElement;
+  }
   paused = true;
-  $("#overlay").hidden = false;
+  overlay.hidden = false;
+  $("#closehelp").focus();
   if (victory) {
     $("#overlaytitle").textContent = "群島已統一。";
     $("#overlaytext").textContent =
@@ -1374,7 +1380,20 @@ function closeHelp() {
   $("#overlay").hidden = true;
   paused = helpWasPaused;
   gameStorage.setItem("warclash-seen", "1");
+  if (helpReturnFocus?.isConnected && helpReturnFocus !== document.body)
+    helpReturnFocus.focus();
+  else $("#help").focus();
+  helpReturnFocus = null;
 }
+$("#overlay").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.stopPropagation();
+    closeHelp();
+  } else if (event.key === "Tab") {
+    event.preventDefault();
+    (document.activeElement === $("#closehelp") ? $("#begin") : $("#closehelp")).focus();
+  }
+});
 $("#help").onclick = () => {
   document.querySelector("#overlaytitle").textContent = "歡迎，指揮官。";
   document.querySelector("#overlaytext").textContent =
