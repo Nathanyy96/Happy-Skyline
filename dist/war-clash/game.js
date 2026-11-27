@@ -724,8 +724,17 @@ for (const [i, c] of cities.entries()) {
   c.label = btn;
 }
 const targetCity = $("#targetcity");
-cities.forEach((city, index) => {
-  targetCity.add(new Option(city.name, String(index)));
+const targetNations = new Map();
+const targetOptions = cities.map((city, index) => {
+  if (!targetNations.has(city.nation)) {
+    const group = document.createElement("optgroup");
+    group.label = city.nation;
+    targetNations.set(city.nation, group);
+    targetCity.append(group);
+  }
+  const option = new Option(city.name, String(index));
+  targetNations.get(city.nation).append(option);
+  return option;
 });
 targetCity.onchange = () => {
   const index = Number(targetCity.value);
@@ -771,11 +780,12 @@ function updateTarget() {
   cities.forEach((c, i) => {
     c.label.classList.toggle("selected", i === selected);
     c.label.classList.toggle("owned", c.owned);
-    c.label.querySelector("small").textContent = c.owned
-      ? "已佔領"
-      : c.scouted
-        ? "已偵查"
-        : "未偵查";
+    const status = c.owned ? "已佔領" : c.scouted ? "已偵查" : "未偵查";
+    c.label.querySelector("small").textContent = status;
+    const optionLabel = c.name + " · " + status;
+    if (targetOptions[i].textContent !== optionLabel) {
+      targetOptions[i].textContent = optionLabel;
+    }
   });
 }
 function addUnit(type, enemy = false, x = null, z = null) {

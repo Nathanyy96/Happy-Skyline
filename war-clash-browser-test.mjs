@@ -97,6 +97,9 @@ try {
   await page.keyboard.press("Enter");
   assert.equal(await page.locator("#targetname").textContent(), "橡木驛");
   assert.equal(await cityPicker.inputValue(), "1");
+  assert.equal(await cityPicker.locator("optgroup").count(), 4);
+  assert.equal(await cityPicker.locator("option").count(), 18);
+  assert.match(await cityPicker.locator('option[value="1"]').textContent(), /橡木驛 · 已佔領/);
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
