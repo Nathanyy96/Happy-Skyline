@@ -110,6 +110,7 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
     assert.deepEqual(readCampaignFile(pack(rallying)), rallying);
     const staffing = {
       ...state,
+      units: [...state.units, { ...state.units[0], enemy: true, mode: "guard", guardCity: 3 }],
       recruits: 6,
       recruitTimer: 8,
       recoveryUntil: 200,
@@ -123,6 +124,7 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
     const saved = await (await request("/api/war-clash/save")).json();
     assert.deepEqual(saved.save.state, staffing);
     for (const invalid of [
+      { units: [{ ...state.units[0], guardCity: 18 }] },
       { recruits: 61 },
       { recruitTimer: -1 },
       { recoveryUntil: -1 },

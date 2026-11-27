@@ -102,6 +102,8 @@ function validate(state) {
     if (
       !TYPES.has(u.type) ||
       typeof u.enemy !== "boolean" ||
+      (u.guardCity != null && (!Number.isInteger(u.guardCity) ||
+        u.guardCity < 0 || u.guardCity >= state.cities.length)) ||
       !Number.isFinite(u.hp) ||
       u.hp < 0 ||
       u.hp > 2000 ||

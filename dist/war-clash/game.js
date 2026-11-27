@@ -1624,6 +1624,7 @@ function save() {
               formation,
               resumeTarget,
               raidGroup,
+              guardCity,
               rally,
               rallyX,
               rallyZ,
@@ -1642,6 +1643,7 @@ function save() {
               formation: formation ?? null,
               resumeTarget: resumeTarget ?? null,
               raidGroup: raidGroup ?? null,
+              guardCity: guardCity >= 0 ? guardCity : undefined,
               rally: !!rally,
               rallyX,
               rallyZ,
@@ -1712,6 +1714,8 @@ try {
           formation: u.formation ?? null,
           resumeTarget: u.resumeTarget ?? null,
           raidGroup: Number.isSafeInteger(u.raidGroup) ? u.raidGroup : undefined,
+          guardCity: Number.isInteger(u.guardCity) && cities[u.guardCity]
+            ? u.guardCity : undefined,
           rally: u.rally === true,
           rallyX: Number.isFinite(u.rallyX) ? u.rallyX : undefined,
           rallyZ: Number.isFinite(u.rallyZ) ? u.rallyZ : undefined,
@@ -2099,7 +2103,7 @@ function simulation(dt) {
       tz = specs[u.type].domain === "sea" ? 175 : refuge?.z ?? 0;
       if (Math.hypot(u.x - tx, u.z - tz) < 8) { u.dead = true; continue; }
     } else if (u.enemy && u.mode === "guard" && u.ammo >= 1) {
-      if (u.guardCity === undefined) {
+      if (u.guardCity === undefined || cities[u.guardCity]?.owned) {
         let nearestCity = -1;
         let distance = Infinity;
         cities.forEach((city, index) => {
