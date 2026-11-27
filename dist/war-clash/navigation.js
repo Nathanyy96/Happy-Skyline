@@ -5,6 +5,7 @@ export function installNavigation({
   camera,
   units,
   cities,
+  islands,
   base,
   specs,
   createMilitaryModel,
@@ -39,14 +40,14 @@ export function installNavigation({
   function redraw() {
     ctx.fillStyle = "#233d45";
     ctx.fillRect(0, 0, 260, 150);
-    ctx.fillStyle = "#5e6c53";
-    ctx.beginPath();
-    ctx.ellipse(116, 75, 104, 57, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(240, 85, 18, 28, 0, 0, Math.PI * 2);
-    ctx.fill();
     const point = (x, z) => [((x + 280) / 640) * 260, ((z + 200) / 400) * 150];
+    ctx.fillStyle = "#5e6c53";
+    for (const island of islands) {
+      const [x, y] = point(island.x, island.z);
+      ctx.beginPath();
+      ctx.ellipse(x, y, island.radiusX * 260 / 640, island.radiusZ * 150 / 400, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     for (const c of cities) {
       const [x, y] = point(c.x, c.z);
       ctx.fillStyle = c.owned ? "#d9ee91" : c.scouted ? "#dba280" : "#99a99d";

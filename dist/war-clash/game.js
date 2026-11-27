@@ -95,11 +95,14 @@ const terrain = new THREE.Group();
 scene.add(terrain);
 const sea = box(terrain, 0, -1.5, 0, 900, 1, 700, "#344f59");
 sea.receiveShadow = true;
+const islands = [
+  { x: 0, z: 0, radiusX: 245, radiusZ: 155 },
+  { x: 290, z: 30, radiusX: 48, radiusZ: 75 },
+  { x: -200, z: 145, radiusX: 40, radiusZ: 32 },
+];
 function land(x, z) {
-  return (
-    (x / 245) ** 2 + (z / 155) ** 2 < 1 ||
-    ((x - 290) / 48) ** 2 + ((z - 30) / 75) ** 2 < 1 ||
-    ((x + 200) / 40) ** 2 + ((z - 145) / 32) ** 2 < 1
+  return islands.some((island) =>
+    ((x - island.x) / island.radiusX) ** 2 + ((z - island.z) / island.radiusZ) ** 2 < 1,
   );
 }
 for (let x = -250; x < 345; x += 10)
@@ -3029,6 +3032,7 @@ navigation = installNavigation({
   camera,
   units,
   cities,
+  islands,
   base,
   specs,
   createMilitaryModel,

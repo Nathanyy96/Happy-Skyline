@@ -249,6 +249,10 @@ try {
   const strategicMap = page.locator("#strategic-map");
   await mapToggle.click();
   assert.equal(await strategicMap.isVisible(), true);
+  const islandColor = await strategicMap.evaluate((canvas) =>
+    Array.from(canvas.getContext("2d").getImageData(32, 129, 1, 1).data),
+  );
+  assert.deepEqual(islandColor, [94, 108, 83, 255]);
   const beforeMapJump = await cameraView();
   await strategicMap.click({ position: { x: 35, y: 75 } });
   assert.notEqual((await cameraView()).x, beforeMapJump.x);
