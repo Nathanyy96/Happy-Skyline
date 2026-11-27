@@ -2558,6 +2558,12 @@ unitPanel.id = "unitpanel";
 unitPanel.hidden = true;
 document.querySelector("#app").append(unitPanel);
 let inspected = null;
+unitPanel.innerHTML = '<button aria-label="關閉">×</button><b></b><br><span></span><br><span></span>';
+const [unitName, unitStatus, unitStats] = unitPanel.querySelectorAll("b, span");
+unitPanel.querySelector("button").onclick = () => {
+  inspected = null;
+  unitPanel.hidden = true;
+};
 const ups = document.createElement("style");
 ups.textContent =
   "#unitpanel{position:absolute;bottom:280px;left:32px;background:#142326f2;padding:12px 16px;border:1px solid #ffffff30;font-size:12px;line-height:1.9;max-width:290px}#unitpanel[hidden]{display:none}#unitpanel b{color:#d9ee91}#unitpanel button{float:right;border:0;margin-left:18px}@media(max-width:560px){#unitpanel{bottom:247px;left:12px;font-size:11px;max-width:250px}}";
@@ -2603,28 +2609,17 @@ function updateBars() {
       unitPanel.hidden = true;
       inspected = null;
     } else {
-      unitPanel.innerHTML =
-        "<button aria-label=關閉>×</button><b>" +
-        specs[inspected.type].name +
-        "</b><br>狀態：" +
-        (inspected.rally
-          ? "集結等待隊友"
-          : (statusNames[inspected.mode] ?? inspected.mode)) +
-        "<br>耐久 " +
-        Math.ceil(inspected.hp) +
-        " / " +
-        inspected.max +
-        " · 彈藥 " +
-        Math.floor(inspected.ammo) +
-        " / " +
-        specs[inspected.type].ammo +
-        (inspected.type === "truck"
-          ? "<br>車載補給 " + Math.floor(inspected.reserve)
-          : "");
-      unitPanel.querySelector("button").onclick = () => {
-        inspected = null;
-        unitPanel.hidden = true;
-      };
+      const name = specs[inspected.type].name;
+      const status = "狀態：" + (inspected.rally
+        ? "集結等待隊友"
+        : (statusNames[inspected.mode] ?? inspected.mode));
+      const reserve = inspected.type === "truck"
+        ? " · 車載補給 " + Math.floor(inspected.reserve)
+        : "";
+      const stats = `耐久 ${Math.ceil(inspected.hp)} / ${inspected.max} · 彈藥 ${Math.floor(inspected.ammo)} / ${specs[inspected.type].ammo}${reserve}`;
+      if (unitName.textContent !== name) unitName.textContent = name;
+      if (unitStatus.textContent !== status) unitStatus.textContent = status;
+      if (unitStats.textContent !== stats) unitStats.textContent = stats;
     }
   }
   for (const u of units) {
@@ -2646,7 +2641,8 @@ function updateBars() {
       units.some((v) => !v.enemy && Math.hypot(v.x - u.x, v.z - u.z) < 17);
     u.mesh.visible = visible;
     b.visible = visible;
-    b.position.copy(u.mesh.position).add(new THREE.Vector3(0, 3, 0));
+    b.position.copy(u.mesh.position);
+    b.position.y += 3;
     b.quaternion.copy(camera.quaternion);
     b.children[1].scale.x = 2 * clamp(u.hp / u.max, 0, 1);
     b.children[1].position.x = -(1 - clamp(u.hp / u.max, 0, 1));
