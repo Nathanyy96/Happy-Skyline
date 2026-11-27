@@ -3059,11 +3059,14 @@ dockControls.className = "battlefield-controls";
 dockControls.innerHTML = '<button id="docktoggle" aria-expanded="true" aria-controls="command-dock">收起建設列</button><button id="viewporttoggle" aria-pressed="false">全螢幕戰場</button>';
 dock.id = "command-dock";
 dock.append(dockControls);
-$("#docktoggle").onclick = (event) => {
-  const collapsed = dock.classList.toggle("collapsed");
-  event.currentTarget.setAttribute("aria-expanded", String(!collapsed));
-  event.currentTarget.textContent = collapsed ? "展開建設列" : "收起建設列";
-};
+const dockButton = $("#docktoggle");
+function setDockCollapsed(collapsed) {
+  dock.classList.toggle("collapsed", collapsed);
+  dockButton.setAttribute("aria-expanded", String(!collapsed));
+  dockButton.textContent = collapsed ? "展開建設列" : "收起建設列";
+}
+setDockCollapsed(matchMedia("(orientation: landscape) and (max-width: 1100px) and (max-height: 800px)").matches);
+dockButton.onclick = () => setDockCollapsed(!dock.classList.contains("collapsed"));
 const viewportButton = $("#viewporttoggle");
 function setBattlefieldOnly(active) {
   $("#app").classList.toggle("battlefield-only", active);

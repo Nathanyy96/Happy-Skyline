@@ -251,6 +251,8 @@ try {
   const quality = campaignPage.locator("#quality");
   await quality.click();
   assert.equal(await quality.innerText(), "畫質：省效能");
+  assert.equal(await campaignPage.locator("#cards").isVisible(), false);
+  await campaignPage.getByRole("button", { name: "展開建設列" }).click();
   const recruitButton = campaignPage.locator("#recruit");
   assert.match(await recruitButton.innerText(), /預備役 12.*建營並招募/);
   await recruitButton.click();
@@ -263,6 +265,7 @@ try {
   await raidConsent.check();
   await campaignPage.reload({ waitUntil: "domcontentloaded" });
   assert.equal(await raidConsent.isChecked(), true);
+  await campaignPage.getByRole("button", { name: "展開建設列" }).click();
   assert.match(await recruitButton.innerText(), /預備役 18/);
   assert.equal(await quality.innerText(), "畫質：省效能");
   await raidConsent.uncheck();
