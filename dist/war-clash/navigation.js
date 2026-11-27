@@ -196,7 +196,7 @@ export function installNavigation({
   return {
     render(now) {
       if (now - last > 350) {
-        redraw();
+        if (!active && map.getClientRects().length) redraw();
         last = now;
       }
       if (!active) return false;

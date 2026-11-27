@@ -2741,8 +2741,9 @@ function frame(now) {
     focus.z = clamp(focus.z + dz * dt * 90, -200, 200);
     cameraUpdate();
   }
-  if (cityLabelsDirty) positionCityLabels();
-  if (paused || campaignDefeated() || navigation?.isActive()) {
+  const galleryActive = navigation?.isActive();
+  if (!galleryActive && cityLabelsDirty) positionCityLabels();
+  if (paused || campaignDefeated() || galleryActive) {
     frames = 0;
     perf = 0;
   } else if (qualityMode === 0 && !autoLow) {
@@ -2758,7 +2759,7 @@ function frame(now) {
       perf = 0;
     }
   }
-  updateBars();
+  if (!galleryActive) updateBars();
   if (!navigation?.render(now)) renderer.render(scene, camera);
 }
 addEventListener("resize", () => {
