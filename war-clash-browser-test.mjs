@@ -245,6 +245,15 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForFunction(() => window.warClash.test.cameraView().zoom > 600);
   assert.equal(await page.evaluate(() => window.warClash.test.citiesFitViewport()), true);
+  const mapToggle = page.getByRole("button", { name: "小地圖", exact: true });
+  const strategicMap = page.locator("#strategic-map");
+  await mapToggle.click();
+  assert.equal(await strategicMap.isVisible(), true);
+  const beforeMapJump = await cameraView();
+  await strategicMap.click({ position: { x: 35, y: 75 } });
+  assert.notEqual((await cameraView()).x, beforeMapJump.x);
+  await mapToggle.click();
+  assert.equal(await strategicMap.isVisible(), false);
   await page.keyboard.press("Escape");
   assert.equal(await page.locator(".target").isVisible(), true);
   assert.equal(await page.evaluate(() => document.activeElement.id), "viewporttoggle");

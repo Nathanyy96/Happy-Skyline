@@ -19,16 +19,23 @@ export function installNavigation({
   const nav = document.createElement("div");
   nav.className = "worldnav";
   nav.innerHTML =
-    '<button id="homeview">返回基地</button><button id="overview">全圖</button><button id="zoomin" aria-label="放大戰場">+</button><button id="zoomout" aria-label="縮小戰場">−</button><button id="gallery">裝備圖鑑</button><a href="/">返回大廳</a>';
+    '<button id="homeview">返回基地</button><button id="overview">全圖</button><button id="zoomin" aria-label="放大戰場">+</button><button id="zoomout" aria-label="縮小戰場">−</button><button id="maptoggle" aria-controls="strategic-map" aria-expanded="false">小地圖</button><button id="gallery">裝備圖鑑</button><a href="/">返回大廳</a>';
   $(".map-label").after(nav);
   const map = document.createElement("canvas");
   map.width = 260;
   map.height = 150;
   map.className = "minimap";
+  map.id = "strategic-map";
   map.setAttribute("aria-label", "戰略小地圖：點選位置移動鏡頭");
   map.title = "點選小地圖移動鏡頭";
   $("#app").append(map);
   const ctx = map.getContext("2d");
+  const mapToggle = $("#maptoggle");
+  mapToggle.onclick = () => {
+    const opened = map.classList.toggle("map-open");
+    mapToggle.setAttribute("aria-expanded", String(opened));
+    if (opened) redraw();
+  };
   function redraw() {
     ctx.fillStyle = "#233d45";
     ctx.fillRect(0, 0, 260, 150);

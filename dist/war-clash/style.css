@@ -1114,3 +1114,19 @@ footer button, footer a { pointer-events: auto; }
 #app #toast {
   bottom: calc(var(--dock-clearance, 250px) + 54px);
 }
+
+#maptoggle {
+  display: none;
+}
+.battlefield-only #maptoggle {
+  display: block;
+}
+.battlefield-only #strategic-map.map-open {
+  display: block !important;
+  left: max(10px, env(safe-area-inset-left));
+  top: calc(max(10px, env(safe-area-inset-top)) + 50px);
+  bottom: auto;
+  width: min(260px, calc(100vw - 20px));
+  height: auto;
+  z-index: 7;
+}
