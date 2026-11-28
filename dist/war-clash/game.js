@@ -1540,12 +1540,14 @@ ls.textContent =
 document.head.append(ls);
 const savedQuality = gameStorage.getItem("warclash-quality");
 let qualityMode = savedQuality === "1" ? 1 : savedQuality === "2" ? 2 : 0;
-let autoLow = false;
+let autoLow = 0;
 let renderDensity = devicePixelRatio;
 function updateRenderResolution() {
   renderDensity = devicePixelRatio;
   const low = qualityMode === 1 || (qualityMode === 0 && autoLow);
-  const ratio = Math.min(renderDensity, low ? 1 : qualityMode === 2 ? 2 : 1.5);
+  const limit = qualityMode === 0 && autoLow === 2
+    ? 0.75 : low ? 1 : qualityMode === 2 ? 2 : 1.5;
+  const ratio = Math.min(renderDensity, limit);
   if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
 }
 function applyQuality() {
@@ -2807,14 +2809,16 @@ function frame(now) {
   if (paused || campaignDefeated() || galleryActive) {
     frames = 0;
     perf = 0;
-  } else if (qualityMode === 0 && !autoLow) {
+  } else if (qualityMode === 0 && autoLow < 2) {
     frames++;
     perf += elapsed;
     if (perf >= 4) {
-      if (frames / perf < 28) {
-        autoLow = true;
+      if (frames / perf < (autoLow === 0 ? 28 : 18)) {
+        autoLow++;
         applyQuality();
-        notify("已自動啟用省效能模式：降低解析度並停用陰影。");
+        notify(autoLow === 1
+          ? "已自動降低解析度並停用陰影。"
+          : "幀率仍偏低，已進一步降低渲染解析度。");
       }
       frames = 0;
       perf = 0;

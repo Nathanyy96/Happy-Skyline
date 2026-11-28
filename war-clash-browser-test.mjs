@@ -70,6 +70,11 @@ try {
         if (i === 1 && canvas.width !== innerWidth * 2)
           throw Error("High quality must restore the 2x backing resolution");
       }
+      pauseButton.click();
+      for (let i = 11; i <= 15; i++) nextFrame(start + i * 1050);
+      if (canvas.width !== Math.floor(innerWidth * 0.75))
+        throw Error("Sustained low FPS must trigger reduced rendering resolution");
+      pauseButton.click();
       return modes;
     } finally {
       window.requestAnimationFrame = originalRequestFrame;
