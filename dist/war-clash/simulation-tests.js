@@ -613,6 +613,7 @@ await test("運輸部隊完成集結才卸載，並消耗實際預備役", () =>
   airlift.rallyZ = airlift.z;
   airlift.offsetX = airlift.offsetZ = 0;
   const recruits = t.saveState().recruits;
+  assert(t.transportStatus(airlift) === "可部署 3 支步兵", "ready status");
   step(0.2);
   assert(!airlift.unloaded && g.units.length === 1, "no passengers deploy during rally");
   airlift.rally = false;
@@ -620,6 +621,7 @@ await test("運輸部隊完成集結才卸載，並消耗實際預備役", () =>
   assert(airlift.unloaded && g.units.filter((unit) => unit.type === "infantry").length === 3,
     "three distinct infantry units deploy");
   assert(t.saveState().recruits === recruits - 3, "the deployment spends three recruits");
+  assert(t.transportStatus(airlift).includes("返回基地"), "empty transport explains rearming");
   document.querySelector("#retreatfront").click();
   airlift.x = t.base.x;
   airlift.z = t.base.z;

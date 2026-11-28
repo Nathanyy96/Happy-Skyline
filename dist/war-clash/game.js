@@ -2665,7 +2665,7 @@ function simulation(dt) {
       u.rally ||
       u.unloaded ||
       !["attack", "suppress"].includes(u.mode) ||
-      !["landing", "transport", "transportheli"].includes(u.type) ||
+      !transportTypes.has(u.type) ||
       u.target === null
     )
       continue;
@@ -2678,8 +2678,7 @@ function simulation(dt) {
       c &&
       !c.owned &&
       inRange &&
-      units.length + training.length + 3 <= cap &&
-      friendlyCount() + training.length + 3 <= armyLimit() && recruits >= 3
+      !transportCapacityMessage()
     ) {
       recruits -= 3;
       u.unloaded = true;
@@ -3079,6 +3078,18 @@ const [healthBackgrounds, friendlyHealth, enemyHealth] =
 const healthBatches = [healthBackgrounds, friendlyHealth, enemyHealth];
 const barTransform = new THREE.Object3D();
 const barOffset = new THREE.Vector3();
+const transportTypes = new Set(["landing", "transport", "transportheli"]);
+function transportCapacityMessage() {
+  if (recruits < 3) return "需要 3 名預備役";
+  if (units.length + training.length + 3 > cap ||
+      friendlyCount() + training.length + 3 > armyLimit()) return "等待 3 支部隊名額";
+  return "";
+}
+function transportStatus(unit) {
+  if (!transportTypes.has(unit.type) || unit.enemy) return "";
+  if (unit.unloaded) return "已卸載 · 返回基地整備";
+  return transportCapacityMessage() || "可部署 3 支步兵";
+}
 function serviceStatus(unit) {
   if (unit.mode !== "repair" && unit.mode !== "resupply") return "";
   const spec = specs[unit.type];
@@ -3140,10 +3151,11 @@ function updateBars() {
     } else {
       const name = specs[inspected.type].name;
       const service = serviceStatus(inspected);
+      const transport = transportStatus(inspected);
       const status = "狀態：" + (inspected.rally
         ? "集結等待隊友"
         : (statusNames[inspected.mode] ?? inspected.mode)) +
-        (service ? " · " + service : "");
+        (service ? " · " + service : "") + (transport ? " · " + transport : "");
       const reserve = inspected.type === "truck"
         ? " · 車載補給 " + Math.floor(inspected.reserve)
         : "";
@@ -3330,6 +3342,7 @@ if (
     buildSpecs,
     simulate: simulation,
     serviceStatus,
+    transportStatus,
     vegetationVisible: () => vegetationBatches.some((batch) => batch.visible),
     groundAt: (x, y) => {
       camera.updateMatrixWorld();
