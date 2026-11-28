@@ -2645,7 +2645,11 @@ function simulation(dt) {
   for (const u of [...units]) {
     if (
       u.enemy ||
+      u.dead ||
+      u.disabled ||
+      u.rally ||
       u.unloaded ||
+      !["attack", "suppress"].includes(u.mode) ||
       !["landing", "transport", "transportheli"].includes(u.type) ||
       u.target === null
     )

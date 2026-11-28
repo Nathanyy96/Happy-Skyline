@@ -603,6 +603,24 @@ await test("雙方地面駐軍只在所屬城鎮範圍內獲得掩護", () => {
     assert(unit.hp === initial - 35, "protection ends outside the town");
   }
 });
+await test("運輸部隊完成集結才卸載，並消耗實際預備役", () => {
+  const city = g.cities[0];
+  const airlift = g.addUnit("transportheli", false, city.x - 12, city.z);
+  airlift.mode = "attack";
+  airlift.target = 0;
+  airlift.rally = true;
+  airlift.rallyX = airlift.x;
+  airlift.rallyZ = airlift.z;
+  airlift.offsetX = airlift.offsetZ = 0;
+  const recruits = t.saveState().recruits;
+  step(0.2);
+  assert(!airlift.unloaded && g.units.length === 1, "no passengers deploy during rally");
+  airlift.rally = false;
+  step(0.2);
+  assert(airlift.unloaded && g.units.filter((unit) => unit.type === "infantry").length === 3,
+    "three distinct infantry units deploy");
+  assert(t.saveState().recruits === recruits - 3, "the deployment spends three recruits");
+});
 await test("兵力、隊形、運輸卸載與彈藥狀態均可序列化", () => {
   const u = g.addUnit("transport");
   u.unloaded = true;
