@@ -2371,7 +2371,10 @@ function simulation(dt) {
     } else if (u.mode === "retreat") {
       tx = s.domain === "sea" ? base.x - 5 : base.x;
       tz = s.domain === "sea" ? 155 : base.z;
-      if (Math.hypot(tx - u.x, tz - u.z) < 5) u.mode = "idle";
+      if (Math.hypot(tx - u.x, tz - u.z) < 5) {
+        u.mode = "idle";
+        if (u.unloaded) u.unloaded = false;
+      }
     } else if (
       city &&
       !city.owned &&

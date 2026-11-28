@@ -620,6 +620,18 @@ await test("運輸部隊完成集結才卸載，並消耗實際預備役", () =>
   assert(airlift.unloaded && g.units.filter((unit) => unit.type === "infantry").length === 3,
     "three distinct infantry units deploy");
   assert(t.saveState().recruits === recruits - 3, "the deployment spends three recruits");
+  document.querySelector("#retreatfront").click();
+  airlift.x = t.base.x;
+  airlift.z = t.base.z;
+  step(1 / 30);
+  assert(airlift.mode === "idle" && !airlift.unloaded, "returning to base resets transport readiness");
+  airlift.x = city.x - 12;
+  airlift.z = city.z;
+  airlift.mode = "attack";
+  airlift.target = 0;
+  step(1 / 30);
+  assert(airlift.unloaded && t.saveState().recruits === recruits - 6,
+    "a second deployment requires three more recruits");
 });
 await test("登陸艇抵達外島岸邊後，步兵會在陸地卸載", () => {
   const city = g.cities[16];
