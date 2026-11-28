@@ -501,6 +501,10 @@ await test("下達第二條戰線的命令不會調走第一批部隊", () => {
   assert(first.every((unit) => unit.target === 0), "original front keeps its target");
   assert(second.every((unit) => unit.target === 1), "idle troops join the second front");
   assert(first[0].formation !== second[0].formation, "each front has its own formation");
+  assert(!document.querySelector("#retreatfront").hidden, "withdrawal action is offered");
+  document.querySelector("#retreatfront").click();
+  assert(second.every((unit) => unit.mode === "retreat" && unit.target === null), "second front withdraws");
+  assert(first.every((unit) => unit.mode === "attack" && unit.target === 0), "first front stays active");
 });
 await test("各城鎮援軍分開集結，目標已佔領時恢復待命", () => {
   g.cities[1].owned = false;

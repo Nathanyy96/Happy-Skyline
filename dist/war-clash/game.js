@@ -823,6 +823,7 @@ function updateTarget() {
   $("#defensebar").style.width = (clamp(c.hp / c.max, 0, 1) * 100) + "%";
   $("#reward").textContent = `+${c.reward} / 秒`;
   $("#recallguard").hidden = !c.owned || stationed === 0;
+  $("#retreatfront").hidden = c.owned || !units.some((unit) => assignedToFront(unit, selected));
   $("#attack").innerHTML = c.owned
     ? "指派駐軍"
     : "派遣部隊進攻 <span>→</span>";
@@ -1091,7 +1092,7 @@ document.head.append(toolbarStyle);
 const extra = document.createElement("div");
 extra.className = "tactics";
 extra.innerHTML =
-  '<button id="scout">偵查 $100</button><button id="suppress">壓制工事</button><button id="retreat">全軍撤退</button><button id="recallguard" hidden>召回本城駐軍</button>';
+  '<button id="scout">偵查 $100</button><button id="suppress">壓制工事</button><button id="retreat">全軍撤退</button><button id="retreatfront" hidden>撤回本戰線</button><button id="recallguard" hidden>召回本城駐軍</button>';
 $(".target").append(extra);
 const extraStyle = document.createElement("style");
 extraStyle.textContent =
@@ -1146,6 +1147,7 @@ function order(mode) {
   notify(
     `${available.length} 支部隊先集結，再協同前往${c.name}${mode === "suppress" ? "壓制防禦設施" : "進攻"}。`,
   );
+  updateTarget();
 }
 function assignGarrison() {
   if (campaignDefeated()) return showDefeat();
@@ -1175,6 +1177,19 @@ function assignGarrison() {
 }
 $("#attack").onclick = () => cities[selected].owned ? assignGarrison() : order("attack");
 $("#suppress").onclick = () => order("suppress");
+function assignedToFront(unit, target) {
+  return !unit.enemy && !unit.dead &&
+    (unit.target === target ||
+      (unit.target == null && unit.resumeTarget === target &&
+        ["reinforce", "repair", "resupply", "disabled"].includes(unit.mode)));
+}
+$("#retreatfront").onclick = () => {
+  if (campaignDefeated()) return showDefeat();
+  const front = units.filter((unit) => assignedToFront(unit, selected));
+  front.forEach(recallUnit);
+  notify(`${cities[selected].name}戰線的 ${front.length} 支部隊已奉命撤回。`);
+  updateTarget();
+};
 function recallUnit(unit) {
   unit.mode = "retreat";
   unit.target = null;
