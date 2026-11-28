@@ -798,9 +798,13 @@ function updateTarget() {
   $("#targetdesc").textContent =
     c.nation +
     " · " +
-    (c.scouted ? "城市地形 · 守軍減傷 25%" : "情報不足 · 需要偵查");
+    (c.owned ? `城鎮耐久 ${Math.ceil(c.hp)} / ${c.max}`
+      : c.scouted ? "城市地形 · 守軍減傷 25%" : "情報不足 · 需要偵查");
+  const raidTarget = c.owned && units.some((unit) =>
+    unit.enemy && !unit.dead && unit.mode === "raid" && unit.target === selected,
+  );
   $("#allegiance").textContent = c.owned
-    ? "我方領土"
+    ? (raidTarget ? "反攻目標" : time < recoveryUntil && c.hp < c.max ? "城鎮整補中" : "我方領土")
     : c.scouted
       ? "已偵查"
       : "未知防禦";
@@ -812,7 +816,7 @@ function updateTarget() {
     : c.scouted
       ? `${Math.ceil(c.hp)} + 工事 ${Math.ceil(c.fort)}`
       : "未知";
-  $("#defensebar").style.width = (c.owned ? 0 : (c.hp / c.max) * 100) + "%";
+  $("#defensebar").style.width = (clamp(c.hp / c.max, 0, 1) * 100) + "%";
   $("#reward").textContent = `+${c.reward} / 秒`;
   $("#recallguard").hidden = !c.owned || stationed === 0;
   $("#attack").innerHTML = c.owned
@@ -1903,9 +1907,14 @@ function simulation(dt) {
     (unit.mode === "raid" || unit.mode === "raidRetreat"));
   if (raidActive && !raiders) {
     recoveryUntil = time + 90;
-    notify("敵軍攻勢結束。基地獲得 90 秒整補期。");
+    notify("敵軍攻勢結束。基地與城鎮獲得 90 秒整補期。");
   }
   raidActive = raiders;
+  if (time < recoveryUntil) {
+    for (const city of cities) {
+      if (city.owned && city.hp < city.max) city.hp = Math.min(city.max, city.hp + city.max * dt / 90);
+    }
+  }
 
   const manufactured =
     (1 +

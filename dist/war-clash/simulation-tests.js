@@ -80,11 +80,14 @@ await test("敵方攻勢結束後啟動九十秒整補期", () => {
   t.setLastRaidTime(t.saveState().time - 100);
   step(0.1);
   assert(g.units.filter((unit) => unit.enemy).length === 1, "no overlapping wave");
+  const damaged = g.cities[1];
+  damaged.hp = damaged.max / 2;
   raider.dead = true;
   step(0.1);
   assert(t.saveState().recoveryUntil - t.saveState().time > 89, "recovery starts after last raider");
   step(89);
   assert(!g.units.some((unit) => unit.enemy), "no new raid during recovery");
+  assert(damaged.hp === damaged.max, "owned city restores its integrity");
   step(1.1);
   assert(g.units.some((unit) => unit.enemy && unit.mode === "raid"), "raids resume after recovery");
 });
@@ -112,6 +115,9 @@ await test("已允許反攻時，敵軍能奪回守備薄弱的城鎮", () => {
   const enemy = g.addUnit("tank", true, city.x - 5, city.z);
   enemy.mode = "raid";
   enemy.target = 1;
+  t.selectCity(1);
+  assert(document.querySelector("#allegiance").textContent === "反攻目標", "incoming raid is visible");
+  assert(document.querySelector("#targetdesc").textContent.includes("城鎮耐久 1"), "damage is visible");
   enemy.cooldown = 0;
   step(1);
   assert(!city.owned && city.hp === city.max, "the attacked city changes ownership");
