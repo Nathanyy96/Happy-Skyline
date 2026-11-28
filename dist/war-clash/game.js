@@ -2133,7 +2133,7 @@ function simulation(dt) {
         }
       }
     }
-    if (u.type === "truck" && !["resupply", "repair"].includes(u.mode)) {
+    if (u.type === "truck" && !["resupply", "repair", "retreat"].includes(u.mode)) {
       if (
         Math.hypot(u.x - base.x, u.z - base.z) < 12 &&
         u.reserve < 120 &&
@@ -2143,22 +2143,20 @@ function simulation(dt) {
         u.reserve += n;
         supplyStock -= n;
       }
-      const front = units.filter(
-        (v) =>
-          !v.enemy &&
-          !v.disabled &&
-          specs[v.type].damage > 0 &&
-          ["attack", "suppress"].includes(v.mode),
-      );
-      if (front.length) {
-        const lead = front[0],
-          dx = lead.x - u.x,
-          dz = lead.z + 5 - u.z,
-          d = Math.hypot(dx, dz);
-        if (d > 7 && u.reserve > 0) {
-          u.x += (dx / d) * s.speed * dt;
-          u.z += (dz / d) * s.speed * dt;
+      let lead = null;
+      let closest = Infinity;
+      for (const unit of units) {
+        if (unit.enemy || unit.dead || unit.disabled || specs[unit.type].damage <= 0 ||
+            !["attack", "suppress"].includes(unit.mode)) continue;
+        const distance = Math.hypot(unit.x - u.x, unit.z + 5 - u.z);
+        if (distance < closest) {
+          closest = distance;
+          lead = unit;
         }
+      }
+      if (lead && closest > 7 && u.reserve > 0) {
+        u.x += (lead.x - u.x) / closest * s.speed * dt;
+        u.z += (lead.z + 5 - u.z) / closest * s.speed * dt;
       }
       if (u.reserve <= 0) {
         u.mode = "resupply";
@@ -2440,7 +2438,7 @@ function simulation(dt) {
       d > 1 &&
       !["resupply", "repair"].includes(u.mode) &&
       u.type !== "recovery" &&
-      u.type !== "truck"
+      (u.type !== "truck" || u.mode === "retreat")
     ) {
       const step = Math.min(d, s.speed * dt);
       let vx = (tx - u.x) / d,
