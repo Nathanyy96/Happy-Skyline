@@ -489,6 +489,19 @@ await test("戰鬥部隊可使用短缺庫存完成補給，等候編隊", () =>
   assert(tank.mode === "reinforce" && tank.target === null,
     "a partially supplied tank waits for the reinforcement group");
 });
+await test("下達第二條戰線的命令不會調走第一批部隊", () => {
+  g.cities[1].owned = false;
+  const first = Array.from({ length: 3 }, () => g.addUnit("tank"));
+  t.selectCity(0);
+  t.order("attack");
+  assert(first.every((unit) => unit.target === 0), "first front is assigned");
+  const second = Array.from({ length: 3 }, () => g.addUnit("tank"));
+  t.selectCity(1);
+  t.order("attack");
+  assert(first.every((unit) => unit.target === 0), "original front keeps its target");
+  assert(second.every((unit) => unit.target === 1), "idle troops join the second front");
+  assert(first[0].formation !== second[0].formation, "each front has its own formation");
+});
 await test("各城鎮援軍分開集結，目標已佔領時恢復待命", () => {
   g.cities[1].owned = false;
   function readyFor(target) {

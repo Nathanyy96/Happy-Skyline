@@ -1113,14 +1113,18 @@ function order(mode) {
   const available = units.filter(
     (u) =>
       !u.enemy &&
+      !u.dead &&
       !u.disabled &&
       u.guardCity == null &&
+      (u.mode === "idle" ||
+        (u.mode === "reinforce" && u.resumeTarget === selected) ||
+        (["attack", "suppress"].includes(u.mode) && u.target === selected)) &&
       u.ammo >= 1 &&
       u.hp > u.max * 0.35 &&
       specs[u.type].damage > 0 &&
       (c.x < 245 || specs[u.type].domain !== "land"),
   );
-  if (!available.length) return notify("尚無可派遣部隊，請先生產軍隊。");
+  if (!available.length) return notify("此戰線沒有可派遣的部隊。請訓練新部隊，或等候其他部隊返回。");
   if (!available.some((u) => !specs[u.type].antiAir))
     return notify("防空單位需要搭配坦克、步兵或其他對地部隊攻城。");
   if (available.length < 3)
