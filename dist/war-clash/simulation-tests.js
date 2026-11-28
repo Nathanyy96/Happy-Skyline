@@ -551,6 +551,20 @@ await test("駐軍會在附近的補給站整補並返回原城", () => {
   assert(guard.mode === "guard" && guard.guardCity === 1 && guard.x > city.x - 10,
     "unit resumes the same defensive assignment");
 });
+await test("雙方地面駐軍只在所屬城鎮範圍內獲得掩護", () => {
+  for (const [index, enemy] of [[0, true], [1, false]]) {
+    const city = g.cities[index];
+    const unit = g.addUnit("tank", enemy, city.x, city.z);
+    unit.mode = "guard";
+    unit.guardCity = index;
+    const initial = unit.hp;
+    t.damageUnit(unit, 20);
+    assert(unit.hp === initial - 15, "garrison receives 25 percent protection");
+    unit.x += 20;
+    t.damageUnit(unit, 20);
+    assert(unit.hp === initial - 35, "protection ends outside the town");
+  }
+});
 await test("兵力、隊形、運輸卸載與彈藥狀態均可序列化", () => {
   const u = g.addUnit("transport");
   u.unloaded = true;

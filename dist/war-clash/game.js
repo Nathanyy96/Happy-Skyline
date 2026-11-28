@@ -798,7 +798,7 @@ function updateTarget() {
   $("#targetdesc").textContent =
     c.nation +
     " · " +
-    (c.owned ? `城鎮耐久 ${Math.ceil(c.hp)} / ${c.max}`
+    (c.owned ? `城鎮耐久 ${Math.ceil(c.hp)} / ${c.max} · 陸軍駐防減傷 25%`
       : c.scouted ? "城市地形 · 守軍減傷 25%" : "情報不足 · 需要偵查");
   const raidTargets = new Set();
   for (const unit of units) {
@@ -1232,7 +1232,10 @@ function projectile(from, to, color, hit) {
 }
 function damageUnit(u, n) {
   if (u.dead || u.disabled) return;
-  u.hp -= n;
+  const post = cities[u.guardCity];
+  const inDefensiveTerrain = u.mode === "guard" && specs[u.type].domain === "land" &&
+    post && post.owned !== u.enemy && Math.hypot(u.x - post.x, u.z - post.z) <= 13;
+  u.hp -= inDefensiveTerrain ? n * 0.75 : n;
   if (u.hp <= 0) {
     if (
       !u.enemy &&
