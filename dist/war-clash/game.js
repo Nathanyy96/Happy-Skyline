@@ -3006,6 +3006,7 @@ function serviceStatus(unit) {
   return repair ? "正在維修" : "正在補給";
 }
 const unitModelBatches = new Map();
+const lowUnitMaterials = new Map();
 function batchUnitModel(unit, useBatch) {
   if (useBatch) unit.mesh.updateMatrixWorld(true);
   for (const part of unit.mesh.children) {
@@ -3014,7 +3015,20 @@ function batchUnitModel(unit, useBatch) {
     if (!useBatch) continue;
     let batch = unitModelBatches.get(part.geometry);
     if (!batch) {
-      batch = new THREE.InstancedMesh(part.geometry, part.material, cap);
+      const source = part.material;
+      let material = lowUnitMaterials.get(source);
+      if (!material) {
+        material = new THREE.MeshBasicMaterial({
+          color: source.color,
+          map: source.map,
+          vertexColors: source.vertexColors,
+          transparent: source.transparent,
+          opacity: source.opacity,
+          side: source.side,
+        });
+        lowUnitMaterials.set(source, material);
+      }
+      batch = new THREE.InstancedMesh(part.geometry, material, cap);
       batch.count = 0;
       batch.frustumCulled = false;
       batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
