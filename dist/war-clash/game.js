@@ -2189,6 +2189,8 @@ function simulation(dt) {
     const sources = cities.filter((c) => !c.owned);
     if (sources.length) {
       const c = sources[Math.floor(rand() * sources.length)];
+      const targets = cities.filter((city) => city.owned && city.x < 245);
+      const target = targets.length ? targets[Math.floor(rand() * targets.length)] : null;
       for (let i = 0; i < 3; i++) {
         const u = addUnit(
           time > 600 && i === 2
@@ -2205,9 +2207,10 @@ function simulation(dt) {
         if (u) {
           u.mode = "raid";
           u.raidGroup = Math.floor(time);
+          u.target = target ? cities.indexOf(target) : null;
         }
       }
-      if (time > 300 && units.length < cap) {
+      if (!target && time > 300 && units.length < cap) {
         const v = addUnit("destroyer", true, 190, 175);
         if (v) {
           v.mode = "raid";
@@ -2215,7 +2218,9 @@ function simulation(dt) {
         }
       }
       raidActive = units.some((unit) => unit.enemy && unit.mode === "raid");
-      notify("敵方反攻部隊正在前往基地！部署飛彈陣地或召回軍隊。");
+      if (raidActive) notify(target
+        ? `敵方反攻部隊正在前往${target.name}！`
+        : "敵方反攻部隊正在前往基地！");
     }
   }
   for (const u of units) {
@@ -2252,6 +2257,13 @@ function simulation(dt) {
       tx = specs[u.type].domain === "sea" ? 230 : refuge?.x ?? 230;
       tz = specs[u.type].domain === "sea" ? 175 : refuge?.z ?? 0;
       if (Math.hypot(u.x - tx, u.z - tz) < 8) { u.dead = true; continue; }
+    } else if (u.enemy && u.mode === "raid" && city) {
+      if (!city.owned) {
+        u.mode = "raidRetreat";
+        continue;
+      }
+      tx = city.x + u.offsetX;
+      tz = city.z + u.offsetZ;
     } else if (!u.enemy && u.mode === "guard") {
       const home = cities[u.guardCity];
       if (home?.owned) {
@@ -2497,6 +2509,7 @@ function simulation(dt) {
         );
         u.cooldown = u.type === "apc" ? 0.65 : 1.3;
       } else if (
+        !u.enemy &&
         city &&
         !city.owned &&
         fighting &&
@@ -2525,6 +2538,26 @@ function simulation(dt) {
               target.hp -= s.damage * 0.75;
               if (target.hp <= 0) capture(target);
             }
+          },
+        );
+        u.cooldown = 1.3;
+      } else if (u.enemy && u.mode === "raid" && city?.owned && !s.antiAir &&
+          s.damage > 0 && Math.hypot(city.x - u.x, city.z - u.z) < s.range) {
+        const target = city;
+        u.ammo--;
+        projectile(
+          u.mesh.position.clone().add(new THREE.Vector3(0, 1, 0)),
+          new THREE.Vector3(target.x, 2, target.z),
+          "#ef9372",
+          () => {
+            if (!allowRaids || !target.owned) return;
+            target.hp -= s.damage * 0.75;
+            if (target.hp > 0) return;
+            target.owned = false;
+            target.hp = target.max;
+            target.flag.material = mat("#b96855");
+            notify(`${target.name}遭敵方奪回。`);
+            updateTarget();
           },
         );
         u.cooldown = 1.3;

@@ -105,6 +105,18 @@ await test("反攻須經玩家同意，城市駐軍在本地巡邏", () => {
   document.querySelector("#allowraids").click();
   assert(!g.units.some((unit) => unit.mode === "raid"), "disabling raids orders retreat");
 });
+await test("已允許反攻時，敵軍能奪回守備薄弱的城鎮", () => {
+  t.setRaidsAllowed(true);
+  const city = g.cities[1];
+  city.hp = 1;
+  const enemy = g.addUnit("tank", true, city.x - 5, city.z);
+  enemy.mode = "raid";
+  enemy.target = 1;
+  enemy.cooldown = 0;
+  step(1);
+  assert(!city.owned && city.hp === city.max, "the attacked city changes ownership");
+  assert(enemy.mode === "raidRetreat", "raider withdraws after securing the city");
+});
 await test("撤退中的敵方戰機脫離交戰並停止射擊", () => {
   const x = t.base.x + 15;
   const jet = g.addUnit("jet", true, x, t.base.z);
