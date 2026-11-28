@@ -105,6 +105,14 @@ function land(x, z) {
     ((x - island.x) / island.radiusX) ** 2 + ((z - island.z) / island.radiusZ) ** 2 < 1,
   );
 }
+function landingShore(city) {
+  const island = islands.find((entry) =>
+    ((city.x - entry.x) / entry.radiusX) ** 2 + ((city.z - entry.z) / entry.radiusZ) ** 2 < 1,
+  );
+  if (!island) return null;
+  const lateral = (city.x - island.x) / island.radiusX;
+  return island.z + island.radiusZ * Math.sqrt(1 - lateral ** 2);
+}
 for (let x = -250; x < 345; x += 10)
   for (let z = -170; z < 181; z += 10) {
     if (!land(x, z)) continue;
@@ -2374,6 +2382,10 @@ function simulation(dt) {
       tz = city.z + u.offsetZ;
       if (s.domain === "sea") {
         tz = Math.sqrt(Math.max(0, 1 - (city.x / 245) ** 2)) * 155 + 14;
+        if (u.type === "landing") {
+          const shore = landingShore(city);
+          if (shore !== null) tz = shore + 14;
+        }
         tx = city.x;
       }
     }
@@ -2655,20 +2667,20 @@ function simulation(dt) {
     )
       continue;
     const c = cities[u.target];
-    const limit = u.type === "landing" ? 185 : 20;
+    const shore = c && u.type === "landing" ? landingShore(c) : null;
+    const inRange = c && (u.type === "landing"
+      ? shore !== null && Math.hypot(c.x - u.x, shore + 14 - u.z) < 8
+      : Math.hypot(c.x - u.x, c.z - u.z) < 20);
     if (
       c &&
       !c.owned &&
-      Math.hypot(c.x - u.x, c.z - u.z) < limit &&
+      inRange &&
       units.length + training.length + 3 <= cap &&
       friendlyCount() + training.length + 3 <= armyLimit() && recruits >= 3
     ) {
       recruits -= 3;
       u.unloaded = true;
-      const dropZ =
-        u.type === "landing"
-          ? Math.sqrt(Math.max(0, 1 - (c.x / 245) ** 2)) * 145
-          : c.z + 12;
+      const dropZ = shore !== null ? shore - 6 : c.z + 12;
       for (let i = 0; i < 3; i++) {
         const v = addUnit(
           "infantry",

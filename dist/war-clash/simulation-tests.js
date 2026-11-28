@@ -621,6 +621,21 @@ await test("運輸部隊完成集結才卸載，並消耗實際預備役", () =>
     "three distinct infantry units deploy");
   assert(t.saveState().recruits === recruits - 3, "the deployment spends three recruits");
 });
+await test("登陸艇抵達外島岸邊後，步兵會在陸地卸載", () => {
+  const city = g.cities[16];
+  city.owned = false;
+  const boat = g.addUnit("landing", false, city.x, 40);
+  boat.mode = "attack";
+  boat.target = 16;
+  step(0.2);
+  assert(!boat.unloaded, "being near the city over water is insufficient");
+  boat.z = 117;
+  step(1 / 30);
+  const infantry = g.units.filter((unit) => unit.type === "infantry");
+  assert(boat.unloaded && infantry.length === 3, "shore arrival releases the passengers");
+  assert(infantry.every((unit) => unit.x === city.x && unit.z > 90 && unit.z < 103),
+    "passengers spawn inland on the same island");
+});
 await test("兵力、隊形、運輸卸載與彈藥狀態均可序列化", () => {
   const u = g.addUnit("transport");
   u.unloaded = true;
