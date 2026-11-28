@@ -2760,6 +2760,9 @@ function positionCityLabels() {
   const width = innerWidth, height = innerHeight;
   const lowDetail = qualityMode === 1 || (qualityMode === 0 && autoLow);
   for (const batch of vegetationBatches) batch.visible = !lowDetail || zoom <= 260;
+  for (const { mesh, detailed, economical } of terrainSurfaceMaterials) {
+    mesh.material = lowDetail ? economical : detailed;
+  }
   for (const c of cities) {
     c.windowDetails.visible = zoom <= (lowDetail ? 140 : 260) &&
       Math.hypot(c.x - focus.x, c.z - focus.z) <= zoom;
@@ -2870,6 +2873,7 @@ mat("#717860").needsUpdate = true;
 terrain.updateMatrixWorld(true);
 const batches = new Map();
 const vegetationBatches = [];
+const terrainSurfaceMaterials = [];
 terrain.traverse((o) => {
   if (!o.isMesh) return;
   const key = o.geometry.uuid + o.material.uuid;
@@ -2898,6 +2902,16 @@ for (const b of batches.values()) {
   inst.computeBoundingSphere();
   terrain.add(inst);
   if (b.vegetation) vegetationBatches.push(inst);
+  if (b.material === mat("#717860") || b.material === sea.material) {
+    terrainSurfaceMaterials.push({
+      mesh: inst,
+      detailed: b.material,
+      economical: new THREE.MeshBasicMaterial({
+        color: b.material.color,
+        map: b.material.map,
+      }),
+    });
+  }
 }
 if (!loadedCampaign) {
   for (const c of cities)
