@@ -3005,6 +3005,25 @@ function serviceStatus(unit) {
       unit.type === "truck" && !repair && unit.reserve < 24)) return "等待彈藥庫存";
   return repair ? "正在維修" : "正在補給";
 }
+const unitModelBatches = new Map();
+function batchUnitModel(unit, useBatch) {
+  if (useBatch) unit.mesh.updateMatrixWorld(true);
+  for (const part of unit.mesh.children) {
+    if (!part.isMesh) continue;
+    part.visible = !useBatch;
+    if (!useBatch) continue;
+    let batch = unitModelBatches.get(part.geometry);
+    if (!batch) {
+      batch = new THREE.InstancedMesh(part.geometry, part.material, cap);
+      batch.count = 0;
+      batch.frustumCulled = false;
+      batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      scene.add(batch);
+      unitModelBatches.set(part.geometry, batch);
+    }
+    batch.setMatrixAt(batch.count++, part.matrixWorld);
+  }
+}
 function updateBars() {
   if (inspected) {
     if (inspected.dead) {
@@ -3027,6 +3046,8 @@ function updateBars() {
     }
   }
   for (const batch of healthBatches) batch.count = 0;
+  for (const batch of unitModelBatches.values()) batch.count = 0;
+  const batchModels = qualityMode === 1 || (qualityMode === 0 && autoLow > 0);
   barTransform.quaternion.copy(camera.quaternion);
   for (const u of units) {
     const visible =
@@ -3035,6 +3056,7 @@ function updateBars() {
       units.some((v) => !v.enemy && Math.hypot(v.x - u.x, v.z - u.z) < 17);
     u.mesh.visible = visible;
     if (!visible) continue;
+    batchUnitModel(u, batchModels);
 
     barTransform.position.copy(u.mesh.position);
     barTransform.position.y += 3;
@@ -3051,6 +3073,9 @@ function updateBars() {
     fill.setMatrixAt(fill.count++, barTransform.matrix);
   }
   for (const batch of healthBatches) {
+    if (batch.count) batch.instanceMatrix.needsUpdate = true;
+  }
+  for (const batch of unitModelBatches.values()) {
     if (batch.count) batch.instanceMatrix.needsUpdate = true;
   }
 }
