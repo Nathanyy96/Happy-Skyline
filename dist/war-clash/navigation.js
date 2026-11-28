@@ -58,7 +58,7 @@ export function installNavigation({
     }
     for (const c of cities) {
       const [x, y] = point(c.x, c.z);
-      ctx.fillStyle = c.owned ? "#d9ee91" : c.scouted ? "#dba280" : "#99a99d";
+      ctx.fillStyle = c.raidTarget ? "#ff8971" : c.owned ? "#d9ee91" : c.scouted ? "#dba280" : "#99a99d";
       ctx.fillRect(x - 2, y - 2, 4, 4);
     }
     for (const u of units) {

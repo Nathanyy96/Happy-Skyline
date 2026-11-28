@@ -800,9 +800,13 @@ function updateTarget() {
     " · " +
     (c.owned ? `城鎮耐久 ${Math.ceil(c.hp)} / ${c.max}`
       : c.scouted ? "城市地形 · 守軍減傷 25%" : "情報不足 · 需要偵查");
-  const raidTarget = c.owned && units.some((unit) =>
-    unit.enemy && !unit.dead && unit.mode === "raid" && unit.target === selected,
-  );
+  const raidTargets = new Set();
+  for (const unit of units) {
+    if (unit.enemy && !unit.dead && unit.mode === "raid" && unit.target != null) {
+      raidTargets.add(unit.target);
+    }
+  }
+  const raidTarget = c.owned && raidTargets.has(selected);
   $("#allegiance").textContent = c.owned
     ? (raidTarget ? "反攻目標" : time < recoveryUntil && c.hp < c.max ? "城鎮整補中" : "我方領土")
     : c.scouted
@@ -825,7 +829,9 @@ function updateTarget() {
   cities.forEach((c, i) => {
     c.label.classList.toggle("selected", i === selected);
     c.label.classList.toggle("owned", c.owned);
-    const status = c.owned ? "已佔領" : c.scouted ? "已偵查" : "未偵查";
+    c.raidTarget = c.owned && raidTargets.has(i);
+    c.label.classList.toggle("raid-target", c.raidTarget);
+    const status = c.raidTarget ? "反攻目標" : c.owned ? "已佔領" : c.scouted ? "已偵查" : "未偵查";
     c.label.querySelector("small").textContent = status;
     const optionLabel = c.name + " · " + status;
     if (targetOptions[i].textContent !== optionLabel) {

@@ -117,6 +117,9 @@ await test("已允許反攻時，敵軍能奪回守備薄弱的城鎮", () => {
   enemy.target = 1;
   t.selectCity(1);
   assert(document.querySelector("#allegiance").textContent === "反攻目標", "incoming raid is visible");
+  assert(document.querySelector('#targetcity option[value="1"]').textContent.includes("反攻目標"),
+    "raid target is listed in the city picker");
+  assert(city.label.classList.contains("raid-target"), "raid target is marked on the battlefield");
   assert(document.querySelector("#targetdesc").textContent.includes("城鎮耐久 1"), "damage is visible");
   enemy.cooldown = 0;
   step(1);

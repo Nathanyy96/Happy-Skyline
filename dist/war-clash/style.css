@@ -1130,3 +1130,11 @@ footer button, footer a { pointer-events: auto; }
   height: auto;
   z-index: 7;
 }
+
+.city-label.raid-target {
+  outline: 2px solid #ff8971;
+  outline-offset: 1px;
+}
+.city-label.raid-target small {
+  color: #ffaf9e;
+}
