@@ -440,21 +440,26 @@ await test("庫存不足時補給受實際製造量約束", () => {
   assert(u.ammo <= 1.1, "no infinite ammunition");
   assert(t.saveState().supplyStock >= 0, "stock stays nonnegative");
 });
-await test("兩條戰線的補給車就近支援，也能撤回基地", () => {
+await test("兩條戰線的補給車就近支援，也能單獨撤回", () => {
   const x = t.base.x;
   const z = t.base.z;
-  for (const position of [x + 45, x + 105]) {
+  g.cities[1].owned = false;
+  for (const [target, position] of [[0, x + 45], [1, x + 105]]) {
     const tank = g.addUnit("tank", false, position, z);
     tank.mode = "attack";
+    tank.target = target;
   }
   const left = g.addUnit("truck", false, x + 30, z);
   const right = g.addUnit("truck", false, x + 90, z);
   step(0.2);
   assert(left.x > x + 30 && right.x > x + 90, "each truck moves to its nearby front");
+  assert(left.target === 0 && right.target === 1, "the trucks record their own fronts");
   const before = right.x;
-  document.querySelector("#retreat").click();
+  t.selectCity(1);
+  document.querySelector("#retreatfront").click();
   step(0.2);
-  assert(right.x < before, "truck follows the retreat command");
+  assert(right.mode === "retreat" && right.x < before, "the selected front's truck returns");
+  assert(left.mode !== "retreat" && left.target === 0, "other front keeps its support");
 });
 await test("補給車在補給站裝載後重返前線", () => {
   const depot = t.addBuilding("supply", t.base.x + 18, t.base.z);

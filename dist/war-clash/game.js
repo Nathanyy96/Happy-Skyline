@@ -2154,6 +2154,7 @@ function simulation(dt) {
           lead = unit;
         }
       }
+      u.target = lead?.target ?? null;
       if (lead && closest > 7 && u.reserve > 0) {
         u.x += (lead.x - u.x) / closest * s.speed * dt;
         u.z += (lead.z + 5 - u.z) / closest * s.speed * dt;
