@@ -2830,11 +2830,14 @@ let last = performance.now(),
 const dock = $(".dock");
 const labelProjection = new THREE.Vector3();
 const missionPanel = $(".mission");
+const tacticsPanel = $(".target");
 function updateDockClearance() {
   const dockTop = dock.getBoundingClientRect().top;
   const panelRoom = Math.max(0, dockTop - missionPanel.offsetTop - 8);
   $("#app").style.setProperty("--dock-clearance", Math.max(0, innerHeight - dockTop) + "px");
   missionPanel.style.setProperty("--mission-room", panelRoom + "px");
+  const tacticsRoom = Math.max(48, dockTop - tacticsPanel.offsetTop - 56);
+  tacticsPanel.style.setProperty("--tactics-room", tacticsRoom + "px");
 }
 new ResizeObserver(() => {
   cityLabelsDirty = true;

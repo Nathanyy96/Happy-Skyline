@@ -1138,3 +1138,8 @@ footer button, footer a { pointer-events: auto; }
 .city-label.raid-target small {
   color: #ffaf9e;
 }
+
+#app .target {
+  max-height: var(--tactics-room, calc(100dvh - 440px)) !important;
+  overflow-y: auto;
+}

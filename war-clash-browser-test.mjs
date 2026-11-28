@@ -312,6 +312,10 @@ try {
   await raidConsent.uncheck();
   await campaignPage.reload({ waitUntil: "domcontentloaded" });
   assert.equal(await raidConsent.isChecked(), false);
+  await campaignPage.setViewportSize({ width: 640, height: 700 });
+  await campaignPage.locator("#cards").waitFor({ state: "visible" });
+  await campaignPage.locator("#scout").click();
+  assert.match(await campaignPage.locator("#toast").innerText(), /偵查/);
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
