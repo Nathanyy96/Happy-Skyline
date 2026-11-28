@@ -3007,12 +3007,18 @@ function serviceStatus(unit) {
 }
 const unitModelBatches = new Map();
 const lowUnitMaterials = new Map();
+const unitFrustum = new THREE.Frustum();
+const unitViewProjection = new THREE.Matrix4();
+const modelBounds = new THREE.Sphere();
 function batchUnitModel(unit, useBatch) {
   if (useBatch) unit.mesh.updateMatrixWorld(true);
   for (const part of unit.mesh.children) {
     if (!part.isMesh) continue;
     part.visible = !useBatch;
     if (!useBatch) continue;
+    if (!part.geometry.boundingSphere) part.geometry.computeBoundingSphere();
+    modelBounds.copy(part.geometry.boundingSphere).applyMatrix4(part.matrixWorld);
+    if (!unitFrustum.intersectsSphere(modelBounds)) continue;
     let batch = unitModelBatches.get(part.geometry);
     if (!batch) {
       const source = part.material;
@@ -3062,6 +3068,11 @@ function updateBars() {
   for (const batch of healthBatches) batch.count = 0;
   for (const batch of unitModelBatches.values()) batch.count = 0;
   const batchModels = qualityMode === 1 || (qualityMode === 0 && autoLow > 0);
+  if (batchModels) {
+    camera.updateMatrixWorld();
+    unitViewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    unitFrustum.setFromProjectionMatrix(unitViewProjection);
+  }
   barTransform.quaternion.copy(camera.quaternion);
   for (const u of units) {
     const visible =
