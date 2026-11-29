@@ -520,6 +520,19 @@ await test("兩條戰線的補給車就近支援，也能單獨撤回", () => {
   assert(right.mode === "retreat" && right.x < before, "the selected front's truck returns");
   assert(left.mode !== "retreat" && left.target === 0, "other front keeps its support");
 });
+await test("交會時補給車優先補充原戰線部隊", () => {
+  const { x, z } = t.base;
+  g.cities[1].owned = false;
+  const truck = g.addUnit("truck", false, x + 30, z);
+  Object.assign(truck, { target: 0, reserve: 0.1 });
+  const other = g.addUnit("tank", false, x + 30, z - 5);
+  const original = g.addUnit("tank", false, x + 30, z - 5);
+  Object.assign(other, { target: 1, mode: "attack", ammo: 2, cooldown: 60 });
+  Object.assign(original, { target: 0, mode: "attack", ammo: 2, cooldown: 60 });
+  t.simulate(1 / 30);
+  assert(original.ammo > 2 && other.ammo === 2 && truck.reserve === 0,
+    "the last supplies go to the assigned front even when another unit was deployed first");
+});
 await test("補給車在補給站裝載後重返前線", () => {
   const depot = t.addBuilding("supply", t.base.x + 18, t.base.z);
   const truck = g.addUnit("truck", false, depot.x, depot.z);

@@ -2374,14 +2374,12 @@ function simulation(dt) {
         u.mode = "resupply";
         u.target = null;
       }
-      for (const v of units) {
-        if (
-          !v.enemy &&
-          !v.disabled &&
-          v !== u &&
-          Math.hypot(v.x - u.x, v.z - u.z) < 9 &&
-          u.reserve > 0
-        ) {
+      for (const sameFront of u.target == null ? [false] : [true, false]) {
+        for (const v of units) {
+          if (u.reserve <= 0) break;
+          const recipientOnFront = u.target != null && unitFront(v) === u.target;
+          if (v === u || v.enemy || v.dead || v.disabled || recipientOnFront !== sameFront ||
+              Math.hypot(v.x - u.x, v.z - u.z) >= 9) continue;
           const n = Math.min(specs[v.type].ammo - v.ammo, 5 * dt, u.reserve);
           if (n > 0) {
             v.ammo += n;
