@@ -125,6 +125,9 @@ header {
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
+#hud-power.power-shortage strong {
+  color: #ffad99;
+}
 .dot {
   width: 7px;
   height: 7px;
@@ -1081,7 +1084,7 @@ footer button, footer a { pointer-events: auto; }
   margin: 0;
   accent-color: #d9ee91;
 }
-.logistics label[for="allowraids"] {
+.logistics label:is([for="allowraids"], [for="automuster"]) {
   display: flex;
   align-items: center;
   gap: 6px;

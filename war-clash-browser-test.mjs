@@ -414,6 +414,7 @@ try {
   const normalUrl = new URL("/war-clash/", page.url()).href;
   await page.close();
   const campaignPage = await browser.newPage({ viewport: { width: 1024, height: 768 } });
+  await campaignPage.addInitScript(() => localStorage.setItem("warclash-auto-muster", "0"));
   campaignPage.on("pageerror", (error) => errors.push(error.message));
   await campaignPage.goto(normalUrl, { waitUntil: "domcontentloaded" });
   await campaignPage.locator("#begin").click();
@@ -506,6 +507,8 @@ try {
   await campaignPage.waitForFunction((before) =>
     window.warClash.units.filter((unit) => !unit.enemy && unit.type === "infantry").length > before,
     beforeTraining, { timeout: 90000 });
+  await campaignPage.getByRole("button", { name: "定位新兵", exact: true }).click();
+  await campaignPage.locator("#unitpanel").getByText("步兵火力班", { exact: true }).waitFor();
   await campaignPage.locator("#targetcity").selectOption("0");
   await campaignPage.getByRole("button", { name: /開戰 · 派遣部隊/ }).click();
   assert.ok(await campaignPage.evaluate(() =>

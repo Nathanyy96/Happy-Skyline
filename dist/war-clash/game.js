@@ -201,6 +201,7 @@ const cap = 80;
 let recruits = 12, recruitTimer = 0, recoveryUntil = 0, raidActive = false;
 const recoveryDuration = 90;
 let allowRaids = false;
+let autoMuster = gameStorage.getItem("warclash-auto-muster") !== "0";
 const training = [];
 const armyLimit = () => 40 + 4 * upgradeLevel;
 const friendlyCount = () => units.filter((unit) => !unit.enemy && !unit.dead).length;
@@ -1282,6 +1283,20 @@ toolsbar.append(recruitButton);
 const trainInfantry = document.createElement("button");
 trainInfantry.textContent = "訓練步兵 $90";
 toolsbar.append(trainInfantry);
+let latestDeployedInfantry = null;
+const locateInfantry = document.createElement("button");
+locateInfantry.textContent = "定位新兵";
+locateInfantry.hidden = true;
+toolsbar.append(locateInfantry);
+locateInfantry.onclick = () => {
+  const unit = latestDeployedInfantry;
+  if (!unit || unit.dead) return;
+  focus.set(unit.x, 0, unit.z);
+  zoom = 48;
+  cameraUpdate();
+  inspected = unit;
+  unitPanel.hidden = false;
+};
 trainInfantry.onclick = () => {
   if (campaignDefeated()) return showDefeat();
   if (!buildings.some((building) => building.type === "camp" && building.hp > 0))
@@ -1670,8 +1685,15 @@ function endMapPointer(e) {
   const p = worldPoint(e);
   if (!p) return;
   if (demolishing) {
-    const building = buildings.find((item) =>
-      Math.hypot(item.x - p.x, item.z - p.z) < (item.type === "airfield" ? 10 : 4));
+    let building = null;
+    let nearest = Infinity;
+    for (const item of buildings) {
+      const distance = Math.hypot(item.x - p.x, item.z - p.z);
+      if (distance < nearest && distance < (item.type === "airfield" ? 10 : 4)) {
+        building = item;
+        nearest = distance;
+      }
+    }
     if (!building) return notify("請點選要拆除的設施。");
     if (building.type === "hq") return notify("指揮總部無法拆除。");
     const name = buildSpecs[building.type].name;
@@ -1808,6 +1830,16 @@ demolishButton.onclick = () => {
   notify("點選地圖上要拆除的設施，再確認拆除。");
 };
 const raidSetting = $("#allowraids");
+const musterLabel = document.createElement("label");
+musterLabel.htmlFor = "automuster";
+musterLabel.innerHTML = '<input type="checkbox" id="automuster"> 自動補充基本兵力';
+logistics.append(musterLabel);
+const musterSetting = $("#automuster");
+musterSetting.checked = autoMuster;
+musterSetting.onchange = () => {
+  autoMuster = musterSetting.checked;
+  gameStorage.setItem("warclash-auto-muster", autoMuster ? "1" : "0");
+};
 raidSetting.checked = allowRaids;
 raidSetting.onchange = () => {
   allowRaids = raidSetting.checked;
@@ -1942,8 +1974,11 @@ function income() {
   );
 }
 function updateUI() {
+  locateInfantry.hidden = !latestDeployedInfantry || latestDeployedInfantry.dead;
   const p = powerBalance();
   const hasPower = p.available >= p.used;
+  $("#powerlevel").textContent = `${p.used} / ${p.available}${hasPower ? "" : " · 缺電"}`;
+  $("#hud-power").classList.toggle("power-shortage", !hasPower);
   $("#powerinfo").textContent =
     "電力 " +
     p.used +
@@ -2126,7 +2161,8 @@ try {
           training.push({
             type: entry.type,
             remaining: clamp(entry.remaining, 0, 12),
-            facility: entry.facility === specs[entry.type].need ? entry.facility : null,
+            facility: entry.facility === specs[entry.type].need ||
+              (entry.type === "infantry" && entry.facility === "hq") ? entry.facility : null,
           });
     for (const b of buildings) scene.remove(b.mesh);
     buildings.length = 0;
@@ -2225,12 +2261,29 @@ function simulation(dt) {
     recruitTimer = Math.max(0, recruitTimer - dt);
     if (!recruitTimer) { recruits = Math.min(60, recruits + 6); notify("6 人加入預備役。按「訓練步兵」部署實體部隊。"); }
   }
+  if (autoMuster && hasPower && training.length === 0 && recruits > 0 && units.length < cap &&
+      friendlyCount() < armyLimit() && !campaignDefeated() &&
+      units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
+        specs[unit.type].damage > 0 && !specs[unit.type].antiAir).length < 4) {
+    recruits--;
+    training.push({ type: "infantry", remaining: 12, facility: "hq" });
+  }
   if (training.length && hasPower) {
     const index = training.findIndex(canTrain);
     if (index !== -1) {
       const entry = training[index];
       entry.remaining = Math.max(0, entry.remaining - dt * (1 + upgradeLevel * 0.25));
-      if (!entry.remaining && addUnit(entry.type)) training.splice(index, 1);
+      if (!entry.remaining) {
+        const unit = addUnit(entry.type);
+        if (unit) {
+          training.splice(index, 1);
+          if (entry.type === "infantry") {
+            latestDeployedInfantry = unit;
+            locateInfantry.hidden = false;
+            notify("步兵已部署。按「定位新兵」查看。");
+          }
+        }
+      }
     }
   }
   for (const unit of units) {
@@ -3721,6 +3774,7 @@ if (
     selectCity,
     saveState: () => ({ money, supplyStock, time, recruits, recoveryUntil, training: training.length }),
     setRaidsAllowed: (value) => { allowRaids = value; },
+    setAutoMuster: (value) => { autoMuster = value; },
     setLastRaidTime: (value) => {
       lastEnemy = value;
     },
@@ -3779,6 +3833,10 @@ if (
       ),
     }),
     clear: () => {
+      autoMuster = false;
+      musterSetting.checked = false;
+      latestDeployedInfantry = null;
+      locateInfantry.hidden = true;
       document.querySelector("#overlay").hidden = true;
       for (const u of units) scene.remove(u.mesh);
       units.length = 0;

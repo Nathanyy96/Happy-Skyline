@@ -98,6 +98,21 @@ await test("可直接訓練步兵並從地圖拆除設施", () => {
     document.querySelector("#cancel").click();
   }
 });
+await test("總部自動部署基本步兵，缺電時暫停", () => {
+  t.setAutoMuster(true);
+  const loads = Array.from({ length: 3 }, (_, i) =>
+    t.addBuilding("airfield", t.base.x + 25, t.base.z + i * 18));
+  step(2);
+  assert(document.querySelector("#powerlevel").textContent === "75 / 60 · 缺電",
+    "power shortage appears in the main HUD");
+  assert(t.saveState().training === 0, "power shortage suspends automatic training");
+  loads.forEach((building) => { building.hp = 0; });
+  step(12.5);
+  assert(g.units.some((unit) => unit.type === "infantry") && t.saveState().recruits === 10,
+    "HQ trains and deploys infantry using reserves and then queues the next replacement");
+  step(48);
+  assert(g.units.length === 4 && t.saveState().recruits === 8, "automatic training stops at four units");
+});
 await test("兵工廠被摧毀時保留訓練進度，重建後續訓", () => {
   const factory = t.addBuilding("factory", t.base.x + 10, t.base.z);
   document.querySelector('[data-tab="units"]').click();
