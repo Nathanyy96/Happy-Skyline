@@ -287,7 +287,7 @@ try {
   } });
   assert.equal((await cameraView()).x, mapCity.x);
   assert.equal((await cameraView()).z, mapCity.z);
-  assert.equal(await cityPicker.inputValue(), "9");
+  assert.equal(await page.locator("#targetcity").inputValue(), "9");
   const selectionColor = await strategicMap.evaluate((canvas, city) => {
     const x = Math.round(((city.x + 280) / 640) * canvas.width);
     const y = Math.round(((city.z + 200) / 400) * canvas.height);
