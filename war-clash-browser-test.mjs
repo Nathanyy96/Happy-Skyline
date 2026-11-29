@@ -506,8 +506,10 @@ try {
       if (unit.enemy && unit.guardCity <= 1) unit.dead = true;
     }
     g.cities[0].fort = 0;
+    g.cities[0].reserveRoster.length = 0;
     g.cities[0].hp = 10000;
     g.cities[1].fort = 0;
+    g.cities[1].reserveRoster.length = 0;
     const truck = g.addUnit("recovery", false, hq.x + 24, hq.z);
     const victim = g.addUnit("heavy", false, truck.x - 2, truck.z + 1);
     Object.assign(victim, { hp: 1, disabled: true, mode: "disabled", beingTowed: true, towing: true });
