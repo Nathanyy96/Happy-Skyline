@@ -523,22 +523,25 @@ let supplyStock = 900,
   unitFilter = "all",
   autoBuild = true;
 const formations = [];
+const powerCosts = {
+  factory: 15,
+  airfield: 25,
+  radar: 10,
+  missile: 5,
+  arms: 20,
+  repair: 15,
+  supply: 5,
+  camp: 5,
+  refinery: 5,
+};
 function powerBalance() {
-  const costs = {
-    factory: 15,
-    airfield: 25,
-    radar: 10,
-    missile: 5,
-    arms: 20,
-    repair: 15,
-    supply: 5,
-    camp: 5,
-    refinery: 5,
-  };
-  return {
-    available: 60 + buildings.filter((b) => b.type === "power").length * 80,
-    used: buildings.reduce((a, b) => a + (costs[b.type] ?? 0), 0),
-  };
+  let available = 60;
+  let used = 0;
+  for (const building of buildings) {
+    if (building.type === "power") available += 80;
+    used += powerCosts[building.type] ?? 0;
+  }
+  return { available, used };
 }
 function releaseTow(unit) {
   if (!unit.tow) return;
@@ -1899,12 +1902,13 @@ function income() {
 }
 function updateUI() {
   const p = powerBalance();
+  const hasPower = p.available >= p.used;
   $("#powerinfo").textContent =
     "電力 " +
     p.used +
     " / " +
     p.available +
-    (powered() ? " · 正常" : " · 供電不足");
+    (hasPower ? " · 正常" : " · 供電不足");
   const hq = buildings.find((building) => building.type === "hq");
   const recoverySeconds = Math.ceil(recoveryUntil - time);
   $("#supplyinfo").textContent =
@@ -1922,7 +1926,6 @@ function updateUI() {
     $("#supplyinfo").textContent += " · 基地修復中";
   }
   const hasCamp = buildings.some((building) => building.type === "camp");
-  const hasPower = powered();
   const recruitStatus = recruitTimer <= 0
     ? (hasCamp ? "招募 6 人 $120" : "建營並招募 $340")
     : !hasCamp ? `重建訓練營 $${buildSpecs.camp.cost} · 續招募`
@@ -2174,12 +2177,13 @@ try {
   notify("存檔無法讀取，已建立新戰役。");
 }
 function simulation(dt) {
+  const hasPower = powered();
   time += dt;
-  if (recruitTimer > 0 && powered() && buildings.some((building) => building.type === "camp")) {
+  if (recruitTimer > 0 && hasPower && buildings.some((building) => building.type === "camp")) {
     recruitTimer = Math.max(0, recruitTimer - dt);
     if (!recruitTimer) { recruits = Math.min(60, recruits + 6); notify("6 名新兵已加入預備役。"); }
   }
-  if (training.length && powered()) {
+  if (training.length && hasPower) {
     const index = training.findIndex(canTrain);
     if (index !== -1) {
       const entry = training[index];
@@ -2215,7 +2219,7 @@ function simulation(dt) {
 
   const manufactured =
     (1 +
-      buildings.filter((b) => b.type === "arms").length * (powered() ? 4 : 0)) *
+      (hasPower ? buildings.filter((b) => b.type === "arms").length * 4 : 0)) *
     dt;
   if (money >= manufactured * 0.2 && supplyStock < 3000) {
     supplyStock = Math.min(3000, supplyStock + manufactured);
@@ -2349,7 +2353,7 @@ function simulation(dt) {
           u.x += (dx / d) * s.speed * dt;
           u.z += (dz / d) * s.speed * dt;
           u.mesh.rotation.y = Math.atan2(dx, dz) + Math.PI;
-        } else if (powered()) {
+        } else if (hasPower) {
           if (u.hp < u.max && money > 0) {
             const n = Math.min(
               u.max - u.hp,
@@ -3016,7 +3020,7 @@ function simulation(dt) {
         }
     }
     if (b.type !== "missile" && b.type !== "mine") continue;
-    if (!powered() && b.type === "missile") continue;
+    if (!hasPower && b.type === "missile") continue;
     const range =
       b.type === "mine"
         ? 3
@@ -3469,11 +3473,13 @@ function updateBars() {
     unitFrustum.setFromProjectionMatrix(unitViewProjection);
   }
   barTransform.quaternion.copy(camera.quaternion);
+  const friendlyObservers = units.filter((unit) => !unit.enemy);
+  const scoutedCities = cities.filter((city) => city.scouted);
   for (const u of units) {
     const visible =
       !u.enemy ||
-      cities.some((c) => c.scouted && Math.hypot(c.x - u.x, c.z - u.z) < 15) ||
-      units.some((v) => !v.enemy && Math.hypot(v.x - u.x, v.z - u.z) < 17);
+      scoutedCities.some((c) => (c.x - u.x) ** 2 + (c.z - u.z) ** 2 < 225) ||
+      friendlyObservers.some((v) => (v.x - u.x) ** 2 + (v.z - u.z) ** 2 < 289);
     u.mesh.visible = visible;
     if (!visible) continue;
     batchUnitModel(u, batchModels);
