@@ -250,8 +250,18 @@ await test("獨立城市先偵查對手，再由現有駐軍交戰", () => {
   const scout = g.units.find((unit) => unit.mode === "rivalScout");
   assert(scout?.target === 6 && !g.units.some((unit) => unit.mode === "rivalAttack"),
     "a scout leaves before the attack");
-  step(60);
+  t.selectCity(6);
+  assert(document.querySelector("#targetdesc").textContent.includes("偵查途中"),
+    "intelligence distinguishes scouting from fighting");
+  for (let i = 0; i < 25 && !g.units.some((unit) => unit.mode === "rivalAttack"); i++) step(1);
+  t.selectCity(6);
+  assert(document.querySelector("#targetdesc").textContent.includes("行進中"),
+    "an order to march is not reported as combat");
+  for (let i = 0; i < 45 && defender.hp === defender.max; i++) step(0.5);
   assert(defender.hp < defender.max, "the rival city defender receives actual damage");
+  t.selectCity(6);
+  assert(document.querySelector("#targetdesc").textContent.includes("交火中"),
+    "intelligence reports combat after a real hit");
   assert(alliedGuard.hp === alliedGuard.max && !target.owned, "the ally is safe and the player gains no city");
 });
 await test("反攻須經玩家同意，城市駐軍在本地巡邏", () => {
@@ -900,6 +910,28 @@ await test("運輸部隊完成集結才卸載，並消耗實際預備役", () =>
   step(1 / 30);
   assert(airlift.unloaded && t.saveState().recruits === recruits - 6,
     "a second deployment requires three more recruits");
+});
+await test("登陸艇載運現有陸軍到外島，保留原單位", () => {
+  const city = g.cities[16];
+  city.owned = false;
+  t.selectCity(16);
+  const ferry = g.addUnit("landing", false, -160, 128);
+  const cargo = ["infantry", "tank", "apc"].map((type, i) =>
+    g.addUnit(type, false, -161 + i, 105));
+  const reserve = t.saveState().recruits;
+  document.querySelector("#ferryarmy").click();
+  assert(ferry.ferryStage === "boarding" && cargo.every((unit) => unit.ferry === ferry),
+    "three existing units receive boarding orders");
+  step(12);
+  assert(cargo.every((unit) => unit.mode === "aboard" && unit.x === ferry.x && unit.z === ferry.z),
+    "loaded units travel with the ship");
+  t.updateHealthBars();
+  assert(cargo.every((unit) => !unit.mesh.visible), "loaded units do not appear on the water");
+  for (let i = 0; i < 100 && ferry.ferryStage; i++) step(1);
+  assert(!ferry.ferryStage && cargo.every((unit) => g.units.includes(unit) && !unit.ferry &&
+    Math.abs(unit.x - city.x) < 6 && unit.z < ferry.z - 8 && unit.target === 16),
+    "the same units land on the destination island");
+  assert(t.saveState().recruits === reserve && g.units.length === 4, "the ferry creates no additional units");
 });
 await test("登陸艇抵達外島岸邊後，步兵會在陸地卸載", () => {
   const city = g.cities[16];

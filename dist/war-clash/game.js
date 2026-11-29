@@ -777,6 +777,47 @@ const cityArchitecture = {
     金原公國: { walls: ["#c7ac81", "#ada087", "#d0bc99"], roof: "#806648", rooftop: "#a89374", height: 0.85 },
     蒼海共和國: { walls: ["#a0aeb0", "#adb4a8", "#82939a"], roof: "#455f67", rooftop: "#738a8e", height: 1.2 },
 };
+const urbanDistricts = cities.map((city) => ({
+  x: city.x, z: city.z, halfWidth: 16.2, halfDepth: city.name.includes("首") ? 19.45 : 15.05,
+}));
+function addOuterDistricts(city, houses, skyline, capital) {
+  const offsets = [
+    [28, 0], [-28, 0], [0, 31], [0, -31],
+    [27, 25], [-27, 25], [27, -25], [-27, -25],
+    [46, 0], [-46, 0], [0, 49], [0, -49],
+  ];
+  let count = 0;
+  for (const [x, z] of offsets) {
+    const worldX = city.x + x, worldZ = city.z + z;
+    if (Math.hypot(worldX - base.x, worldZ - base.z) < 26 ||
+        ![-9, 9].every((dx) => [-8, 8].every((dz) => land(worldX + dx, worldZ + dz))) ||
+        urbanDistricts.some((area) =>
+          Math.abs(area.x - worldX) < area.halfWidth + 11 &&
+          Math.abs(area.z - worldZ) < area.halfDepth + 10)) continue;
+    urbanDistricts.push({ x: worldX, z: worldZ, halfWidth: 9, halfDepth: 8 });
+    city.districtHalfWidth = Math.max(city.districtHalfWidth, Math.abs(x) + 9);
+    city.districtHalfDepth = Math.max(city.districtHalfDepth, Math.abs(z) + 8);
+    box(houses, x, 0.11, z, 18, 0.12, 16, "#777c70");
+    box(houses, x, 0.178, z, 18, 0.022, 2.6, "#474d49");
+    box(houses, x, 0.181, z, 2.1, 0.022, 16, "#474d49");
+    const industrial = count % 3 === 2;
+    for (let row = 0; row < 4; row++) {
+      for (let col = 0; col < (industrial ? 2 : 4); col++) {
+        const px = x + (industrial ? (col ? 4.8 : -4.8) : [-6.8, -3.1, 3.1, 6.8][col]);
+        const pz = z + [-5.8, -3, 3, 5.8][row];
+        const width = industrial ? 5.3 : 2.55;
+        const depth = industrial ? 2.2 : 2;
+        const h = industrial ? 1.6 : (1.7 + (row + col + count) % 3 * 0.62) * skyline.height;
+        box(houses, px, h / 2, pz, width, h, depth, skyline.walls[(row + col) % 3]);
+        box(houses, px, h, pz, width + 0.16, industrial ? 0.24 : 0.65, depth + 0.15,
+          skyline.roof, industrial ? boxgeo : gabledRoof);
+        city.buildingLots.push({ x: px, z: pz, halfWidth: width / 2, halfDepth: depth / 2 });
+      }
+    }
+    count++;
+    if (count >= (capital ? 6 : 4)) break;
+  }
+}
 for (const [i, c] of cities.entries()) {
   c.max = c.hp;
   c.stock = 500;
@@ -856,6 +897,7 @@ for (const [i, c] of cities.entries()) {
         1, 0.32, depth * 0.78, "#62797b", sideFacingWindow);
     }
   }
+  addOuterDistricts(c, houses, skyline, capital);
   c.streetDetails = optimizeStatic(details);
   c.streetDetails.traverse((object) => { object.castShadow = false; });
   const buildingsMesh = optimizeStatic(houses);
@@ -951,10 +993,15 @@ function updateTarget() {
   }
   const ally = cityAlly(selected);
   if (c.scouted && ally) $("#targetdesc").textContent += ` · 盟友 ${ally.name}`;
-  if (c.scouted && rivalMission?.target === selected) {
-    $("#targetdesc").textContent += rivalMission.phase === "scout" ? " · 城際偵查" : " · 城際交戰";
+  if (c.scouted && rivalMission &&
+      (rivalMission.target === selected || rivalMission.source === selected)) {
+    const status = rivalMission.phase === "scout" ? "偵查途中"
+      : time - (rivalMission.lastExchange ?? -Infinity) <= 5 ? "城際交火中"
+      : "城際部隊行進中";
+    $("#targetdesc").textContent += ` · ${status}`;
   }
   $("#stabilizecity").hidden = !c.owned || !Number.isFinite(c.stability) || c.uprising;
+  $("#ferryarmy").hidden = cityIsland(c) === cityIsland(base);
   const raidTargets = new Set();
   const activeFronts = new Set();
   for (const unit of units) {
@@ -1372,6 +1419,11 @@ extra.className = "tactics";
 extra.innerHTML =
   '<button id="scout">偵查 $100</button><button id="suppress">壓制工事</button><button id="retreat">全軍撤退</button><button id="retreatfront" hidden>撤回本戰線</button><button id="recallguard" hidden>召回本城駐軍</button><button id="stabilizecity" hidden>安定城市 $180</button>';
 $(".target").append(extra);
+const ferryButton = document.createElement("button");
+ferryButton.id = "ferryarmy";
+ferryButton.textContent = "海運陸軍";
+extra.append(ferryButton);
+ferryButton.onclick = () => sendFerry(selected);
 $("#stabilizecity").onclick = () => {
   const city = cities[selected];
   if (!city.owned || city.uprising || !Number.isFinite(city.stability)) return;
@@ -1415,7 +1467,7 @@ function order(mode) {
       u.ammo >= 1 &&
       u.hp > u.max * 0.35 &&
       specs[u.type].damage > 0 &&
-      (c.x < 245 || specs[u.type].domain !== "land"),
+      (specs[u.type].domain !== "land" || cityIsland(u) === cityIsland(c)),
   );
   if (!available.length) return notify("此戰線沒有可派遣的部隊。請訓練新部隊，或等候其他部隊返回。");
   if (!available.some((u) => !specs[u.type].antiAir))
@@ -1485,6 +1537,7 @@ $("#retreatfront").onclick = () => {
   updateTarget();
 };
 function recallUnit(unit) {
+  if (unit.ferry || unit.ferryStage) return;
   unit.mode = "retreat";
   unit.target = null;
   unit.guardCity = undefined;
@@ -2201,6 +2254,9 @@ function save() {
               rallyX,
               rallyZ,
               tow,
+              ferry,
+              ferryStage,
+              ferryDestination,
             }) => ({
               type,
               enemy,
@@ -2222,6 +2278,9 @@ function save() {
               rallyZ,
               towIndex: savedUnitIndex.get(tow),
               towAttached: tow?.towing || undefined,
+              ferryIndex: savedUnitIndex.get(ferry),
+              ferryStage,
+              ferryDestination,
             }),
           ),
       }),
@@ -2316,6 +2375,22 @@ try {
       truck.tow = victim;
       victim.beingTowed = true;
       victim.towing = record.towAttached === true;
+    });
+    unitRecords.forEach((record, index) => {
+      const unit = restoredUnits[index];
+      if (!unit || unit.enemy) return;
+      if (isFerry(unit) && ["boarding", "outbound", "crossing", "arrival"].includes(record.ferryStage) &&
+          Number.isInteger(record.ferryDestination) && cities[record.ferryDestination]) {
+        unit.ferryStage = record.ferryStage;
+        unit.ferryDestination = record.ferryDestination;
+      }
+    });
+    unitRecords.forEach((record, index) => {
+      const unit = restoredUnits[index];
+      if (!unit || !["embarking", "aboard"].includes(unit.mode)) return;
+      const ferry = Number.isInteger(record.ferryIndex) ? restoredUnits[record.ferryIndex] : null;
+      if (!unit.enemy && specs[unit.type].domain === "land" && ferry?.ferryStage) unit.ferry = ferry;
+      else unit.mode = "idle";
     });
     formationId = Math.max(formationId, ...units.map((unit) =>
       Number.isSafeInteger(unit.formation) ? unit.formation : 0,
@@ -2414,7 +2489,9 @@ function updateRivalMission() {
       unit.target = null;
     });
     if (cities[source].owned || destination.owned || cityAlly(source) === destination ||
-        time >= deadline || !away.length) {
+        time >= deadline || !away.length || (phase === "attack" &&
+          !units.some((unit) => unit.enemy && !unit.dead && !unit.disabled &&
+            (unit.guardCity === target || unit.mode === "alliedSupport" && unit.target === target)))) {
       returnHome();
       rivalMission = null;
       nextRivalCheck = time + 90;
@@ -2508,9 +2585,105 @@ function updateOccupation(dt, hasPower) {
     notify(`${city.name}爆發叛變。保衛市中心可阻止城市獨立。`);
   }
 }
+function isFerry(unit) {
+  return unit.type === "landing" || unit.type === "carrier";
+}
+function sendFerry(index) {
+  if (campaignDefeated()) return showDefeat();
+  const destination = cities[index];
+  if (cityIsland(destination) === cityIsland(base)) return;
+  const ship = units.find((unit) => !unit.enemy && !unit.dead && isFerry(unit) && unit.mode === "idle");
+  if (!ship) return notify("需要一艘待命的登陸艇或航空母艦。");
+  const cargo = units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
+    unit.mode === "idle" && specs[unit.type].domain === "land" && specs[unit.type].damage > 0 &&
+    cityIsland(unit) === cityIsland(base)).slice(0, ship.type === "carrier" ? 6 : 3);
+  if (cargo.length < 3) return notify("需要主島上至少 3 支待命陸軍。");
+  ship.ferryStage = "boarding";
+  ship.ferryDestination = index;
+  ship.mode = "ferry";
+  for (const unit of cargo) {
+    unit.mode = "embarking";
+    unit.ferry = ship;
+  }
+  notify(`${cargo.length} 支現有陸軍前往登船，目的地 ${destination.name}。`);
+  save();
+}
+function moveFerryUnit(unit, x, z, dt) {
+  const dx = x - unit.x;
+  const dz = z - unit.z;
+  const distance = Math.hypot(dx, dz);
+  if (distance <= 0.1) return true;
+  const step = Math.min(distance, specs[unit.type].speed * dt);
+  unit.x += dx * step / distance;
+  unit.z += dz * step / distance;
+  unit.mesh.rotation.y = Math.atan2(dx, dz) + Math.PI;
+  return distance <= step + 0.1;
+}
+function releaseFerry(ship, cargo) {
+  for (const unit of cargo) {
+    if (unit.mode === "aboard" && ship.ferryStage !== "boarding") unit.dead = true;
+    unit.ferry = null;
+    unit.mode = unit.disabled ? "disabled" : "idle";
+  }
+  ship.ferryStage = undefined;
+  ship.ferryDestination = undefined;
+  ship.mode = "idle";
+}
+function updateFerries(dt) {
+  for (const ship of units) {
+    if (!ship.ferryStage) continue;
+    for (const unit of units) {
+      if (unit.ferry === ship && unit.disabled && unit.mode !== "aboard") unit.ferry = null;
+    }
+    const cargo = units.filter((unit) => !unit.dead && unit.ferry === ship);
+    if (ship.dead || !cargo.length) {
+      releaseFerry(ship, cargo);
+      continue;
+    }
+    const city = cities[ship.ferryDestination];
+    const shore = landingShore(city);
+    const dockX = -160;
+    const dockZ = landingShore({ x: dockX, z: base.z });
+    if (ship.ferryStage === "boarding") {
+      const docked = moveFerryUnit(ship, dockX, dockZ + 8, dt);
+      for (const unit of cargo) {
+        if (unit.mode === "embarking" && moveFerryUnit(unit, dockX, dockZ - 5, dt) && docked) {
+          unit.mode = "aboard";
+        }
+      }
+      if (cargo.every((unit) => unit.mode === "aboard")) ship.ferryStage = "outbound";
+    } else if (ship.ferryStage === "outbound") {
+      if (moveFerryUnit(ship, dockX, 190, dt)) ship.ferryStage = "crossing";
+    } else if (ship.ferryStage === "crossing") {
+      if (moveFerryUnit(ship, city.x, 190, dt)) ship.ferryStage = "arrival";
+    } else if (moveFerryUnit(ship, city.x, shore + 9, dt)) {
+      const formation = ++formationId;
+      cargo.forEach((unit, index) => {
+        unit.ferry = null;
+        unit.x = city.x + (index - (cargo.length - 1) / 2) * 1.5;
+        unit.z = shore - 6;
+        unit.target = city.owned ? null : ship.ferryDestination;
+        unit.mode = city.owned ? "idle" : "attack";
+        unit.formation = city.owned ? null : formation;
+      });
+      ship.ferryStage = undefined;
+      ship.ferryDestination = undefined;
+      ship.mode = "idle";
+      notify(`${cargo.length} 支陸軍已在${city.name}卸載。`);
+      save();
+    }
+    for (const unit of cargo) {
+      if (unit.mode === "aboard") {
+        unit.x = ship.x;
+        unit.z = ship.z;
+      }
+    }
+  }
+}
 function simulation(dt) {
   const hasPower = powered();
   time += dt;
+  updateFerries(dt);
   updateOccupation(dt, hasPower);
   updateCityAlliances();
   updateRivalMission();
@@ -2605,7 +2778,7 @@ function simulation(dt) {
       releaseTow(unit);
   }
   for (const u of units) {
-    if (u.dead) continue;
+    if (u.dead || u.ferry || u.ferryStage) continue;
     const s = specs[u.type];
     if (u.enemy) {
       if (u.ammo < 1) {
@@ -2888,7 +3061,7 @@ function simulation(dt) {
     }
   }
   for (const u of units) {
-    if (u.dead) continue;
+    if (u.dead || u.mode === "aboard") continue;
     const s = specs[u.type];
     if (u.disabled) {
       u.mesh.position.set(u.x, 0.25, u.z);
@@ -2899,7 +3072,8 @@ function simulation(dt) {
     let nearest = null,
       nd = s.range;
     for (const v of units) {
-      if (v.dead || v.disabled || (v.enemy === u.enemy && !rivalsInCombat(u, v))) continue;
+      if (v.dead || v.disabled || v.mode === "aboard" ||
+          (v.enemy === u.enemy && !rivalsInCombat(u, v))) continue;
       if (s.damage === 0 || u.mode === "rivalScout") continue;
       if (s.antiAir && specs[v.type].domain !== "air") continue;
       if (
@@ -3209,17 +3383,20 @@ function simulation(dt) {
       if (nearest) {
         const victim = nearest;
         const launchedDuringRaid = u.enemy && u.mode === "raid";
+        const rivalry = rivalsInCombat(u, victim) ? rivalMission : null;
         u.ammo--;
         projectile(
           u.mesh.position.clone().add(new THREE.Vector3(0, 1, 0)),
           victim.mesh.position.clone(),
           u.enemy ? "#ef9372" : "#eff6ae",
           () => {
-            if (!victim.dead && (!launchedDuringRaid || (allowRaids && u.mode === "raid")))
+            if (!victim.dead && (!launchedDuringRaid || (allowRaids && u.mode === "raid"))) {
               damageUnit(
                 victim,
                 s.damage * (u.enemy ? Math.pow(1.14, -upgradeLevel) : 1),
               );
+              if (rivalry && rivalry === rivalMission) rivalry.lastExchange = time;
+            }
           },
         );
         u.cooldown = u.type === "apc" ? 0.65 : 1.3;
@@ -3374,7 +3551,7 @@ function simulation(dt) {
       let victim = null,
         dist = 16;
       for (const u of units) {
-        if (u.enemy || u.dead || u.disabled) continue;
+        if (u.enemy || u.dead || u.disabled || u.mode === "aboard") continue;
         const d = Math.hypot(c.x - u.x, c.z - u.z);
         if (d < dist) {
           dist = d;
@@ -3451,6 +3628,7 @@ function simulation(dt) {
     }
   for (let i = units.length - 1; i >= 0; i--)
     if (units[i].dead) {
+      if (units[i].ferryStage) releaseFerry(units[i], units.filter((unit) => unit.ferry === units[i]));
       releaseTow(units[i]);
       scene.remove(units[i].mesh);
       units.splice(i, 1);
@@ -3759,6 +3937,9 @@ const statusNames = {
   raid: "敵軍突擊",
   uprising: "城市叛軍",
   alliedSupport: "盟友援軍",
+  ferry: "海運陸軍",
+  embarking: "前往登船",
+  aboard: "已登船",
   rivalScout: "城際偵查",
   rivalAttack: "城際出擊",
   guard: "城市駐防",
@@ -3788,6 +3969,7 @@ function transportCapacityMessage() {
   return "";
 }
 function transportStatus(unit) {
+  if (unit.ferryStage) return `運輸目的地：${cities[unit.ferryDestination].name}`;
   if (!transportTypes.has(unit.type) || unit.enemy) return "";
   if (unit.unloaded) return "已卸載 · 返回基地整備";
   return transportCapacityMessage() || "可部署 3 支步兵";
@@ -3879,11 +4061,12 @@ function updateBars() {
   const friendlyObservers = units.filter((unit) => !unit.enemy);
   const scoutedCities = cities.filter((city) => city.scouted);
   for (const u of units) {
-    const visible =
+    const visible = u.mode !== "aboard" && (
       !u.enemy ||
       (u.mode === "guard" && specs[u.type].domain === "sea" && cities[u.guardCity]?.scouted) ||
       scoutedCities.some((c) => (c.x - u.x) ** 2 + (c.z - u.z) ** 2 < 225) ||
-      friendlyObservers.some((v) => (v.x - u.x) ** 2 + (v.z - u.z) ** 2 < 289);
+      friendlyObservers.some((v) => v.mode !== "aboard" &&
+        (v.x - u.x) ** 2 + (v.z - u.z) ** 2 < 289));
     u.mesh.visible = visible;
     if (!visible) continue;
     batchUnitModel(u, batchModels);
