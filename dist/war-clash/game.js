@@ -933,6 +933,10 @@ function updateTarget() {
     " · " +
     (c.owned ? `城鎮耐久 ${Math.ceil(c.hp)} / ${c.max} · 陸軍駐防減傷 25%`
       : c.scouted ? "城市地形 · 守軍減傷 25%" : "情報不足 · 需要偵查");
+  if (c.owned && Number.isFinite(c.stability)) {
+    $("#targetdesc").textContent += ` · 穩定 ${Math.ceil(c.stability)}%`;
+  }
+  $("#stabilizecity").hidden = !c.owned || !Number.isFinite(c.stability) || c.uprising;
   const raidTargets = new Set();
   const activeFronts = new Set();
   for (const unit of units) {
@@ -987,7 +991,8 @@ function updateTarget() {
     c.label.classList.toggle("raid-target", c.raidTarget);
     const repairing = !c.raidTarget && recovering(c);
     c.label.classList.toggle("recovering", repairing);
-    const status = c.raidTarget ? "反攻目標" : c.activeFront ? "我方戰線" : repairing ? "整補中"
+    const status = c.uprising ? "叛變中" : c.raidTarget ? "反攻目標"
+      : c.owned && c.stability <= 20 ? "叛變風險" : c.activeFront ? "我方戰線" : repairing ? "整補中"
       : c.owned ? "已佔領" : c.scouted ? "已偵查" : "未偵查";
     c.label.querySelector("small").textContent = status;
     c.label.setAttribute("aria-label", `${c.name}，${status}`);
@@ -1347,8 +1352,19 @@ document.head.append(toolbarStyle);
 const extra = document.createElement("div");
 extra.className = "tactics";
 extra.innerHTML =
-  '<button id="scout">偵查 $100</button><button id="suppress">壓制工事</button><button id="retreat">全軍撤退</button><button id="retreatfront" hidden>撤回本戰線</button><button id="recallguard" hidden>召回本城駐軍</button>';
+  '<button id="scout">偵查 $100</button><button id="suppress">壓制工事</button><button id="retreat">全軍撤退</button><button id="retreatfront" hidden>撤回本戰線</button><button id="recallguard" hidden>召回本城駐軍</button><button id="stabilizecity" hidden>安定城市 $180</button>';
 $(".target").append(extra);
+$("#stabilizecity").onclick = () => {
+  const city = cities[selected];
+  if (!city.owned || city.uprising || !Number.isFinite(city.stability)) return;
+  if (city.stability >= 100) return notify("城市目前已穩定。");
+  if (money < 180) return notify("安定城市需要 $180。");
+  money -= 180;
+  city.stability = Math.min(100, city.stability + 35);
+  updateUI();
+  save();
+  notify(`${city.name}已獲得民生整備，穩定度提升。`);
+};
 const extraStyle = document.createElement("style");
 extraStyle.textContent =
   ".tactics{display:flex;gap:5px;flex-wrap:wrap;margin-top:13px}.tactics button{flex:1;padding:6px 3px;font-size:11px;white-space:nowrap}.target{max-height:calc(100vh - 440px);overflow:auto;scrollbar-width:thin;scrollbar-color:#758b73 #142326}@media(max-height:850px){.target{top:145px;max-height:calc(100vh - 420px)}.target p{margin-bottom:10px}.target h2{margin-top:10px}.target .primary{margin-top:12px}.target small{margin-top:8px}}@media(max-width:560px){.target{top:119px;max-height:calc(100vh - 365px)}.tactics{margin-top:9px}.tactics button{font-size:11px}.target-stat{font-size:11px}.mission{pointer-events:none}.mission button{pointer-events:auto}}";
@@ -1548,6 +1564,8 @@ function capture(c) {
     return;
   }
   c.owned = true;
+  c.stability = 70;
+  c.uprising = false;
   c.hp = c.max;
   c.fort = 0;
   c.defMesh.visible = false;
@@ -2132,12 +2150,14 @@ function save() {
           hp,
           ammo,
         })),
-        cities: cities.map(({ hp, fort, owned, scouted, stock }) => ({
+        cities: cities.map(({ hp, fort, owned, scouted, stock, stability, uprising }) => ({
           hp,
           fort,
           owned,
           scouted,
           stock,
+          stability,
+          uprising,
         })),
         units: savedUnits
           .map(
@@ -2234,6 +2254,8 @@ try {
     cities.forEach((c, i) => {
       Object.assign(c, s.cities[i]);
       c.stock = Number.isFinite(c.stock) ? c.stock : 500;
+      c.stability = c.owned ? (Number.isFinite(c.stability) ? clamp(c.stability, 0, 100) : 70) : undefined;
+      c.uprising = c.owned && c.uprising === true;
       c.defMesh.visible = c.scouted && c.fort > 0;
       if (c.owned) c.flag.material = mat("#d9ee91");
     });
@@ -2314,9 +2336,51 @@ try {
 } catch {
   notify("存檔無法讀取，已建立新戰役。");
 }
+function updateOccupation(dt, hasPower) {
+  for (const [index, city] of cities.entries()) {
+    if (!city.owned || !Number.isFinite(city.stability)) continue;
+    if (city.uprising) {
+      const rebels = units.filter((unit) => unit.enemy && !unit.dead &&
+        unit.mode === "uprising" && unit.target === index);
+      if (!rebels.length) {
+        city.uprising = false;
+        city.stability = 45;
+        notify(`${city.name}的叛變已平息。`);
+      } else if (rebels.some((unit) => Math.hypot(unit.x - city.x, unit.z - city.z) < 4) &&
+          !units.some((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
+            specs[unit.type].damage > 0 && Math.hypot(unit.x - city.x, unit.z - city.z) < 18)) {
+        city.owned = false;
+        city.uprising = false;
+        city.stability = undefined;
+        city.hp = city.max;
+        city.flag.material = mat("#b96855");
+        won = false;
+        for (const unit of rebels) {
+          unit.mode = "guard";
+          unit.target = null;
+          unit.guardCity = index;
+        }
+        notify(`${city.name}的叛軍奪下市中心，城市重新獨立。`);
+      }
+      continue;
+    }
+    const served = hasPower && buildings.some((building) => building.hp > 0 &&
+      (building.type === "supply" || building.type === "camp") &&
+      Math.hypot(building.x - city.x, building.z - city.z) < 30);
+    city.stability = clamp(city.stability + (served ? 0.5 : -0.23) * dt, 0, 100);
+    if (city.stability > 0 || units.length + training.length + 2 > cap) continue;
+    for (const [slot, type] of ["infantry", "apc"].entries()) {
+      const unit = addUnit(type, true, city.x + 9, city.z + (slot ? 2 : -2));
+      if (unit) Object.assign(unit, { mode: "uprising", target: index });
+    }
+    city.uprising = true;
+    notify(`${city.name}爆發叛變。保衛市中心可阻止城市獨立。`);
+  }
+}
 function simulation(dt) {
   const hasPower = powered();
   time += dt;
+  updateOccupation(dt, hasPower);
   if (recruitTimer > 0 && hasPower && buildings.some((building) => building.type === "camp")) {
     recruitTimer = Math.max(0, recruitTimer - dt);
     if (!recruitTimer) { recruits = Math.min(60, recruits + 6); notify("6 人加入預備役。按「訓練步兵」部署實體部隊。"); }
@@ -2412,8 +2476,9 @@ function simulation(dt) {
     const s = specs[u.type];
     if (u.enemy) {
       if (u.ammo < 1) {
-        const seaHome = s.domain === "sea" ? cities[u.guardCity] : null;
-        const dep = seaHome && !seaHome.owned ? seaHome : cities
+        const localDepot = u.mode === "uprising" ? cities[u.target] :
+          s.domain === "sea" && !cities[u.guardCity]?.owned ? cities[u.guardCity] : null;
+        const dep = localDepot ?? cities
           .filter((c) => !c.owned)
           .sort(
             (a, b) =>
@@ -2738,6 +2803,15 @@ function simulation(dt) {
         }
         continue;
       }
+    } else if (u.enemy && u.mode === "uprising") {
+      if (!city?.owned) {
+        u.mode = "guard";
+        u.guardCity = u.target;
+        u.target = null;
+        continue;
+      }
+      tx = city.x;
+      tz = city.z;
     } else if (u.enemy && u.mode === "raid" && city) {
       if (!city.owned) {
         u.mode = "raidRetreat";
@@ -2875,7 +2949,7 @@ function simulation(dt) {
       fighting = true;
     if (
       u.enemy &&
-      u.mode !== "guard" &&
+      u.mode === "raid" &&
       buildings.some((b) => Math.hypot(b.x - u.x, b.z - u.z) < s.range)
     )
       fighting = true;
@@ -3046,6 +3120,8 @@ function simulation(dt) {
             target.hp -= s.damage * 0.75;
             if (target.hp > 0) return;
             target.owned = false;
+            target.uprising = false;
+            target.stability = undefined;
             target.hp = target.max;
             target.flag.material = mat("#b96855");
             notify(`${target.name}遭敵方奪回。`);
@@ -3532,6 +3608,7 @@ const statusNames = {
   disabled: "失去動力 · 等待救援",
   retreat: "撤退",
   raid: "敵軍突擊",
+  uprising: "城市叛軍",
   guard: "城市駐防",
   reinforce: "整補完成 · 等待援軍集結",
 };
@@ -3943,6 +4020,8 @@ if (
       won = false;
       for (const c of cities) {
         c.owned = true;
+        c.stability = undefined;
+        c.uprising = false;
         c.hp = c.max;
         c.fort = 0;
         c.scouted = true;

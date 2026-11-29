@@ -189,6 +189,29 @@ await test("敵方攻勢結束後啟動九十秒整補期", () => {
   step(1.1);
   assert(guards.every((unit) => unit.mode === "raid"), "garrison sorties resume after recovery");
 });
+await test("安定措施改善治理，叛軍擊敗駐軍後城市獨立", () => {
+  const city = g.cities[1];
+  city.stability = 10;
+  t.selectCity(1);
+  const money = t.saveState().money;
+  document.querySelector("#stabilizecity").click();
+  assert(city.stability === 45 && t.saveState().money === money - 180, "city services improve stability");
+  const depot = t.addBuilding("supply", city.x + 17, city.z);
+  step(2);
+  assert(city.stability > 45, "a powered local depot improves stability over time");
+  depot.hp = 0;
+  step(1);
+  city.stability = 0;
+  const guard = g.addUnit("infantry", false, city.x + 3, city.z);
+  Object.assign(guard, { guardCity: 1, mode: "guard", hp: 1, cooldown: 60 });
+  step(0.1);
+  assert(city.uprising && city.owned && g.units.some((unit) => unit.mode === "uprising"),
+    "unrest spawns real units without instantly changing ownership");
+  step(15);
+  assert(guard.dead && !city.owned && !city.uprising &&
+    g.units.some((unit) => unit.enemy && unit.guardCity === 1),
+    "rebels take the center only after defeating local defenders");
+});
 await test("反攻須經玩家同意，城市駐軍在本地巡邏", () => {
   const city = g.cities[0];
   const guard = g.addUnit("tank", true, city.x, city.z);
@@ -471,6 +494,7 @@ await test("實際砲擊能摧毀工事並佔領城鎮", () => {
   assert(c.fort === 0, "fortifications destroyed");
 });
 await test("十八座城鎮皆可透過實際交火佔領並觸發戰役勝利", () => {
+  t.addBuilding("power", t.base.x + 10, t.base.z);
   for (const c of g.cities) {
     c.owned = false;
     c.hp = c.max;
@@ -494,6 +518,7 @@ await test("十八座城鎮皆可透過實際交火佔領並觸發戰役勝利",
     t.order("attack");
     step(35);
     assert(c.owned, c.name + " can be captured");
+    t.addBuilding("supply", c.x + 22, c.z);
   }
   assert(
     g.cities.every((c) => c.owned),
