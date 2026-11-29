@@ -1052,8 +1052,28 @@ footer button, footer a { pointer-events: auto; }
 }
 .dock.collapsed > :not(.battlefield-controls),
 .battlefield-only .dock > :not(.battlefield-controls),
-.battlefield-only :is(header, .mission, .target, .minimap, footer, #unitpanel, #citylabels, #docktoggle) {
+.battlefield-only :is(header, .mission, .target, .minimap, footer, #unitpanel, #docktoggle),
+.battlefield-only:not(.overview-active) #citylabels {
   display: none !important;
+}
+.overview-active .city-label {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  font-size: 0;
+}
+.overview-active .city-label span {
+  width: 8px;
+  height: 8px;
+  margin: 0;
+}
+.overview-active .city-label small {
+  display: none;
+}
+.overview-active .city-label.selected {
+  z-index: 1;
 }
 
 #allowraids {

@@ -339,6 +339,12 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForFunction(() => window.warClash.test.cameraView().zoom > 600);
   assert.equal(await page.evaluate(() => window.warClash.test.citiesFitViewport()), true);
+  const outerCapital = page.locator("#citylabels").getByRole("button", { name: /^蒼海首都，/ });
+  await outerCapital.click();
+  assert.equal((await cameraView()).x, 295);
+  assert.equal((await cameraView()).z, 65);
+  assert.ok((await cameraView()).zoom <= 100);
+  await page.getByRole("button", { name: "全圖", exact: true }).click();
   const mapToggle = page.getByRole("button", { name: "小地圖", exact: true });
   const strategicMap = page.locator("#strategic-map");
   await mapToggle.click();

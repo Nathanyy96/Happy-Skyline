@@ -45,6 +45,7 @@ const maxCameraZoom = () => Math.max(650, overviewZoom());
 let overviewActive = false;
 function cameraUpdate(keepOverview = false) {
   overviewActive = keepOverview;
+  $("#app").classList.toggle("overview-active", keepOverview);
   cityLabelsDirty = true;
   camera.position.set(
     focus.x + Math.sin(yaw) * zoom * 0.72,
@@ -864,7 +865,11 @@ for (const [i, c] of cities.entries()) {
   const btn = document.createElement("button");
   btn.className = "city-label";
   btn.innerHTML = `<span></span>${c.name}<small>未偵查</small>`;
-  btn.onclick = () => selectCity(i);
+  btn.title = c.name;
+  btn.onclick = () => {
+    selectCity(i);
+    if (overviewActive) focusSelectedCity();
+  };
   $("#citylabels").append(btn);
   c.label = btn;
 }
@@ -974,6 +979,7 @@ function updateTarget() {
     const status = c.raidTarget ? "反攻目標" : c.activeFront ? "我方戰線" : repairing ? "整補中"
       : c.owned ? "已佔領" : c.scouted ? "已偵查" : "未偵查";
     c.label.querySelector("small").textContent = status;
+    c.label.setAttribute("aria-label", `${c.name}，${status}`);
     const optionLabel = c.name + " · " + status;
     if (targetOptions[i].textContent !== optionLabel) {
       targetOptions[i].textContent = optionLabel;
@@ -3108,7 +3114,8 @@ new ResizeObserver(() => {
 function positionCityLabels() {
   cityLabelsDirty = false;
   camera.updateMatrixWorld();
-  const bottom = dock.offsetTop - 15;
+  const fullOverview = overviewActive && $("#app").classList.contains("battlefield-only");
+  const bottom = fullOverview ? innerHeight - 48 : dock.offsetTop - 15;
   const width = innerWidth, height = innerHeight;
   const lowDetail = qualityMode === 1 || (qualityMode === 0 && autoLow);
   for (const batch of vegetationBatches) batch.visible = !lowDetail || zoom <= 260;
