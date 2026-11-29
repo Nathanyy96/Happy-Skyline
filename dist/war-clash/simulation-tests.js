@@ -536,6 +536,22 @@ await test("補給車在補給站裝載後重返前線", () => {
   assert(truck.mode === "idle" && truck.x > depot.x + 2,
     "loaded truck moves back toward its front");
 });
+await test("補給車裝載後仍服務原戰線", () => {
+  const { x, z } = t.base;
+  g.cities[1].owned = false;
+  const original = g.addUnit("tank", false, x + 42, z);
+  const nearby = g.addUnit("tank", false, x + 12, z);
+  Object.assign(original, { mode: "attack", target: 0, cooldown: 60 });
+  Object.assign(nearby, { mode: "attack", target: 1, cooldown: 60 });
+  const depot = t.addBuilding("supply", x + 18, z);
+  const truck = g.addUnit("truck", false, depot.x, depot.z);
+  Object.assign(truck, { mode: "idle", target: 0, reserve: 0 });
+  step(0.1);
+  assert(truck.mode === "resupply" && truck.resumeTarget === 0, "depletion retains the original front");
+  step(7.2);
+  assert(truck.mode === "idle" && truck.target === 0 && truck.x > depot.x,
+    `truck resumes the original front (mode ${truck.mode}, target ${truck.target}, x ${truck.x}, reserve ${truck.reserve})`);
+});
 await test("庫存短缺時補給車帶著可用物資出發", () => {
   t.resources({ stock: 30, money: 0 });
   const truck = g.addUnit("truck", false, t.base.x, t.base.z);

@@ -2268,7 +2268,7 @@ function simulation(dt) {
       (s.damage > 0 && (u.ammo < 1 || u.hp < u.max * 0.28) &&
         !["resupply", "repair", "retreat"].includes(u.mode))
     ) {
-      u.resumeTarget = u.target;
+      u.resumeTarget = u.target ?? u.resumeTarget;
       u.mode = u.hp < u.max * 0.28 ? "repair" : "resupply";
       u.target = null;
       u.rally = false;
@@ -2312,13 +2312,16 @@ function simulation(dt) {
             (u.type !== "truck" || u.mode === "repair" || u.reserve > 100 ||
               (u.reserve >= 24 && supplyStock <= 0))
           ) {
-            u.mode =
-              u.resumeTarget !== undefined &&
-              u.resumeTarget !== null &&
-              !cities[u.resumeTarget]?.owned
+            if (u.type === "truck") {
+              u.target = cities[u.resumeTarget] && !cities[u.resumeTarget].owned ? u.resumeTarget : null;
+              u.resumeTarget = null;
+              u.mode = "idle";
+            } else {
+              u.mode = u.resumeTarget != null && !cities[u.resumeTarget]?.owned
                 ? "reinforce"
                 : cities[u.guardCity]?.owned ? "guard" : "idle";
-            u.target = null;
+              u.target = null;
+            }
           }
         }
       }
@@ -2349,8 +2352,11 @@ function simulation(dt) {
       }
       let lead = null;
       let closest = Infinity;
+      const assigned = u.target != null && !cities[u.target]?.owned && units.some((unit) =>
+        specs[unit.type].damage > 0 && unitFront(unit) === u.target);
       for (const unit of units) {
         if (unit.enemy || unit.dead || unit.disabled || specs[unit.type].damage <= 0 ||
+            (assigned && unit.target !== u.target) ||
             !["attack", "suppress"].includes(unit.mode)) continue;
         const distance = Math.hypot(unit.x - u.x, unit.z + 5 - u.z);
         if (distance < closest) {
@@ -2358,12 +2364,13 @@ function simulation(dt) {
           lead = unit;
         }
       }
-      u.target = lead?.target ?? null;
+      if (!assigned) u.target = lead?.target ?? null;
       if (lead && closest > 7 && u.reserve > 0) {
         u.x += (lead.x - u.x) / closest * s.speed * dt;
         u.z += (lead.z + 5 - u.z) / closest * s.speed * dt;
       }
       if (u.reserve <= 0) {
+        u.resumeTarget = u.target;
         u.mode = "resupply";
         u.target = null;
       }
