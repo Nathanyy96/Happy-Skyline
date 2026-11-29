@@ -1010,8 +1010,10 @@ function updateTarget() {
   }
   const ally = cityAlly(selected);
   if (c.scouted && ally) $("#targetdesc").textContent += ` · 盟友 ${ally.name}`;
-  if (c.scouted && !c.owned && (c.alertUntil ?? 0) > time) {
-    $("#targetdesc").textContent += " · 敵軍警戒中";
+  if (c.scouted && !c.owned) {
+    $("#targetdesc").textContent += (c.alertUntil ?? 0) > time
+      ? " · 敵軍警戒中"
+      : " · 日常巡邏";
   }
   if (c.scouted && rivalMission &&
       (rivalMission.target === selected || rivalMission.source === selected)) {
@@ -1481,20 +1483,38 @@ function order(mode) {
   if (campaignDefeated()) return showDefeat();
   const c = cities[selected];
   if (c.owned) return;
+  const readyToFight = (u) => !u.enemy && !u.dead && !u.disabled &&
+    u.ammo >= 1 && u.hp > u.max * 0.35 && specs[u.type].damage > 0;
+  const canReach = (u) => specs[u.type].domain !== "land" || cityIsland(u) === cityIsland(c);
   const available = units.filter(
-    (u) =>
-      !u.enemy &&
-      !u.dead &&
-      !u.disabled &&
-      u.guardCity == null &&
+    (u) => readyToFight(u) && canReach(u) && u.guardCity == null &&
       (u.mode === "idle" ||
         (u.mode === "reinforce" && u.resumeTarget === selected) ||
-        (["attack", "suppress"].includes(u.mode) && u.mode !== mode && u.target === selected)) &&
-      u.ammo >= 1 &&
-      u.hp > u.max * 0.35 &&
-      specs[u.type].damage > 0 &&
-      (specs[u.type].domain !== "land" || cityIsland(u) === cityIsland(c)),
+        (["attack", "suppress"].includes(u.mode) && u.mode !== mode && u.target === selected)),
   );
+  const limit = Number(squadSize.value);
+  const reinforcements = new Set();
+  if (mode === "attack" && (available.length < limit ||
+      available.every((unit) => specs[unit.type].antiAir))) {
+    const threatened = new Set(units.filter((unit) => unit.enemy && !unit.dead &&
+      unit.mode === "raid").map((unit) => unit.target));
+    const spare = [];
+    for (const [index, city] of cities.entries()) {
+      if (!city.owned || city.uprising || threatened.has(index)) continue;
+      const guards = units.filter((unit) => unit.guardCity === index &&
+        unit.mode === "guard" && readyToFight(unit));
+      // Keep a general-purpose defender when the city has one.
+      const defender = guards.find((unit) => !specs[unit.type].antiAir) ?? guards[0];
+      spare.push(...guards.filter((unit) => unit !== defender && canReach(unit)));
+    }
+    spare.sort((a, b) => Math.hypot(a.x - c.x, a.z - c.z) - Math.hypot(b.x - c.x, b.z - c.z));
+    for (const unit of spare) {
+      if (available.length >= limit &&
+          (specs[unit.type].antiAir || available.some((candidate) => !specs[candidate.type].antiAir))) continue;
+      reinforcements.add(unit);
+      available.push(unit);
+    }
+  }
   if (!available.length) return notify("此戰線沒有可派遣的部隊。請訓練新部隊，或等候其他部隊返回。");
   if (!available.some((u) => !specs[u.type].antiAir))
     return notify("防空單位需要搭配坦克、步兵或其他對地部隊攻城。");
@@ -1503,12 +1523,14 @@ function order(mode) {
   if (mode === "suppress" && !c.scouted)
     return notify("必須先偵查才能精準攻擊防禦設施。");
   available.sort((a, b) => Number(specs[a.type].antiAir === true) - Number(specs[b.type].antiAir === true));
-  const squad = available.slice(0, Number(squadSize.value));
+  const squad = available.slice(0, limit);
+  const calledUp = squad.filter((unit) => reinforcements.has(unit)).length;
   const id = ++formationId;
   const rallyX = squad.reduce((a, u) => a + u.x, 0) / squad.length,
     rallyZ = squad.reduce((a, u) => a + u.z, 0) / squad.length;
   formations.push({ id, t: 5, launched: false });
   for (const u of squad) {
+    if (reinforcements.has(u)) u.guardCity = undefined;
     u.target = selected;
     u.mode = mode;
     u.formation = id;
@@ -1517,7 +1539,7 @@ function order(mode) {
     u.rallyZ = rallyZ;
   }
   notify(
-    `${squad.length} 支部隊先集結，再協同前往${c.name}${mode === "suppress" ? "壓制防禦設施" : "進攻"}。`,
+    `${squad.length} 支部隊${calledUp ? `（含 ${calledUp} 支外城駐軍）` : ""}先集結，再協同前往${c.name}${mode === "suppress" ? "壓制防禦設施" : "進攻"}。`,
   );
   updateTarget();
 }
@@ -2793,13 +2815,16 @@ function updateEnemyPatrols() {
   nextPatrolScan = time + 0.5;
   const patrols = units.filter((unit) => unit.enemy && !unit.dead && !unit.disabled &&
     unit.mode === "guard" && Number.isInteger(unit.guardCity));
-  const contacts = units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
-    unit.mode !== "aboard");
+  const contacts = units.filter((unit) => !unit.dead && !unit.disabled &&
+    (unit.enemy
+      ? unit.mode === "rivalScout" || unit.mode === "rivalAttack"
+      : unit.mode !== "aboard"));
   for (const [index, city] of cities.entries()) {
     if (city.owned) continue;
     const hasRadar = city.advancedDefense && city.fort > 0;
     const radius = hasRadar ? 46 : 30;
     const contact = contacts.find((unit) => {
+      if (unit.enemy && unit.target !== index) return false;
       if (Math.hypot(unit.x - city.x, unit.z - city.z) >= radius) return false;
       if (hasRadar) return true;
       return patrols.some((guard) => guard.guardCity === index &&
@@ -3312,11 +3337,7 @@ function simulation(dt) {
         const patrolRadius = home.advancedDefense ? 18 : 12;
         tx = home.x + Math.cos(angle) * (s.domain === "sea" ? 6 : patrolRadius);
         tz = harborZ + Math.sin(angle) * (s.domain === "sea" ? 3 : patrolRadius);
-        const challenger = rivalMission?.target === u.guardCity && rivalMission.phase === "attack"
-          ? units.find((unit) => !unit.dead && unit.mode === "rivalAttack" &&
-            unit.target === u.guardCity && Math.hypot(unit.x - home.x, unit.z - home.z) < 34)
-          : null;
-        const intruder = home.patrolContact ?? challenger;
+        const intruder = home.patrolContact;
         if (intruder && !intruder.dead && !intruder.disabled && s.damage > 0 &&
             s.domain !== "sea" && (!s.antiAir || specs[intruder.type].domain === "air") &&
             (s.domain === "air" || cityIsland(intruder) === cityIsland(home))) {

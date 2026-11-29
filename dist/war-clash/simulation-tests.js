@@ -601,6 +601,21 @@ await test("敵城巡邏隊會在市區外發現與攔截接近部隊", () => {
   t.selectCity(0);
   assert(document.querySelector("#targetdesc").textContent.includes("警戒中"),
     "scouted cities show their alert status");
+  visitor.x = city.x - 100;
+  step(9);
+  t.selectCity(0);
+  assert(!city.patrolContact && document.querySelector("#targetdesc").textContent.includes("日常巡邏"),
+    "a departing visitor releases the patrol and the warning expires");
+});
+await test("外城偵察隊在交戰前觸發目的地警戒", () => {
+  const city = g.cities[0];
+  const guard = g.addUnit("tank", true, city.x - 9, city.z);
+  Object.assign(guard, { mode: "guard", guardCity: 0 });
+  const scout = g.addUnit("drone", true, city.x - 26, city.z);
+  Object.assign(scout, { mode: "rivalScout", target: 0, guardCity: 1 });
+  step(0.5);
+  assert(city.patrolContact === scout && city.alertUntil > 0,
+    "the destination sees a rival scout on approach");
 });
 await test("後期城市攔截空軍，戰鬥結束後消耗庫存重建工事", () => {
   const city = g.cities[9];
@@ -901,6 +916,33 @@ await test("下達第二條戰線的命令不會調走第一批部隊", () => {
   assert(first.every((unit) => unit.mode === "attack" && unit.target === 0), "first front stays active");
   assert(g.cities[0].activeFront && !g.cities[1].activeFront,
     "withdrawing clears only the recalled front marker");
+});
+await test("開戰時從安全城市抽調多餘駐軍，保留守軍與其他戰線", () => {
+  g.cities[2].owned = true;
+  g.cities[3].owned = true;
+  g.cities[4].owned = true;
+  g.cities[4].uprising = true;
+  document.querySelector("#squad-size").value = "3";
+  const post = (index) => {
+    const city = g.cities[index];
+    const unit = g.addUnit("tank", false, city.x, city.z);
+    Object.assign(unit, { mode: "guard", guardCity: index });
+    return unit;
+  };
+  const reserve = g.addUnit("tank");
+  const [westDefender, westSupport] = [post(2), post(2)];
+  const [eastDefender, eastSupport] = [post(3), post(3)];
+  const threatened = [post(4), post(4)];
+  const otherFront = g.addUnit("tank");
+  Object.assign(otherFront, { mode: "attack", target: 1 });
+  t.selectCity(0);
+  document.querySelector("#attack").click();
+  assert([reserve, westSupport, eastSupport].every((unit) =>
+    unit.mode === "attack" && unit.target === 0 && unit.rally && unit.guardCity == null),
+    "two cities reinforce the same attack with the idle unit");
+  assert([westDefender, eastDefender, ...threatened].every((unit) => unit.mode === "guard"),
+    "safe cities keep one defender and threatened cities keep all guards");
+  assert(otherFront.target === 1, "other fronts stay active");
 });
 await test("各城鎮援軍分開集結，目標已佔領時恢復待命", () => {
   g.cities[1].owned = false;
