@@ -178,6 +178,26 @@ try {
     window.warClash.test.clear();
     document.querySelector("#testresults").remove();
   });
+  await page.locator("#homeview").click();
+  await page.locator("#autobuild").click();
+  await page.locator('#cards [data-item="camp"]').click();
+  const buildTouch = await page.context().newCDPSession(page);
+  await buildTouch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
+  const buildSite = await page.evaluate(() => {
+    const { base, screenAt } = window.warClash.test;
+    return screenAt(base.x + 15, base.z);
+  });
+  await buildTouch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [buildSite] });
+  await buildTouch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  const confirmBuild = page.getByRole("button", { name: "確認建造" });
+  assert.equal(await confirmBuild.isEnabled(), true);
+  assert.equal(await page.evaluate(() => window.warClash.buildings.length), 1);
+  await confirmBuild.click();
+  assert.equal(await page.evaluate(() =>
+    window.warClash.buildings.some((building) => building.type === "camp")), true);
+  await buildTouch.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  await buildTouch.detach();
+  await page.locator("#autobuild").click();
   await page.getByRole("button", { name: /組建先遣隊/ }).click();
   const baseToggle = page.getByRole("button", { name: "基地 / 存檔" });
   assert.equal(await baseToggle.getAttribute("aria-expanded"), "false");

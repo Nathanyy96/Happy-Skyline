@@ -706,6 +706,7 @@ ring.rotation.x = -Math.PI / 2;
 ring.position.y = 0.25;
 scene.add(ring);
 const ghost = new THREE.Group();
+let touchBuildSite = null;
 const ghostMaterial = new THREE.MeshBasicMaterial({
   color: "#a5ef99", transparent: true, opacity: 0.5, depthWrite: false,
 });
@@ -1080,6 +1081,8 @@ function renderCards() {
           }
           if (tab === "build") {
             placement = key;
+            touchBuildSite = null;
+            $("#confirmbuild").hidden = true;
             ghost.clear();
             const preview = buildingModel(key);
             preview.traverse((part) => {
@@ -1107,12 +1110,17 @@ function renderCards() {
 }
 function cancel() {
   placement = null;
+  touchBuildSite = null;
+  $("#confirmbuild").hidden = true;
   ghost.visible = false;
   $("#cancel").hidden = true;
   $("#dockhint").textContent = "選擇建築，再點選基地附近的陸地";
   renderCards();
 }
 $("#cancel").onclick = cancel;
+$("#confirmbuild").onclick = () => {
+  if (placement && touchBuildSite) buildAt(touchBuildSite);
+};
 $(".dock nav")
   .querySelectorAll("button")
   .forEach(
@@ -1142,6 +1150,27 @@ function placementIssue(key, x, z) {
   }
   if (!hasBuildingSpace(key, x, z)) return "此處已有建築，請選擇其他空地。";
   return money < buildSpecs[key].cost ? "資金不足。" : "";
+}
+function previewBuild(point) {
+  if (placement === "port") point.set(base.x - 5, 0, 155);
+  ghost.visible = true;
+  ghost.position.set(point.x, 0.02, point.z);
+  const issue = placementIssue(placement, point.x, point.z);
+  ghostMaterial.color.set(issue ? "#ff806f" : "#a5ef99");
+  $("#dockhint").textContent = issue || "可建造 · 點選確認";
+  return issue;
+}
+function buildAt(point) {
+  if (campaignDefeated()) return showDefeat();
+  const { x, z } = point;
+  const issue = placementIssue(placement, x, z);
+  if (issue) return notify(issue);
+  const spec = buildSpecs[placement];
+  money -= spec.cost;
+  addBuilding(placement, x, z);
+  notify(`${spec.name}建造完成。`);
+  cancel();
+  updateUI();
 }
 function cityBuildingAt(x, z, clearance = 0) {
   return cities.some((city) => {
@@ -1267,7 +1296,7 @@ recruitButton.onclick = () => {
 };
 const toolbarStyle = document.createElement("style");
 toolbarStyle.textContent =
-  ".quicktools{display:flex;gap:8px;padding:8px 18px 0;align-items:center}.quicktools button,.quicktools select{font:inherit;font-size:11px;padding:6px 10px;background:#24352f;color:#dce7c9;border:1px solid #ffffff24}.quicktools select{margin-left:auto}.quicktools #quickarmy{color:#d9ee91}#toast{bottom:308px}#unitpanel{bottom:315px!important}.dock-top #dockhint{font-size:11px}.target{max-height:calc(100vh - 480px)}@media(max-width:560px){.quicktools{gap:5px;padding:6px 8px 0;flex-wrap:wrap}.quicktools button,.quicktools select{font-size:11px;padding:6px}#autobuild{display:none}.quicktools select{max-width:105px}#toast{bottom:285px}.target{max-height:calc(100vh - 405px)}#unitpanel{bottom:287px!important}}";
+  ".quicktools{display:flex;gap:8px;padding:8px 18px 0;align-items:center}.quicktools button,.quicktools select{font:inherit;font-size:11px;padding:6px 10px;background:#24352f;color:#dce7c9;border:1px solid #ffffff24}.quicktools select{margin-left:auto}.quicktools #quickarmy{color:#d9ee91}#toast{bottom:308px}#unitpanel{bottom:315px!important}.dock-top #dockhint{font-size:11px}.target{max-height:calc(100vh - 480px)}@media(max-width:560px){.quicktools{gap:5px;padding:6px 8px 0;flex-wrap:wrap}.quicktools button,.quicktools select{font-size:11px;padding:6px}.quicktools select{max-width:105px}#toast{bottom:285px}.target{max-height:calc(100vh - 405px)}#unitpanel{bottom:287px!important}}";
 document.head.append(toolbarStyle);
 const extra = document.createElement("div");
 extra.className = "tactics";
@@ -1552,16 +1581,10 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
   renderer.domElement.setPointerCapture(e.pointerId);
 });
 renderer.domElement.addEventListener("pointermove", (e) => {
-  if (placement) {
+  if (placement && e.pointerType !== "touch") {
     const point = worldPoint(e);
     ghost.visible = !!point;
-    if (point) {
-      if (placement === "port") point.set(base.x - 5, 0, 155);
-      ghost.position.set(point.x, 0.02, point.z);
-      const issue = placementIssue(placement, point.x, point.z);
-      ghostMaterial.color.set(issue ? "#ff806f" : "#a5ef99");
-      $("#dockhint").textContent = issue || "可建造 · 點選確認";
-    }
+    if (point) previewBuild(point);
   }
   if (e.pointerType === "touch") {
     const previous = touchPoints.get(e.pointerId);
@@ -1623,21 +1646,17 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   const p = worldPoint(e);
   if (!p) return;
   if (placement) {
-    if (campaignDefeated()) return showDefeat();
-    let x = p.x,
-      z = p.z;
-    if (placement === "port") {
-      x = base.x - 5;
-      z = 155;
+    if (e.pointerType === "touch") {
+      const issue = previewBuild(p);
+      touchBuildSite = p.clone();
+      const confirm = $("#confirmbuild");
+      confirm.hidden = false;
+      confirm.disabled = !!issue;
+      notify(issue || "已選定空地，按「確認建造」施工。");
+    } else {
+      if (placement === "port") p.set(base.x - 5, 0, 155);
+      buildAt(p);
     }
-    const issue = placementIssue(placement, x, z);
-    if (issue) return notify(issue);
-    const s = buildSpecs[placement];
-    money -= s.cost;
-    addBuilding(placement, x, z);
-    notify(`${s.name}建造完成。`);
-    cancel();
-    updateUI();
   } else {
     let nearest = -1,
       dist = 9;
