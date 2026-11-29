@@ -196,6 +196,24 @@ await test("敵方攻勢結束後啟動九十秒整補期", () => {
   step(1.1);
   assert(guards.every((unit) => unit.mode === "raid"), "garrison sorties resume after recovery");
 });
+await test("有守軍與物資時，基地和城鎮可以邊打邊修", () => {
+  const hq = g.buildings.find((building) => building.type === "hq");
+  const town = g.cities[1];
+  hq.hp = hq.max / 2;
+  town.hp = town.max / 2;
+  const raider = g.addUnit("tank", true, hq.x + 125, hq.z);
+  raider.mode = "raidRetreat";
+  step(1);
+  assert(hq.hp === hq.max / 2 && town.hp === town.max / 2, "unattended sites do not repair");
+  g.addUnit("infantry", false, hq.x + 3, hq.z);
+  g.addUnit("tank", false, town.x, town.z);
+  const stock = t.saveState().supplyStock;
+  step(3);
+  assert(hq.hp > hq.max / 2 && town.hp > town.max / 2 && t.saveState().supplyStock < stock,
+    "both sites repair slowly during an active raid and consume stock");
+  assert(hq.hp < hq.max * 0.53 && t.saveState().recoveryUntil <= t.saveState().time,
+    "repair was limited and no recovery phase was required");
+});
 await test("玩家可提前解除整補保護", () => {
   const raider = g.addUnit("tank", true, t.base.x + 30, t.base.z);
   raider.mode = "raidRetreat";
@@ -280,7 +298,7 @@ await test("獨立城市先偵查對手，再由現有駐軍交戰", () => {
   t.selectCity(6);
   assert(document.querySelector("#targetdesc").textContent.includes("行進中"),
     "an order to march is not reported as combat");
-  for (let i = 0; i < 45 && defender.hp === defender.max; i++) step(0.5);
+  for (let i = 0; i < 90 && defender.hp === defender.max; i++) step(0.5);
   assert(defender.hp < defender.max, "the rival city defender receives actual damage");
   t.selectCity(6);
   assert(document.querySelector("#targetdesc").textContent.includes("交火中"),
@@ -570,6 +588,19 @@ await test("實際砲擊能摧毀工事並佔領城鎮", () => {
   assert(c.fort === 0, "fortifications destroyed");
   assert(g.units.some((unit) => !unit.enemy && unit.guardCity === 0 && unit.mode === "guard"),
     "a surviving occupier automatically guards the city");
+});
+await test("敵城巡邏隊會在市區外發現與攔截接近部隊", () => {
+  const city = g.cities[0];
+  const guard = g.addUnit("tank", true, city.x - 9, city.z);
+  Object.assign(guard, { mode: "guard", guardCity: 0 });
+  const visitor = g.addUnit("tank", false, city.x - 26, city.z);
+  const start = guard.x;
+  step(1);
+  assert(city.patrolContact === visitor && guard.x < start - 2,
+    "the garrison detects and moves toward a unit outside the city center");
+  t.selectCity(0);
+  assert(document.querySelector("#targetdesc").textContent.includes("警戒中"),
+    "scouted cities show their alert status");
 });
 await test("後期城市攔截空軍，戰鬥結束後消耗庫存重建工事", () => {
   const city = g.cities[9];

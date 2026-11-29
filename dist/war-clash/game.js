@@ -1010,6 +1010,9 @@ function updateTarget() {
   }
   const ally = cityAlly(selected);
   if (c.scouted && ally) $("#targetdesc").textContent += ` · 盟友 ${ally.name}`;
+  if (c.scouted && !c.owned && (c.alertUntil ?? 0) > time) {
+    $("#targetdesc").textContent += " · 敵軍警戒中";
+  }
   if (c.scouted && rivalMission &&
       (rivalMission.target === selected || rivalMission.source === selected)) {
     const status = rivalMission.phase === "scout" ? "偵查途中"
@@ -2769,9 +2772,51 @@ function updateAutomaticGarrisons() {
   }
   if (assignment) postGarrison(assignment.unit, assignment.index);
 }
+function repairDuringBattle(dt, hasPower) {
+  if (!hasPower || money <= 0 || supplyStock <= 0) return;
+  const crews = units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
+    !unit.ferry && specs[unit.type].domain === "land");
+  if (!crews.length) return;
+  for (const site of [...buildings, ...cities.filter((city) => city.owned)]) {
+    if (site.hp <= 0 || site.hp >= site.max || !crews.some((unit) =>
+      Math.hypot(unit.x - site.x, unit.z - site.z) < 22)) continue;
+    const restored = Math.min(site.max - site.hp, site.max * 0.003 * dt,
+      money / 0.45, supplyStock / 0.2);
+    site.hp += restored;
+    money = Math.max(0, money - restored * 0.45);
+    supplyStock = Math.max(0, supplyStock - restored * 0.2);
+  }
+}
+let nextPatrolScan = 0;
+function updateEnemyPatrols() {
+  if (time < nextPatrolScan) return;
+  nextPatrolScan = time + 0.5;
+  const patrols = units.filter((unit) => unit.enemy && !unit.dead && !unit.disabled &&
+    unit.mode === "guard" && Number.isInteger(unit.guardCity));
+  const contacts = units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
+    unit.mode !== "aboard");
+  for (const [index, city] of cities.entries()) {
+    if (city.owned) continue;
+    const hasRadar = city.advancedDefense && city.fort > 0;
+    const radius = hasRadar ? 46 : 30;
+    const contact = contacts.find((unit) => {
+      if (Math.hypot(unit.x - city.x, unit.z - city.z) >= radius) return false;
+      if (hasRadar) return true;
+      return patrols.some((guard) => guard.guardCity === index &&
+        Math.hypot(unit.x - guard.x, unit.z - guard.z) < 21);
+    });
+    if (contact) {
+      city.patrolContact = contact;
+      city.alertUntil = time + 8;
+    } else {
+      city.patrolContact = null;
+    }
+  }
+}
 function simulation(dt) {
   const hasPower = powered();
   time += dt;
+  updateEnemyPatrols();
   updateFerries(dt);
   updateAutomaticGarrisons();
   updateOccupation(dt, hasPower);
@@ -2837,6 +2882,7 @@ function simulation(dt) {
       hq.hp = Math.min(hq.max, hq.hp + hq.max * repairTime / recoveryDuration);
     }
   }
+  if (repairTime < dt) repairDuringBattle(dt - repairTime, hasPower);
 
   const manufactured =
     (1 +
@@ -3263,8 +3309,20 @@ function simulation(dt) {
           home.stock -= rounds;
         }
         const angle = time * 0.23 + u.offsetX;
-        tx = home.x + Math.cos(angle) * (s.domain === "sea" ? 6 : 10);
-        tz = harborZ + Math.sin(angle) * (s.domain === "sea" ? 3 : 10);
+        const patrolRadius = home.advancedDefense ? 18 : 12;
+        tx = home.x + Math.cos(angle) * (s.domain === "sea" ? 6 : patrolRadius);
+        tz = harborZ + Math.sin(angle) * (s.domain === "sea" ? 3 : patrolRadius);
+        const challenger = rivalMission?.target === u.guardCity && rivalMission.phase === "attack"
+          ? units.find((unit) => !unit.dead && unit.mode === "rivalAttack" &&
+            unit.target === u.guardCity && Math.hypot(unit.x - home.x, unit.z - home.z) < 34)
+          : null;
+        const intruder = home.patrolContact ?? challenger;
+        if (intruder && !intruder.dead && !intruder.disabled && s.damage > 0 &&
+            s.domain !== "sea" && (!s.antiAir || specs[intruder.type].domain === "air") &&
+            (s.domain === "air" || cityIsland(intruder) === cityIsland(home))) {
+          tx = intruder.x;
+          tz = intruder.z;
+        }
       }
     } else if (u.enemy && u.mode !== "guard" && u.ammo >= 1) {
       const seen = buildings
@@ -3636,9 +3694,17 @@ function simulation(dt) {
   for (const c of cities) {
     c.stock = Math.min(500, c.stock + 0.25 * dt);
     if (c.owned) continue;
-    if (c.advancedDefense && c.fort < c.maxfort && !units.some((unit) =>
+    const underPressure = c.advancedDefense && c.fort < c.maxfort && units.some((unit) =>
       !unit.enemy && !unit.dead && !unit.disabled && unit.mode !== "aboard" &&
-      Math.hypot(unit.x - c.x, unit.z - c.z) < 35)) {
+      Math.hypot(unit.x - c.x, unit.z - c.z) < 35);
+    if (underPressure && c.fort > 0 && units.some((unit) =>
+      unit.enemy && !unit.dead && unit.mode === "guard" && cities[unit.guardCity] === c &&
+      specs[unit.type].domain === "land" && Math.hypot(unit.x - c.x, unit.z - c.z) < 18)) {
+      const repaired = Math.min(c.maxfort - c.fort, c.maxfort * 0.002 * dt, c.stock / 0.5);
+      c.fort += repaired;
+      c.stock -= repaired * 0.5;
+    }
+    if (c.advancedDefense && c.fort < c.maxfort && !underPressure) {
       c.rebuildDelay = (c.rebuildDelay ?? 0) + dt;
       if (c.rebuildDelay >= 12 && c.stock >= 25) {
         c.stock -= 25;
@@ -4437,6 +4503,7 @@ if (
       ),
     }),
     clear: () => {
+      nextPatrolScan = time;
       autoGarrison = false;
       nextGarrisonCheck = time;
       squadSize.value = "4";
@@ -4476,6 +4543,8 @@ if (
         c.uprising = false;
         c.allyIndex = undefined;
         c.rebuildDelay = 0;
+        c.alertUntil = 0;
+        c.patrolContact = null;
         c.hp = c.max;
         c.fort = 0;
         c.scouted = true;
