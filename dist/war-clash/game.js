@@ -538,10 +538,11 @@ const powerCosts = {
   camp: 5,
   refinery: 5,
 };
-function powerBalance() {
+function powerBalance(excludedBuilding = null) {
   let available = 60;
   let used = 0;
   for (const building of buildings) {
+    if (building === excludedBuilding) continue;
     if (building.type === "power") available += 80;
     used += powerCosts[building.type] ?? 0;
   }
@@ -1619,9 +1620,10 @@ function beginMapPointer(e) {
     touchPoints.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (touchPoints.size > 1) dragged = true;
   } else {
-    if (e.button !== 0 && e.button !== 2) return;
-    down = { x: e.clientX, y: e.clientY, rotate: e.button === 2 };
+    if (e.button < 0 || e.button > 2) return;
+    down = { x: e.clientX, y: e.clientY, button: e.button };
     dragged = false;
+    if (e.button === 1) e.preventDefault();
   }
   e.currentTarget.setPointerCapture(e.pointerId);
 }
@@ -1657,14 +1659,13 @@ function moveMapPointer(e) {
       const prior = Math.hypot(beforeX, beforeY), next = Math.hypot(afterX, afterY);
       if (prior > 10 && next > 10) {
         zoom = clamp(zoom * prior / next, 28, maxCameraZoom());
-        yaw -= Math.atan2(beforeX * afterY - beforeY * afterX, beforeX * afterX + beforeY * afterY);
       }
       cameraUpdate();
       if (!anchorCameraToGround(anchor, (current.x + partner.x) / 2, (current.y + partner.y) / 2)) {
         panCamera(dx / 2, dy / 2);
       }
     } else {
-      panCamera(dx, dy);
+      yaw -= dx * 2 * Math.PI / Math.max(1, innerHeight);
     }
     touchPoints.set(e.pointerId, current);
     cameraUpdate();
@@ -1674,9 +1675,13 @@ function moveMapPointer(e) {
     let dx = e.clientX - down.x,
       dy = e.clientY - down.y;
     if (Math.abs(dx) + Math.abs(dy) > 3) dragged = true;
-    if (dragged) {
-      if (down.rotate) yaw -= dx * 0.005;
-      else panCamera(dx, dy);
+    if (dragged && down.button !== 0) {
+      if (down.button === 1) yaw -= dx * 2 * Math.PI / Math.max(1, innerHeight);
+      else {
+        camera.updateMatrixWorld();
+        const before = worldPoint({ clientX: down.x, clientY: down.y })?.clone();
+        if (!anchorCameraToGround(before, e.clientX, e.clientY)) panCamera(dx, dy);
+      }
       cameraUpdate();
     }
     if (dragged) { down.x = e.clientX; down.y = e.clientY; }
@@ -1705,6 +1710,18 @@ function endMapPointer(e) {
     if (building.type === "hq") return notify("指揮總部無法拆除。");
     demolitionTarget = building;
     $("#demolish-title").textContent = `拆除${buildSpecs[building.type].name}？`;
+    const before = powerBalance();
+    const after = powerBalance(building);
+    const effects = [];
+    if (before.used !== after.used || before.available !== after.available) {
+      effects.push(`電力 ${before.used} / ${before.available} → ${after.used} / ${after.available}`);
+      if (after.used > after.available) effects.push("拆除後將缺電。");
+    }
+    if (building.type === "camp" && !buildings.some((item) =>
+      item !== building && item.type === "camp" && item.hp > 0)) {
+      effects.push("招募與需要訓練營的訓練將暫停。");
+    }
+    $("#demolish-effects").textContent = effects.join(" ");
     $("#demolish-dialog").showModal();
   } else if (placement) {
     if (e.pointerType === "touch") {
@@ -1775,17 +1792,19 @@ addEventListener("keydown", (e) => {
   )) return;
   if (
     [
-      "w",
-      "a",
-      "s",
-      "d",
+      "KeyW",
+      "KeyA",
+      "KeyS",
+      "KeyD",
+      "ShiftLeft",
+      "ShiftRight",
       "ArrowUp",
       "ArrowDown",
       "ArrowLeft",
       "ArrowRight",
-    ].includes(e.key)
+    ].includes(e.code)
   ) {
-    keys.add(e.key);
+    keys.add(e.code);
     e.preventDefault();
   }
   if (e.code === "Space") {
@@ -1793,7 +1812,7 @@ addEventListener("keydown", (e) => {
     togglePause();
   }
 });
-addEventListener("keyup", (e) => keys.delete(e.key));
+addEventListener("keyup", (e) => keys.delete(e.code));
 function resetCameraInput() {
   keys.clear();
   touchPoints.clear();
@@ -3309,14 +3328,19 @@ function frame(now) {
   }
   if (keys.size && !navigation?.isActive()) {
     const dx =
-        (keys.has("d") || keys.has("ArrowRight") ? 1 : 0) -
-        (keys.has("a") || keys.has("ArrowLeft") ? 1 : 0),
+        (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) -
+        (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0),
       dz =
-        (keys.has("s") || keys.has("ArrowDown") ? 1 : 0) -
-        (keys.has("w") || keys.has("ArrowUp") ? 1 : 0);
-    focus.x = clamp(focus.x + dx * dt * 90, -260, 340);
-    focus.z = clamp(focus.z + dz * dt * 90, -200, 200);
-    cameraUpdate();
+        (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) -
+        (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0);
+    const length = Math.hypot(dx, dz);
+    if (length) {
+      const speed = 90 * (keys.has("ShiftLeft") || keys.has("ShiftRight") ? 2.5 : 1);
+      const distance = speed * dt * Math.max(0.6, zoom / 155) / length;
+      focus.x = clamp(focus.x + (dx * Math.cos(yaw) + dz * Math.sin(yaw)) * distance, -260, 340);
+      focus.z = clamp(focus.z + (dz * Math.cos(yaw) - dx * Math.sin(yaw)) * distance, -200, 200);
+      cameraUpdate();
+    }
   }
   const galleryActive = navigation?.isActive();
   const viewChanged = cityLabelsDirty || densityChanged;

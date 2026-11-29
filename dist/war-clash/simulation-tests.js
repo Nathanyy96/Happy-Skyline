@@ -95,6 +95,8 @@ await test("可直接訓練步兵並從地圖拆除設施", () => {
     assert(document.querySelector("#demolish-dialog").open &&
       document.querySelector("#demolish-title").textContent.includes("步兵訓練營"),
       "the dialog names the selected facility");
+    assert(document.querySelector("#demolish-effects").textContent.includes("5 / 60 → 0 / 60"),
+      "the dialog previews the change in power use");
     document.querySelector("#keep-facility").click();
     assert(g.buildings.includes(camp), "cancel keeps the selected facility");
     pick();

@@ -64,9 +64,10 @@
       <div id="toast" role="status">
         指揮官，基地已就緒。按「組建先遣隊」，選擇城鎮即可協同出擊。
       </div>
-      <dialog id="demolish-dialog" aria-labelledby="demolish-title" aria-describedby="demolish-description">
+      <dialog id="demolish-dialog" aria-labelledby="demolish-title" aria-describedby="demolish-description demolish-effects">
         <h2 id="demolish-title">拆除設施</h2>
         <p id="demolish-description">拆除後不退還建造費。</p>
+        <p id="demolish-effects"></p>
         <div>
           <button id="keep-facility" autofocus>保留設施</button>
           <button id="confirm-demolish">確認拆除</button>
@@ -85,7 +86,7 @@
       </section>
       <footer>
         <span><i class="status-dot"></i> <b id="state">作戰進行中</b></span
-        ><span>左鍵拖曳平移 · 右鍵拖曳旋轉 · 滾輪縮放 · WASD 平移</span
+        ><span>右鍵拖曳平移 · 中鍵旋轉 · 滾輪縮放 · WASD／方向鍵移動 · 觸控雙指平移與縮放</span
         ><button id="reset">重新開始</button><span id="clock">00:00</span>
       </footer>
       <div id="overlay" role="dialog" aria-modal="true" aria-labelledby="overlaytitle" aria-describedby="overlaytext" hidden>

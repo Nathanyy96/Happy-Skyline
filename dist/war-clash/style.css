@@ -1094,6 +1094,9 @@ footer button, footer a { pointer-events: auto; }
 #demolish-dialog::backdrop {
   background: #08191cd9;
 }
+#demolish-effects:empty {
+  display: none;
+}
 #demolish-dialog > div {
   display: flex;
   justify-content: flex-end;

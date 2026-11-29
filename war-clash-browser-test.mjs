@@ -257,20 +257,24 @@ try {
   const beforeDrag = await cameraView();
   await page.mouse.move(195, 422);
   await page.mouse.down();
-  await page.mouse.move(240, 450, { steps: 8 });
+  await page.mouse.move(210, 430, { steps: 3 });
   await page.mouse.up();
+  assert.deepEqual(await cameraView(), beforeDrag);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(240, 450, { steps: 8 });
+  await page.mouse.up({ button: "right" });
   const afterDrag = await cameraView();
   assert.notEqual(afterDrag.x, beforeDrag.x);
   assert.equal(afterDrag.yaw, beforeDrag.yaw);
-  await page.mouse.down({ button: "right" });
+  await page.mouse.down({ button: "middle" });
   await page.mouse.move(195, 422, { steps: 8 });
-  await page.mouse.up({ button: "right" });
+  await page.mouse.up({ button: "middle" });
   assert.notEqual((await cameraView()).yaw, afterDrag.yaw);
   const beforeBlur = await cameraView();
-  await page.mouse.down();
+  await page.mouse.down({ button: "right" });
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await page.mouse.move(250, 425, { steps: 3 });
-  await page.mouse.up();
+  await page.mouse.up({ button: "right" });
   assert.deepEqual(await cameraView(), beforeBlur);
 
   await page.mouse.move(230, 480);
@@ -296,6 +300,13 @@ try {
     await touchEvent("touchStart", [[x, y]]);
     await touchEvent("touchMove", [[x + 55, y + 35]]);
     await touchEvent("touchEnd", []);
+    const rotated = await cameraView();
+    assert.equal(rotated.x, start.x);
+    assert.equal(rotated.z, start.z);
+    assert.notEqual(rotated.yaw, start.yaw);
+    await touchEvent("touchStart", [[x - 25, y], [x + 25, y]]);
+    await touchEvent("touchMove", [[x + 15, y + 30], [x + 65, y + 30]]);
+    await touchEvent("touchEnd", []);
     const panned = await cameraView();
     assert.notEqual(panned.x, start.x);
     assert.notEqual(panned.z, start.z);
@@ -308,7 +319,7 @@ try {
     await touchEvent("touchEnd", []);
     const adjusted = await cameraView();
     assert.ok(adjusted.zoom < panned.zoom);
-    assert.notEqual(adjusted.yaw, panned.yaw);
+    assert.equal(adjusted.yaw, panned.yaw);
     const afterPinch = await midpointGround();
     assert.ok(Math.hypot(beforePinch.x - afterPinch.x, beforePinch.z - afterPinch.z) < 0.05);
   }
@@ -344,13 +355,14 @@ try {
   const mapTouch = await page.context().newCDPSession(page);
   await mapTouch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
   const initialCity = await page.locator("#targetcity").inputValue();
+  const initialYaw = (await cameraView()).yaw;
   const markerPoint = { x: marker.x + marker.width / 2, y: marker.y + marker.height / 2 };
   await mapTouch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [markerPoint] });
   await mapTouch.send("Input.dispatchTouchEvent", {
     type: "touchMove", touchPoints: [{ x: markerPoint.x - 45, y: markerPoint.y }],
   });
   await mapTouch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  assert.notEqual((await cameraView()).x, 35, "dragging from a city marker pans the map");
+  assert.notEqual((await cameraView()).yaw, initialYaw, "dragging from a city marker rotates the view");
   assert.equal(await page.locator("#targetcity").inputValue(), initialCity);
   await mapTouch.send("Emulation.setTouchEmulationEnabled", { enabled: false });
   await mapTouch.detach();
