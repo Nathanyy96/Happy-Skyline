@@ -198,6 +198,7 @@ let money = 4200,
 let toastTime = 10;
 const cap = 80;
 let recruits = 12, recruitTimer = 0, recoveryUntil = 0, raidActive = false;
+const recoveryDuration = 90;
 let allowRaids = false;
 const training = [];
 const armyLimit = () => 40 + 4 * upgradeLevel;
@@ -900,9 +901,10 @@ function updateTarget() {
       raidTargets.add(unit.target);
     }
   }
+  const recovering = (city) => time < recoveryUntil && city.owned && city.hp < city.max;
   const raidTarget = c.owned && raidTargets.has(selected);
   $("#allegiance").textContent = c.owned
-    ? (raidTarget ? "反攻目標" : time < recoveryUntil && c.hp < c.max ? "城鎮整補中" : "我方領土")
+    ? (raidTarget ? "反攻目標" : recovering(c) ? "城鎮整補中" : "我方領土")
     : c.scouted
       ? "已偵查"
       : "未知防禦";
@@ -925,7 +927,10 @@ function updateTarget() {
     c.label.classList.toggle("owned", c.owned);
     c.raidTarget = c.owned && raidTargets.has(i);
     c.label.classList.toggle("raid-target", c.raidTarget);
-    const status = c.raidTarget ? "反攻目標" : c.owned ? "已佔領" : c.scouted ? "已偵查" : "未偵查";
+    const repairing = !c.raidTarget && recovering(c);
+    c.label.classList.toggle("recovering", repairing);
+    const status = c.raidTarget ? "反攻目標" : repairing ? "整補中"
+      : c.owned ? "已佔領" : c.scouted ? "已偵查" : "未偵查";
     c.label.querySelector("small").textContent = status;
     const optionLabel = c.name + " · " + status;
     if (targetOptions[i].textContent !== optionLabel) {
@@ -1786,18 +1791,22 @@ function updateUI() {
     " / " +
     p.available +
     (powered() ? " · 正常" : " · 供電不足");
+  const hq = buildings.find((building) => building.type === "hq");
+  const recoverySeconds = Math.ceil(recoveryUntil - time);
   $("#supplyinfo").textContent =
     "彈藥庫存 " +
     Math.floor(supplyStock) +
     " · 基地耐久 " +
-    Math.max(0, Math.ceil(buildings.find((b) => b.type === "hq")?.hp ?? 0));
-  const recoverySeconds = Math.ceil(recoveryUntil - time);
+    Math.max(0, Math.ceil(hq?.hp ?? 0)) + (hq ? ` / ${hq.max}` : "");
   $("#raidstatus").textContent = !allowRaids ? "攻擊保護已啟用"
     : recoverySeconds > 0 ? `整補保護剩 ${recoverySeconds} 秒`
     : raidActive ? "敵方部隊行動中"
     : time - lastEnemy < 90 ? `準備時間剩 ${Math.ceil(90 - (time - lastEnemy))} 秒`
     : "敵方駐軍可出擊";
   if (recoverySeconds > 0) $("#supplyinfo").textContent += ` · 整補剩 ${recoverySeconds} 秒`;
+  if (recoverySeconds > 0 && hq?.hp > 0 && hq.hp < hq.max) {
+    $("#supplyinfo").textContent += " · 基地修復中";
+  }
   const hasCamp = buildings.some((building) => building.type === "camp");
   const hasPower = powered();
   const recruitStatus = recruitTimer <= 0
@@ -2032,14 +2041,22 @@ function simulation(dt) {
   }
   const raiders = units.some((unit) => unit.enemy && !unit.dead &&
     (unit.mode === "raid" || unit.mode === "raidRetreat"));
-  if (raidActive && !raiders) {
-    recoveryUntil = time + 90;
-    notify("敵軍攻勢結束。基地與城鎮獲得 90 秒整補期。");
+  const raidEnded = raidActive && !raiders;
+  if (raidEnded) {
+    recoveryUntil = time + recoveryDuration;
+    notify(`敵軍攻勢結束。基地與城鎮獲得 ${recoveryDuration} 秒整補期。`);
   }
   raidActive = raiders;
-  if (time < recoveryUntil) {
+  const repairTime = raidEnded ? 0 : clamp(recoveryUntil - (time - dt), 0, dt);
+  if (repairTime > 0) {
     for (const city of cities) {
-      if (city.owned && city.hp < city.max) city.hp = Math.min(city.max, city.hp + city.max * dt / 90);
+      if (city.owned && city.hp < city.max) {
+        city.hp = Math.min(city.max, city.hp + city.max * repairTime / recoveryDuration);
+      }
+    }
+    const hq = buildings.find((building) => building.type === "hq");
+    if (hq?.hp > 0 && hq.hp < hq.max) {
+      hq.hp = Math.min(hq.max, hq.hp + hq.max * repairTime / recoveryDuration);
     }
   }
 

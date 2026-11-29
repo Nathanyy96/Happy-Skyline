@@ -86,12 +86,21 @@ await test("敵方攻勢結束後啟動九十秒整補期", () => {
   assert(guards.every((unit) => unit.mode === "guard"), "no overlapping wave");
   const damaged = g.cities[1];
   damaged.hp = damaged.max / 2;
+  const hq = g.buildings.find((building) => building.type === "hq");
+  hq.hp = hq.max / 2;
   raider.dead = true;
   step(0.1);
   assert(t.saveState().recoveryUntil - t.saveState().time > 89, "recovery starts after last raider");
-  step(89);
+  step(1);
+  assert(damaged.label.classList.contains("recovering"), "map identifies the recovering city");
+  assert(document.querySelector('#targetcity option[value="1"]').textContent.includes("整補中"),
+    "city picker identifies the recovering city");
+  assert(hq.hp > hq.max / 2 && hq.hp < hq.max, "HQ repairs gradually");
+  step(88);
   assert(guards.every((unit) => unit.mode === "guard"), "no new raid during recovery");
   assert(damaged.hp === damaged.max, "owned city restores its integrity");
+  assert(hq.hp === hq.max, "HQ repairs to its maximum durability");
+  assert(!damaged.label.classList.contains("recovering"), "repair marker clears at full integrity");
   step(1.1);
   assert(guards.every((unit) => unit.mode === "raid"), "garrison sorties resume after recovery");
 });
