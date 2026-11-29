@@ -90,6 +90,20 @@ try {
         document.querySelector("#homeview").click();
         nextFrame(idleStart + 20 * 16 + 1);
         if (pausedRenders !== beforePan + 1) throw Error("Paused camera movement must redraw immediately");
+        pauseButton.click();
+        const beforeBackground = window.warClash.getState().time;
+        const beforeHiddenRender = pausedRenders;
+        Object.defineProperty(document, "hidden", { configurable: true, value: true });
+        try {
+          document.dispatchEvent(new Event("visibilitychange"));
+          nextFrame(performance.now() + 30000);
+          if (window.warClash.getState().time !== beforeBackground ||
+              pausedRenders !== beforeHiddenRender) throw Error("A hidden battle must stop ticking and rendering");
+        } finally {
+          delete document.hidden;
+          document.dispatchEvent(new Event("visibilitychange"));
+          pauseButton.click();
+        }
       } finally {
         renderer.render = render;
       }
@@ -387,6 +401,11 @@ try {
   assert.equal(beforeReload.selected, 1);
   assert.equal(beforeReload.x, -115);
   assert.equal(beforeReload.z, 28);
+  await campaignPage.locator("#targetcity").selectOption("2");
+  await campaignPage.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
+  assert.equal((await savedView()).selected, 2);
+  await campaignPage.locator("#targetcity").selectOption("1");
+  await campaignPage.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
   await campaignPage.reload({ waitUntil: "domcontentloaded" });
   assert.equal(await raidConsent.isChecked(), true);
   assert.equal(await campaignPage.locator("#targetcity").inputValue(), "1");

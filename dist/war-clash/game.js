@@ -3142,11 +3142,18 @@ addEventListener("resize", () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 addEventListener("beforeunload", save);
-document.addEventListener("visibilitychange", () => {
+addEventListener("pagehide", save);
+function resetFrameTiming() {
   last = performance.now();
   acc = 0;
   frames = 0;
   perf = 0;
+}
+addEventListener("pageshow", (event) => {
+  if (event.persisted) resetFrameTiming();
+});
+document.addEventListener("visibilitychange", () => {
+  resetFrameTiming();
   battleAudio?.setPaused(paused || document.hidden);
   if (document.hidden) {
     resetCameraInput();
