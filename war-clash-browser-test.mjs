@@ -239,7 +239,8 @@ try {
     }
     return triangles;
   });
-  assert.ok(detailTriangles > 94_000, 'wide view should omit street details as well as windows');
+  assert.ok(detailTriangles > 0 && detailTriangles < 35_000,
+    "street detail meshes should use flat window geometry");
   console.log(`PASS 全圖省略 ${detailTriangles.toLocaleString("en-US")} 個城市街道與窗戶三角形`);
   await page.getByRole("button", { name: "返回基地", exact: true }).click();
   await page.waitForFunction(() => window.warClash.cities[0].streetDetails.visible &&

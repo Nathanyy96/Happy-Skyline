@@ -741,6 +741,8 @@ roofProfile.lineTo(0, 1);
 roofProfile.closePath();
 const gabledRoof = new THREE.ExtrudeGeometry(roofProfile, { depth: 1, bevelEnabled: false });
 gabledRoof.translate(0, 0, -0.5);
+const streetFacingWindow = new THREE.PlaneGeometry(1, 1).rotateY(Math.PI);
+const sideFacingWindow = new THREE.PlaneGeometry(1, 1).rotateY(Math.PI / 2);
 const cityArchitecture = {
     赤岩聯邦: { walls: ["#a97660", "#b19076", "#b6a18b"], roof: "#684e43", rooftop: "#9a7c66", height: 0.9 },
     北境同盟: { walls: ["#a9ada9", "#919ca2", "#b8bdba"], roof: "#49565d", rooftop: "#77868d", height: 1.1 },
@@ -808,7 +810,7 @@ for (const [i, c] of cities.entries()) {
         box(houses, x, h + 0.31 + upper, z,
           upperWidth + 0.12, 0.14, upperDepth + 0.12, skyline.roof);
         box(details, x, h + 0.75, z - upperDepth / 2 - 0.02,
-          upperWidth * 0.72, 0.3, 0.025, "#62797b");
+          upperWidth * 0.72, 0.3, 1, "#62797b", streetFacingWindow);
       } else if (j % 3 === 0) {
         const loft = broad ? 0.85 : 0.45;
         box(houses, x + width * 0.12, h + 0.25 + loft / 2, z,
@@ -816,8 +818,10 @@ for (const [i, c] of cities.entries()) {
       }
     }
     for (let floor = 1; floor < h; floor += 1.2) {
-      box(details, x, floor, z - depth / 2 - 0.02, width * 0.76, 0.32, 0.025, "#62797b");
-      box(details, x + width / 2 + 0.02, floor, z, 0.025, 0.32, depth * 0.78, "#62797b");
+      box(details, x, floor, z - depth / 2 - 0.02,
+        width * 0.76, 0.32, 1, "#62797b", streetFacingWindow);
+      box(details, x + width / 2 + 0.02, floor, z,
+        1, 0.32, depth * 0.78, "#62797b", sideFacingWindow);
     }
   }
   c.streetDetails = optimizeStatic(details);
