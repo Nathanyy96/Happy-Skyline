@@ -226,7 +226,8 @@ let autoMuster = gameStorage.getItem("warclash-auto-muster") !== "0";
 const training = [];
 const armyLimit = () => 40 + 4 * upgradeLevel;
 const friendlyCount = () => units.filter((unit) => !unit.enemy && !unit.dead).length;
-const basicForceSize = 4;
+const basicForceSize = 8;
+const autoRecruitThreshold = 6;
 const basicForceCount = () => units.filter((unit) => !unit.enemy && !unit.dead &&
   !unit.disabled && specs[unit.type].damage > 0 && !specs[unit.type].antiAir).length;
 function queueTraining(types, cost, facility = null) {
@@ -2165,6 +2166,8 @@ function updateUI() {
       : paused ? "自動訓練暫停：請繼續遊戲"
       : `自動訓練步兵 · 剩 ${Math.ceil(automaticTraining.remaining)} 秒`
     : !autoMuster ? "自動補兵已關閉"
+      : recruitTimer > 0 && recruits < autoRecruitThreshold
+        ? `補充預備役 · 招募剩 ${Math.ceil(recruitTimer)} 秒`
       : basicForce >= basicForceSize ? `基本兵力已就緒 · ${basicForce} 支`
       : !hasPower ? "等待恢復供電"
       : recruits === 0 ? !hasCamp ? "預備役不足 · 需要訓練營"
@@ -2770,17 +2773,17 @@ function simulation(dt) {
     recruitTimer = Math.max(0, recruitTimer - dt);
     if (!recruitTimer) { recruits = Math.min(60, recruits + 6); notify("6 人加入預備役。按「訓練步兵」部署實體部隊。"); }
   }
-  if (autoMuster && hasPower && training.length === 0 && units.length < cap &&
-      friendlyCount() < armyLimit() && !campaignDefeated() &&
-      basicForceCount() < basicForceSize) {
-    if (recruits > 0) {
-      recruits--;
-      training.push({ type: "infantry", remaining: 12, facility: "hq" });
-    } else if (recruitTimer <= 0 && money >= 120 &&
+  if (autoMuster && hasPower && !campaignDefeated()) {
+    if (recruits < autoRecruitThreshold && recruitTimer <= 0 && money >= 120 &&
         buildings.some((building) => building.type === "camp" && building.hp > 0)) {
       startRecruitment();
       save();
-      notify("預備役已用盡，基地開始招募 6 人（$120）。");
+      notify("基地自動招募 6 名預備役（$120）。");
+    }
+    if (training.length === 0 && recruits > 0 && units.length < cap &&
+        friendlyCount() < armyLimit() && basicForceCount() < basicForceSize) {
+      recruits--;
+      training.push({ type: "infantry", remaining: 12, facility: "hq" });
     }
   }
   if (training.length && hasPower) {
@@ -4348,7 +4351,7 @@ if (
     addBuilding,
     order,
     selectCity,
-    saveState: () => ({ money, supplyStock, time, recruits, recoveryUntil, training: training.length }),
+    saveState: () => ({ money, supplyStock, time, recruits, recruitTimer, recoveryUntil, training: training.length }),
     setRaidsAllowed: (value) => { allowRaids = value; },
     setAutoMuster: (value) => { autoMuster = value; },
     setAutoGarrison: (value) => { autoGarrison = value; },

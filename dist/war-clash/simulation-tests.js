@@ -121,12 +121,12 @@ await test("總部自動部署基本步兵，缺電時暫停", () => {
   step(12.5);
   assert(g.units.some((unit) => unit.type === "infantry") && t.saveState().recruits === 10,
     "HQ trains and deploys infantry using reserves and then queues the next replacement");
-  step(48);
-  assert(g.units.length === 4 && t.saveState().recruits === 8, "automatic training stops at four units");
+  step(96);
+  assert(g.units.length === 8 && t.saveState().recruits === 4, "automatic training stops at eight units");
   assert(document.querySelector("#musterstatus").textContent.includes("基本兵力已就緒"),
     "the automatic training panel indicates the force is ready");
 });
-await test("預備役耗盡時自動招募再補充基本兵力", () => {
+await test("預備役偏低時自動招募再補充基本兵力", () => {
   t.setAutoMuster(true);
   t.resources({ recruits: 0, money: 1000 });
   step(0.5);
@@ -138,6 +138,13 @@ await test("預備役耗盡時自動招募再補充基本兵力", () => {
   assert(g.units.length === 0 && t.saveState().recruits === 0, "recruitment takes time");
   step(14);
   assert(g.units.some((unit) => unit.type === "infantry"), "the recruited personnel become a deployed unit");
+  t.clear();
+  t.setAutoMuster(true);
+  t.addBuilding("camp", t.base.x + 15, t.base.z);
+  t.resources({ recruits: 5, money: 1000 });
+  step(0.5);
+  assert(t.saveState().recruits > 0 && t.saveState().recruitTimer > 0,
+    "recruitment starts before reserve reaches zero");
 });
 await test("兵工廠被摧毀時保留訓練進度，重建後續訓", () => {
   const factory = t.addBuilding("factory", t.base.x + 10, t.base.z);
