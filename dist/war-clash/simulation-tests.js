@@ -110,16 +110,16 @@ await test("可直接訓練步兵並從地圖拆除設施", () => {
 await test("自動招募與陸海空訓練持續到預備役及部隊滿編", () => {
   t.setAutoMuster(true);
   t.resources({ recruits: 0, money: 70000 });
-  for (let i = 0; i < 26 && (g.units.length < 64 || t.saveState().recruits < 60); i++)
+  for (let i = 0; i < 26 && (g.units.length < 56 || t.saveState().recruits < 60); i++)
     step(36);
-  assert(g.units.length === 64, `fills the entire force (${g.units.length})`);
+  assert(g.units.length === 56, `fills the entire force (${g.units.length})`);
   assert(t.saveState().recruits === 60, "refills sixty reservists");
   for (const type of ["infantry", "tank", "attackheli", "interceptor", "landing", "carrier", "recovery"])
     assert(g.units.some((unit) => unit.type === type), `automatically produces ${type}`);
   assert(g.buildings.some((building) => building.type === "camp"), "recruiting camp is built");
   g.units[0].dead = true;
   step(15);
-  assert(g.units.length === 64, "replaces a lost unit");
+  assert(g.units.length === 56, "replaces a lost unit");
 });
 await test("裝甲救援車會自動出廠並接手失能載具", () => {
   t.setAutoMuster(true);
@@ -268,6 +268,34 @@ await test("安定措施改善治理，叛軍擊敗駐軍後城市獨立", () =>
   assert(guard.dead && !city.owned && !city.uprising &&
     g.units.some((unit) => unit.enemy && unit.guardCity === 1),
     "rebels take the center only after defeating local defenders");
+  t.addBuilding("radar", city.x + 6, city.z);
+  step(0.2);
+  assert(!city.scouted && !city.defMesh.visible, "rebellion clears intelligence despite nearby passive radar");
+  t.selectCity(1);
+  document.querySelector("#scout").click();
+  step(4.2);
+  assert(city.scouted && !city.requiresRescout, "an explicit scouting mission restores current intelligence");
+});
+await test("敵城的預備隊平時不渲染，遇戰時出勤並在戰後保留傷勢回營", () => {
+  const city = g.cities[0];
+  t.seedCityReserve(0);
+  const initial = city.reserveRoster.length;
+  assert(initial >= 30 && initial <= 50, "the city has a full strategic roster");
+  step(2);
+  assert(g.units.length === 0 && city.reserveRoster.length === initial, "peace does not create physical reserve units");
+  const intruder = g.addUnit("tank", false, city.x - 50, city.z);
+  Object.assign(intruder, { mode: "attack", target: 0 });
+  step(2);
+  const active = g.units.filter((unit) => unit.reserveCity === 0);
+  assert(active.length > 0 && active.length < initial && city.reserveRoster.length + active.length === initial,
+    "only a wave deploys and each live unit is deducted from reserves");
+  active[0].hp = active[0].max * 0.5;
+  intruder.mode = "idle";
+  intruder.target = null;
+  step(3);
+  assert(!g.units.some((unit) => unit.reserveCity === 0) && city.reserveRoster.length === initial &&
+    city.reserveRoster.some((entry) => Array.isArray(entry) && entry[0] === active[0].type),
+    "returning reservists stay off the map and their condition is preserved");
 });
 await test("鄰近城市會結盟，並派現有駐軍支援盟友", () => {
   const first = g.cities[0];
@@ -544,9 +572,9 @@ await test("25 型獨立模型均有有效幾何、邊界與材質", () => {
   }
   assert(count === 25, "catalog count");
 });
-await test("我方 64 支與全場 230 支上限正確執行", () => {
+await test("我方 56 支與全場 230 支上限正確執行", () => {
   for (let i = 0; i < 70; i++) g.addUnit("tank");
-  assert(g.units.length === 64, "friendly cap");
+  assert(g.units.length === 56, "friendly cap");
   for (let i = 0; i < 175; i++) g.addUnit("tank", true, 150, 80);
   assert(g.units.length === 230, "global cap");
   assert(g.addUnit("tank", true) === null, "overflow rejected");
@@ -1404,14 +1432,14 @@ await test("兵力、隊形、運輸卸載與彈藥狀態均可序列化", () =>
   );
 });
 await test("滿載部隊長時模擬維持彈體與特效上限", () => {
-  for (let i = 0; i < 64; i++)
+  for (let i = 0; i < 56; i++)
     g.addUnit(
       i % 2 ? "tank" : "heavy",
       false,
       -150 + (i % 8),
       50 + Math.floor(i / 8),
     );
-  for (let i = 0; i < 166; i++)
+  for (let i = 0; i < 174; i++)
     g.addUnit(
       i % 3 ? "tank" : "heli",
       true,

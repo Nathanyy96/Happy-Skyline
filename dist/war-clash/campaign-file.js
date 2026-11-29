@@ -121,6 +121,8 @@ function validate(state) {
     if (
       !TYPES.has(u.type) ||
       typeof u.enemy !== "boolean" ||
+      (u.reserveCity != null && (!u.enemy || !Number.isInteger(u.reserveCity) ||
+        u.reserveCity < 0 || u.reserveCity >= state.cities.length)) ||
       (u.guardCity != null && (!Number.isInteger(u.guardCity) ||
         u.guardCity < 0 || u.guardCity >= state.cities.length)) ||
       !Number.isFinite(u.hp) ||
@@ -141,6 +143,12 @@ function validate(state) {
       throw Error("基地資料無效");
   if (state.buildings.filter((b) => b.type === "hq").length !== 1)
     throw Error("指揮中心資料無效");
+  const validReserve = (entry) => {
+    if (typeof entry === "string") return TYPES.has(entry);
+    return Array.isArray(entry) && entry.length === 3 && TYPES.has(entry[0]) &&
+      Number.isFinite(entry[1]) && entry[1] > 0 && entry[1] <= 2000 &&
+      Number.isFinite(entry[2]) && entry[2] >= 0 && entry[2] <= 200;
+  };
   for (const c of state.cities)
     if (
       !Number.isFinite(c.hp) ||
@@ -149,6 +157,9 @@ function validate(state) {
       c.fort < 0 ||
       typeof c.owned !== "boolean" ||
       typeof c.scouted !== "boolean" ||
+      (c.requiresRescout != null && typeof c.requiresRescout !== "boolean") ||
+      (c.reserveRoster != null && (!Array.isArray(c.reserveRoster) || c.reserveRoster.length > 50 ||
+        !c.reserveRoster.every(validReserve))) ||
       (c.allianceId != null && (!Number.isInteger(c.allianceId) ||
         c.allianceId < 0 || c.allianceId >= state.cities.length))
     )
@@ -195,13 +206,13 @@ export function readCampaignFile(json) {
     }),
     ...(Array.isArray(state.training) && { training: state.training.filter(Boolean).slice(0, 76).map((entry) => fields(entry, ["type", "remaining", "facility"])) }),
     cities: state.cities.map((city) =>
-      fields(city, ["hp", "fort", "owned", "scouted", "stock", "stability", "uprising", "allyIndex", "allianceId", "rebuildDelay"])),
+      fields(city, ["hp", "fort", "owned", "scouted", "stock", "stability", "uprising", "allyIndex", "allianceId", "rebuildDelay", "reserveRoster", "requiresRescout"])),
     buildings: state.buildings.map((building) => fields(building, ["type", "x", "z", "hp", "ammo"])),
     units: state.units.map((unit) => {
       const result = fields(unit, ["type", "enemy", "x", "z", "hp", "ammo", "target", "mode",
         "disabled", "reserve", "unloaded", "formation", "resumeTarget", "raidGroup", "guardCity",
         "rally", "rallyX", "rallyZ", "towIndex", "towAttached", "ferryIndex", "ferryStage",
-        "ferryDestination"]);
+        "ferryDestination", "reserveCity"]);
       if (result.resumeTarget != null && (!Number.isInteger(result.resumeTarget) || result.resumeTarget < 0 || result.resumeTarget >= state.cities.length))
         throw Error("部隊的返回目標無效。");
       return result;

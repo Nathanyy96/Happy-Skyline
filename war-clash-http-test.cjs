@@ -111,7 +111,10 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
     require("./war-clash-service.cjs").validate(expanded);
     const continental = {
       ...state,
-      cities: Array.from({ length: 28 }, () => ({ ...state.cities[0] })),
+      cities: Array.from({ length: 32 }, (_, index) => ({
+        ...state.cities[0],
+        ...(index === 31 ? { reserveRoster: ["infantry", ["heavy", 80, 12]], requiresRescout: true } : {}),
+      })),
       units: Array.from({ length: 64 }, () => ({
         ...state.units[0], x: 1050, z: -430, target: 27, mode: "attack",
       })),
@@ -157,6 +160,8 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       { training: [{ type: "unknown", remaining: 4 }] },
       { training: Array.from({ length: 65 }, () => ({ type: "tank", remaining: 4 })) },
       { attackOrders: [{ target: 28, limit: 6 }] },
+      { cities: state.cities.map((city, index) => index === 0
+        ? { ...city, reserveRoster: [["tank", -1, 15]] } : city) },
       { rivalMissions: [{ source: 0, target: 1, phase: "scout", deadline: 50 },
         { source: 2, target: 1, phase: "scout", deadline: 50 }] },
     ]) {
