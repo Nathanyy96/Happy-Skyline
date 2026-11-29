@@ -768,8 +768,13 @@ function nearestServiceFacility(unit, facility, domain) {
       nearestDistance = distance;
     }
   }
-  return depot ?? buildings.find((building) => building.type === "hq" && building.hp > 0 &&
-    (!island || cityIsland(building) === island)) ?? (island ? retreatDestination(unit) : null);
+  if (depot) return depot;
+  const hq = buildings.find((building) => building.type === "hq" && building.hp > 0 &&
+    (!island || cityIsland(building) === island));
+  const local = island ? retreatDestination(unit) : null;
+  if (local && (!hq || Math.hypot(unit.x - local.x, unit.z - local.z) <
+      Math.hypot(unit.x - hq.x, unit.z - hq.z))) return local;
+  return hq ?? null;
 }
 function powered() {
   const p = powerBalance();

@@ -846,8 +846,11 @@ await test("實際砲擊能摧毀工事並佔領城鎮", () => {
   step(12);
   assert(c.owned, "city captured by physical attacks");
   assert(c.fort === 0, "fortifications destroyed");
-  assert(g.units.some((unit) => !unit.enemy && unit.guardCity === 0 && unit.mode === "guard"),
-    "a surviving occupier automatically guards the city");
+  const garrison = g.units.find((unit) => !unit.enemy && !unit.dead && unit.guardCity === 0);
+  assert(garrison, "a surviving occupier is assigned to the city");
+  if (garrison.mode !== "guard") step(30);
+  assert(garrison.mode === "guard" && garrison.guardCity === 0,
+    "the occupier resumes guarding the city after maintenance");
 });
 await test("放棄城市會撤出駐軍，重新佔領後恢復自動駐防", () => {
   t.setAutoGarrison(true);
