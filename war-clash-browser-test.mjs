@@ -361,13 +361,22 @@ try {
   console.log("PASS 重新載入後續完實際招募倒數，預備役從 12 增至 18");
   const raidConsent = campaignPage.getByRole("checkbox", { name: /允許敵方攻擊/ });
   assert.equal(await raidConsent.isChecked(), false);
+  await campaignPage.locator("#targetcity").selectOption("1");
   await raidConsent.check();
+  const savedView = () => campaignPage.evaluate(() =>
+    JSON.parse(localStorage.getItem("warclash-save")).view);
+  const beforeReload = await savedView();
+  assert.equal(beforeReload.selected, 1);
+  assert.equal(beforeReload.x, -115);
+  assert.equal(beforeReload.z, 28);
   await campaignPage.reload({ waitUntil: "domcontentloaded" });
   assert.equal(await raidConsent.isChecked(), true);
+  assert.equal(await campaignPage.locator("#targetcity").inputValue(), "1");
   await campaignPage.getByRole("button", { name: "展開建設列" }).click();
   assert.match(await recruitButton.innerText(), /預備役 18/);
   assert.equal(await quality.innerText(), "畫質：省效能");
   await raidConsent.uncheck();
+  assert.deepEqual(await savedView(), beforeReload);
   await campaignPage.reload({ waitUntil: "domcontentloaded" });
   assert.equal(await raidConsent.isChecked(), false);
   await campaignPage.setViewportSize({ width: 640, height: 700 });

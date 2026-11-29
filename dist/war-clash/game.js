@@ -1901,6 +1901,7 @@ function save() {
       "warclash-save",
       JSON.stringify({
         version: 3,
+        view: { x: focus.x, z: focus.z, yaw, zoom, selected, overview: overviewActive },
         lastEnemy,
         recruits, recruitTimer, recoveryUntil, raidActive, allowRaids, training,
         formations: formations.filter((formation) => !formation.launched)
@@ -2055,6 +2056,15 @@ try {
     formations.push(...pending.values());
     for (const unit of units) {
       if (unit.rally && !pending.has(unit.formation)) unit.rally = false;
+    }
+    const view = s.view;
+    if (Number.isInteger(view?.selected) && cities[view.selected]) selected = view.selected;
+    if ([view?.x, view?.z, view?.yaw, view?.zoom].every(Number.isFinite)) {
+      const overview = view.overview === true;
+      focus.set(clamp(view.x, -280, 360), 0, clamp(view.z, -200, 200));
+      yaw = view.yaw % (2 * Math.PI);
+      zoom = overview ? overviewZoom() : clamp(view.zoom, 28, maxCameraZoom());
+      cameraUpdate(overview);
     }
     loadedCampaign = true;
   }
