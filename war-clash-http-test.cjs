@@ -111,14 +111,17 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
     require("./war-clash-service.cjs").validate(expanded);
     const continental = {
       ...state,
-      cities: Array.from({ length: 32 }, (_, index) => ({
+      cities: Array.from({ length: 36 }, (_, index) => ({
         ...state.cities[0],
         ...(index === 31 ? { reserveRoster: ["infantry", ["heavy", 80, 12]], requiresRescout: true } : {}),
+        ...(index === 34 ? { owned: true, outpost: true, outpostRecruitAt: 120, formerAllianceId: 4 } : {}),
       })),
       units: Array.from({ length: 64 }, () => ({
         ...state.units[0], x: 1050, z: -430, target: 27, mode: "attack",
       })),
       attackOrders: [{ target: 27, limit: 6, expedite: true }],
+      playerAlliance: 4,
+      allianceOffer: null,
       rivalMissions: [
         { source: 5, target: 6, phase: "attack", deadline: 90, lastExchange: 20 },
         { source: 13, target: 14, phase: "scout", deadline: 120 },
@@ -158,7 +161,7 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       { allowRaids: "true" },
       { training: [{ type: "tank", remaining: 13 }] },
       { training: [{ type: "unknown", remaining: 4 }] },
-      { training: Array.from({ length: 65 }, () => ({ type: "tank", remaining: 4 })) },
+      { training: Array.from({ length: 85 }, () => ({ type: "tank", remaining: 4 })) },
       { attackOrders: [{ target: 28, limit: 6 }] },
       { cities: state.cities.map((city, index) => index === 0
         ? { ...city, reserveRoster: [["tank", -1, 15]] } : city) },

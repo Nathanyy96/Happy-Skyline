@@ -46,14 +46,14 @@ function validate(state) {
     !state ||
     state.version !== 3 ||
     !Array.isArray(state.cities) ||
-    ![18, 20, 28, 32].includes(state.cities.length) ||
+    ![18, 20, 28, 32, 36].includes(state.cities.length) ||
     !Array.isArray(state.units) ||
-    state.units.length > 230 ||
+    state.units.length > 260 ||
     !Array.isArray(state.buildings) ||
     state.buildings.length > 90
   )
     throw Error("存檔格式或數量無效");
-  if (state.units.filter((unit) => !unit.enemy).length > 76) throw Error("我方部隊超過七十六支上限");
+  if (state.units.filter((unit) => !unit.enemy).length > 84) throw Error("我方部隊超過八十四支上限");
   const walk = (o, depth = 0) => {
     if (depth > 8) throw Error("存檔層級無效");
     if (typeof o === "number" && !Number.isFinite(o))
@@ -101,7 +101,10 @@ function validate(state) {
       (order.expedite !== undefined && typeof order.expedite !== "boolean"))
   )) throw Error("進攻整備命令無效");
 
-  const limit = 64 + state.upgradeLevel * 4;
+  if ([state.playerAlliance, state.allianceOffer].some((index) => index != null &&
+      (!Number.isInteger(index) || index < 0 || index >= state.cities.length)) ||
+      (state.nextPlayerOffer != null && !Number.isFinite(state.nextPlayerOffer))) throw Error("玩家聯盟資料無效");
+  const limit = 84;
   // Older saves lack recruitment fields and keep the original defaults.
   if (
     (state.recruits !== undefined && (!Number.isInteger(state.recruits) || state.recruits < 0 || state.recruits > 60)) ||
@@ -158,9 +161,13 @@ function validate(state) {
       c.fort < 0 ||
       typeof c.owned !== "boolean" ||
       typeof c.scouted !== "boolean" ||
+      (c.outpost != null && typeof c.outpost !== "boolean") ||
+      (c.outpostRecruitAt != null && !Number.isFinite(c.outpostRecruitAt)) ||
       (c.requiresRescout != null && typeof c.requiresRescout !== "boolean") ||
       (c.reserveRoster != null && (!Array.isArray(c.reserveRoster) || c.reserveRoster.length > 50 ||
         !c.reserveRoster.every(validReserve))) ||
+      (c.formerAllianceId != null && (!Number.isInteger(c.formerAllianceId) ||
+        c.formerAllianceId < 0 || c.formerAllianceId >= state.cities.length)) ||
       (c.allianceId != null && (!Number.isInteger(c.allianceId) ||
         c.allianceId < 0 || c.allianceId >= state.cities.length))
     )

@@ -45,14 +45,14 @@ function validate(state) {
     !state ||
     state.version !== 3 ||
     !Array.isArray(state.cities) ||
-    ![18, 20, 28, 32].includes(state.cities.length) ||
+    ![18, 20, 28, 32, 36].includes(state.cities.length) ||
     !Array.isArray(state.units) ||
-    state.units.length > 230 ||
+    state.units.length > 260 ||
     !Array.isArray(state.buildings) ||
     state.buildings.length > 90
   )
     throw Error("存檔格式或數量無效");
-  if (state.units.filter((unit) => !unit.enemy).length > 76) throw Error("我方部隊超過七十六支上限");
+  if (state.units.filter((unit) => !unit.enemy).length > 84) throw Error("我方部隊超過八十四支上限");
   const walk = (o, depth = 0) => {
     if (depth > 8) throw Error("存檔層級無效");
     if (typeof o === "number" && !Number.isFinite(o))
@@ -100,7 +100,10 @@ function validate(state) {
       (order.expedite !== undefined && typeof order.expedite !== "boolean"))
   )) throw Error("進攻整備命令無效");
 
-  const limit = 64 + state.upgradeLevel * 4;
+  if ([state.playerAlliance, state.allianceOffer].some((index) => index != null &&
+      (!Number.isInteger(index) || index < 0 || index >= state.cities.length)) ||
+      (state.nextPlayerOffer != null && !Number.isFinite(state.nextPlayerOffer))) throw Error("玩家聯盟資料無效");
+  const limit = 84;
   // Older saves lack recruitment fields and keep the original defaults.
   if (
     (state.recruits !== undefined && (!Number.isInteger(state.recruits) || state.recruits < 0 || state.recruits > 60)) ||
@@ -157,9 +160,13 @@ function validate(state) {
       c.fort < 0 ||
       typeof c.owned !== "boolean" ||
       typeof c.scouted !== "boolean" ||
+      (c.outpost != null && typeof c.outpost !== "boolean") ||
+      (c.outpostRecruitAt != null && !Number.isFinite(c.outpostRecruitAt)) ||
       (c.requiresRescout != null && typeof c.requiresRescout !== "boolean") ||
       (c.reserveRoster != null && (!Array.isArray(c.reserveRoster) || c.reserveRoster.length > 50 ||
         !c.reserveRoster.every(validReserve))) ||
+      (c.formerAllianceId != null && (!Number.isInteger(c.formerAllianceId) ||
+        c.formerAllianceId < 0 || c.formerAllianceId >= state.cities.length)) ||
       (c.allianceId != null && (!Number.isInteger(c.allianceId) ||
         c.allianceId < 0 || c.allianceId >= state.cities.length))
     )
@@ -181,7 +188,7 @@ export function readCampaignFile(json) {
     throw Error("這不是支援的 War Clash 備份檔。");
   const state = validate(file.campaign);
   return {
-    ...fields(state, ["version", "money", "time", "supplyStock", "upgradeLevel", "lastEnemy", "recruits", "recruitTimer", "recoveryUntil", "raidActive", "allowRaids", "garrisonRoster", "nextRivalCheck"]),
+    ...fields(state, ["version", "money", "time", "supplyStock", "upgradeLevel", "lastEnemy", "recruits", "recruitTimer", "recoveryUntil", "raidActive", "allowRaids", "garrisonRoster", "nextRivalCheck", "playerAlliance", "allianceOffer", "nextPlayerOffer"]),
     ...(state.view && typeof state.view === "object" && {
       view: fields(state.view, ["x", "z", "yaw", "zoom", "selected", "overview"]),
     }),
@@ -201,12 +208,12 @@ export function readCampaignFile(json) {
         .map((timer) => fields(timer, ["index", "t"])),
     }),
     ...(Array.isArray(state.formations) && {
-      formations: state.formations.filter(Boolean).slice(0, 230)
+      formations: state.formations.filter(Boolean).slice(0, 260)
         .map((formation) => fields(formation, ["id", "t"])),
     }),
-    ...(Array.isArray(state.training) && { training: state.training.filter(Boolean).slice(0, 76).map((entry) => fields(entry, ["type", "remaining", "facility"])) }),
+    ...(Array.isArray(state.training) && { training: state.training.filter(Boolean).slice(0, 84).map((entry) => fields(entry, ["type", "remaining", "facility"])) }),
     cities: state.cities.map((city) =>
-      fields(city, ["hp", "fort", "owned", "scouted", "stock", "stability", "uprising", "allyIndex", "allianceId", "rebuildDelay", "reserveRoster", "requiresRescout"])),
+      fields(city, ["hp", "fort", "owned", "scouted", "stock", "stability", "uprising", "allyIndex", "allianceId", "rebuildDelay", "reserveRoster", "requiresRescout", "outpost", "outpostRecruitAt", "formerAllianceId"])),
     buildings: state.buildings.map((building) => fields(building, ["type", "x", "z", "hp", "ammo"])),
     units: state.units.map((unit) => {
       const result = fields(unit, ["type", "enemy", "x", "z", "hp", "ammo", "target", "mode",

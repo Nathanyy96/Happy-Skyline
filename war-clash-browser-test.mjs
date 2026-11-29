@@ -232,7 +232,7 @@ try {
   assert.equal(await page.locator("#targetname").textContent(), "橡木驛");
   assert.equal(await cityPicker.inputValue(), "1");
   assert.equal(await cityPicker.locator("optgroup").count(), 4);
-  assert.equal(await cityPicker.locator("option").count(), 32);
+  assert.equal(await cityPicker.locator("option").count(), 36);
   assert.match(await cityPicker.locator('option[value="1"]').textContent(), /橡木驛 · 已佔領/);
   await page.getByRole("button", { name: "全圖", exact: true }).click();
   await page.getByRole("button", { name: "定位選定城鎮" }).click();
@@ -339,7 +339,7 @@ try {
     }
     return triangles;
   });
-  assert.ok(detailTriangles > 0 && detailTriangles < 115_000,
+  assert.ok(detailTriangles > 0 && detailTriangles < 140_000,
     "street detail meshes should use flat window geometry");
   console.log(`PASS 全圖省略 ${detailTriangles.toLocaleString("en-US")} 個城市街道與窗戶三角形`);
   await page.getByRole("button", { name: "返回基地", exact: true }).click();
@@ -583,7 +583,7 @@ try {
   assert.equal(await migrationPage.evaluate(() => {
     const { buildings, cities, units } = window.warClash;
     const city = cities[18];
-    return cities.length === 32 && city.owned &&
+    return cities.length === 36 && city.owned &&
       buildings.some((building) => building.type === "supply" && building.x === city.x + 4 && building.z === city.z) &&
       units.some((unit) => !unit.enemy && unit.guardCity === 18 && unit.x === city.x && unit.z === city.z + 4);
   }), true);

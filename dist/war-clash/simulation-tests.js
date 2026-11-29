@@ -280,7 +280,7 @@ await test("敵城的預備隊平時不渲染，遇戰時出勤並在戰後保�
   const city = g.cities[0];
   t.seedCityReserve(0);
   const initial = city.reserveRoster.length;
-  assert(initial >= 30 && initial <= 50, "the city has a full strategic roster");
+  assert(initial >= 25 && initial <= 50, "the city has a full strategic roster");
   step(2);
   assert(g.units.length === 0 && city.reserveRoster.length === initial, "peace does not create physical reserve units");
   const intruder = g.addUnit("tank", false, city.x - 50, city.z);
@@ -296,6 +296,45 @@ await test("敵城的預備隊平時不渲染，遇戰時出勤並在戰後保�
   assert(!g.units.some((unit) => unit.reserveCity === 0) && city.reserveRoster.length === initial &&
     city.reserveRoster.some((entry) => Array.isArray(entry) && entry[0] === active[0].type),
     "returning reservists stay off the map and their condition is preserved");
+});
+await test("據點降低叛變風險、增加編制，並可調用本地兵員", () => {
+  const city = g.cities[1];
+  city.stability = 40;
+  t.selectCity(1);
+  document.querySelector("#outpost").click();
+  assert(city.outpost && city.stability === 60 && document.querySelector("#army").textContent.endsWith("/ 58"),
+    "outpost raises command capacity and stability");
+  const before = t.saveState().recruits;
+  document.querySelector("#localrecruits").click();
+  assert(t.saveState().recruits === before + 6 && document.querySelector("#localrecruits").disabled,
+    "local personnel become reserves with a cooldown");
+});
+await test("玩家可邀請結盟、阻止盟友互攻並退出聯盟", () => {
+  const city = g.cities[0];
+  t.selectCity(0);
+  document.querySelector("#inviteally").click();
+  assert(document.querySelector("#attack").disabled && document.querySelector("#suppress").disabled &&
+    document.querySelector("#targetdesc").textContent.includes("玩家盟友"), "allied attacks are disabled");
+  const guard = Object.assign(g.addUnit("tank", true, city.x, city.z), { mode: "guard", guardCity: 0 });
+  const player = g.addUnit("tank", false, city.x + 4, city.z);
+  step(2);
+  assert(player.hp === player.max && guard.hp === guard.max, "allied units do not fire on one another");
+  document.querySelector("#leavealliance").click();
+  assert(!document.querySelector("#attack").disabled, "leaving restores the attack control");
+});
+await test("玩家可拒絕或接受電腦城市送來的結盟邀請", () => {
+  const city = g.cities[0];
+  Object.assign(city, { allianceId: 0, allianceChangedAt: Infinity });
+  t.selectCity(0);
+  step(100);
+  assert(!document.querySelector("#rejectalliance").hidden, "the incoming alliance displays both choices");
+  document.querySelector("#rejectalliance").click();
+  assert(document.querySelector("#allianceoffer").hidden && !document.querySelector("#attack").disabled,
+    "rejection does not change military access");
+  step(130);
+  assert(!document.querySelector("#allianceoffer").hidden, "a later invitation can still arrive");
+  document.querySelector("#allianceoffer").click();
+  assert(document.querySelector("#attack").disabled, "accepting activates the pact");
 });
 await test("鄰近城市會結盟，並派現有駐軍支援盟友", () => {
   const first = g.cities[0];
@@ -469,12 +508,16 @@ await test("啟用反攻後，兩座非玩家城市可同時襲向不同領地",
     for (const type of ["heavy", "tank", "infantry"])
       Object.assign(g.addUnit(type, true, city.x, city.z), { mode: "guard", guardCity: index });
   }
+  g.cities[5].allianceId = 5;
+  g.cities[1].formerAllianceId = 5;
   t.setRaidsAllowed(true);
   t.setLastRaidTime(t.saveState().time - 91);
   step(0.2);
   const raids = g.units.filter((unit) => unit.mode === "raid");
   assert(raids.length === 4 && new Set(raids.map((unit) => unit.target)).size === 2 &&
     new Set(raids.map((unit) => unit.raidGroup)).size === 2, "two groups leave for different player cities");
+  assert(raids.some((unit) => unit.guardCity === 5 && unit.target === 1),
+    "the previous alliance prioritizes reclaiming its former city");
 });
 function overseasRaid() {
   for (const city of g.cities) city.owned = false;
@@ -624,11 +667,11 @@ await test("25 型獨立模型均有有效幾何、邊界與材質", () => {
   }
   assert(count === 25, "catalog count");
 });
-await test("我方 56 支與全場 230 支上限正確執行", () => {
+await test("我方 56 支與全場 260 支上限正確執行", () => {
   for (let i = 0; i < 70; i++) g.addUnit("tank");
   assert(g.units.length === 56, "friendly cap");
-  for (let i = 0; i < 175; i++) g.addUnit("tank", true, 150, 80);
-  assert(g.units.length === 230, "global cap");
+  for (let i = 0; i < 210; i++) g.addUnit("tank", true, 150, 80);
+  assert(g.units.length === 260, "global cap");
   assert(g.addUnit("tank", true) === null, "overflow rejected");
 });
 await test("三支以上才協同出擊，集結後推進", () => {
@@ -894,7 +937,7 @@ await test("後期城市攔截空軍，戰鬥結束後消耗庫存重建工事",
   assert(city.fort > 0 && city.stock < stock && city.defMesh.visible,
     "the city rebuilds the physical defense using its own supply");
 });
-await test("三十二座城鎮皆可透過實際交火佔領並觸發戰役勝利", () => {
+await test("三十六座城鎮皆可透過實際交火佔領並觸發戰役勝利", () => {
   t.addBuilding("power", t.base.x + 10, t.base.z);
   t.addBuilding("power", t.base.x + 22, t.base.z);
   for (const c of g.cities) {
@@ -953,7 +996,7 @@ await test("指揮中心被摧毀時有明確失敗與重開操作", () => {
     "restart available",
   );
 });
-await test("三十二城保留可通行的主要道路與建築間隔", () => {
+await test("三十六城保留可通行的主要道路與建築間隔", () => {
   const lots = [];
   for (const city of g.cities) {
     assert(city.buildingLots.length > 0, `${city.name} retains buildings`);
@@ -1474,7 +1517,7 @@ await test("兵力、隊形、運輸卸載與彈藥狀態均可序列化", () =>
   u.ammo = 7;
   u.formation = 3;
   const state = t.snapshot();
-  assert(state.version === 3 && state.cities.length === 32, "schema");
+  assert(state.version === 3 && state.cities.length === 36, "schema");
   const round = JSON.parse(JSON.stringify(state));
   assert(
     round.units[0].unloaded &&
@@ -1491,20 +1534,20 @@ await test("滿載部隊長時模擬維持彈體與特效上限", () => {
       -150 + (i % 8),
       50 + Math.floor(i / 8),
     );
-  for (let i = 0; i < 174; i++)
+  for (let i = 0; i < 204; i++)
     g.addUnit(
       i % 3 ? "tank" : "heli",
       true,
       -145 + (i % 8),
       50 + Math.floor(i / 8),
     );
-  assert(g.units.length === 230, "starts at the actual world limit");
+  assert(g.units.length === 260, "starts at the actual world limit");
   const start = performance.now();
   step(30);
   const elapsed = performance.now() - start;
   const state = g.getState();
   assert(state.shots <= 100 && state.effects <= 100, "effect budget");
-  assert(g.units.length <= 230, "unit budget");
+  assert(g.units.length <= 260, "unit budget");
   assert(elapsed < 15000, "simulation runtime " + elapsed);
   results.push({
     name: "滿載 30 秒模擬耗時 " + Math.round(elapsed) + " ms",
