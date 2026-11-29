@@ -705,7 +705,10 @@ const ring = new THREE.Mesh(
 ring.rotation.x = -Math.PI / 2;
 ring.position.y = 0.25;
 scene.add(ring);
-const ghost = buildingModel("factory");
+const ghost = new THREE.Group();
+const ghostMaterial = new THREE.MeshBasicMaterial({
+  color: "#a5ef99", transparent: true, opacity: 0.5, depthWrite: false,
+});
 ghost.visible = false;
 scene.add(ghost);
 function createCitySurfaceTexture() {
@@ -1077,6 +1080,15 @@ function renderCards() {
           }
           if (tab === "build") {
             placement = key;
+            ghost.clear();
+            const preview = buildingModel(key);
+            preview.traverse((part) => {
+              if (!part.isMesh) return;
+              part.material = ghostMaterial;
+              part.castShadow = false;
+            });
+            ghost.add(preview);
+            ghost.visible = false;
             $("#cancel").hidden = false;
             $("#dockhint").textContent = "點選基地周圍空地放置 · Esc 取消";
             renderCards();
@@ -1120,6 +1132,16 @@ function hasBuildingSpace(key, x, z) {
     const clearance = key === "airfield" || building.type === "airfield" ? 17 : 7;
     return Math.hypot(building.x - x, building.z - z) >= clearance;
   });
+}
+function placementIssue(key, x, z) {
+  if (buildings.length >= 90) return "已達建築上限 90。";
+  if (key !== "port" && (!land(x, z) ||
+      ![base, ...cities.filter((city) => city.owned)].some(
+        (anchor) => Math.hypot(x - anchor.x, z - anchor.z) < 55))) {
+    return "請選擇基地或已佔領城市周圍 55 格內的陸地。";
+  }
+  if (!hasBuildingSpace(key, x, z)) return "此處已有建築，請選擇其他空地。";
+  return money < buildSpecs[key].cost ? "資金不足。" : "";
 }
 function cityBuildingAt(x, z, clearance = 0) {
   return cities.some((city) => {
@@ -1532,9 +1554,13 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
 renderer.domElement.addEventListener("pointermove", (e) => {
   if (placement) {
     const point = worldPoint(e);
+    ghost.visible = !!point;
     if (point) {
-      ghost.visible = true;
-      ghost.position.copy(point);
+      if (placement === "port") point.set(base.x - 5, 0, 155);
+      ghost.position.set(point.x, 0.02, point.z);
+      const issue = placementIssue(placement, point.x, point.z);
+      ghostMaterial.color.set(issue ? "#ff806f" : "#a5ef99");
+      $("#dockhint").textContent = issue || "可建造 · 點選確認";
     }
   }
   if (e.pointerType === "touch") {
@@ -1598,24 +1624,15 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   if (!p) return;
   if (placement) {
     if (campaignDefeated()) return showDefeat();
-    if (buildings.length >= 90)
-      return notify("已達建築上限 90；可佔領更多城鎮取得資源。");
     let x = p.x,
       z = p.z;
     if (placement === "port") {
       x = base.x - 5;
       z = 155;
-    } else if (
-      !land(x, z) ||
-      ![base, ...cities.filter((c) => c.owned)].some(
-        (c) => Math.hypot(x - c.x, z - c.z) < 55,
-      )
-    )
-      return notify("請選擇主基地周圍 55 格內的陸地。");
-    if (!hasBuildingSpace(placement, x, z))
-      return notify("此處已有建築，請選擇其他空地。");
+    }
+    const issue = placementIssue(placement, x, z);
+    if (issue) return notify(issue);
     const s = buildSpecs[placement];
-    if (money < s.cost) return notify("資金不足。");
     money -= s.cost;
     addBuilding(placement, x, z);
     notify(`${s.name}建造完成。`);
@@ -3598,6 +3615,11 @@ if (
       camera.updateMatrixWorld();
       const point = worldPoint({ clientX: x, clientY: y });
       return point && { x: point.x, z: point.z };
+    },
+    screenAt: (x, z) => {
+      camera.updateMatrixWorld();
+      const point = new THREE.Vector3(x, 0, z).project(camera);
+      return { x: (point.x + 1) * innerWidth / 2, y: (1 - point.y) * innerHeight / 2 };
     },
     citiesFitViewport: () => {
       camera.updateMatrixWorld();

@@ -191,6 +191,30 @@ await test("撤退中的敵方戰機脫離交戰並停止射擊", () => {
   assert(jet.x > x, "jet heads toward its refuge");
   assert(jet.ammo === ammo, "retreating jet did not fire");
 });
+await test("手動建造預覽會顯示空地與重疊限制", () => {
+  const auto = document.querySelector("#autobuild");
+  auto.click();
+  try {
+    document.querySelector('#cards [data-item="camp"]').click();
+    const canvas = g.renderer.domElement;
+    const pointer = (type, x, z) => {
+      const point = t.screenAt(x, z);
+      canvas.dispatchEvent(new PointerEvent(type, {
+        pointerType: "mouse", clientX: point.x, clientY: point.y,
+      }));
+    };
+    const hint = document.querySelector("#dockhint");
+    pointer("pointermove", t.base.x, t.base.z);
+    assert(hint.textContent.includes("已有建築"), "occupied ground is marked invalid");
+    pointer("pointerup", t.base.x, t.base.z);
+    assert(g.buildings.length === 1, "invalid preview prevents placement");
+    pointer("pointermove", t.base.x + 15, t.base.z);
+    assert(hint.textContent.includes("可建造"), "open ground is marked valid");
+  } finally {
+    document.querySelector("#cancel").click();
+    auto.click();
+  }
+});
 await test("港口只能占用預定泊位一次，重複建造不扣款", () => {
   const port = () => document.querySelector('#cards [data-item="port"]');
   const startingMoney = t.saveState().money;
