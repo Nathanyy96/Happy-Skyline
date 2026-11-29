@@ -481,6 +481,17 @@ try {
   const pendingScout = await campaignPage.evaluate(() =>
     JSON.parse(localStorage.getItem("warclash-save")).scoutTimers[0]);
   assert.equal(pendingScout.index, 1);
+  await campaignPage.addInitScript(() => {
+    if (sessionStorage.getItem("inspect-restored-units") !== "1") return;
+    sessionStorage.removeItem("inspect-restored-units");
+    const request = window.requestAnimationFrame.bind(window);
+    const frames = [];
+    window.requestAnimationFrame = (callback) => frames.push(callback);
+    window.resumeCampaignFrames = () => {
+      window.requestAnimationFrame = request;
+      frames.forEach(request);
+    };
+  });
   await campaignPage.evaluate(() => {
     const g = window.warClash;
     const hq = g.buildings.find((building) => building.type === "hq");
@@ -495,6 +506,7 @@ try {
       Object.assign(tank, { mode: "attack", target });
     }
     window.dispatchEvent(new Event("beforeunload"));
+    sessionStorage.setItem("inspect-restored-units", "1");
   });
   await campaignPage.reload({ waitUntil: "domcontentloaded" });
   assert.equal(await campaignPage.evaluate(() =>
@@ -503,6 +515,7 @@ try {
   assert.equal(await campaignPage.evaluate(() =>
     window.warClash.units.some((unit) => unit.type === "truck" &&
       unit.mode === "resupply" && unit.resumeTarget === 0 && unit.reserve >= 65)), true);
+  await campaignPage.evaluate(() => window.resumeCampaignFrames());
   await campaignPage.getByRole("button", { name: "情報已掌握", exact: true })
     .waitFor({ timeout: 30000 });
   await campaignPage.waitForFunction(() =>
