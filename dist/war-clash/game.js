@@ -707,6 +707,12 @@ scene.add(ring);
 const ghost = buildingModel("factory");
 ghost.visible = false;
 scene.add(ghost);
+const cityArchitecture = {
+    赤岩聯邦: { walls: ["#a97660", "#b19076", "#b6a18b"], roof: "#684e43", rooftop: "#9a7c66", height: 0.9 },
+    北境同盟: { walls: ["#a9ada9", "#919ca2", "#b8bdba"], roof: "#49565d", rooftop: "#77868d", height: 1.1 },
+    金原公國: { walls: ["#c7ac81", "#ada087", "#d0bc99"], roof: "#806648", rooftop: "#a89374", height: 0.85 },
+    蒼海共和國: { walls: ["#a0aeb0", "#adb4a8", "#82939a"], roof: "#455f67", rooftop: "#738a8e", height: 1.2 },
+};
 for (const [i, c] of cities.entries()) {
   c.max = c.hp;
   c.stock = 500;
@@ -718,28 +724,28 @@ for (const [i, c] of cities.entries()) {
   c.mesh.position.set(c.x, 0, c.z);
   const houses = new THREE.Group();
   const windows = new THREE.Group();
+  const skyline = cityArchitecture[c.nation];
   const capital = c.name.includes("首");
   const rows = capital ? 6 : 4;
   box(houses, 0, 0.11, 0, 25, 0.12, rows * 4.5 + 2, "#777b70");
   for (let j = 0; j < rows * 6; j++) {
     const x = ((j % 6) - 2.5) * 3.7 + (j % 6 < 3 ? -0.7 : 0.7),
       z = (Math.floor(j / 6) - (rows - 1) / 2) * 4.4;
-    const h = 2 + rand() * (capital ? 9 : 4);
+    const h = (2 + rand() * (capital ? 9 : 4)) * skyline.height;
+    const broad = j % 4 === 0;
+    const width = broad ? 2.65 : 2.1;
+    const depth = j % 5 === 0 ? 2.8 : 2.4;
     box(houses, x, 0.17, z, 3.2, 0.15, 3.5, "#8d9182");
-    box(
-      houses,
-      x,
-      h / 2,
-      z,
-      2.1,
-      h,
-      2.4,
-      ["#c5b797", "#b8ad91", "#d0c6a7"][j % 3],
-    );
-    box(houses, x, h + 0.12, z, 2.3, 0.25, 2.6, "#727b68");
-    for (let k = 1; k < h; k += 1.2) {
-      box(windows, x, k, z - 1.22, 1.65, 0.32, 0.025, "#62797b");
-      box(houses, x + 1.07, k, z, 0.025, 0.32, 1.9, "#62797b");
+    box(houses, x, h / 2, z, width, h, depth, skyline.walls[j % 3]);
+    box(houses, x, h + 0.12, z, width + 0.18, 0.25, depth + 0.18, skyline.roof);
+    if (j % 3 === 0) {
+      const loft = broad ? 0.85 : 0.45;
+      box(houses, x + width * 0.12, h + 0.25 + loft / 2, z,
+        width * 0.55, loft, depth * 0.54, skyline.rooftop);
+    }
+    for (let floor = 1; floor < h; floor += 1.2) {
+      box(windows, x, floor, z - depth / 2 - 0.02, width * 0.76, 0.32, 0.025, "#62797b");
+      box(windows, x + width / 2 + 0.02, floor, z, 0.025, 0.32, depth * 0.78, "#62797b");
     }
   }
   c.windowDetails = optimizeStatic(windows);
