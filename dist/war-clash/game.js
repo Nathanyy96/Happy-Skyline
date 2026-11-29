@@ -733,6 +733,13 @@ function createCitySurfaceTexture() {
 }
 const citySurfaceTexture = createCitySurfaceTexture();
 let citySurfaceMaterial;
+const roofProfile = new THREE.Shape();
+roofProfile.moveTo(-0.5, 0);
+roofProfile.lineTo(0.5, 0);
+roofProfile.lineTo(0, 1);
+roofProfile.closePath();
+const gabledRoof = new THREE.ExtrudeGeometry(roofProfile, { depth: 1, bevelEnabled: false });
+gabledRoof.translate(0, 0, -0.5);
 const cityArchitecture = {
     赤岩聯邦: { walls: ["#a97660", "#b19076", "#b6a18b"], roof: "#684e43", rooftop: "#9a7c66", height: 0.9 },
     北境同盟: { walls: ["#a9ada9", "#919ca2", "#b8bdba"], roof: "#49565d", rooftop: "#77868d", height: 1.1 },
@@ -786,11 +793,26 @@ for (const [i, c] of cities.entries()) {
     const depth = j % 5 === 0 ? 2.8 : 2.4;
     box(houses, x, 0.17, z, 3.2, 0.15, 3.5, "#8d9182");
     box(houses, x, h / 2, z, width, h, depth, skyline.walls[j % 3]);
-    box(houses, x, h + 0.12, z, width + 0.18, 0.25, depth + 0.18, skyline.roof);
-    if (j % 3 === 0) {
-      const loft = broad ? 0.85 : 0.45;
-      box(houses, x + width * 0.12, h + 0.25 + loft / 2, z,
-        width * 0.55, loft, depth * 0.54, skyline.rooftop);
+    if (h < 5 && (j + row) % 3 !== 0) {
+      const pitch = c.nation === "北境同盟" ? 1.15 : 0.75;
+      box(houses, x, h, z, width + 0.24, pitch, depth + 0.24, skyline.roof, gabledRoof);
+    } else {
+      box(houses, x, h + 0.12, z, width + 0.18, 0.25, depth + 0.18, skyline.roof);
+      if (h >= 6 && (j + row) % 3 !== 1) {
+        const upper = broad ? 1.7 : 1.15;
+        const upperWidth = width * 0.68;
+        const upperDepth = depth * 0.7;
+        box(houses, x, h + 0.25 + upper / 2, z,
+          upperWidth, upper, upperDepth, skyline.walls[(j + 1) % 3]);
+        box(houses, x, h + 0.31 + upper, z,
+          upperWidth + 0.12, 0.14, upperDepth + 0.12, skyline.roof);
+        box(windows, x, h + 0.75, z - upperDepth / 2 - 0.02,
+          upperWidth * 0.72, 0.3, 0.025, "#62797b");
+      } else if (j % 3 === 0) {
+        const loft = broad ? 0.85 : 0.45;
+        box(houses, x + width * 0.12, h + 0.25 + loft / 2, z,
+          width * 0.55, loft, depth * 0.54, skyline.rooftop);
+      }
     }
     for (let floor = 1; floor < h; floor += 1.2) {
       box(windows, x, floor, z - depth / 2 - 0.02, width * 0.76, 0.32, 0.025, "#62797b");
