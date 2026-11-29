@@ -189,6 +189,18 @@ await test("敵方攻勢結束後啟動九十秒整補期", () => {
   step(1.1);
   assert(guards.every((unit) => unit.mode === "raid"), "garrison sorties resume after recovery");
 });
+await test("玩家可提前解除整補保護", () => {
+  const raider = g.addUnit("tank", true, t.base.x + 30, t.base.z);
+  raider.mode = "raidRetreat";
+  step(0.2);
+  raider.dead = true;
+  step(0.5);
+  const action = document.querySelector("#endrecovery");
+  assert(!action.hidden && t.saveState().recoveryUntil > t.saveState().time, "recovery can be ended");
+  action.click();
+  assert(action.hidden && t.saveState().recoveryUntil <= t.saveState().time, "protection ends immediately");
+  assert(!document.querySelector("#allowraids").checked, "ending recovery does not turn raids on");
+});
 await test("安定措施改善治理，叛軍擊敗駐軍後城市獨立", () => {
   const city = g.cities[1];
   city.stability = 10;

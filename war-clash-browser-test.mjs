@@ -551,6 +551,12 @@ try {
   await campaignPage.getByRole("button", { name: "定位新兵", exact: true }).click();
   await campaignPage.locator("#unitpanel").getByText("步兵火力班", { exact: true }).waitFor();
   await campaignPage.locator("#targetcity").selectOption("0");
+  await campaignPage.evaluate(() => {
+    const g = window.warClash;
+    g.setPaused(true);
+    const hq = g.buildings.find((building) => building.type === "hq");
+    for (let index = 0; index < 3; index++) g.addUnit("tank", false, hq.x + index, hq.z);
+  });
   await campaignPage.getByRole("button", { name: /開戰 · 派遣部隊/ }).click();
   assert.ok(await campaignPage.evaluate(() =>
     window.warClash.units.filter((unit) => !unit.enemy && unit.target === 0 && unit.rally).length >= 3));

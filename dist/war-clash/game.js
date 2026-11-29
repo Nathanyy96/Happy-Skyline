@@ -1952,6 +1952,18 @@ logistics.id = "base-logistics";
 logistics.innerHTML =
   '<label for="allowraids"><input id="allowraids" type="checkbox"> 允許敵方攻擊我的城市與基地</label><span id="raidstatus"></span><span id="powerinfo"></span><span id="supplyinfo"></span><span id="unitinfo"></span><span id="traininginfo" hidden></span><button id="quality">畫質：自動</button>';
 $(".mission").append(logistics);
+const endRecovery = document.createElement("button");
+endRecovery.id = "endrecovery";
+endRecovery.textContent = "提前解除整補保護";
+endRecovery.hidden = true;
+$("#raidstatus").after(endRecovery);
+endRecovery.onclick = () => {
+  if (time >= recoveryUntil) return;
+  recoveryUntil = time;
+  updateUI();
+  save();
+  notify(allowRaids ? "整補保護已解除，敵方可再次反攻。" : "整補期已結束。敵方反攻維持關閉。");
+};
 const demolishButton = document.createElement("button");
 const demolishDialog = $("#demolish-dialog");
 $("#keep-facility").onclick = () => demolishDialog.close();
@@ -2171,6 +2183,7 @@ function updateUI() {
     (hasPower ? " · 正常" : " · 供電不足");
   const hq = buildings.find((building) => building.type === "hq");
   const recoverySeconds = Math.ceil(recoveryUntil - time);
+  endRecovery.hidden = recoverySeconds <= 0;
   $("#supplyinfo").textContent =
     "彈藥庫存 " +
     Math.floor(supplyStock) +
