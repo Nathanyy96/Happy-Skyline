@@ -107,44 +107,64 @@ await test("可直接訓練步兵並從地圖拆除設施", () => {
     document.querySelector("#cancel").click();
   }
 });
-await test("總部自動部署基本步兵，缺電時暫停", () => {
+await test("自動招募與陸海空訓練持續到預備役及部隊滿編", () => {
   t.setAutoMuster(true);
-  const loads = Array.from({ length: 3 }, (_, i) =>
-    t.addBuilding("airfield", t.base.x + 25, t.base.z + i * 18));
-  step(2);
-  assert(document.querySelector("#powerlevel").textContent === "75 / 60 · 缺電",
-    "power shortage appears in the main HUD");
-  assert(document.querySelector("#musterstatus").textContent === "等待恢復供電",
-    "the automatic training panel explains the shortage");
-  assert(t.saveState().training === 0, "power shortage suspends automatic training");
-  loads.forEach((building) => { building.hp = 0; });
-  step(12.5);
-  assert(g.units.some((unit) => unit.type === "infantry") && t.saveState().recruits === 10,
-    "HQ trains and deploys infantry using reserves and then queues the next replacement");
-  step(96);
-  assert(g.units.length === 8 && t.saveState().recruits === 4, "automatic training stops at eight units");
-  assert(document.querySelector("#musterstatus").textContent.includes("基本兵力已就緒"),
-    "the automatic training panel indicates the force is ready");
+  t.resources({ recruits: 0, money: 70000 });
+  for (let i = 0; i < 26 && (g.units.length < 64 || t.saveState().recruits < 60); i++)
+    step(36);
+  assert(g.units.length === 64, `fills the entire force (${g.units.length})`);
+  assert(t.saveState().recruits === 60, "refills sixty reservists");
+  for (const type of ["infantry", "tank", "attackheli", "interceptor", "landing", "carrier", "recovery"])
+    assert(g.units.some((unit) => unit.type === type), `automatically produces ${type}`);
+  assert(g.buildings.some((building) => building.type === "camp"), "recruiting camp is built");
+  g.units[0].dead = true;
+  step(15);
+  assert(g.units.length === 64, "replaces a lost unit");
 });
-await test("預備役偏低時自動招募再補充基本兵力", () => {
+await test("裝甲救援車會自動出廠並接手失能載具", () => {
   t.setAutoMuster(true);
-  t.resources({ recruits: 0, money: 1000 });
-  step(0.5);
-  assert(document.querySelector("#musterstatus").textContent.includes("需要訓練營"), "camp is required");
-  t.addBuilding("camp", t.base.x + 15, t.base.z);
-  step(0.5);
-  assert(document.querySelector("#musterstatus").textContent.includes("招募剩"), "the first batch is queued");
-  step(17);
-  assert(g.units.length === 0 && t.saveState().recruits === 0, "recruitment takes time");
-  step(14);
-  assert(g.units.some((unit) => unit.type === "infantry"), "the recruited personnel become a deployed unit");
-  t.clear();
-  t.setAutoMuster(true);
-  t.addBuilding("camp", t.base.x + 15, t.base.z);
-  t.resources({ recruits: 5, money: 1000 });
-  step(0.5);
-  assert(t.saveState().recruits > 0 && t.saveState().recruitTimer > 0,
-    "recruitment starts before reserve reaches zero");
+  const tank = g.addUnit("tank", false, t.base.x + 20, t.base.z);
+  Object.assign(tank, { hp: 1, disabled: true, mode: "disabled" });
+  assert(tank.disabled, "the tank is immobilized");
+  step(13);
+  const recovery = g.units.find((unit) => unit.type === "recovery");
+  assert(recovery && g.buildings.some((building) => building.type === "repair"),
+    "the game builds the repair center and deploys a recovery vehicle");
+  step(2);
+  assert(recovery.tow === tank || !tank.disabled, "the vehicle automatically takes the rescue assignment");
+});
+await test("裝甲救援車平時減傷，接手救援時進一步抗打擊", () => {
+  const recovery = g.addUnit("recovery");
+  const tank = g.addUnit("tank");
+  t.damageUnit(recovery, 100);
+  assert(recovery.hp === recovery.max - 25, "armored vehicle takes 25% damage when idle");
+  recovery.tow = tank;
+  t.damageUnit(recovery, 100);
+  assert(recovery.hp === recovery.max - 35, "takes just 10% damage on an active rescue");
+  t.damageUnit(tank, 30);
+  assert(tank.hp === tank.max - 30, "ordinary armor keeps its existing damage");
+});
+await test("只按開戰也會自動從零招募、訓練和集結陸軍", () => {
+  t.resources({ recruits: 0, money: 5000 });
+  t.selectCity(0);
+  document.querySelector("#attack").click();
+  step(1);
+  assert(t.saveState().recruitTimer > 0, "attack orders start recruitment");
+  assert(document.querySelector("#attackhint").textContent.includes("招募"), "pending reason is visible");
+  for (let i = 0; i < 60 && !g.units.some((unit) => unit.mode === "attack"); i++) step(1);
+  assert(g.units.filter((unit) => unit.mode === "attack" && unit.target === 0).length >= 3,
+    "the original order dispatches physical units when training finishes");
+});
+await test("跨海開戰會自動生產登陸艇與陸軍，並執行海運", () => {
+  const destination = 20;
+  g.cities[destination].owned = false;
+  t.selectCity(destination);
+  document.querySelector("#attack").click();
+  for (let i = 0; i < 70 && !g.units.some((unit) => unit.ferryStage); i++) step(1);
+  const ferry = g.units.find((unit) => unit.type === "landing");
+  assert(g.buildings.some((building) => building.type === "port"), "port built automatically");
+  assert(ferry?.ferryDestination === destination, "new ship assigned without another click");
+  assert(g.units.filter((unit) => unit.ferry === ferry).length === 3, "three actual units board");
 });
 await test("兵工廠被摧毀時保留訓練進度，重建後續訓", () => {
   const factory = t.addBuilding("factory", t.base.x + 10, t.base.z);
@@ -424,11 +444,11 @@ await test("25 型獨立模型均有有效幾何、邊界與材質", () => {
   }
   assert(count === 25, "catalog count");
 });
-await test("我方 40 支與全場 120 支上限正確執行", () => {
-  for (let i = 0; i < 45; i++) g.addUnit("tank");
-  assert(g.units.length === 40, "friendly cap");
-  for (let i = 0; i < 85; i++) g.addUnit("tank", true, 150, 80);
-  assert(g.units.length === 120, "global cap");
+await test("我方 64 支與全場 180 支上限正確執行", () => {
+  for (let i = 0; i < 70; i++) g.addUnit("tank");
+  assert(g.units.length === 64, "friendly cap");
+  for (let i = 0; i < 125; i++) g.addUnit("tank", true, 150, 80);
+  assert(g.units.length === 180, "global cap");
   assert(g.addUnit("tank", true) === null, "overflow rejected");
 });
 await test("三支以上才協同出擊，集結後推進", () => {
@@ -617,6 +637,20 @@ await test("外城偵察隊在交戰前觸發目的地警戒", () => {
   assert(city.patrolContact === scout && city.alertUntil > 0,
     "the destination sees a rival scout on approach");
 });
+await test("望潮堡外移且艦隊只會還擊進攻本城的玩家陸軍", () => {
+  const city = g.cities[18];
+  city.owned = false;
+  const guard = g.addUnit("destroyer", true, city.x, city.z + 61);
+  Object.assign(guard, { guardCity: 18, mode: "guard" });
+  const tank = g.addUnit("tank", false, city.x, city.z);
+  const ammo = guard.ammo;
+  assert(Math.hypot(city.x - t.base.x, city.z - t.base.z) > 340, "the island is far offshore");
+  step(2);
+  assert(guard.ammo === ammo && tank.hp === tank.max, "neutral armor is not shelled");
+  Object.assign(tank, { mode: "attack", target: 18 });
+  step(2);
+  assert(tank.hp < tank.max, "the port fleet reacts to an attack on its own city");
+});
 await test("後期城市攔截空軍，戰鬥結束後消耗庫存重建工事", () => {
   const city = g.cities[9];
   city.owned = false;
@@ -635,8 +669,9 @@ await test("後期城市攔截空軍，戰鬥結束後消耗庫存重建工事",
   assert(city.fort > 0 && city.stock < stock && city.defMesh.visible,
     "the city rebuilds the physical defense using its own supply");
 });
-await test("二十座城鎮皆可透過實際交火佔領並觸發戰役勝利", () => {
+await test("二十八座城鎮皆可透過實際交火佔領並觸發戰役勝利", () => {
   t.addBuilding("power", t.base.x + 10, t.base.z);
+  t.addBuilding("power", t.base.x + 22, t.base.z);
   for (const c of g.cities) {
     c.owned = false;
     c.hp = c.max;
@@ -650,7 +685,7 @@ await test("二十座城鎮皆可透過實際交火佔領並觸發戰役勝利",
     const c = g.cities[i];
     for (let j = 0; j < 5; j++)
       g.addUnit(
-        c.x > 245 ? "attackheli" : "heavy",
+        i < 20 && c.x > 245 ? "attackheli" : "heavy",
         false,
         c.x - 10 - j * 0.2,
         c.z + j * 0.8,
@@ -659,7 +694,7 @@ await test("二十座城鎮皆可透過實際交火佔領並觸發戰役勝利",
     g.addUnit("infantry", true, c.x + 3, c.z + 1);
     t.selectCity(i);
     t.order("attack");
-    step(35);
+    step(i >= 20 ? 70 : 35);
     assert(c.owned, c.name + " can be captured");
     t.addBuilding("supply", c.x + 22, c.z);
   }
@@ -733,6 +768,30 @@ await test("地面車隊受地形阻擋時會一起通過並保留隊形", () =>
   assert(convoy.every((unit) => unit.x === -247), "terrain initially blocks the whole convoy");
   step(2);
   assert(convoy.every((unit) => unit.x > -245 && unit.formation === 99), "all units resume their formation route");
+});
+await test("進攻編隊被後方卡住時以實際目標判斷停滯並解除隊形等待", () => {
+  const convoy = [
+    g.addUnit("infantry", false, -175, 65),
+    g.addUnit("tank", false, -218, 65),
+    g.addUnit("tank", false, -221, 65),
+  ];
+  for (const unit of convoy)
+    Object.assign(unit, { target: 0, mode: "attack", formation: 99, offsetX: 0, offsetZ: 0 });
+  const [lead] = convoy;
+  const speed = t.specs.tank.speed;
+  t.specs.tank.speed = 0;
+  try {
+    step(2);
+    assert(lead.x < -177, "cohesion initially pulls the infantry backwards");
+    step(2.5);
+    assert(lead.bypass > 8, "lack of objective progress releases the whole formation");
+  } finally {
+    t.specs.tank.speed = speed;
+  }
+  const start = lead.x;
+  step(2);
+  assert(lead.x > start + 3 && lead.target === 0 && lead.formation === 99,
+    "the infantry resumes its original attack without reissuing an order");
 });
 await test("生命條批次正確顯示耐久與偵查範圍", () => {
   const friendly = g.addUnit("tank", false, 0, 0);
@@ -1068,8 +1127,8 @@ await test("登陸艇載運現有陸軍到外島，保留原單位", () => {
     "loaded units travel with the ship");
   t.updateHealthBars();
   assert(cargo.every((unit) => !unit.mesh.visible), "loaded units do not appear on the water");
-  for (let i = 0; i < 100 && ferry.ferryStage; i++) step(1);
-  assert(!ferry.ferryStage && cargo.every((unit) => g.units.includes(unit) && !unit.ferry &&
+  for (let i = 0; i < 100 && cargo.some((unit) => unit.ferry); i++) step(1);
+  assert(ferry.ferryStage?.startsWith("return") && cargo.every((unit) => g.units.includes(unit) && !unit.ferry &&
     Math.abs(unit.x - city.x) < 6 && unit.z < ferry.z - 8 && unit.target === 19),
     "the same units land on the destination island");
   assert(t.saveState().recruits === reserve && g.units.length === 4, "the ferry creates no additional units");
@@ -1089,13 +1148,31 @@ await test("登陸艇抵達外島岸邊後，步兵會在陸地卸載", () => {
   assert(infantry.every((unit) => unit.x === city.x && unit.z > 90 && unit.z < 103),
     "passengers spawn inland on the same island");
 });
+await test("登陸艇能跨海把原有陸軍送到東部大陸", () => {
+  const destination = 20;
+  const city = g.cities[destination];
+  city.owned = false;
+  t.selectCity(destination);
+  const ferry = g.addUnit("landing", false, -160, 128);
+  const cargo = ["infantry", "tank", "apc"].map((type, i) =>
+    g.addUnit(type, false, -161 + i, 105));
+  document.querySelector("#ferryarmy").click();
+  assert(ferry.ferryStage === "boarding", "the destination accepts sea transport");
+  for (let i = 0; i < 185 && cargo.some((unit) => unit.ferry); i++) step(1);
+  assert(ferry.ferryStage?.startsWith("return") && cargo.every((unit) => !unit.ferry && unit.target === destination &&
+    Math.abs(unit.x - city.x) < 8 && unit.z < ferry.z - 8),
+    "the same army comes ashore and receives the destination order");
+  for (let i = 0; i < 185 && ferry.ferryStage; i++) step(1);
+  assert(ferry.mode === "idle" && Math.abs(ferry.x + 160) < 1,
+    "the empty transport follows its route back and becomes available");
+});
 await test("兵力、隊形、運輸卸載與彈藥狀態均可序列化", () => {
   const u = g.addUnit("transport");
   u.unloaded = true;
   u.ammo = 7;
   u.formation = 3;
   const state = t.snapshot();
-  assert(state.version === 3 && state.cities.length === 20, "schema");
+  assert(state.version === 3 && state.cities.length === 28, "schema");
   const round = JSON.parse(JSON.stringify(state));
   assert(
     round.units[0].unloaded &&
@@ -1105,26 +1182,27 @@ await test("兵力、隊形、運輸卸載與彈藥狀態均可序列化", () =>
   );
 });
 await test("滿載部隊長時模擬維持彈體與特效上限", () => {
-  for (let i = 0; i < 40; i++)
+  for (let i = 0; i < 64; i++)
     g.addUnit(
       i % 2 ? "tank" : "heavy",
       false,
       -150 + (i % 8),
       50 + Math.floor(i / 8),
     );
-  for (let i = 0; i < 40; i++)
+  for (let i = 0; i < 116; i++)
     g.addUnit(
       i % 3 ? "tank" : "heli",
       true,
       -145 + (i % 8),
       50 + Math.floor(i / 8),
     );
+  assert(g.units.length === 180, "starts at the actual world limit");
   const start = performance.now();
   step(30);
   const elapsed = performance.now() - start;
   const state = g.getState();
   assert(state.shots <= 100 && state.effects <= 100, "effect budget");
-  assert(g.units.length <= 120, "unit budget");
+  assert(g.units.length <= 180, "unit budget");
   assert(elapsed < 15000, "simulation runtime " + elapsed);
   results.push({
     name: "滿載 30 秒模擬耗時 " + Math.round(elapsed) + " ms",

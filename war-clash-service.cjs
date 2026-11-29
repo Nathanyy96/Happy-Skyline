@@ -46,14 +46,14 @@ function validate(state) {
     !state ||
     state.version !== 3 ||
     !Array.isArray(state.cities) ||
-    ![18, 20].includes(state.cities.length) ||
+    ![18, 20, 28].includes(state.cities.length) ||
     !Array.isArray(state.units) ||
-    state.units.length > 120 ||
+    state.units.length > 180 ||
     !Array.isArray(state.buildings) ||
     state.buildings.length > 90
   )
     throw Error("存檔格式或數量無效");
-  if (state.units.filter((unit) => !unit.enemy).length > 52) throw Error("我方部隊超過五十二支上限");
+  if (state.units.filter((unit) => !unit.enemy).length > 76) throw Error("我方部隊超過七十六支上限");
   const walk = (o, depth = 0) => {
     if (depth > 8) throw Error("存檔層級無效");
     if (typeof o === "number" && !Number.isFinite(o))
@@ -82,7 +82,15 @@ function validate(state) {
     state.upgradeLevel > 3
   )
     throw Error("資源數值無效");
-  const limit = 40 + state.upgradeLevel * 4;
+  if (state.attackOrders !== undefined && (
+    !Array.isArray(state.attackOrders) || state.attackOrders.length > state.cities.length ||
+    new Set(state.attackOrders.map((order) => order?.target)).size !== state.attackOrders.length ||
+    state.attackOrders.some((order) => !Number.isInteger(order?.target) ||
+      order.target < 0 || order.target >= state.cities.length || ![3, 4, 6].includes(order.limit) ||
+      (order.expedite !== undefined && typeof order.expedite !== "boolean"))
+  )) throw Error("進攻整備命令無效");
+
+  const limit = 64 + state.upgradeLevel * 4;
   // Older saves lack recruitment fields and keep the original defaults.
   if (
     (state.recruits !== undefined && (!Number.isInteger(state.recruits) || state.recruits < 0 || state.recruits > 60)) ||
@@ -111,7 +119,7 @@ function validate(state) {
       !Number.isFinite(u.ammo) ||
       u.ammo < 0 ||
       u.ammo > 200 ||
-      ![u.x, u.z].every((v) => Number.isFinite(v) && Math.abs(v) < 1000) ||
+      ![u.x, u.z].every((v) => Number.isFinite(v) && Math.abs(v) < 1600) ||
       !(
         u.target === null ||
         (Number.isInteger(u.target) && u.target >= 0 && u.target < state.cities.length)

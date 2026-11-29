@@ -232,7 +232,7 @@ try {
   assert.equal(await page.locator("#targetname").textContent(), "橡木驛");
   assert.equal(await cityPicker.inputValue(), "1");
   assert.equal(await cityPicker.locator("optgroup").count(), 4);
-  assert.equal(await cityPicker.locator("option").count(), 20);
+  assert.equal(await cityPicker.locator("option").count(), 28);
   assert.match(await cityPicker.locator('option[value="1"]').textContent(), /橡木驛 · 已佔領/);
   await page.getByRole("button", { name: "全圖", exact: true }).click();
   await page.getByRole("button", { name: "定位選定城鎮" }).click();
@@ -325,7 +325,7 @@ try {
     assert.ok(Math.hypot(beforePinch.x - afterPinch.x, beforePinch.z - afterPinch.z) < 0.05);
   }
   await page.getByRole("button", { name: "全圖", exact: true }).click();
-  assert.equal((await cameraView()).zoom, 600);
+  assert.ok((await cameraView()).zoom >= 1550);
   await page.waitForFunction(() => !window.warClash.test.vegetationVisible());
   await page.waitForFunction(() => window.warClash.cities.every((city) => !city.streetDetails.visible));
   const detailTriangles = await page.evaluate(() => {
@@ -339,7 +339,7 @@ try {
     }
     return triangles;
   });
-  assert.ok(detailTriangles > 0 && detailTriangles < 39_000,
+  assert.ok(detailTriangles > 0 && detailTriangles < 100_000,
     "street detail meshes should use flat window geometry");
   console.log(`PASS 全圖省略 ${detailTriangles.toLocaleString("en-US")} 個城市街道與窗戶三角形`);
   await page.getByRole("button", { name: "返回基地", exact: true }).click();
@@ -349,7 +349,7 @@ try {
   assert.ok((await cameraView()).zoom < 600);
   await page.getByRole("button", { name: "全圖", exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForFunction(() => window.warClash.test.cameraView().zoom > 600);
+  await page.waitForFunction(() => window.warClash.test.cameraView().zoom >= 3800);
   assert.equal(await page.evaluate(() => window.warClash.test.citiesFitViewport()), true);
   const outerCapital = page.locator("#citylabels").getByRole("button", { name: /^蒼海首都，/ });
   const marker = await outerCapital.boundingBox();
@@ -378,9 +378,10 @@ try {
   await mapToggle.click();
   assert.equal(await strategicMap.isVisible(), true);
   const islandColor = await strategicMap.evaluate((canvas) => {
-    const { minX, maxX, minZ, maxZ } = window.warClash.test.mapBounds;
-    const x = Math.round((-278 - minX) / (maxX - minX) * canvas.width);
-    const y = Math.round((-138 - minZ) / (maxZ - minZ) * canvas.height);
+    const { cities, test } = window.warClash;
+    const { minX, maxX, minZ, maxZ } = test.mapBounds;
+    const x = Math.round((cities[18].x + 4 - minX) / (maxX - minX) * canvas.width);
+    const y = Math.round((cities[18].z - 28 - minZ) / (maxZ - minZ) * canvas.height);
     return Array.from(canvas.getContext("2d").getImageData(x, y, 1, 1).data);
   });
   assert.deepEqual(islandColor, [94, 108, 83, 255]);
@@ -530,14 +531,14 @@ try {
   await campaignPage.evaluate(() => window.resumeCampaignFrames());
   await campaignPage.getByRole("button", { name: "情報已掌握", exact: true })
     .waitFor({ timeout: 30000 });
-  await campaignPage.waitForFunction(() =>
-    window.warClash.units.some((unit) => unit.type === "heavy" && !unit.disabled));
   await campaignPage.waitForFunction(() => {
     const { buildings, units } = window.warClash;
     const hq = buildings.find((building) => building.type === "hq");
     return units.some((unit) => unit.type === "truck" && unit.mode === "idle" &&
       unit.target === 0 && unit.reserve > 65 && unit.x > hq.x + 1);
   }, undefined, { timeout: 90000 });
+  await campaignPage.waitForFunction(() =>
+    window.warClash.units.some((unit) => unit.type === "heavy" && !unit.disabled));
   assert.equal(await campaignPage.evaluate(() => window.warClash.cities[1].scouted), true);
   await campaignPage.setViewportSize({ width: 390, height: 844 });
   const infantryCount = () => campaignPage.evaluate(() =>
@@ -561,6 +562,31 @@ try {
   assert.ok(await campaignPage.evaluate(() =>
     window.warClash.units.filter((unit) => !unit.enemy && unit.target === 0 && unit.rally).length >= 3));
   console.log("PASS 手機尺寸可訓練實體步兵，並從開戰按鈕下達集結命令");
+  const migrationPage = await browser.newPage();
+  await migrationPage.addInitScript(() => {
+    window.requestAnimationFrame = () => 0;
+    localStorage.setItem("warclash-save", JSON.stringify({
+      version: 3, garrisonRoster: 1, money: 4200, time: 0, upgradeLevel: 0, supplyStock: 900,
+      cities: Array.from({ length: 20 }, (_, index) => ({
+        hp: 180, fort: 80, owned: index === 18, scouted: index === 18, stock: 500,
+      })),
+      buildings: [{ type: "hq", x: -195, z: 65, hp: 2200 },
+        { type: "supply", x: -278, z: -110, hp: 250 }],
+      units: [{ type: "tank", enemy: false, x: -282, z: -106, hp: 170, ammo: 20,
+        mode: "guard", guardCity: 18, target: null }],
+      view: { x: -282, z: -110, yaw: 0, zoom: 100, selected: 18 },
+    }));
+  });
+  await migrationPage.goto(normalUrl, { waitUntil: "domcontentloaded" });
+  assert.equal(await migrationPage.evaluate(() => {
+    const { buildings, cities, units } = window.warClash;
+    const city = cities[18];
+    return cities.length === 28 && city.owned &&
+      buildings.some((building) => building.type === "supply" && building.x === city.x + 4 && building.z === city.z) &&
+      units.some((unit) => !unit.enemy && unit.guardCity === 18 && unit.x === city.x && unit.z === city.z + 4);
+  }), true);
+  console.log("PASS 舊存檔保留望潮堡佔領狀態，原有駐軍與設施隨島移動");
+  await migrationPage.close();
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
