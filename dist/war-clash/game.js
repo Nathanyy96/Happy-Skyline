@@ -1185,6 +1185,9 @@ function updateTarget() {
   const raidTargets = new Set();
   const activeFronts = new Set();
   for (const unit of units) {
+    if (allowRaids && unit.enemy && !unit.dead && unit.ferryStage && unit.raidGroup != null &&
+        unit.ferryStage !== "pickup" && !unit.ferryStage.startsWith("return"))
+      raidTargets.add(unit.ferryDestination);
     if (unit.enemy && !unit.dead && unit.mode === "raid" && unit.target != null) {
       raidTargets.add(unit.target);
     }
@@ -3369,6 +3372,7 @@ function releaseFerry(ship, cargo) {
   }
   ship.ferryStage = undefined;
   ship.ferryDestination = undefined;
+  if (ship.enemy) ship.raidGroup = undefined;
   ship.mode = ship.enemy ? "guard" : "idle";
 }
 function recallFerry(ship) {
@@ -3398,16 +3402,20 @@ function updateFerries(dt) {
     }
     const city = cities[ship.ferryDestination];
     const home = ship.enemy ? cities[ship.guardCity] : null;
+    const invading = ship.enemy && ship.raidGroup != null;
+    const raidAllowed = invading && allowRaids && city.owned && !home?.owned && time - lastEnemy < 150;
     if (home && ["boarding", "outbound", "crossing", "arrival"].includes(ship.ferryStage) &&
-        !citiesAllied(city, home)) {
+        !(invading ? raidAllowed : citiesAllied(city, home))) {
       recallFerry(ship);
       continue;
     }
     if (ship.ferryStage === "aidStandby") {
-      if (citiesAllied(city, home) && needsAlliedSupport(ship.ferryDestination)) continue;
       const survivors = units.filter((unit) => !unit.dead && !unit.disabled && unit.enemy &&
         unit.guardCity === ship.guardCity && unit.target === ship.ferryDestination &&
-        unit.mode === "alliedSupport" && specs[unit.type].domain === "land");
+        (invading ? unit.raidGroup === ship.raidGroup && ["raid", "raidRetreat"].includes(unit.mode)
+          : unit.mode === "alliedSupport") && specs[unit.type].domain === "land");
+      if (survivors.length && (invading ? raidAllowed && survivors.some((unit) => unit.mode === "raid")
+        : citiesAllied(city, home) && needsAlliedSupport(ship.ferryDestination))) continue;
       for (const unit of survivors) Object.assign(unit, { mode: "embarking", ferry: ship, target: null });
       ship.ferryStage = survivors.length ? "pickup" : "returnDock";
       continue;
@@ -3431,6 +3439,7 @@ function updateFerries(dt) {
           unit.x = dock.x;
           unit.z = homeInland;
           unit.ferry = null;
+          if (invading) unit.raidGroup = undefined;
           unit.mode = unit.disabled ? "disabled" : unit.enemy ? "guard" : "idle";
         }
         releaseFerry(ship, []);
@@ -3450,7 +3459,8 @@ function updateFerries(dt) {
         unit.x = city.x + (index - (cargo.length - 1) / 2) * 1.5;
         unit.z = shore - 6;
         unit.target = city.owned ? null : ship.ferryDestination;
-        unit.mode = ship.enemy ? "alliedSupport" : city.owned ? "idle" : "attack";
+        unit.mode = invading ? "raid" : ship.enemy ? "alliedSupport" : city.owned ? "idle" : "attack";
+        if (invading) unit.raidGroup = ship.raidGroup;
         if (ship.enemy) unit.target = ship.ferryDestination;
         unit.formation = ship.enemy || city.owned ? null : formation;
       });
@@ -3591,7 +3601,7 @@ function simulation(dt) {
     }
   }
   const raiders = units.some((unit) => unit.enemy && !unit.dead &&
-    (unit.mode === "raid" || unit.mode === "raidRetreat"));
+    (unit.mode === "raid" || unit.mode === "raidRetreat" || unit.ferryStage && unit.raidGroup != null));
   const raidEnded = raidActive && !raiders;
   if (raidEnded) {
     recoveryUntil = time + recoveryDuration;
@@ -3907,21 +3917,23 @@ function simulation(dt) {
   if (allowRaids && time - lastEnemy >= 90 && !won && !raidActive && time >= recoveryUntil) {
     lastEnemy = time;
     const garrisons = cities.map((_, index) => units.filter((unit) =>
-      unit.enemy && !unit.dead && unit.mode === "guard" && specs[unit.type].domain !== "sea" &&
+      unit.enemy && !unit.dead && !unit.disabled && unit.mode === "guard" && specs[unit.type].domain !== "sea" &&
       unit.guardCity === index && unit.ammo >= Math.ceil(specs[unit.type].ammo / 2)));
     const sources = cities.filter((city, index) => !city.owned && garrisons[index].length >= 2 &&
       !units.some((unit) => !unit.enemy && !unit.dead &&
         Math.hypot(unit.x - city.x, unit.z - city.z) < 25));
     if (sources.length) {
+      const transports = new Map(units.filter((unit) => unit.enemy && !unit.dead && !unit.disabled &&
+        unit.mode === "guard" && isFerry(unit)).map((unit) => [cities[unit.guardCity], unit]));
       const targets = cities.filter((city) => city.owned &&
-        sources.some((origin) => cityIsland(origin) === cityIsland(city)));
+        sources.some((origin) => cityIsland(origin) === cityIsland(city) || transports.has(origin)));
       const used = new Set();
       if (!targets.length) targets.push(base);
       for (let front = 0; front < 2 && targets.length; front++) {
         const destination = targets.splice(Math.floor(rand() * targets.length), 1)[0];
         const target = destination === base ? null : destination;
         const reachable = sources.filter((city) => !used.has(city) &&
-          cityIsland(city) === cityIsland(destination));
+          (cityIsland(city) === cityIsland(destination) || (target && transports.has(city))));
         const c = reachable.reduce((nearest, city) => !nearest ||
           Math.hypot(city.x - destination.x, city.z - destination.z) <
           Math.hypot(nearest.x - destination.x, nearest.z - destination.z) ? city : nearest, null);
@@ -3930,13 +3942,23 @@ function simulation(dt) {
         const squad = garrisons[cities.indexOf(c)].filter((unit) =>
           specs[unit.type].domain === "land" && !specs[unit.type].antiAir).slice(0, 2);
         if (squad.length < 2) continue;
+        const group = Math.floor(time) * 2 + front;
+        if (cityIsland(c) !== cityIsland(destination)) {
+          const ship = transports.get(c);
+          Object.assign(ship, { mode: "ferry", ferryStage: "boarding",
+            ferryDestination: cities.indexOf(target), raidGroup: group });
+          for (const unit of squad) Object.assign(unit, { mode: "embarking", ferry: ship });
+          raidActive = true;
+          notify(`${c.name}的登陸艇正前往${target.name}！`);
+          continue;
+        }
         const ally = reachable.find((city) => !used.has(city) && citiesAllied(c, city) &&
           garrisons[cities.indexOf(city)].length >= 3);
         const support = ally && garrisons[cities.indexOf(ally)].find((unit) => !specs[unit.type].antiAir);
         if (support) { squad.push(support); used.add(ally); }
         for (const unit of squad) {
           unit.mode = "raid";
-          unit.raidGroup = Math.floor(time) * 2 + front;
+          unit.raidGroup = group;
           unit.target = target ? cities.indexOf(target) : null;
         }
         raidActive = true;
@@ -4342,11 +4364,13 @@ function simulation(dt) {
       u.cooldown <= 0 &&
       u.ammo >= 1 &&
       !u.rally &&
+      !(u.enemy && u.ferryStage && u.raidGroup != null &&
+        (!allowRaids || u.ferryStage === "pickup" || u.ferryStage.startsWith("return"))) &&
       !["resupply", "repair", "raidRetreat"].includes(u.mode)
     ) {
       if (nearest) {
         const victim = nearest;
-        const launchedDuringRaid = u.enemy && u.mode === "raid";
+        const launchedDuringRaid = u.enemy && (u.mode === "raid" || !!u.ferryStage && u.raidGroup != null);
         const rivalry = rivalsInCombat(u, victim);
         u.ammo--;
         projectile(
@@ -4355,7 +4379,8 @@ function simulation(dt) {
           u.enemy ? "#ef9372" : "#eff6ae",
           () => {
             if (!victim.dead && (!rivalry || rivalMissions.get(rivalry.source) === rivalry) &&
-                (!launchedDuringRaid || (allowRaids && u.mode === "raid"))) {
+                (!launchedDuringRaid || (allowRaids && (u.mode === "raid" ||
+                  u.raidGroup != null && u.ferryStage && u.ferryStage !== "pickup" && !u.ferryStage.startsWith("return"))))) {
               damageUnit(
                 victim,
                 s.damage * (u.enemy ? Math.pow(1.14, -upgradeLevel) : 1),

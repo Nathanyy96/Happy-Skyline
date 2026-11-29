@@ -476,6 +476,36 @@ await test("啟用反攻後，兩座非玩家城市可同時襲向不同領地",
   assert(raids.length === 4 && new Set(raids.map((unit) => unit.target)).size === 2 &&
     new Set(raids.map((unit) => unit.raidGroup)).size === 2, "two groups leave for different player cities");
 });
+function overseasRaid() {
+  for (const city of g.cities) city.owned = false;
+  const [home, target] = [g.cities[13], g.cities[19]];
+  target.owned = true;
+  const squad = ["tank", "apc", "infantry"].map((type) =>
+    Object.assign(g.addUnit(type, true, home.x, home.z), { mode: "guard", guardCity: 13 }));
+  const ship = Object.assign(g.addUnit("landing", true, home.landingPosition.x, home.landingPosition.z),
+    { mode: "guard", guardCity: 13 });
+  t.setRaidsAllowed(true);
+  t.setLastRaidTime(t.saveState().time - 91);
+  step(0.2);
+  assert(ship.ferryStage === "boarding" && ship.ferryDestination === 19 &&
+    squad[0].ferry === ship && squad[2].mode === "guard", "the port sends a landing force and retains a guard");
+  return { ship, squad };
+}
+await test("電腦派原有陸軍搭船進攻玩家外島", () => {
+  const { ship, squad } = overseasRaid();
+  for (let i = 0; i < 95 && ship.ferryStage !== "aidStandby"; i++) step(1);
+  assert(squad.slice(0, 2).every((unit) => unit.mode === "raid" && unit.target === 19 &&
+    t.landAt(unit.x, unit.z)), "both raiders disembark on the player's island");
+});
+await test("取消允許攻擊時，載兵前往外島的敵艦會返航", () => {
+  const { ship, squad } = overseasRaid();
+  for (let i = 0; i < 60 && ship.ferryStage !== "outbound"; i++) step(0.5);
+  assert(squad[0].mode === "aboard", "the soldiers have boarded");
+  t.setRaidsAllowed(false);
+  for (let i = 0; i < 60 && ship.ferryStage; i++) step(0.5);
+  assert(!ship.ferryStage && squad[0].mode === "guard" && squad[0].guardCity === 13 &&
+    squad[0].target == null && t.landAt(squad[0].x, squad[0].z), "the original force returns home without landing on enemy territory");
+});
 await test("已允許反攻時，敵軍能奪回守備薄弱的城鎮", () => {
   t.setRaidsAllowed(true);
   const city = g.cities[1];
