@@ -177,6 +177,8 @@ const cities = [
 ];
 const base = { x: -195, z: 65 };
 let nextAllianceCheck = 45;
+let nextRivalCheck = 150;
+let rivalMission = null;
 function cityIsland(city) {
   return islands.find((island) =>
     ((city.x - island.x) / island.radiusX) ** 2 +
@@ -949,6 +951,9 @@ function updateTarget() {
   }
   const ally = cityAlly(selected);
   if (c.scouted && ally) $("#targetdesc").textContent += ` · 盟友 ${ally.name}`;
+  if (c.scouted && rivalMission?.target === selected) {
+    $("#targetdesc").textContent += rivalMission.phase === "scout" ? " · 城際偵查" : " · 城際交戰";
+  }
   $("#stabilizecity").hidden = !c.owned || !Number.isFinite(c.stability) || c.uprising;
   const raidTargets = new Set();
   const activeFronts = new Set();
@@ -2146,6 +2151,7 @@ function save() {
       JSON.stringify({
         version: 3,
         garrisonRoster: 1,
+        rivalMission, nextRivalCheck,
         view: { x: focus.x, z: focus.z, yaw, zoom, selected, overview: overviewActive },
         scoutTimers,
         lastEnemy,
@@ -2347,6 +2353,13 @@ try {
       cameraUpdate(overview);
     }
     upgradedGarrisons = s.garrisonRoster === 1;
+    const mission = s.rivalMission;
+    if (Number.isInteger(mission?.source) && Number.isInteger(mission?.target) &&
+        cities[mission.source] && cities[mission.target] && mission.source !== mission.target &&
+        ["scout", "attack"].includes(mission.phase) && Number.isFinite(mission.deadline)) {
+      rivalMission = mission;
+    }
+    if (Number.isFinite(s.nextRivalCheck)) nextRivalCheck = s.nextRivalCheck;
     loadedCampaign = true;
   }
 } catch {
@@ -2357,6 +2370,7 @@ function updateCityAlliances() {
   nextAllianceCheck = time + 10;
   const threatened = new Set(units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
     (unit.mode === "attack" || unit.mode === "suppress")).map((unit) => unit.target));
+  if (rivalMission?.phase === "attack") threatened.add(rivalMission.target);
   for (const [index, city] of cities.entries()) {
     if (city.owned) continue;
     let ally = cityAlly(index);
@@ -2384,6 +2398,74 @@ function updateCityAlliances() {
     unit.target = index;
     if (city.scouted) notify(`${ally.name}已派出援軍支援盟友${city.name}。`);
   }
+}
+function rivalGuards(index) {
+  return units.filter((unit) => unit.enemy && !unit.dead && !unit.disabled &&
+    unit.guardCity === index && unit.mode === "guard" && specs[unit.type].domain !== "sea");
+}
+function updateRivalMission() {
+  if (rivalMission) {
+    const { source, target, phase, deadline } = rivalMission;
+    const destination = cities[target];
+    const away = units.filter((unit) => !unit.dead && unit.guardCity === source &&
+      unit.target === target && (unit.mode === "rivalScout" || unit.mode === "rivalAttack"));
+    const returnHome = () => away.forEach((unit) => {
+      unit.mode = "guard";
+      unit.target = null;
+    });
+    if (cities[source].owned || destination.owned || cityAlly(source) === destination ||
+        time >= deadline || !away.length) {
+      returnHome();
+      rivalMission = null;
+      nextRivalCheck = time + 90;
+    } else if (phase === "scout" && away.some((unit) =>
+      Math.hypot(unit.x - destination.x, unit.z - destination.z) < 16)) {
+      returnHome();
+      const reserves = rivalGuards(source).filter((unit) =>
+        specs[unit.type].damage > 0 && !specs[unit.type].antiAir && unit.ammo > 0);
+      if (rivalGuards(source).length < 4 || reserves.length < 2) {
+        rivalMission = null;
+        nextRivalCheck = time + 90;
+        return;
+      }
+      for (const unit of reserves.slice(0, 2)) {
+        unit.mode = "rivalAttack";
+        unit.target = target;
+      }
+      rivalMission.phase = "attack";
+      rivalMission.deadline = time + 90;
+    }
+    return;
+  }
+  if (time < nextRivalCheck) return;
+  nextRivalCheck = time + 45;
+  const candidates = [];
+  for (const [source, city] of cities.entries()) {
+    if (city.owned) continue;
+    const guards = rivalGuards(source);
+    if (guards.length < 4) continue;
+    for (const [target, other] of cities.entries()) {
+      if (other.owned || city.nation === other.nation || cityAlly(source) === other ||
+          cityIsland(city) !== cityIsland(other) || !rivalGuards(target).length ||
+          Math.hypot(city.x - other.x, city.z - other.z) > 105) continue;
+      candidates.push({ source, target, guards });
+    }
+  }
+  if (!candidates.length) return;
+  const { source, target, guards } = candidates[Math.floor(rand() * candidates.length)];
+  const scout = guards.find((unit) => specs[unit.type].domain === "air") ?? guards[0];
+  scout.mode = "rivalScout";
+  scout.target = target;
+  rivalMission = { source, target, phase: "scout", deadline: time + 90 };
+}
+function attacksRival(unit, defender) {
+  return unit.mode === "rivalAttack" &&
+    (defender.guardCity === unit.target && defender.mode === "guard" ||
+      defender.mode === "alliedSupport" && defender.target === unit.target);
+}
+function rivalsInCombat(attacker, target) {
+  return attacker.enemy && target.enemy && rivalMission &&
+    (attacksRival(attacker, target) || attacksRival(target, attacker));
 }
 function updateOccupation(dt, hasPower) {
   for (const [index, city] of cities.entries()) {
@@ -2431,6 +2513,7 @@ function simulation(dt) {
   time += dt;
   updateOccupation(dt, hasPower);
   updateCityAlliances();
+  updateRivalMission();
   if (recruitTimer > 0 && hasPower && buildings.some((building) => building.type === "camp")) {
     recruitTimer = Math.max(0, recruitTimer - dt);
     if (!recruitTimer) { recruits = Math.min(60, recruits + 6); notify("6 人加入預備役。按「訓練步兵」部署實體部隊。"); }
@@ -2816,8 +2899,8 @@ function simulation(dt) {
     let nearest = null,
       nd = s.range;
     for (const v of units) {
-      if (v.dead || v.disabled || v.enemy === u.enemy) continue;
-      if (s.damage === 0) continue;
+      if (v.dead || v.disabled || (v.enemy === u.enemy && !rivalsInCombat(u, v))) continue;
+      if (s.damage === 0 || u.mode === "rivalScout") continue;
       if (s.antiAir && specs[v.type].domain !== "air") continue;
       if (
         ["tank", "heavy", "artillery", "longmissile"].includes(u.type) &&
@@ -2853,10 +2936,16 @@ function simulation(dt) {
         }
         continue;
       }
+    } else if (u.enemy && (u.mode === "rivalScout" || u.mode === "rivalAttack")) {
+      if (city) {
+        tx = city.x;
+        tz = city.z;
+      }
     } else if (u.enemy && u.mode === "alliedSupport") {
+      const rivalry = rivalMission?.phase === "attack" && rivalMission.target === u.target;
       if (!city || city.owned || city.allyIndex !== u.guardCity || !cityAlly(u.target) ||
-          !units.some((unit) => !unit.enemy && !unit.dead && !unit.disabled && unit.target === u.target &&
-            (unit.mode === "attack" || unit.mode === "suppress"))) {
+          (!rivalry && !units.some((unit) => !unit.enemy && !unit.dead && !unit.disabled && unit.target === u.target &&
+            (unit.mode === "attack" || unit.mode === "suppress")))) {
         u.target = null;
         u.mode = "guard";
         continue;
@@ -3670,6 +3759,8 @@ const statusNames = {
   raid: "敵軍突擊",
   uprising: "城市叛軍",
   alliedSupport: "盟友援軍",
+  rivalScout: "城際偵查",
+  rivalAttack: "城際出擊",
   guard: "城市駐防",
   reinforce: "整補完成 · 等待援軍集結",
 };
@@ -4052,6 +4143,8 @@ if (
       ),
     }),
     clear: () => {
+      rivalMission = null;
+      nextRivalCheck = time + 150;
       nextAllianceCheck = time + 45;
       autoMuster = false;
       musterSetting.checked = false;

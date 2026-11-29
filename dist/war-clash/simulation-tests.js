@@ -233,6 +233,27 @@ await test("鄰近城市會結盟，並派現有駐軍支援盟友", () => {
   step(0.2);
   assert(support.mode === "guard" && support.guardCity === 1, "reinforcements return when the threat ends");
 });
+await test("獨立城市先偵查對手，再由現有駐軍交戰", () => {
+  g.cities[0].owned = true;
+  const [ally, source, target] = g.cities.slice(4, 7);
+  for (const city of [ally, source, target]) city.owned = false;
+  ally.allyIndex = 5;
+  source.allyIndex = 4;
+  for (const type of ["tank", "heavy", "infantry", "attackheli"]) {
+    Object.assign(g.addUnit(type, true, source.x, source.z), { mode: "guard", guardCity: 5 });
+  }
+  const defender = Object.assign(g.addUnit("tank", true, target.x, target.z),
+    { mode: "guard", guardCity: 6 });
+  const alliedGuard = Object.assign(g.addUnit("tank", true, ally.x, ally.z),
+    { mode: "guard", guardCity: 4 });
+  step(150.2);
+  const scout = g.units.find((unit) => unit.mode === "rivalScout");
+  assert(scout?.target === 6 && !g.units.some((unit) => unit.mode === "rivalAttack"),
+    "a scout leaves before the attack");
+  step(60);
+  assert(defender.hp < defender.max, "the rival city defender receives actual damage");
+  assert(alliedGuard.hp === alliedGuard.max && !target.owned, "the ally is safe and the player gains no city");
+});
 await test("反攻須經玩家同意，城市駐軍在本地巡邏", () => {
   const city = g.cities[0];
   const guard = g.addUnit("tank", true, city.x, city.z);
