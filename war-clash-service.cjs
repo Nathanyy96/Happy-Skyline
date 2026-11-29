@@ -48,7 +48,7 @@ function validate(state) {
     !Array.isArray(state.cities) ||
     state.cities.length !== 18 ||
     !Array.isArray(state.units) ||
-    state.units.length > 80 ||
+    state.units.length > 120 ||
     !Array.isArray(state.buildings) ||
     state.buildings.length > 90
   )

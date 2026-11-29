@@ -430,6 +430,10 @@ try {
   campaignPage.on("pageerror", (error) => errors.push(error.message));
   await campaignPage.goto(normalUrl, { waitUntil: "domcontentloaded" });
   await campaignPage.locator("#begin").click();
+  const capitalRoster = await campaignPage.evaluate(() =>
+    window.warClash.units.filter((unit) => unit.enemy && unit.guardCity === 17).map((unit) => unit.type));
+  assert.ok(capitalRoster.includes("interceptor") && capitalRoster.includes("destroyer"));
+  assert.ok(capitalRoster.length >= 5);
   const quality = campaignPage.locator("#quality");
   await quality.click();
   assert.equal(await quality.innerText(), "畫質：省效能");

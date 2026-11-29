@@ -308,11 +308,11 @@ await test("25 型獨立模型均有有效幾何、邊界與材質", () => {
   }
   assert(count === 25, "catalog count");
 });
-await test("我方 40 支與全場 80 支上限正確執行", () => {
+await test("我方 40 支與全場 120 支上限正確執行", () => {
   for (let i = 0; i < 45; i++) g.addUnit("tank");
   assert(g.units.length === 40, "friendly cap");
-  for (let i = 0; i < 45; i++) g.addUnit("tank", true, 150, 80);
-  assert(g.units.length === 80, "global cap");
+  for (let i = 0; i < 85; i++) g.addUnit("tank", true, 150, 80);
+  assert(g.units.length === 120, "global cap");
   assert(g.addUnit("tank", true) === null, "overflow rejected");
 });
 await test("三支以上才協同出擊，集結後推進", () => {
@@ -884,7 +884,7 @@ await test("滿載部隊長時模擬維持彈體與特效上限", () => {
   const elapsed = performance.now() - start;
   const state = g.getState();
   assert(state.shots <= 100 && state.effects <= 100, "effect budget");
-  assert(g.units.length <= 80, "unit budget");
+  assert(g.units.length <= 120, "unit budget");
   assert(elapsed < 15000, "simulation runtime " + elapsed);
   results.push({
     name: "滿載 30 秒模擬耗時 " + Math.round(elapsed) + " ms",

@@ -197,7 +197,7 @@ let money = 4200,
   won = false,
   scoutTimers = [];
 let toastTime = 10;
-const cap = 80;
+const cap = 120;
 let recruits = 12, recruitTimer = 0, recoveryUntil = 0, raidActive = false;
 const recoveryDuration = 90;
 let allowRaids = false;
@@ -2104,6 +2104,7 @@ function updateUI() {
 let resetting = false,
   saveWarning = false;
 let loadedCampaign = false;
+let upgradedGarrisons = false;
 function save() {
   if (resetting) return;
   try {
@@ -2113,6 +2114,7 @@ function save() {
       "warclash-save",
       JSON.stringify({
         version: 3,
+        garrisonRoster: 1,
         view: { x: focus.x, z: focus.z, yaw, zoom, selected, overview: overviewActive },
         scoutTimers,
         lastEnemy,
@@ -2306,6 +2308,7 @@ try {
       zoom = overview ? overviewZoom() : clamp(view.zoom, 28, maxCameraZoom());
       cameraUpdate(overview);
     }
+    upgradedGarrisons = s.garrisonRoster === 1;
     loadedCampaign = true;
   }
 } catch {
@@ -2409,7 +2412,8 @@ function simulation(dt) {
     const s = specs[u.type];
     if (u.enemy) {
       if (u.ammo < 1) {
-        const dep = cities
+        const seaHome = s.domain === "sea" ? cities[u.guardCity] : null;
+        const dep = seaHome && !seaHome.owned ? seaHome : cities
           .filter((c) => !c.owned)
           .sort(
             (a, b) =>
@@ -2417,8 +2421,9 @@ function simulation(dt) {
               Math.hypot(b.x - u.x, b.z - u.z),
           )[0];
         if (dep) {
+          const supplyZ = s.domain === "sea" ? landingShore(dep) + 9 : dep.z;
           const dx = dep.x - u.x,
-            dz = dep.z - u.z,
+            dz = supplyZ - u.z,
             d = Math.hypot(dx, dz);
           if (d > 5) {
             u.x += (dx / d) * s.speed * dt;
@@ -2663,7 +2668,7 @@ function simulation(dt) {
   if (allowRaids && time - lastEnemy >= 90 && !won && !raidActive && time >= recoveryUntil) {
     lastEnemy = time;
     const garrisons = cities.map((_, index) => units.filter((unit) =>
-      unit.enemy && !unit.dead && unit.mode === "guard" &&
+      unit.enemy && !unit.dead && unit.mode === "guard" && specs[unit.type].domain !== "sea" &&
       unit.guardCity === index && unit.ammo >= Math.ceil(specs[unit.type].ammo / 2)));
     const sources = cities.filter((city, index) => !city.owned && garrisons[index].length >= 2 &&
       !units.some((unit) => !unit.enemy && !unit.dead &&
@@ -2764,14 +2769,15 @@ function simulation(dt) {
       }
       const home = cities[u.guardCity];
       if (home && !home.owned) {
-        if (Math.hypot(u.x - home.x, u.z - home.z) <= 13 && u.ammo < s.ammo) {
+        const harborZ = s.domain === "sea" ? landingShore(home) + 9 : home.z;
+        if (Math.hypot(u.x - home.x, u.z - harborZ) <= 13 && u.ammo < s.ammo) {
           const rounds = Math.min(s.ammo - u.ammo, Math.floor(home.stock));
           u.ammo += rounds;
           home.stock -= rounds;
         }
         const angle = time * 0.23 + u.offsetX;
-        tx = home.x + Math.cos(angle) * 10;
-        tz = home.z + Math.sin(angle) * 10;
+        tx = home.x + Math.cos(angle) * (s.domain === "sea" ? 6 : 10);
+        tz = harborZ + Math.sin(angle) * (s.domain === "sea" ? 3 : 10);
       }
     } else if (u.enemy && u.mode !== "guard" && u.ammo >= 1) {
       const seen = buildings
@@ -3462,21 +3468,26 @@ for (const b of batches.values()) {
     });
   }
 }
-if (!loadedCampaign) {
-  for (const c of cities)
-    if (!c.owned)
-      for (let i = 0; i < 2; i++) {
-        const u = addUnit(
-          i ? "infantry" : cities.indexOf(c) % 3 === 0 ? "apc" : "tank",
-          true,
-          c.x - 2 + i * 4,
-          c.z + 4,
-        );
-        if (u) {
-          u.mode = "guard";
-          u.guardCity = cities.indexOf(c);
-        }
+if (!upgradedGarrisons) {
+  for (const [index, city] of cities.entries()) {
+    if (city.owned || (loadedCampaign && !units.some((unit) =>
+      unit.enemy && unit.guardCity === index))) continue;
+    const roster = loadedCampaign ? [] : [index % 3 === 0 ? "apc" : "tank", "infantry"];
+    if (index >= 4) roster.push(index % 2 === 0 ? "aa" : "heavy");
+    if (city.name.includes("首")) roster.push("interceptor");
+    if ([7, 15, 16].includes(index)) roster.push("attackheli");
+    if ([12, 14, 16, 17].includes(index)) roster.push(index >= 16 ? "destroyer" : "ship");
+    roster.forEach((type, slot) => {
+      const seaUnit = specs[type].domain === "sea";
+      const x = seaUnit ? city.x : city.x - 6 + slot * 4;
+      const z = seaUnit ? landingShore(city) + 9 : city.z + 4;
+      const unit = addUnit(type, true, x, z);
+      if (unit) {
+        unit.mode = "guard";
+        unit.guardCity = index;
       }
+    });
+  }
 }
 const unitPanel = document.createElement("div");
 unitPanel.id = "unitpanel";
@@ -3641,6 +3652,7 @@ function updateBars() {
   for (const u of units) {
     const visible =
       !u.enemy ||
+      (u.mode === "guard" && specs[u.type].domain === "sea" && cities[u.guardCity]?.scouted) ||
       scoutedCities.some((c) => (c.x - u.x) ** 2 + (c.z - u.z) ** 2 < 225) ||
       friendlyObservers.some((v) => (v.x - u.x) ** 2 + (v.z - u.z) ** 2 < 289);
     u.mesh.visible = visible;
