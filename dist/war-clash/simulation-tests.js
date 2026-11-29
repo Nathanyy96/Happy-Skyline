@@ -346,6 +346,28 @@ await test("受攻擊的外島盟友會主動收到兩支空軍增援，陸軍�
     defenders.slice(2).every((unit) => unit.mode === "alliedSupport" && unit.target === 19),
     "flight-capable allies reinforce over water while protecting their own city");
 });
+await test("盟軍登陸艇運送實體陸軍跨島增援，戰後接回原部隊", () => {
+  const [home, target] = [g.cities[13], g.cities[19]];
+  for (const city of [home, target])
+    Object.assign(city, { owned: false, allianceId: 13, allianceChangedAt: Infinity, hp: 10000 });
+  const guards = ["tank", "apc", "infantry"].map((type) =>
+    Object.assign(g.addUnit(type, true, home.x, home.z), { mode: "guard", guardCity: 13 }));
+  const ship = Object.assign(g.addUnit("landing", true, home.landingPosition.x, home.landingPosition.z),
+    { mode: "guard", guardCity: 13 });
+  const attacker = Object.assign(g.addUnit("heavy", false, target.x - 8, target.z),
+    { mode: "attack", target: 19, hp: 10000, cooldown: 1000 });
+  t.setAllianceCheckDelay(0);
+  step(0.5);
+  assert(ship.ferryStage === "boarding" && guards[0].ferry === ship, "ally sends a real transport");
+  for (let i = 0; i < 95 && ship.ferryStage !== "aidStandby"; i++) step(1);
+  assert(guards[0].mode === "alliedSupport" && guards[0].target === 19 &&
+    t.landAt(guards[0].x, guards[0].z),
+    `landing failed: ${ship.ferryStage} at ${ship.x},${ship.z}; ${guards[0].mode} at ${guards[0].x},${guards[0].z}`);
+  Object.assign(attacker, { mode: "idle", target: null });
+  for (let i = 0; i < 95 && ship.ferryStage; i++) step(1);
+  assert(!ship.ferryStage && guards[0].mode === "guard" && guards[0].guardCity === 13 &&
+    Math.hypot(guards[0].x - home.x, guards[0].z - home.z) < 100, "survivor returns to its port");
+});
 await test("電腦城市可以同時偵查兩處戰場，一處停戰時另一處繼續", () => {
   t.setAllianceCheckDelay(350);
   const pairs = [[5, 6], [13, 14]];

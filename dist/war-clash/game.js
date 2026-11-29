@@ -2573,6 +2573,7 @@ let resetting = false,
 let loadedCampaign = false;
 let upgradedGarrisons = false;
 let reinforcedGarrisons = false;
+let coastalFerriesProvisioned = false;
 let loadedCityCount = 0;
 function save() {
   if (resetting) return;
@@ -2583,7 +2584,7 @@ function save() {
       "warclash-save",
       JSON.stringify({
         version: 3,
-        garrisonRoster: 2,
+        garrisonRoster: 3,
         rivalMissions: [...rivalMissions.values()], nextRivalCheck,
         view: { x: focus.x, z: focus.z, yaw, zoom, selected, overview: overviewActive },
         scoutTimers,
@@ -2791,9 +2792,9 @@ try {
     });
     unitRecords.forEach((record, index) => {
       const unit = restoredUnits[index];
-      if (!unit || unit.enemy) return;
+      if (!unit || (unit.enemy && !cities[unit.guardCity])) return;
       if (isFerry(unit) && ["boarding", "outbound", "crossing", "arrival", "pickup",
-        "returnCoast", "returnSea", "returnDock"].includes(record.ferryStage) &&
+        "returnCoast", "returnSea", "returnDock", "aidStandby"].includes(record.ferryStage) &&
           Number.isInteger(record.ferryDestination) && cities[record.ferryDestination]) {
         unit.ferryStage = s.cities.length <= 20 && record.ferryDestination === watchtideIndex &&
           record.ferryStage === "arrival" ? "crossing" : record.ferryStage;
@@ -2804,7 +2805,7 @@ try {
       const unit = restoredUnits[index];
       if (!unit || !["embarking", "aboard"].includes(unit.mode)) return;
       const ferry = Number.isInteger(record.ferryIndex) ? restoredUnits[record.ferryIndex] : null;
-      if (!unit.enemy && specs[unit.type].domain === "land" && ferry?.ferryStage) unit.ferry = ferry;
+      if (specs[unit.type].domain === "land" && ferry?.ferryStage && unit.enemy === ferry.enemy) unit.ferry = ferry;
       else unit.mode = "idle";
     });
     formationId = Math.max(formationId, ...units.map((unit) =>
@@ -2846,6 +2847,7 @@ try {
     }
     upgradedGarrisons = s.garrisonRoster >= 1;
     reinforcedGarrisons = s.garrisonRoster >= 2;
+    coastalFerriesProvisioned = s.garrisonRoster >= 3;
     loadedCityCount = s.cities.length;
     for (const mission of (Array.isArray(s.rivalMissions) ? s.rivalMissions : [s.rivalMission]).slice(0, maxRivalFronts)) {
       if (Number.isInteger(mission?.source) && Number.isInteger(mission?.target) &&
@@ -2866,6 +2868,12 @@ function approachingLanding(ship) {
   if (ship.enemy || ship.dead || !["outbound", "crossing", "arrival"].includes(ship.ferryStage)) return false;
   const city = cities[ship.ferryDestination];
   return !!city && Math.hypot(ship.x - city.x, ship.z - city.z) < 150;
+}
+function needsAlliedSupport(index) {
+  return [...rivalMissions.values()].some((mission) => mission.phase === "attack" && mission.target === index) ||
+    units.some((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
+      (unit.target === index && ["attack", "suppress"].includes(unit.mode) ||
+        unit.ferryDestination === index && approachingLanding(unit)));
 }
 function updateCityAlliances() {
   if (time < nextAllianceCheck) return;
@@ -2913,7 +2921,8 @@ function updateCityAlliances() {
   for (const index of threatened) {
     const city = cities[index];
     if (!city || city.owned ||
-        units.some((unit) => !unit.dead && unit.mode === "alliedSupport" && unit.target === index)) continue;
+        units.some((unit) => !unit.dead && unit.enemy &&
+          (unit.mode === "alliedSupport" && unit.target === index || unit.ferryDestination === index))) continue;
     let squad = [];
     const attackers = units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
       unit.target === index && (unit.mode === "attack" || unit.mode === "suppress")).length;
@@ -2926,6 +2935,16 @@ function updateCityAlliances() {
         (specs[guard.type].domain === "air" || cityIsland(city) === cityIsland(ally)))
         .slice(0, Math.min(reserves.length - 2, attackers >= 3 ? 2 : 1));
       if (squad.length) break;
+      const ship = units.find((unit) => unit.enemy && !unit.dead && !unit.disabled &&
+        unit.guardCity === source && unit.mode === "guard" && isFerry(unit));
+      if (!ship || cityIsland(city) === cityIsland(ally)) continue;
+      const cargo = reserves.filter((unit) => specs[unit.type].domain === "land" && !specs[unit.type].antiAir)
+        .slice(0, Math.min(2, reserves.length - 2));
+      if (!cargo.length) continue;
+      Object.assign(ship, { mode: "ferry", ferryStage: "boarding", ferryDestination: index });
+      for (const unit of cargo) Object.assign(unit, { mode: "embarking", ferry: ship });
+      if (city.scouted) notify(`${ally.name}派登陸艇運送援軍到${city.name}。`);
+      break;
     }
     for (const unit of squad) {
       unit.mode = "alliedSupport";
@@ -3346,11 +3365,11 @@ function releaseFerry(ship, cargo) {
   for (const unit of cargo) {
     if (unit.mode === "aboard" && ship.ferryStage !== "boarding") unit.dead = true;
     unit.ferry = null;
-    unit.mode = unit.disabled ? "disabled" : "idle";
+    unit.mode = unit.disabled ? "disabled" : unit.enemy ? "guard" : "idle";
   }
   ship.ferryStage = undefined;
   ship.ferryDestination = undefined;
-  ship.mode = "idle";
+  ship.mode = ship.enemy ? "guard" : "idle";
 }
 function recallFerry(ship) {
   if (ship.ferryStage === "boarding") releaseFerry(ship, units.filter((unit) => unit.ferry === ship));
@@ -3373,15 +3392,32 @@ function updateFerries(dt) {
       if (unit.ferry === ship && unit.disabled && unit.mode !== "aboard") unit.ferry = null;
     }
     const cargo = units.filter((unit) => !unit.dead && unit.ferry === ship);
-    if (ship.dead || (!cargo.length && !ship.ferryStage.startsWith("return"))) {
+    if (ship.dead || (!cargo.length && ship.ferryStage !== "aidStandby" && !ship.ferryStage.startsWith("return"))) {
       releaseFerry(ship, cargo);
       continue;
     }
     const city = cities[ship.ferryDestination];
+    const home = ship.enemy ? cities[ship.guardCity] : null;
+    if (home && ["boarding", "outbound", "crossing", "arrival"].includes(ship.ferryStage) &&
+        !citiesAllied(city, home)) {
+      recallFerry(ship);
+      continue;
+    }
+    if (ship.ferryStage === "aidStandby") {
+      if (citiesAllied(city, home) && needsAlliedSupport(ship.ferryDestination)) continue;
+      const survivors = units.filter((unit) => !unit.dead && !unit.disabled && unit.enemy &&
+        unit.guardCity === ship.guardCity && unit.target === ship.ferryDestination &&
+        unit.mode === "alliedSupport" && specs[unit.type].domain === "land");
+      for (const unit of survivors) Object.assign(unit, { mode: "embarking", ferry: ship, target: null });
+      ship.ferryStage = survivors.length ? "pickup" : "returnDock";
+      continue;
+    }
     const shore = landingShore(city);
     const stage = ship.ferryStage;
     const returning = stage.startsWith("return");
-    const destination = returning || stage === "boarding" ? ferryDock : city.landingPosition;
+    const dock = home?.landingPosition ?? ferryDock;
+    const homeInland = home ? landingShore(home) - 5 : ferryDock.z - 13;
+    const destination = returning || stage === "boarding" ? dock : city.landingPosition;
     const waypoint = navalWaypoint(ship, destination);
     if (waypoint) moveFerryUnit(ship, waypoint.x, waypoint.z, dt);
     const docked = Math.hypot(ship.x - destination.x, ship.z - destination.z) < 1.5;
@@ -3392,15 +3428,15 @@ function updateFerries(dt) {
     if (returning) {
       if (docked) {
         for (const unit of cargo) {
-          unit.x = ferryDock.x;
-          unit.z = ferryDock.z - 13;
+          unit.x = dock.x;
+          unit.z = homeInland;
           unit.ferry = null;
-          unit.mode = unit.disabled ? "disabled" : "idle";
+          unit.mode = unit.disabled ? "disabled" : unit.enemy ? "guard" : "idle";
         }
         releaseFerry(ship, []);
       }
     } else if (stage === "boarding" || stage === "pickup") {
-      const inlandZ = stage === "boarding" ? ferryDock.z - 13 : shore - 5;
+      const inlandZ = stage === "boarding" ? homeInland : shore - 5;
       for (const unit of cargo) {
         if (unit.mode === "embarking" && moveFerryUnit(unit, destination.x, inlandZ, dt) && docked)
           unit.mode = "aboard";
@@ -3414,10 +3450,11 @@ function updateFerries(dt) {
         unit.x = city.x + (index - (cargo.length - 1) / 2) * 1.5;
         unit.z = shore - 6;
         unit.target = city.owned ? null : ship.ferryDestination;
-        unit.mode = city.owned ? "idle" : "attack";
-        unit.formation = city.owned ? null : formation;
+        unit.mode = ship.enemy ? "alliedSupport" : city.owned ? "idle" : "attack";
+        if (ship.enemy) unit.target = ship.ferryDestination;
+        unit.formation = ship.enemy || city.owned ? null : formation;
       });
-      ship.ferryStage = "returnCoast";
+      ship.ferryStage = ship.enemy ? "aidStandby" : "returnCoast";
       notify(`${cargo.length} 支陸軍已在${city.name}卸載。`);
       save();
     }
@@ -3980,12 +4017,10 @@ function simulation(dt) {
         tz = city.z;
       }
     } else if (u.enemy && u.mode === "alliedSupport") {
-      const rivalry = [...rivalMissions.values()].some((mission) => mission.phase === "attack" && mission.target === u.target);
-      if (!citiesAllied(city, cities[u.guardCity]) ||
-          (!rivalry && !units.some((unit) =>
-            (!unit.enemy && !unit.dead && !unit.disabled && unit.target === u.target &&
-              (unit.mode === "attack" || unit.mode === "suppress")) ||
-            (unit.ferryDestination === u.target && approachingLanding(unit))))) {
+      if (!citiesAllied(city, cities[u.guardCity]) || !needsAlliedSupport(u.target)) {
+        if (s.domain === "land" && city && cityIsland(city) !== cityIsland(cities[u.guardCity] ?? city) &&
+            units.some((ship) => !ship.dead && ship.enemy && ship.guardCity === u.guardCity &&
+              ship.ferryDestination === u.target && ship.ferryStage === "aidStandby")) continue;
         u.target = null;
         u.mode = "guard";
         continue;
@@ -4069,7 +4104,7 @@ function simulation(dt) {
           tz = intruder.z;
         }
       }
-    } else if (u.enemy && u.mode !== "guard" && u.ammo >= 1) {
+    } else if (u.enemy && u.mode !== "guard" && !u.ferry && !u.ferryStage && u.ammo >= 1) {
       const seen = buildings
         .filter((b) => Math.hypot(b.x - u.x, b.z - u.z) < 22)
         .sort(
@@ -4872,6 +4907,12 @@ for (const [index, city] of cities.entries()) {
     : index % 4 === 1 ? "artillery" : index % 4 === 2 ? "tank" : "attackheli";
   const unit = addUnit(type, true, city.x + 5, city.z - 6);
   if (unit) Object.assign(unit, { mode: "guard", guardCity: index });
+}
+for (const [index, city] of cities.entries()) {
+  if (city.owned || !city.name.includes("港") || (coastalFerriesProvisioned && index < loadedCityCount) ||
+      units.some((unit) => unit.enemy && unit.guardCity === index && isFerry(unit))) continue;
+  const ship = addUnit("landing", true, city.landingPosition.x, city.landingPosition.z);
+  if (ship) Object.assign(ship, { mode: "guard", guardCity: index });
 }
 for (const [index, city] of cities.entries()) if (!city.reserveRoster) seedCityReserve(index);
 const unitPanel = document.createElement("div");
