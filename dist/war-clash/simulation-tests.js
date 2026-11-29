@@ -1148,6 +1148,21 @@ await test("地面進攻和艦艇撤退逾時後可恢復任務狀態", () => {
     "a stalled ground unit is recovered to its same-island assignment");
   assert(ship.mode === "idle" && !t.landAt(ship.x, ship.z), "a stalled ship settles safely at a water berth");
 });
+await test("艦艇撤退和整補可使用就近的己方外島軍港", () => {
+  const city = g.cities[19];
+  t.selectCity(19);
+  document.querySelector('[data-tab="build"]').click();
+  document.querySelector('#cards [data-item="port"]').click();
+  const port = g.buildings.find((building) => building.type === "port");
+  assert(port && Math.hypot(port.x - city.x, port.z - city.z) < 100, "island has a working water berth");
+  const ship = Object.assign(g.addUnit("ship", false, port.x, port.z + 10),
+    { mode: "retreat", hp: 320, ammo: 2 });
+  step(18);
+  const distance = Math.hypot(ship.x - port.x, ship.z - port.z);
+  assert(ship.mode === "idle" && ship.hp >= ship.max - 0.01 &&
+    ship.ammo >= t.specs.ship.ammo - 0.01 && distance < 5,
+    `the ship docks and completes maintenance (mode ${ship.mode}, HP ${ship.hp}, ammo ${ship.ammo}, distance ${distance})`);
+});
 await test("生命條批次正確顯示耐久與偵查範圍", () => {
   const friendly = g.addUnit("tank", false, 0, 0);
   friendly.mode = "guard";
@@ -1541,8 +1556,19 @@ await test("外島可用登陸艇接回原有陸軍", () => {
   assert(boarded && !tank.ferry && !ferry.ferryStage && tank.x < -140 && t.landAt(tank.x, tank.z),
     "the original tank rides the ship back to the mainland");
 });
-await test("航母與水面艦隊會修正舊航線、繞過海岸並持續支援遠方戰線", () => {
-  const target = 21;
+await test("巡防艦只能在縮短後的射程內開火", () => {
+  const ship = g.addUnit("ship", false, -150, 140);
+  const enemy = g.addUnit("tank", true, -150, 65);
+  step(1);
+  assert(ship.ammo === t.specs.ship.ammo && enemy.hp === enemy.max, "targets 75 units away are outside naval range");
+  enemy.z = 108;
+  step(0.1);
+  assert(ship.ammo < t.specs.ship.ammo, "entering range allows the ship to fire");
+  step(2);
+  assert(enemy.hp < enemy.max, "the projectile hits a nearby target");
+});
+await test("航母與水面艦隊會修正舊航線、繞過海岸並支援沿岸戰線", () => {
+  const target = 19;
   const city = g.cities[target];
   city.owned = false;
   city.hp = 10000;

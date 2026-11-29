@@ -319,7 +319,7 @@ function observeProgress(unit, goal, distance, seconds = 8) {
 }
 function retreatDestination(unit) {
   const domain = specs[unit.type].domain;
-  if (domain === "sea") return fleetHarbor;
+  if (domain === "sea") return navalServiceBerth(unit);
   const island = cityIsland(unit);
   const choices = cities.filter((city) => city.owned && !city.uprising &&
     (domain === "air" || (island && cityIsland(city) === island)));
@@ -328,9 +328,26 @@ function retreatDestination(unit) {
     Math.hypot(unit.x - point.x, unit.z - point.z) < Math.hypot(unit.x - best.x, unit.z - best.z)
     ? point : best, null);
 }
+function navalServiceBerth(unit) {
+  const available = (port) => {
+    if (port.type !== "port" || port.hp <= 0) return false;
+    const island = portIsland(port);
+    return waterRouteClear(port, port) && (island === cityIsland(base) ||
+      cities.some((city) => city.owned && !city.uprising && cityIsland(city) === island));
+  };
+  const previous = unit.serviceBerth;
+  if (previous?.mode === unit.mode &&
+      (previous.point === fleetHarbor || (buildings.includes(previous.point) && available(previous.point))))
+    return previous.point;
+  const point = buildings.filter(available).reduce((nearest, port) =>
+    Math.hypot(unit.x - port.x, unit.z - port.z) < Math.hypot(unit.x - nearest.x, unit.z - nearest.z)
+      ? port : nearest, fleetHarbor);
+  unit.serviceBerth = { mode: unit.mode, point };
+  return point;
+}
 function finishRetreat(unit) {
   Object.assign(unit, { mode: "idle", target: null, resumeTarget: null, formation: null,
-    rally: false, unloaded: false, progressWatch: null });
+    rally: false, unloaded: false, progressWatch: null, serviceBerth: null });
 }
 function advanceUnit(unit, dx, dz) {
   const x = unit.x + dx, z = unit.z + dz;
@@ -469,7 +486,7 @@ const specs = {
     hp: 340,
     damage: 70,
     speed: 4.5,
-    range: 80,
+    range: 55,
     need: "port",
     domain: "sea",
   },
@@ -582,7 +599,7 @@ Object.assign(specs, {
     hp: 500,
     damage: 95,
     speed: 3.6,
-    range: 85,
+    range: 70,
     need: "port",
     domain: "sea",
   },
@@ -594,7 +611,8 @@ Object.assign(specs, {
     hp: 1100,
     damage: 70,
     speed: 7,
-    range: 180,
+    range: 45,
+    aircraftRange: 110,
     need: "port",
     domain: "sea",
   },
@@ -604,7 +622,7 @@ Object.assign(specs, {
     hp: 300,
     damage: 18,
     speed: 11,
-    range: 22,
+    range: 16,
     need: "port",
     domain: "sea",
   },
@@ -682,9 +700,8 @@ Object.assign(specs, {
     antiAir: true,
   },
 });
-for (const [k, v] of Object.entries(specs)) {
+for (const v of Object.values(specs)) {
   v.speed *= v.speed < 15 ? 2 : 1;
-  if (v.domain === "sea" && !["carrier", "landing"].includes(k)) v.range = 170;
 }
 for (const [k, v] of Object.entries(specs))
   v.ammo =
@@ -754,6 +771,7 @@ function releaseTow(unit) {
   unit.tow = null;
 }
 function nearestServiceFacility(unit, facility, domain) {
+  if (domain === "sea") return navalServiceBerth(unit);
   let depot = null;
   let nearestDistance = Infinity;
   const island = domain === "land" ? cityIsland(unit) : null;
@@ -761,7 +779,7 @@ function nearestServiceFacility(unit, facility, domain) {
     if (building.type !== facility || building.hp <= 0 ||
         (island && cityIsland(building) !== island)) continue;
     const dx = building.x - unit.x;
-    const dz = (domain === "sea" ? fleetHarbor.z : building.z) - unit.z;
+    const dz = building.z - unit.z;
     const distance = dx * dx + dz * dz;
     if (distance < nearestDistance) {
       depot = building;
@@ -1417,7 +1435,7 @@ function renderCards() {
   $("#cards").innerHTML = Object.entries(entries)
     .map(
       ([key, s]) =>
-        `<button class="card ${placement === key ? "active" : ""}" data-item="${key}" aria-label="${s.name}，${s.cost} 資金"><div class="icon"><svg viewBox="0 0 60 36">${icons[key] ?? icons[{ heavy: "tank", recon: "apc", artillery: "tank", infantry: "apc", attackheli: "heli", transportheli: "heli", interceptor: "jet", bomber: "jet", truck: "apc", recovery: "apc", destroyer: "ship", power: "refinery", camp: "factory", arms: "factory", supply: "refinery", repair: "factory" }[key]] ?? icons.ship}</svg></div><span class="price">${s.cost}</span><h3>${s.name}</h3><p>${s.desc ?? `${s.domain === "land" ? "陸軍" : s.domain === "air" ? "空軍" : "海軍"} · 火力 ${s.damage} / 裝甲 ${s.hp}`}</p><small>${tab === "build" ? `<strong data-building-count="${key}"></strong>` : buildings.some((b) => b.type === s.need) ? "生產後實體部署" : `需要${buildSpecs[s.need].name}`}</small></button>`,
+        `<button class="card ${placement === key ? "active" : ""}" data-item="${key}" aria-label="${s.name}，${s.cost} 資金"><div class="icon"><svg viewBox="0 0 60 36">${icons[key] ?? icons[{ heavy: "tank", recon: "apc", artillery: "tank", infantry: "apc", attackheli: "heli", transportheli: "heli", interceptor: "jet", bomber: "jet", truck: "apc", recovery: "apc", destroyer: "ship", power: "refinery", camp: "factory", arms: "factory", supply: "refinery", repair: "factory" }[key]] ?? icons.ship}</svg></div><span class="price">${s.cost}</span><h3>${s.name}</h3><p>${s.desc ?? `${s.domain === "land" ? "陸軍" : s.domain === "air" ? "空軍" : "海軍"} · 火力 ${s.damage} / 裝甲 ${s.hp}${s.domain === "sea" ? ` · 射程 ${s.range}${s.aircraftRange ? ` · 艦載機 ${s.aircraftRange}` : ""}` : ""}`}</p><small>${tab === "build" ? `<strong data-building-count="${key}"></strong>` : buildings.some((b) => b.type === s.need) ? "生產後實體部署" : `需要${buildSpecs[s.need].name}`}</small></button>`,
     )
     .join("");
   updateBuildingCounts();
@@ -1866,6 +1884,9 @@ function readyToFight(u) {
   return !u.enemy && !u.dead && !u.disabled && u.ammo >= 1 &&
     u.hp > u.max * 0.35 && specs[u.type].damage > 0;
 }
+function navalSupportRange(type) {
+  return specs[type].aircraftRange ?? specs[type].range;
+}
 function order(mode, target = selected, limit = Number(squadSize.value), automatic = false) {
   if (playerAllied(cities[target])) return false;
   if (campaignDefeated()) return false;
@@ -1874,8 +1895,8 @@ function order(mode, target = selected, limit = Number(squadSize.value), automat
   const canReach = (u) => !(automatic && u.type === "landing") &&
     (specs[u.type].domain === "air" ||
       (specs[u.type].domain === "land" && cityIsland(u) === cityIsland(c)) ||
-      (specs[u.type].domain === "sea" && (isFerry(u) ||
-        Math.hypot(c.navalPosition.x - c.x, c.navalPosition.z - c.z) < specs[u.type].range + 4)));
+      (specs[u.type].domain === "sea" && (u.type === "landing" ||
+        Math.hypot(c.navalPosition.x - c.x, c.navalPosition.z - c.z) <= navalSupportRange(u.type))));
   const available = units.filter(
     (u) => readyToFight(u) && canReach(u) && u.guardCity == null &&
       (u.mode === "idle" ||
@@ -2019,6 +2040,7 @@ $("#retreatfront").onclick = () => {
 function recallUnit(unit) {
   if (unit.ferry || unit.ferryStage) return;
   unit.mode = "retreat";
+  unit.serviceBerth = null;
   unit.target = null;
   unit.guardCity = undefined;
   unit.resumeTarget = null;
@@ -3960,7 +3982,7 @@ function simulation(dt) {
       const facility = u.mode === "repair" ? "repair" : "supply";
       const depot = nearestServiceFacility(u, facility, s.domain);
       if (depot) {
-        const position = s.domain === "sea" ? fleetHarbor : depot;
+        const position = depot;
         const point = s.domain === "sea" ? navalWaypoint(u, position) : position;
         const remaining = Math.hypot(position.x - u.x, position.z - u.z);
         if (remaining > 4 && observeProgress(u, point ?? position, point
@@ -3981,7 +4003,9 @@ function simulation(dt) {
           if (u.hp < u.max && money > 0) {
             const n = Math.min(
               u.max - u.hp,
-              (depot.type === "repair" ? 22 : 6) * dt,
+              (depot.type === "repair" || s.domain === "sea" && buildings.some((building) =>
+                building.type === "repair" && building.hp > 0 &&
+                Math.hypot(building.x - depot.x, building.z - depot.z) < 55) ? 22 : 6) * dt,
               money / 0.6,
             );
             u.hp += n;
@@ -4006,6 +4030,7 @@ function simulation(dt) {
             (u.type !== "truck" || u.reserve >= 119.99 || (activeAssignment &&
               (u.mode === "repair" || u.reserve > 100)) || (u.reserve >= 24 && supplyStock <= 0))
           ) {
+            u.serviceBerth = null;
             if (u.type === "truck") {
               u.target = cities[u.resumeTarget] && !cities[u.resumeTarget].owned ? u.resumeTarget : null;
               u.resumeTarget = null;
@@ -4443,7 +4468,7 @@ function simulation(dt) {
           tx = u.x;
           tz = u.z;
           if (Math.hypot(position.x - u.x, position.z - u.z) > 4 ||
-              (!isFerry(u) && Math.hypot(city.x - u.x, city.z - u.z) >= s.range + 4)) {
+              (u.type !== "landing" && Math.hypot(city.x - u.x, city.z - u.z) > navalSupportRange(u.type))) {
             recallUnit(u);
             city = null;
           }
@@ -4466,7 +4491,7 @@ function simulation(dt) {
     const marchX = tx;
     const marchZ = tz;
     const engagingCity = !u.enemy && city && !city.owned && !u.rally &&
-      !s.antiAir && s.damage > 0 && Math.hypot(city.x - u.x, city.z - u.z) < s.range + 4;
+      !s.antiAir && s.damage > 0 && Math.hypot(city.x - u.x, city.z - u.z) < s.range + (s.domain === "sea" ? 0 : 4);
     const advancing = s.domain === "land" && !u.enemy && city && !city.owned &&
       ["attack", "suppress"].includes(u.mode) && (u.rally || (!nearest && !engagingCity));
     if (advancing && observeProgress(u, city, Math.hypot(city.x - u.x, city.z - u.z), 20)) {
@@ -4782,7 +4807,7 @@ function simulation(dt) {
       !carrier.dead && !carrier.disabled && !carrier.rally &&
       ["attack", "suppress"].includes(carrier.mode) &&
       cities[carrier.target] && !cities[carrier.target].owned &&
-      Math.hypot(carrier.x - cities[carrier.target].x, carrier.z - cities[carrier.target].z) <= specs.carrier.range &&
+      Math.hypot(carrier.x - cities[carrier.target].x, carrier.z - cities[carrier.target].z) <= specs.carrier.aircraftRange &&
       !carrier.unloaded &&
       units.length + training.length + 2 <= cap &&
       friendlyCount() + training.length + 2 <= armyLimit() && recruits >= 2
@@ -5326,7 +5351,7 @@ function serviceStatus(unit) {
   const repair = unit.mode === "repair";
   const depot = nearestServiceFacility(unit, repair ? "repair" : "supply", spec.domain);
   if (!depot) return "無可用整補設施";
-  const position = spec.domain === "sea" ? fleetHarbor : depot;
+  const position = depot;
   const distance = Math.hypot(position.x - unit.x, position.z - unit.z);
   if (distance > 4) return "前往整補設施";
   if (!powered()) return "基地缺電";
