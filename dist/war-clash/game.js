@@ -707,6 +707,32 @@ scene.add(ring);
 const ghost = buildingModel("factory");
 ghost.visible = false;
 scene.add(ghost);
+function createCitySurfaceTexture() {
+  const size = 128;
+  const data = new Uint8Array(size * size * 4);
+  const sample = (x, y) => {
+    const hash = Math.imul(x + 37, 374761393) ^ Math.imul(y + 13, 668265263);
+    return (Math.imul(hash ^ (hash >>> 13), 1274126177) >>> 24) / 255;
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const stain = sample(x >> 3, y >> 3);
+      const vertical = sample(x >> 2, y >> 5);
+      const grain = sample(x, y);
+      const shade = Math.round(225 + grain * 24 - stain * 21 - vertical * 11);
+      const offset = (y * size + x) * 4;
+      data.set([shade, shade, shade, 255], offset);
+    }
+  }
+  const texture = new THREE.DataTexture(data, size, size);
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
+const citySurfaceTexture = createCitySurfaceTexture();
+let citySurfaceMaterial;
 const cityArchitecture = {
     赤岩聯邦: { walls: ["#a97660", "#b19076", "#b6a18b"], roof: "#684e43", rooftop: "#9a7c66", height: 0.9 },
     北境同盟: { walls: ["#a9ada9", "#919ca2", "#b8bdba"], roof: "#49565d", rooftop: "#77868d", height: 1.1 },
@@ -769,7 +795,16 @@ for (const [i, c] of cities.entries()) {
   }
   c.windowDetails = optimizeStatic(windows);
   c.windowDetails.traverse((object) => { object.castShadow = false; });
-  c.mesh.add(optimizeStatic(houses), c.windowDetails);
+  const buildingsMesh = optimizeStatic(houses);
+  for (const part of buildingsMesh.children) {
+    if (!part.isMesh) continue;
+    if (!citySurfaceMaterial) {
+      citySurfaceMaterial = part.material.clone();
+      citySurfaceMaterial.map = citySurfaceTexture;
+    }
+    part.material = citySurfaceMaterial;
+  }
+  c.mesh.add(buildingsMesh, c.windowDetails);
   c.defMesh = new THREE.Group();
   for (const x of [-4.5, 4.5]) {
     box(c.defMesh, x, 0.5, 0, 1, 1, 5, "#7c8270");
