@@ -1329,12 +1329,15 @@ recruitButton.onclick = () => {
     quickBuild("camp");
     if (!buildings.some((building) => building.type === "camp")) return;
   }
-  money -= 120;
-  recruitTimer = 18;
+  startRecruitment();
   notify(paused ? "招募已排入。恢復遊戲後開始計時。" : "已開始招募，18 秒後有 6 人加入預備役。");
   updateUI();
   save();
 };
+function startRecruitment() {
+  money -= 120;
+  recruitTimer = 18;
+}
 const toolbarStyle = document.createElement("style");
 toolbarStyle.textContent =
   ".quicktools{display:flex;gap:8px;padding:8px 18px 0;align-items:center}.quicktools button,.quicktools select{font:inherit;font-size:11px;padding:6px 10px;background:#24352f;color:#dce7c9;border:1px solid #ffffff24}.quicktools select{margin-left:auto}.quicktools #quickarmy{color:#d9ee91}#toast{bottom:308px}#unitpanel{bottom:315px!important}.dock-top #dockhint{font-size:11px}.target{max-height:calc(100vh - 480px)}@media(max-width:560px){.quicktools{gap:5px;padding:6px 8px 0;flex-wrap:wrap}.quicktools button,.quicktools select{font-size:11px;padding:6px}.quicktools select{max-width:105px}#toast{bottom:285px}.target{max-height:calc(100vh - 405px)}#unitpanel{bottom:287px!important}}";
@@ -1984,6 +1987,7 @@ function updateUI() {
   locateInfantry.hidden = !latestDeployedInfantry || latestDeployedInfantry.dead;
   const p = powerBalance();
   const hasPower = p.available >= p.used;
+  const hasCamp = buildings.some((building) => building.type === "camp" && building.hp > 0);
   const automaticTraining = training.find((entry) => entry.facility === "hq");
   const basicForce = basicForceCount();
   musterStatus.textContent = automaticTraining
@@ -1993,7 +1997,9 @@ function updateUI() {
     : !autoMuster ? "自動補兵已關閉"
       : basicForce >= basicForceSize ? `基本兵力已就緒 · ${basicForce} 支`
       : !hasPower ? "等待恢復供電"
-      : recruits === 0 ? "預備役不足 · 可按招募"
+      : recruits === 0 ? !hasCamp ? "預備役不足 · 需要訓練營"
+        : recruitTimer > 0 ? `等待預備役 · 招募剩 ${Math.ceil(recruitTimer)} 秒`
+        : money < 120 ? "等待招募資金 $120" : "準備招募預備役 $120"
       : friendlyCount() >= armyLimit() || units.length >= cap ? "等待部隊名額"
       : training.length ? "等待手動訓練完成"
       : paused ? "等待繼續遊戲" : "總部準備補充步兵";
@@ -2021,7 +2027,6 @@ function updateUI() {
   if (recoverySeconds > 0 && hq?.hp > 0 && hq.hp < hq.max) {
     $("#supplyinfo").textContent += " · 基地修復中";
   }
-  const hasCamp = buildings.some((building) => building.type === "camp");
   const recruitStatus = recruitTimer <= 0
     ? (hasCamp ? "招募 6 人 $120" : "建營並招募 $340")
     : !hasCamp ? `重建訓練營 $${buildSpecs.camp.cost} · 續招募`
@@ -2281,11 +2286,18 @@ function simulation(dt) {
     recruitTimer = Math.max(0, recruitTimer - dt);
     if (!recruitTimer) { recruits = Math.min(60, recruits + 6); notify("6 人加入預備役。按「訓練步兵」部署實體部隊。"); }
   }
-  if (autoMuster && hasPower && training.length === 0 && recruits > 0 && units.length < cap &&
+  if (autoMuster && hasPower && training.length === 0 && units.length < cap &&
       friendlyCount() < armyLimit() && !campaignDefeated() &&
       basicForceCount() < basicForceSize) {
-    recruits--;
-    training.push({ type: "infantry", remaining: 12, facility: "hq" });
+    if (recruits > 0) {
+      recruits--;
+      training.push({ type: "infantry", remaining: 12, facility: "hq" });
+    } else if (recruitTimer <= 0 && money >= 120 &&
+        buildings.some((building) => building.type === "camp" && building.hp > 0)) {
+      startRecruitment();
+      save();
+      notify("預備役已用盡，基地開始招募 6 人（$120）。");
+    }
   }
   if (training.length && hasPower) {
     const index = training.findIndex(canTrain);
@@ -3800,6 +3812,7 @@ if (
     resources: (v) => {
       if (v.money !== undefined) money = v.money;
       if (v.stock !== undefined) supplyStock = v.stock;
+      if (v.recruits !== undefined) recruits = v.recruits;
     },
     snapshot: () => ({
       version: 3,

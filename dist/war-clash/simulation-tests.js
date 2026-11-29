@@ -117,6 +117,19 @@ await test("總部自動部署基本步兵，缺電時暫停", () => {
   assert(document.querySelector("#musterstatus").textContent.includes("基本兵力已就緒"),
     "the automatic training panel indicates the force is ready");
 });
+await test("預備役耗盡時自動招募再補充基本兵力", () => {
+  t.setAutoMuster(true);
+  t.resources({ recruits: 0, money: 1000 });
+  step(0.5);
+  assert(document.querySelector("#musterstatus").textContent.includes("需要訓練營"), "camp is required");
+  t.addBuilding("camp", t.base.x + 15, t.base.z);
+  step(0.5);
+  assert(document.querySelector("#musterstatus").textContent.includes("招募剩"), "the first batch is queued");
+  step(17);
+  assert(g.units.length === 0 && t.saveState().recruits === 0, "recruitment takes time");
+  step(14);
+  assert(g.units.some((unit) => unit.type === "infantry"), "the recruited personnel become a deployed unit");
+});
 await test("兵工廠被摧毀時保留訓練進度，重建後續訓", () => {
   const factory = t.addBuilding("factory", t.base.x + 10, t.base.z);
   document.querySelector('[data-tab="units"]').click();
