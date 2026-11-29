@@ -166,7 +166,7 @@ export function readCampaignFile(json) {
     }),
     ...(Array.isArray(state.training) && { training: state.training.filter(Boolean).slice(0, 52).map((entry) => fields(entry, ["type", "remaining", "facility"])) }),
     cities: state.cities.map((city) =>
-      fields(city, ["hp", "fort", "owned", "scouted", "stock", "stability", "uprising", "allyIndex"])),
+      fields(city, ["hp", "fort", "owned", "scouted", "stock", "stability", "uprising", "allyIndex", "rebuildDelay"])),
     buildings: state.buildings.map((building) => fields(building, ["type", "x", "z", "hp", "ammo"])),
     units: state.units.map((unit) => {
       const result = fields(unit, ["type", "enemy", "x", "z", "hp", "ammo", "target", "mode",

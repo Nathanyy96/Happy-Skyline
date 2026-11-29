@@ -571,6 +571,24 @@ await test("實際砲擊能摧毀工事並佔領城鎮", () => {
   assert(g.units.some((unit) => !unit.enemy && unit.guardCity === 0 && unit.mode === "guard"),
     "a surviving occupier automatically guards the city");
 });
+await test("後期城市攔截空軍，戰鬥結束後消耗庫存重建工事", () => {
+  const city = g.cities[9];
+  city.owned = false;
+  city.fort = city.maxfort;
+  city.scouted = true;
+  const aircraft = g.addUnit("heli", false, city.x + 24, city.z);
+  step(2);
+  assert(aircraft.hp < aircraft.max, "defense fires at an aircraft outside the basic gun range");
+  city.fort = 0;
+  city.defMesh.visible = false;
+  step(13);
+  assert(city.fort === 0, "the defense stays down while under pressure");
+  aircraft.dead = true;
+  const stock = city.stock;
+  step(12.2);
+  assert(city.fort > 0 && city.stock < stock && city.defMesh.visible,
+    "the city rebuilds the physical defense using its own supply");
+});
 await test("二十座城鎮皆可透過實際交火佔領並觸發戰役勝利", () => {
   t.addBuilding("power", t.base.x + 10, t.base.z);
   for (const c of g.cities) {

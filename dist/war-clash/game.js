@@ -836,6 +836,7 @@ for (const [i, c] of cities.entries()) {
   c.scouted = false;
   c.fort = 80 + i * 28;
   c.maxfort = c.fort;
+  c.advancedDefense = i >= 6;
   c.mesh = new THREE.Group();
   c.mesh.position.set(c.x, 0, c.z);
   const houses = new THREE.Group();
@@ -933,6 +934,11 @@ for (const [i, c] of cities.entries()) {
   );
   mobileSAM.position.set(8, 0, -5);
   c.defMesh.add(mobileSAM);
+  if (c.advancedDefense) {
+    const radar = buildingModel("radar");
+    radar.position.set(-8, 0, -5);
+    c.defMesh.add(radar);
+  }
   c.defMesh.visible = false;
   c.mesh.add(c.defMesh);
   box(c.mesh, 0, 4.2, 0, 0.12, 5, 0.12, "#bcc6a9");
@@ -2276,7 +2282,7 @@ function save() {
           hp,
           ammo,
         })),
-        cities: cities.map(({ hp, fort, owned, scouted, stock, stability, uprising, allyIndex }) => ({
+        cities: cities.map(({ hp, fort, owned, scouted, stock, stability, uprising, allyIndex, rebuildDelay }) => ({
           hp,
           fort,
           owned,
@@ -2285,6 +2291,7 @@ function save() {
           stability,
           uprising,
           allyIndex,
+          rebuildDelay,
         })),
         units: savedUnits
           .map(
@@ -2387,6 +2394,7 @@ try {
     cities.forEach((c, i) => {
       Object.assign(c, s.cities[i]);
       c.stock = Number.isFinite(c.stock) ? c.stock : 500;
+      c.rebuildDelay = Number.isFinite(c.rebuildDelay) ? clamp(c.rebuildDelay, 0, 12) : 0;
       c.stability = c.owned ? (Number.isFinite(c.stability) ? clamp(c.stability, 0, 100) : 70) : undefined;
       c.uprising = c.owned && c.uprising === true;
       c.allyIndex = Number.isInteger(c.allyIndex) && cities[c.allyIndex] !== c &&
@@ -3627,15 +3635,30 @@ function simulation(dt) {
   }
   for (const c of cities) {
     c.stock = Math.min(500, c.stock + 0.25 * dt);
-    if (c.owned || c.fort <= 0) continue;
+    if (c.owned) continue;
+    if (c.advancedDefense && c.fort < c.maxfort && !units.some((unit) =>
+      !unit.enemy && !unit.dead && !unit.disabled && unit.mode !== "aboard" &&
+      Math.hypot(unit.x - c.x, unit.z - c.z) < 35)) {
+      c.rebuildDelay = (c.rebuildDelay ?? 0) + dt;
+      if (c.rebuildDelay >= 12 && c.stock >= 25) {
+        c.stock -= 25;
+        c.fort = Math.min(c.maxfort, c.fort + c.maxfort * 0.3);
+        c.defMesh.visible = c.scouted;
+        c.rebuildDelay = 0;
+      }
+    } else {
+      c.rebuildDelay = 0;
+    }
+    if (c.fort <= 0) continue;
     c.cooldown = (c.cooldown ?? 0) - dt;
     if (c.cooldown <= 0) {
       let victim = null,
-        dist = 16;
+        dist = Infinity;
       for (const u of units) {
         if (u.enemy || u.dead || u.disabled || u.mode === "aboard") continue;
         const d = Math.hypot(c.x - u.x, c.z - u.z);
-        if (d < dist) {
+        const range = c.advancedDefense ? (specs[u.type].domain === "air" ? 30 : 20) : 16;
+        if (d < range && d < dist) {
           dist = d;
           victim = u;
         }
@@ -3650,8 +3673,8 @@ function simulation(dt) {
           () =>
             damageUnit(
               v,
-              (c.fort > 0 ? 18 : 8) *
-                (specs[v.type].domain === "air" ? 0.8 : 1),
+              c.advancedDefense ? (specs[v.type].domain === "air" ? 30 : 22)
+                : (specs[v.type].domain === "air" ? 14.4 : 18),
             ),
         );
         c.cooldown = c.fort > 0 ? 1.1 : 1.8;
@@ -4452,6 +4475,7 @@ if (
         c.stability = undefined;
         c.uprising = false;
         c.allyIndex = undefined;
+        c.rebuildDelay = 0;
         c.hp = c.max;
         c.fort = 0;
         c.scouted = true;
