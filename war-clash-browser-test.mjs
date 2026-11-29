@@ -131,6 +131,13 @@ try {
   await page.mouse.wheel(0, 120);
   await page.waitForFunction(() => window.warClash.test.catalogView().magnification < 1);
   assert.deepEqual(await page.evaluate(() => window.warClash.test.cameraView()), battleViewBefore);
+  await page.getByRole("button", { name: "放大模型" }).click();
+  await page.locator("#modelselect").selectOption({ label: "遠征航空母艦" });
+  assert.equal((await catalogView()).magnification, 1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => window.warClash.test.catalogView().aspect === 390 / 844);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForFunction(() => window.warClash.test.catalogView().aspect === 1440 / 900);
   await page.keyboard.press("Escape");
   assert.equal(await page.locator(".minimap").isVisible(), true);
   assert.equal(await page.evaluate(() => document.activeElement.id), "gallery");

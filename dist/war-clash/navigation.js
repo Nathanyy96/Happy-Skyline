@@ -174,6 +174,7 @@ export function installNavigation({
     mesh = null,
     restore = null;
   let angle = 0, magnification = 1, manualRotation = false;
+  let modelRadius = 1, modelCenterY = 0;
   const pointers = new Map();
   const types = Object.keys(specs);
   const panel = document.createElement("section");
@@ -230,6 +231,16 @@ export function installNavigation({
     event.stopImmediatePropagation();
     setMagnification(magnification * Math.exp(-event.deltaY * 0.002));
   }, { capture: true, passive: false });
+  function frameModel() {
+    gc.aspect = innerWidth / innerHeight;
+    const verticalFov = THREE.MathUtils.degToRad(gc.fov / 2);
+    const horizontalFov = Math.atan(Math.tan(verticalFov) * gc.aspect);
+    const distance = modelRadius * 1.22 / Math.sin(Math.min(verticalFov, horizontalFov));
+    gc.position.set(0.8, 0.5, 0.9).setLength(distance);
+    gc.position.y += modelCenterY;
+    gc.lookAt(0, modelCenterY, 0);
+    gc.updateProjectionMatrix();
+  }
   function load() {
     if (mesh) gs.remove(mesh);
     const t = types[index];
@@ -239,12 +250,15 @@ export function installNavigation({
       size = b.getSize(new THREE.Vector3()),
       max = Math.max(size.x, size.y, size.z);
     mesh.position.y -= b.min.y;
-    const aspect = innerWidth / innerHeight,
-      dist = max * (aspect < 1 ? 3.6 : 2.2);
-    gc.aspect = aspect;
-    gc.updateProjectionMatrix();
-    gc.position.set(dist * 0.8, dist * 0.5, dist * 0.9);
-    gc.lookAt(0, size.y * 0.4, 0);
+    modelCenterY = size.y / 2;
+    // Bound every orientation around the platform's vertical axis.
+    modelRadius = Math.hypot(
+      Math.max(Math.abs(b.min.x), Math.abs(b.max.x)),
+      modelCenterY,
+      Math.max(Math.abs(b.min.z), Math.abs(b.max.z)),
+    );
+    setMagnification(1);
+    frameModel();
     platform.scale.set(max * 0.85, 1, max * 0.85);
     $("#modelname").textContent = specs[t].name;
     $("#modelstats").textContent =
@@ -264,7 +278,6 @@ export function installNavigation({
     restore = pause(true);
     active = true;
     manualRotation = false;
-    setMagnification(1);
     $("#pause").disabled = true;
     document.body.classList.add("gallerymode");
     panel.hidden = false;
@@ -313,6 +326,7 @@ export function installNavigation({
         last = now;
       }
       if (!active) return false;
+      if (gc.aspect !== innerWidth / innerHeight) frameModel();
       if (!manualRotation) angle = now * 0.00016;
       mesh.rotation.y = angle;
       mesh.children.forEach((o) => {
@@ -322,6 +336,6 @@ export function installNavigation({
       return true;
     },
     isActive: () => active,
-    catalogView: () => ({ angle, magnification, manualRotation }),
+    catalogView: () => ({ angle, magnification, manualRotation, aspect: gc.aspect }),
   };
 }
