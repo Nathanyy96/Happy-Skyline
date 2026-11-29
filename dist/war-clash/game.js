@@ -1479,7 +1479,7 @@ function order(mode) {
       u.guardCity == null &&
       (u.mode === "idle" ||
         (u.mode === "reinforce" && u.resumeTarget === selected) ||
-        (["attack", "suppress"].includes(u.mode) && u.target === selected)) &&
+        (["attack", "suppress"].includes(u.mode) && u.mode !== mode && u.target === selected)) &&
       u.ammo >= 1 &&
       u.hp > u.max * 0.35 &&
       specs[u.type].damage > 0 &&

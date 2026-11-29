@@ -801,6 +801,18 @@ await test("閒置部隊自動駐防並保留一支可出擊編隊", () => {
   assert(g.units.filter((unit) => unit.mode === "idle").length === 3,
     "three ready units remain available for the player");
 });
+await test("向同一戰線增援時，原編隊繼續行動", () => {
+  const units = Array.from({ length: 6 }, () => g.addUnit("tank"));
+  document.querySelector("#squad-size").value = "3";
+  t.selectCity(0);
+  t.order("attack");
+  const firstFormation = units[0].formation;
+  t.order("attack");
+  assert(units.slice(0, 3).every((unit) => unit.formation === firstFormation),
+    "the original squad keeps its formation");
+  assert(units.slice(3).every((unit) => unit.target === 0 && unit.formation !== firstFormation),
+    "the reserves form a separate squad for the same target");
+});
 await test("下達第二條戰線的命令不會調走第一批部隊", () => {
   g.cities[1].owned = false;
   const ready = Array.from({ length: 6 }, () => g.addUnit("tank"));
