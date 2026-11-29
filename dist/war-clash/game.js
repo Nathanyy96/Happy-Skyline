@@ -896,6 +896,11 @@ function selectCity(i) {
 }
 function updateTarget() {
   const c = cities[selected];
+  const scout = scoutTimers.find((mission) => mission.index === selected);
+  const scoutButton = $("#scout");
+  scoutButton.disabled = !!scout || c.scouted || c.owned;
+  scoutButton.textContent = scout ? `偵查剩 ${Math.ceil(scout.t)} 秒`
+    : c.owned || c.scouted ? "情報已掌握" : "偵查 $100";
   ring.position.set(c.x, 0.25, c.z);
   $("#targetname").textContent = c.name;
   targetCity.value = String(selected);
@@ -1239,10 +1244,13 @@ $("#scout").onclick = () => {
   if (campaignDefeated()) return showDefeat();
   const c = cities[selected];
   if (c.owned || c.scouted) return notify("此區域情報已掌握。");
+  if (scoutTimers.some((mission) => mission.index === selected)) return;
   if (money < 100) return notify("偵查需要 100 資金。");
   money -= 100;
   scoutTimers.push({ index: selected, t: 4 });
   notify(`偵查小隊前往${c.name}，4 秒後回報。`);
+  updateTarget();
+  save();
 };
 function order(mode) {
   if (campaignDefeated()) return showDefeat();
@@ -1902,6 +1910,7 @@ function save() {
       JSON.stringify({
         version: 3,
         view: { x: focus.x, z: focus.z, yaw, zoom, selected, overview: overviewActive },
+        scoutTimers,
         lastEnemy,
         recruits, recruitTimer, recoveryUntil, raidActive, allowRaids, training,
         formations: formations.filter((formation) => !formation.launched)
@@ -2056,6 +2065,17 @@ try {
     formations.push(...pending.values());
     for (const unit of units) {
       if (unit.rally && !pending.has(unit.formation)) unit.rally = false;
+    }
+    if (Array.isArray(s.scoutTimers)) {
+      const targets = new Set();
+      for (const mission of s.scoutTimers) {
+        const { index, t } = mission ?? {};
+        const city = Number.isInteger(index) ? cities[index] : null;
+        if (!city || city.owned || city.scouted || targets.has(index) ||
+            !Number.isFinite(t) || t <= 0) continue;
+        targets.add(index);
+        scoutTimers.push({ index, t: Math.min(4, t) });
+      }
     }
     const view = s.view;
     if (Number.isInteger(view?.selected) && cities[view.selected]) selected = view.selected;
@@ -2375,9 +2395,13 @@ function simulation(dt) {
   money += income() * dt;
   for (let i = scoutTimers.length - 1; i >= 0; i--) {
     const s = scoutTimers[i];
+    const c = cities[s.index];
+    if (c.owned || c.scouted) {
+      scoutTimers.splice(i, 1);
+      continue;
+    }
     s.t -= dt;
     if (s.t <= 0) {
-      const c = cities[s.index];
       c.scouted = true;
       c.defMesh.visible = c.fort > 0;
       notify(

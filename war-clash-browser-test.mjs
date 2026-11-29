@@ -383,6 +383,13 @@ try {
   await campaignPage.locator("#cards").waitFor({ state: "visible" });
   await campaignPage.locator("#scout").click();
   assert.match(await campaignPage.locator("#toast").innerText(), /偵查/);
+  const pendingScout = await campaignPage.evaluate(() =>
+    JSON.parse(localStorage.getItem("warclash-save")).scoutTimers[0]);
+  assert.equal(pendingScout.index, 1);
+  await campaignPage.reload({ waitUntil: "domcontentloaded" });
+  await campaignPage.getByRole("button", { name: "情報已掌握", exact: true })
+    .waitFor({ timeout: 30000 });
+  assert.match(await campaignPage.locator('#targetcity option[value="1"]').textContent(), /已偵查/);
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

@@ -361,10 +361,15 @@ await test("偵查後才顯示敵方防禦設施", () => {
   c.fort = 80;
   c.defMesh.visible = false;
   t.selectCity(0);
-  document.querySelector("#scout").click();
+  const button = document.querySelector("#scout");
+  button.click();
+  const moneyAfterOrder = t.saveState().money;
+  button.click();
+  assert(button.disabled && t.saveState().money === moneyAfterOrder, "a second order is blocked");
   assert(!c.scouted, "not revealed immediately");
   step(4.1);
   assert(c.scouted && c.defMesh.visible, "intel revealed after scout");
+  assert(button.textContent === "情報已掌握", "completion reflected by the control");
 });
 await test("實際砲擊能摧毀工事並佔領城鎮", () => {
   const c = g.cities[0];
