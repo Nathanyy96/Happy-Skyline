@@ -176,6 +176,17 @@ const cities = [
   },
 ];
 const base = { x: -195, z: 65 };
+let nextAllianceCheck = 45;
+function cityIsland(city) {
+  return islands.find((island) =>
+    ((city.x - island.x) / island.radiusX) ** 2 +
+    ((city.z - island.z) / island.radiusZ) ** 2 < 1);
+}
+function cityAlly(index) {
+  const city = cities[index];
+  const ally = cities[city?.allyIndex];
+  return ally && !city.owned && !ally.owned && ally.allyIndex === index ? ally : null;
+}
 if (innerWidth < 560) {
   zoom = 190;
   focus.set(base.x + 10, 0, base.z);
@@ -936,6 +947,8 @@ function updateTarget() {
   if (c.owned && Number.isFinite(c.stability)) {
     $("#targetdesc").textContent += ` · 穩定 ${Math.ceil(c.stability)}%`;
   }
+  const ally = cityAlly(selected);
+  if (c.scouted && ally) $("#targetdesc").textContent += ` · 盟友 ${ally.name}`;
   $("#stabilizecity").hidden = !c.owned || !Number.isFinite(c.stability) || c.uprising;
   const raidTargets = new Set();
   const activeFronts = new Set();
@@ -2150,7 +2163,7 @@ function save() {
           hp,
           ammo,
         })),
-        cities: cities.map(({ hp, fort, owned, scouted, stock, stability, uprising }) => ({
+        cities: cities.map(({ hp, fort, owned, scouted, stock, stability, uprising, allyIndex }) => ({
           hp,
           fort,
           owned,
@@ -2158,6 +2171,7 @@ function save() {
           stock,
           stability,
           uprising,
+          allyIndex,
         })),
         units: savedUnits
           .map(
@@ -2256,6 +2270,8 @@ try {
       c.stock = Number.isFinite(c.stock) ? c.stock : 500;
       c.stability = c.owned ? (Number.isFinite(c.stability) ? clamp(c.stability, 0, 100) : 70) : undefined;
       c.uprising = c.owned && c.uprising === true;
+      c.allyIndex = Number.isInteger(c.allyIndex) && cities[c.allyIndex] !== c &&
+        cities[c.allyIndex] ? c.allyIndex : undefined;
       c.defMesh.visible = c.scouted && c.fort > 0;
       if (c.owned) c.flag.material = mat("#d9ee91");
     });
@@ -2336,6 +2352,39 @@ try {
 } catch {
   notify("存檔無法讀取，已建立新戰役。");
 }
+function updateCityAlliances() {
+  if (time < nextAllianceCheck) return;
+  nextAllianceCheck = time + 10;
+  const threatened = new Set(units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
+    (unit.mode === "attack" || unit.mode === "suppress")).map((unit) => unit.target));
+  for (const [index, city] of cities.entries()) {
+    if (city.owned) continue;
+    let ally = cityAlly(index);
+    if (!ally) {
+      let distance = 105;
+      for (const candidate of cities) {
+        if (candidate === city || candidate.owned || cityAlly(cities.indexOf(candidate))) continue;
+        const gap = Math.hypot(candidate.x - city.x, candidate.z - city.z);
+        if (gap < distance && cityIsland(candidate) === cityIsland(city)) {
+          distance = gap;
+          ally = candidate;
+        }
+      }
+      if (!ally) continue;
+      city.allyIndex = cities.indexOf(ally);
+      ally.allyIndex = index;
+    }
+    if (!threatened.has(index) || threatened.has(city.allyIndex) ||
+        units.some((unit) => !unit.dead && unit.mode === "alliedSupport" && unit.target === index)) continue;
+    const reserves = units.filter((unit) => unit.enemy && !unit.dead && unit.mode === "guard" &&
+      unit.guardCity === city.allyIndex && specs[unit.type].domain !== "sea" && unit.ammo > 0);
+    if (reserves.length < 3) continue;
+    const unit = reserves.find((guard) => !specs[guard.type].antiAir) ?? reserves[0];
+    unit.mode = "alliedSupport";
+    unit.target = index;
+    if (city.scouted) notify(`${ally.name}已派出援軍支援盟友${city.name}。`);
+  }
+}
 function updateOccupation(dt, hasPower) {
   for (const [index, city] of cities.entries()) {
     if (!city.owned || !Number.isFinite(city.stability)) continue;
@@ -2381,6 +2430,7 @@ function simulation(dt) {
   const hasPower = powered();
   time += dt;
   updateOccupation(dt, hasPower);
+  updateCityAlliances();
   if (recruitTimer > 0 && hasPower && buildings.some((building) => building.type === "camp")) {
     recruitTimer = Math.max(0, recruitTimer - dt);
     if (!recruitTimer) { recruits = Math.min(60, recruits + 6); notify("6 人加入預備役。按「訓練步兵」部署實體部隊。"); }
@@ -2803,6 +2853,16 @@ function simulation(dt) {
         }
         continue;
       }
+    } else if (u.enemy && u.mode === "alliedSupport") {
+      if (!city || city.owned || city.allyIndex !== u.guardCity || !cityAlly(u.target) ||
+          !units.some((unit) => !unit.enemy && !unit.dead && !unit.disabled && unit.target === u.target &&
+            (unit.mode === "attack" || unit.mode === "suppress"))) {
+        u.target = null;
+        u.mode = "guard";
+        continue;
+      }
+      tx = city.x + u.offsetX;
+      tz = city.z + u.offsetZ;
     } else if (u.enemy && u.mode === "uprising") {
       if (!city?.owned) {
         u.mode = "guard";
@@ -2871,7 +2931,7 @@ function simulation(dt) {
         if (u.unloaded) u.unloaded = false;
       }
     } else if (
-      city &&
+      !u.enemy && city &&
       !city.owned &&
       !u.rally &&
       !["resupply", "repair"].includes(u.mode)
@@ -2942,7 +3002,7 @@ function simulation(dt) {
     let d = Math.hypot(tx - u.x, tz - u.z);
     let fighting = !!nearest;
     if (
-      city &&
+      !u.enemy && city &&
       !city.owned &&
       Math.hypot(city.x - u.x, city.z - u.z) < s.range + 4
     )
@@ -3609,6 +3669,7 @@ const statusNames = {
   retreat: "撤退",
   raid: "敵軍突擊",
   uprising: "城市叛軍",
+  alliedSupport: "盟友援軍",
   guard: "城市駐防",
   reinforce: "整補完成 · 等待援軍集結",
 };
@@ -3991,6 +4052,7 @@ if (
       ),
     }),
     clear: () => {
+      nextAllianceCheck = time + 45;
       autoMuster = false;
       musterSetting.checked = false;
       latestDeployedInfantry = null;
@@ -4022,6 +4084,7 @@ if (
         c.owned = true;
         c.stability = undefined;
         c.uprising = false;
+        c.allyIndex = undefined;
         c.hp = c.max;
         c.fort = 0;
         c.scouted = true;

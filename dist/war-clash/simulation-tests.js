@@ -212,6 +212,27 @@ await test("安定措施改善治理，叛軍擊敗駐軍後城市獨立", () =>
     g.units.some((unit) => unit.enemy && unit.guardCity === 1),
     "rebels take the center only after defeating local defenders");
 });
+await test("鄰近城市會結盟，並派現有駐軍支援盟友", () => {
+  const first = g.cities[0];
+  const second = g.cities[1];
+  second.owned = false;
+  const guards = ["tank", "infantry", "apc"].map((type) =>
+    Object.assign(g.addUnit(type, true, second.x, second.z + 4), { mode: "guard", guardCity: 1 }));
+  step(45.1);
+  assert(first.allyIndex === 1 && second.allyIndex === 0, "nearby independent cities form a reciprocal alliance");
+  t.selectCity(0);
+  assert(document.querySelector("#targetdesc").textContent.includes(second.name), "intelligence names the ally");
+  const lead = g.addUnit("tank", false, first.x - 18, first.z);
+  Object.assign(lead, { mode: "attack", target: 0, cooldown: 90 });
+  step(10.1);
+  const support = guards.find((unit) => unit.mode === "alliedSupport");
+  assert(support?.target === 0 && guards.filter((unit) => unit.mode === "guard").length === 2,
+    "one existing soldier group reinforces while two remain at home");
+  lead.mode = "idle";
+  lead.target = null;
+  step(0.2);
+  assert(support.mode === "guard" && support.guardCity === 1, "reinforcements return when the threat ends");
+});
 await test("反攻須經玩家同意，城市駐軍在本地巡邏", () => {
   const city = g.cities[0];
   const guard = g.addUnit("tank", true, city.x, city.z);
