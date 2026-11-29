@@ -757,7 +757,7 @@ for (const [i, c] of cities.entries()) {
   c.mesh = new THREE.Group();
   c.mesh.position.set(c.x, 0, c.z);
   const houses = new THREE.Group();
-  const windows = new THREE.Group();
+  const details = new THREE.Group();
   const skyline = cityArchitecture[c.nation];
   const capital = c.name.includes("首");
   const rows = capital ? 8 : 6;
@@ -770,18 +770,18 @@ for (const [i, c] of cities.entries()) {
   for (const side of [-1, 1]) {
     const curbDepth = districtDepth / 2 - 1.3;
     for (const segment of [-1, 1]) {
-      box(houses, side * 0.94, 0.205, segment * (1.3 + curbDepth / 2),
+      box(details, side * 0.94, 0.205, segment * (1.3 + curbDepth / 2),
         0.14, 0.085, curbDepth, "#a3a99b");
       const crossStreetHalf = districtWidth / 2 - 1;
-      box(houses, segment * (1 + crossStreetHalf / 2), 0.205, side * 1.27,
+      box(details, segment * (1 + crossStreetHalf / 2), 0.205, side * 1.27,
         crossStreetHalf, 0.085, 0.14, "#a3a99b");
     }
   }
   for (let x = -districtWidth / 2 + 1; x < districtWidth / 2; x += 2.2) {
-    if (Math.abs(x) > 1.6) box(houses, x, 0.19, 0, 0.92, 0.012, 0.045, "#c2b593");
+    if (Math.abs(x) > 1.6) box(details, x, 0.19, 0, 0.92, 0.012, 0.045, "#c2b593");
   }
   for (let z = -districtDepth / 2 + 1; z < districtDepth / 2; z += 2.2) {
-    if (Math.abs(z) > 1.6) box(houses, 0, 0.19, z, 0.045, 0.012, 0.92, "#c2b593");
+    if (Math.abs(z) > 1.6) box(details, 0, 0.19, z, 0.045, 0.012, 0.92, "#c2b593");
   }
   for (let j = 0; j < rows * columns; j++) {
     const column = j % columns;
@@ -792,7 +792,7 @@ for (const [i, c] of cities.entries()) {
     const broad = j % 4 === 0;
     const width = broad ? 2.65 : 2.1;
     const depth = j % 5 === 0 ? 2.8 : 2.4;
-    box(houses, x, 0.17, z, 3.2, 0.15, 3.5, "#8d9182");
+    box(details, x, 0.17, z, 3.2, 0.15, 3.5, "#8d9182");
     box(houses, x, h / 2, z, width, h, depth, skyline.walls[j % 3]);
     if (h < 5 && (j + row) % 3 !== 0) {
       const pitch = c.nation === "北境同盟" ? 1.15 : 0.75;
@@ -807,7 +807,7 @@ for (const [i, c] of cities.entries()) {
           upperWidth, upper, upperDepth, skyline.walls[(j + 1) % 3]);
         box(houses, x, h + 0.31 + upper, z,
           upperWidth + 0.12, 0.14, upperDepth + 0.12, skyline.roof);
-        box(windows, x, h + 0.75, z - upperDepth / 2 - 0.02,
+        box(details, x, h + 0.75, z - upperDepth / 2 - 0.02,
           upperWidth * 0.72, 0.3, 0.025, "#62797b");
       } else if (j % 3 === 0) {
         const loft = broad ? 0.85 : 0.45;
@@ -816,12 +816,12 @@ for (const [i, c] of cities.entries()) {
       }
     }
     for (let floor = 1; floor < h; floor += 1.2) {
-      box(windows, x, floor, z - depth / 2 - 0.02, width * 0.76, 0.32, 0.025, "#62797b");
-      box(windows, x + width / 2 + 0.02, floor, z, 0.025, 0.32, depth * 0.78, "#62797b");
+      box(details, x, floor, z - depth / 2 - 0.02, width * 0.76, 0.32, 0.025, "#62797b");
+      box(details, x + width / 2 + 0.02, floor, z, 0.025, 0.32, depth * 0.78, "#62797b");
     }
   }
-  c.windowDetails = optimizeStatic(windows);
-  c.windowDetails.traverse((object) => { object.castShadow = false; });
+  c.streetDetails = optimizeStatic(details);
+  c.streetDetails.traverse((object) => { object.castShadow = false; });
   const buildingsMesh = optimizeStatic(houses);
   for (const part of buildingsMesh.children) {
     if (!part.isMesh) continue;
@@ -831,7 +831,7 @@ for (const [i, c] of cities.entries()) {
     }
     part.material = citySurfaceMaterial;
   }
-  c.mesh.add(buildingsMesh, c.windowDetails);
+  c.mesh.add(buildingsMesh, c.streetDetails);
   c.defMesh = new THREE.Group();
   for (const x of [-4.5, 4.5]) {
     box(c.defMesh, x, 0.5, 0, 1, 1, 5, "#7c8270");
@@ -2966,7 +2966,7 @@ function positionCityLabels() {
     mesh.material = lowDetail ? economical : detailed;
   }
   for (const c of cities) {
-    c.windowDetails.visible = zoom <= (lowDetail ? 140 : 260) &&
+    c.streetDetails.visible = zoom <= (lowDetail ? 140 : 260) &&
       Math.hypot(c.x - focus.x, c.z - focus.z) <= zoom;
     const p = labelProjection.set(c.x, 7, c.z).project(camera);
     const x = (p.x * 0.5 + 0.5) * width;

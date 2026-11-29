@@ -227,11 +227,11 @@ try {
   await page.getByRole("button", { name: "全圖", exact: true }).click();
   assert.equal((await cameraView()).zoom, 600);
   await page.waitForFunction(() => !window.warClash.test.vegetationVisible());
-  await page.waitForFunction(() => window.warClash.cities.every((city) => !city.windowDetails.visible));
-  const windowTriangles = await page.evaluate(() => {
+  await page.waitForFunction(() => window.warClash.cities.every((city) => !city.streetDetails.visible));
+  const detailTriangles = await page.evaluate(() => {
     let triangles = 0;
     for (const city of window.warClash.cities) {
-      city.windowDetails.traverse((object) => {
+      city.streetDetails.traverse((object) => {
         if (object.isMesh) {
           triangles += (object.geometry.index?.count ?? object.geometry.attributes.position.count) / 3;
         }
@@ -239,10 +239,10 @@ try {
     }
     return triangles;
   });
-  assert.ok(windowTriangles > 0);
-  console.log(`PASS 全圖省略 ${windowTriangles.toLocaleString("en-US")} 個城市窗戶三角形`);
+  assert.ok(detailTriangles > 94_000, 'wide view should omit street details as well as windows');
+  console.log(`PASS 全圖省略 ${detailTriangles.toLocaleString("en-US")} 個城市街道與窗戶三角形`);
   await page.getByRole("button", { name: "返回基地", exact: true }).click();
-  await page.waitForFunction(() => window.warClash.cities[0].windowDetails.visible &&
+  await page.waitForFunction(() => window.warClash.cities[0].streetDetails.visible &&
     window.warClash.test.vegetationVisible());
   await page.getByRole("button", { name: "放大戰場" }).click();
   assert.ok((await cameraView()).zoom < 600);
