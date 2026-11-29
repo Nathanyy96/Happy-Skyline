@@ -438,6 +438,20 @@ await test("港口只能占用預定泊位一次，重複建造不扣款", () =>
   assert(g.buildings.filter((building) => building.type === "port").length === 1, "second port rejected");
   assert(t.saveState().money === startingMoney - t.buildSpecs.port.cost, "duplicate port not charged");
 });
+await test("建設欄顯示現存數量，敵軍可摧毀暴露在敵城旁的設施", () => {
+  document.querySelector('[data-tab="build"]').click();
+  const count = () => document.querySelector('[data-building-count="supply"]').textContent;
+  assert(count() === "已建 0 座", "an unbuilt facility shows zero");
+  const city = g.cities[0];
+  const depot = t.addBuilding("supply", city.x + 5, city.z);
+  depot.hp = 10;
+  step(0.4);
+  assert(count() === "已建 1 座", "the count tracks construction");
+  const guard = g.addUnit("heavy", true, city.x, city.z);
+  Object.assign(guard, { mode: "guard", guardCity: 0, cooldown: 0 });
+  step(2);
+  assert(!g.buildings.includes(depot) && count() === "已建 0 座", "exposed facilities can be destroyed");
+});
 await test("25 型獨立模型均有有效幾何、邊界與材質", () => {
   let count = 0;
   for (const type of Object.keys(t.specs)) {
@@ -624,6 +638,26 @@ await test("實際砲擊能摧毀工事並佔領城鎮", () => {
   assert(g.units.some((unit) => !unit.enemy && unit.guardCity === 0 && unit.mode === "guard"),
     "a surviving occupier automatically guards the city");
 });
+await test("攻陷敵城後多餘部隊返回己方城市並投入駐防巡邏", () => {
+  t.setAutoGarrison(true);
+  const city = g.cities[0];
+  city.hp = 1;
+  city.fort = 0;
+  const squad = [0, 1, 2].map((index) => g.addUnit("tank", false, city.x - 5 + index, city.z));
+  for (const unit of squad) Object.assign(unit, { target: 0, mode: "attack", cooldown: 0 });
+  step(1);
+  assert(city.owned && squad.some((unit) => unit.mode === "guard" && unit.guardCity === 0),
+    "one unit stays to guard the occupied city");
+  const returning = squad.find((unit) => unit.mode === "redeploy" && unit.guardCity !== 0);
+  assert(returning && g.cities[returning.guardCity].owned, "surplus combat units have a friendly destination");
+  for (let i = 0; i < 35 && returning.mode === "redeploy"; i++) step(1);
+  const post = g.cities[returning.guardCity];
+  assert(returning.mode === "guard" && post.owned, "the unit arrives and takes over patrol duty");
+  const before = { x: returning.x, z: returning.z };
+  step(2);
+  assert(Math.hypot(returning.x - before.x, returning.z - before.z) > 1,
+    "the city guard is physically patrolling");
+});
 await test("敵城巡邏隊會在市區外發現與攔截接近部隊", () => {
   const city = g.cities[0];
   const guard = g.addUnit("tank", true, city.x - 9, city.z);
@@ -763,7 +797,8 @@ await test("二十八城保留可通行的主要道路與建築間隔", () => {
   }
   const city = g.cities[1];
   const tank = g.addUnit("tank", false, city.x - 14, city.z);
-  Object.assign(tank, { guardCity: 1, mode: "guard", offsetX: 14, offsetZ: 0 });
+  Object.assign(tank, { target: 0, mode: "attack", rally: true,
+    rallyX: city.x + 14, rallyZ: city.z, offsetX: 0, offsetZ: 0 });
   step(4);
   assert(tank.x > city.x + 9 && Math.abs(tank.z - city.z) < 0.5 && !tank.bypass,
     "armor drives straight through the city without activating bypass");
@@ -774,7 +809,8 @@ await test("地面載具會繞開城市建物", () => {
   const x = city.x + lot.x - lot.halfWidth - 0.6;
   const z = city.z + lot.z;
   const tank = g.addUnit("tank", false, x, z);
-  Object.assign(tank, { guardCity: 1, mode: "guard", offsetX: lot.x + 3, offsetZ: lot.z });
+  Object.assign(tank, { mode: "attack", target: 0, rally: true,
+    rallyX: city.x + lot.x + 3, rallyZ: z, offsetX: 0, offsetZ: 0 });
   t.simulate(1 / 30);
   assert(Math.abs(tank.z - z) > 0.01 && Math.abs(tank.x - x) < 0.01,
     "the tank initially steers around the facade instead of moving through it");

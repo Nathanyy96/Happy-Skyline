@@ -1305,9 +1305,10 @@ function renderCards() {
   $("#cards").innerHTML = Object.entries(entries)
     .map(
       ([key, s]) =>
-        `<button class="card ${placement === key ? "active" : ""}" data-item="${key}" aria-label="${s.name}，${s.cost} 資金"><div class="icon"><svg viewBox="0 0 60 36">${icons[key] ?? icons[{ heavy: "tank", recon: "apc", artillery: "tank", infantry: "apc", attackheli: "heli", transportheli: "heli", interceptor: "jet", bomber: "jet", truck: "apc", recovery: "apc", destroyer: "ship", power: "refinery", camp: "factory", arms: "factory", supply: "refinery", repair: "factory" }[key]] ?? icons.ship}</svg></div><span class="price">${s.cost}</span><h3>${s.name}</h3><p>${s.desc ?? `${s.domain === "land" ? "陸軍" : s.domain === "air" ? "空軍" : "海軍"} · 火力 ${s.damage} / 裝甲 ${s.hp}`}</p><small>${tab === "build" ? (key === "port" ? "建造於基地南方海岸" : "點選基地周圍建造") : buildings.some((b) => b.type === s.need) ? "生產後實體部署" : `需要${buildSpecs[s.need].name}`}</small></button>`,
+        `<button class="card ${placement === key ? "active" : ""}" data-item="${key}" aria-label="${s.name}，${s.cost} 資金"><div class="icon"><svg viewBox="0 0 60 36">${icons[key] ?? icons[{ heavy: "tank", recon: "apc", artillery: "tank", infantry: "apc", attackheli: "heli", transportheli: "heli", interceptor: "jet", bomber: "jet", truck: "apc", recovery: "apc", destroyer: "ship", power: "refinery", camp: "factory", arms: "factory", supply: "refinery", repair: "factory" }[key]] ?? icons.ship}</svg></div><span class="price">${s.cost}</span><h3>${s.name}</h3><p>${s.desc ?? `${s.domain === "land" ? "陸軍" : s.domain === "air" ? "空軍" : "海軍"} · 火力 ${s.damage} / 裝甲 ${s.hp}`}</p><small>${tab === "build" ? `<strong data-building-count="${key}"></strong>` : buildings.some((b) => b.type === s.need) ? "生產後實體部署" : `需要${buildSpecs[s.need].name}`}</small></button>`,
     )
     .join("");
+  updateBuildingCounts();
   $("#cards")
     .querySelectorAll("button")
     .forEach(
@@ -1352,6 +1353,19 @@ function renderCards() {
           }
         }),
     );
+}
+function updateBuildingCounts() {
+  if (tab !== "build") return;
+  const counts = {};
+  for (const building of buildings) if (building.hp > 0)
+    counts[building.type] = (counts[building.type] ?? 0) + 1;
+  for (const badge of $("#cards").querySelectorAll("[data-building-count]")) {
+    const type = badge.dataset.buildingCount;
+    const label = `已建 ${counts[type] ?? 0} 座`;
+    if (badge.textContent === label) continue;
+    badge.textContent = label;
+    badge.closest("button").setAttribute("aria-label", `${buildSpecs[type].name}，${buildSpecs[type].cost} 資金，${label}`);
+  }
 }
 function cancel() {
   demolishing = false;
@@ -1712,6 +1726,26 @@ function postGarrison(unit, index) {
   Object.assign(unit, { mode: "guard", guardCity: index, target: null, resumeTarget: null,
     formation: null, rally: false });
 }
+function sendToOwnedCity(unit, captured = null) {
+  const spec = specs[unit.type];
+  const island = cityIsland(unit) ?? (captured && cityIsland(captured));
+  const reachable = cities.filter((city) => city.owned && !city.uprising &&
+    (spec.domain === "air" || cityIsland(city) === island));
+  const postings = new Set(units.filter((other) => !other.enemy && !other.dead && !other.disabled &&
+    (other.mode === "guard" || other.mode === "redeploy")).map((other) => other.guardCity));
+  const availablePosts = autoGarrison && spec.damage > 0
+    ? reachable.filter((city) => !postings.has(cities.indexOf(city))) : [];
+  const nearest = (availablePosts.length ? availablePosts : reachable).reduce((closest, city) =>
+    !closest || Math.hypot(city.x - unit.x, city.z - unit.z) <
+      Math.hypot(closest.x - unit.x, closest.z - unit.z) ? city : closest, null);
+  if (!nearest) return recallUnit(unit);
+  unit.mode = "redeploy";
+  unit.guardCity = cities.indexOf(nearest);
+  unit.target = null;
+  unit.resumeTarget = null;
+  unit.formation = null;
+  unit.rally = false;
+}
 $("#attack").onclick = () => {
   if (campaignDefeated()) return showDefeat();
   if (cities[selected].owned) return assignGarrison();
@@ -1868,6 +1902,11 @@ function capture(c) {
       ?? occupiers.find((unit) => specs[unit.type].domain === "air" &&
         specs[unit.type].damage > 0 && unit.ammo >= 1);
     if (guard) postGarrison(guard, cities.indexOf(c));
+  }
+  for (const unit of occupiers) {
+    if (unit.mode === "guard") continue;
+    if (specs[unit.type].domain === "sea") recallUnit(unit);
+    else sendToOwnedCity(unit, c);
   }
   const nationDone = cities
     .filter((x) => x.nation === c.nation)
@@ -2347,6 +2386,7 @@ function income() {
   );
 }
 function updateUI() {
+  updateBuildingCounts();
   locateInfantry.hidden = !latestDeployedInfantry || latestDeployedInfantry.dead;
   const p = powerBalance();
   const hasPower = p.available >= p.used;
@@ -3135,6 +3175,11 @@ function updateAutomaticGarrisons() {
   }
   if (assignment) postGarrison(assignment.unit, assignment.index);
 }
+function protectsFacility(building) {
+  return units.some((unit) => !unit.enemy && !unit.dead && !unit.disabled && unit.mode === "guard" &&
+    cities[unit.guardCity]?.owned && Math.hypot(unit.x - building.x, unit.z - building.z) < 20 &&
+    Math.hypot(cities[unit.guardCity].x - building.x, cities[unit.guardCity].z - building.z) < 28);
+}
 function repairDuringBattle(dt, hasPower) {
   if (!hasPower || money <= 0 || supplyStock <= 0) return;
   const crews = units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
@@ -3451,7 +3496,7 @@ function simulation(dt) {
         }
       }
     }
-    if (u.type === "truck" && !["resupply", "repair", "retreat"].includes(u.mode)) {
+    if (u.type === "truck" && !["resupply", "repair", "retreat", "redeploy"].includes(u.mode)) {
       if (
         Math.hypot(u.x - base.x, u.z - base.z) < 12 &&
         u.reserve < 120 &&
@@ -3467,6 +3512,7 @@ function simulation(dt) {
         specs[unit.type].damage > 0 && unitFront(unit) === u.target);
       for (const unit of units) {
         if (unit.enemy || unit.dead || unit.disabled || specs[unit.type].damage <= 0 ||
+            (specs[unit.type].domain === "land" && cityIsland(unit) !== cityIsland(u)) ||
             (assigned && unit.target !== u.target) ||
             !["attack", "suppress"].includes(unit.mode)) continue;
         const distance = Math.hypot(unit.x - u.x, unit.z + 5 - u.z);
@@ -3658,11 +3704,30 @@ function simulation(dt) {
       }
       tx = city.x + u.offsetX;
       tz = city.z + u.offsetZ;
+    } else if (!u.enemy && u.mode === "redeploy") {
+      const home = cities[u.guardCity];
+      if (!home?.owned) {
+        sendToOwnedCity(u);
+      } else {
+        tx = home.x;
+        tz = home.z;
+        if (Math.hypot(tx - u.x, tz - u.z) < 6) {
+          if (autoGarrison && s.damage > 0 && !units.some((other) => other !== u &&
+              !other.enemy && !other.dead && !other.disabled && other.mode === "guard" &&
+              other.guardCity === u.guardCity)) {
+            postGarrison(u, u.guardCity);
+          } else {
+            u.mode = "idle";
+            u.guardCity = undefined;
+          }
+        }
+      }
     } else if (!u.enemy && u.mode === "guard") {
       const home = cities[u.guardCity];
       if (home?.owned) {
-        tx = home.x + u.offsetX;
-        tz = home.z + u.offsetZ;
+        const angle = time * 0.21 + u.offsetX;
+        tx = home.x + Math.cos(angle) * 8;
+        tz = home.z + Math.sin(angle) * 8;
       } else {
         u.guardCity = undefined;
         u.mode = "idle";
@@ -3842,7 +3907,7 @@ function simulation(dt) {
       d > 1 &&
       !["resupply", "repair"].includes(u.mode) &&
       u.type !== "recovery" &&
-      (u.type !== "truck" || u.mode === "retreat")
+      (u.type !== "truck" || u.mode === "retreat" || u.mode === "redeploy")
     ) {
       const step = Math.min(d, s.speed * dt);
       let vx = (tx - u.x) / d,
@@ -4016,9 +4081,15 @@ function simulation(dt) {
           },
         );
         u.cooldown = 1.3;
-      } else if (u.enemy && u.mode === "raid" && allowRaids && fighting) {
+      } else if (u.enemy && s.damage > 0 && !s.antiAir &&
+          ((u.mode === "raid" && allowRaids && fighting) || u.mode === "guard")) {
+        const raid = u.mode === "raid";
+        const defendedCity = cities[u.guardCity];
         const b = buildings
-          .filter((b) => Math.hypot(b.x - u.x, b.z - u.z) < s.range)
+          .filter((b) => b.hp > 0 && Math.hypot(b.x - u.x, b.z - u.z) < s.range &&
+            (raid || (defendedCity && !defendedCity.owned &&
+              Math.hypot(b.x - defendedCity.x, b.z - defendedCity.z) < 34 &&
+              Math.hypot(b.x - base.x, b.z - base.z) > 26 && !protectsFacility(b))))
           .sort(
             (a, b) =>
               Math.hypot(a.x - u.x, a.z - u.z) -
@@ -4031,8 +4102,8 @@ function simulation(dt) {
             b.mesh.position.clone().add(new THREE.Vector3(0, 1, 0)),
             "#ef9372",
             () => {
-              if (!allowRaids || u.mode !== "raid") return;
-              b.hp -= s.damage * Math.pow(1.14, -upgradeLevel);
+              if (raid ? !allowRaids || u.mode !== "raid" : defendedCity.owned || protectsFacility(b)) return;
+              b.hp -= s.damage * Math.pow(1.14, -upgradeLevel) * (raid && protectsFacility(b) ? 0.45 : 1);
               if (b.type === "hq" && campaignDefeated()) showDefeat();
             },
           );
@@ -4521,6 +4592,7 @@ renderer.domElement.addEventListener("click", (e) => {
   }
 });
 const statusNames = {
+  redeploy: "返回己方城市",
   idle: "待命",
   attack: "協同進攻",
   suppress: "壓制工事",
@@ -4536,7 +4608,7 @@ const statusNames = {
   aboard: "已登船",
   rivalScout: "城際偵查",
   rivalAttack: "城際出擊",
-  guard: "城市駐防",
+  guard: "城市駐防巡邏",
   reinforce: "整補完成 · 等待援軍集結",
 };
 const healthBG = new THREE.MeshBasicMaterial({ color: "#25342d" }),
