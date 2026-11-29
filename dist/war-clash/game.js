@@ -205,6 +205,9 @@ let autoMuster = gameStorage.getItem("warclash-auto-muster") !== "0";
 const training = [];
 const armyLimit = () => 40 + 4 * upgradeLevel;
 const friendlyCount = () => units.filter((unit) => !unit.enemy && !unit.dead).length;
+const basicForceSize = 4;
+const basicForceCount = () => units.filter((unit) => !unit.enemy && !unit.dead &&
+  !unit.disabled && specs[unit.type].damage > 0 && !specs[unit.type].antiAir).length;
 function queueTraining(types, cost, facility = null) {
   if (money < cost) return notify("資金不足。");
   if (recruits < types.length) return notify("預備役不足。建造步兵訓練營後可招募。");
@@ -1834,11 +1837,15 @@ const musterLabel = document.createElement("label");
 musterLabel.htmlFor = "automuster";
 musterLabel.innerHTML = '<input type="checkbox" id="automuster"> 自動補充基本兵力';
 logistics.append(musterLabel);
+const musterStatus = document.createElement("span");
+musterStatus.id = "musterstatus";
+logistics.append(musterStatus);
 const musterSetting = $("#automuster");
 musterSetting.checked = autoMuster;
 musterSetting.onchange = () => {
   autoMuster = musterSetting.checked;
   gameStorage.setItem("warclash-auto-muster", autoMuster ? "1" : "0");
+  updateUI();
 };
 raidSetting.checked = allowRaids;
 raidSetting.onchange = () => {
@@ -1977,6 +1984,19 @@ function updateUI() {
   locateInfantry.hidden = !latestDeployedInfantry || latestDeployedInfantry.dead;
   const p = powerBalance();
   const hasPower = p.available >= p.used;
+  const automaticTraining = training.find((entry) => entry.facility === "hq");
+  const basicForce = basicForceCount();
+  musterStatus.textContent = automaticTraining
+    ? !hasPower ? "自動訓練暫停：缺電"
+      : paused ? "自動訓練暫停：請繼續遊戲"
+      : `自動訓練步兵 · 剩 ${Math.ceil(automaticTraining.remaining)} 秒`
+    : !autoMuster ? "自動補兵已關閉"
+      : basicForce >= basicForceSize ? `基本兵力已就緒 · ${basicForce} 支`
+      : !hasPower ? "等待恢復供電"
+      : recruits === 0 ? "預備役不足 · 可按招募"
+      : friendlyCount() >= armyLimit() || units.length >= cap ? "等待部隊名額"
+      : training.length ? "等待手動訓練完成"
+      : paused ? "等待繼續遊戲" : "總部準備補充步兵";
   $("#powerlevel").textContent = `${p.used} / ${p.available}${hasPower ? "" : " · 缺電"}`;
   $("#hud-power").classList.toggle("power-shortage", !hasPower);
   $("#powerinfo").textContent =
@@ -2263,8 +2283,7 @@ function simulation(dt) {
   }
   if (autoMuster && hasPower && training.length === 0 && recruits > 0 && units.length < cap &&
       friendlyCount() < armyLimit() && !campaignDefeated() &&
-      units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
-        specs[unit.type].damage > 0 && !specs[unit.type].antiAir).length < 4) {
+      basicForceCount() < basicForceSize) {
     recruits--;
     training.push({ type: "infantry", remaining: 12, facility: "hq" });
   }

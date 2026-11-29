@@ -105,6 +105,8 @@ await test("總部自動部署基本步兵，缺電時暫停", () => {
   step(2);
   assert(document.querySelector("#powerlevel").textContent === "75 / 60 · 缺電",
     "power shortage appears in the main HUD");
+  assert(document.querySelector("#musterstatus").textContent === "等待恢復供電",
+    "the automatic training panel explains the shortage");
   assert(t.saveState().training === 0, "power shortage suspends automatic training");
   loads.forEach((building) => { building.hp = 0; });
   step(12.5);
@@ -112,6 +114,8 @@ await test("總部自動部署基本步兵，缺電時暫停", () => {
     "HQ trains and deploys infantry using reserves and then queues the next replacement");
   step(48);
   assert(g.units.length === 4 && t.saveState().recruits === 8, "automatic training stops at four units");
+  assert(document.querySelector("#musterstatus").textContent.includes("基本兵力已就緒"),
+    "the automatic training panel indicates the force is ready");
 });
 await test("兵工廠被摧毀時保留訓練進度，重建後續訓", () => {
   const factory = t.addBuilding("factory", t.base.x + 10, t.base.z);
