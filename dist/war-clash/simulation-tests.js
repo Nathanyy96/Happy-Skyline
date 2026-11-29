@@ -322,6 +322,23 @@ await test("玩家可邀請結盟、阻止盟友互攻並退出聯盟", () => {
   document.querySelector("#leavealliance").click();
   assert(!document.querySelector("#attack").disabled, "leaving restores the attack control");
 });
+await test("結盟城市會出兵保護正在遭襲的玩家領地", () => {
+  t.selectCity(0);
+  document.querySelector("#inviteally").click();
+  const target = g.cities[1];
+  g.cities[2].owned = false;
+  const guards = [0, 1, 2].map((i) => Object.assign(
+    g.addUnit("tank", true, target.x + 1, target.z + i), { mode: "guard", guardCity: 0, cooldown: 0 }));
+  const raiders = [0, 1].map((i) => Object.assign(
+    g.addUnit("tank", true, target.x - 5, target.z + i), { mode: "raid", target: 1, guardCity: 2, raidGroup: 99 }));
+  t.setRaidsAllowed(true);
+  t.setLastRaidTime(t.saveState().time);
+  t.setAllianceCheckDelay(0);
+  step(1);
+  assert(guards.some((unit) => unit.mode === "alliedSupport" && unit.target === 1) &&
+    raiders.some((unit) => unit.hp < unit.max),
+    `player coalition: ${guards.map((unit) => [unit.mode, unit.target])}, raiders: ${raiders.map((unit) => [unit.mode, unit.hp])}`);
+});
 await test("玩家可拒絕或接受電腦城市送來的結盟邀請", () => {
   const city = g.cities[0];
   Object.assign(city, { allianceId: 0, allianceChangedAt: Infinity });

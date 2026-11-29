@@ -2981,11 +2981,18 @@ function approachingLanding(ship) {
   return !!city && Math.hypot(ship.x - city.x, ship.z - city.z) < 150;
 }
 function needsAlliedSupport(index) {
+  if (cities[index]?.owned) return allowRaids && units.some((unit) => unit.enemy && !unit.dead &&
+    (unit.mode === "raid" && unit.target === index || unit.raidGroup != null &&
+      unit.ferryDestination === index && ["boarding", "outbound", "crossing", "arrival"].includes(unit.ferryStage)));
   return [...rivalMissions.values()].some((mission) => mission.phase === "attack" && mission.target === index) ||
     units.some((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
       (unit.target === index && ["attack", "suppress"].includes(unit.mode) ||
         unit.ferryDestination === index && approachingLanding(unit)));
 }
+const supportingAllies = (city) => city.owned ? cities.filter(playerAllied) : allianceMembers(city);
+const canSupportCity = (city, home) => !!city && (city.owned ? playerAllied(home) : citiesAllied(city, home));
+const alliedAgainstRaid = (unit, raider) => unit.mode === "alliedSupport" && raider.mode === "raid" &&
+  unit.target === raider.target && cities[unit.target]?.owned && playerAllied(cities[unit.guardCity]);
 function updateCityAlliances() {
   if (time < nextAllianceCheck) return;
   nextAllianceCheck = time + 10;
@@ -3004,6 +3011,9 @@ function updateCityAlliances() {
     (unit.mode === "attack" || unit.mode === "suppress")).map((unit) => unit.target));
   for (const mission of rivalMissions.values()) if (mission.phase === "attack") threatened.add(mission.target);
   for (const ship of units) if (approachingLanding(ship)) threatened.add(ship.ferryDestination);
+  for (const [index, city] of cities.entries()) {
+    if (city.owned && needsAlliedSupport(index)) threatened.add(index);
+  }
   const cycle = Math.floor(time / 45);
   let diplomacyChanged = false;
   const score = (city, other, index) => {
@@ -3015,6 +3025,8 @@ function updateCityAlliances() {
   };
   for (const [index, city] of cities.entries()) {
     if (city.owned || playerAllied(city)) continue;
+    const attackingPlayer = units.some((unit) => unit.enemy && !unit.dead && unit.guardCity === index &&
+      (unit.mode === "raid" || unit.ferryStage && unit.raidGroup != null));
     const existing = allianceMembers(city);
     if (existing.length && time < (city.allianceChangedAt ?? 0) + 55) continue;
     let best = existing.length
@@ -3022,6 +3034,7 @@ function updateCityAlliances() {
     let partner = -1;
     for (const [j, candidate] of cities.entries()) {
       if (index === j || candidate.owned || citiesAllied(city, candidate) ||
+          (attackingPlayer && playerAllied(candidate)) ||
           allianceMembers(candidate).length >= 4) continue;
       const rating = score(city, candidate, j);
       if (rating >= best) continue;
@@ -3030,7 +3043,7 @@ function updateCityAlliances() {
     }
     if (partner < 0) continue;
     const candidate = cities[partner];
-    if (!allianceMembers(candidate).length) {
+    if (!playerAllied(candidate) && !allianceMembers(candidate).length) {
       const occupied = new Set(cities.filter((member) => !member.owned).map((member) => member.allianceId));
       occupied.add(playerAlliance);
       candidate.allianceId = [Math.min(index, partner), Math.max(index, partner), ...cities.keys()]
@@ -3043,13 +3056,13 @@ function updateCityAlliances() {
   }
   for (const index of threatened) {
     const city = cities[index];
-    if (!city || city.owned ||
+    if (!city ||
         units.some((unit) => !unit.dead && unit.enemy &&
           (unit.mode === "alliedSupport" && unit.target === index || unit.ferryDestination === index))) continue;
     let squad = [];
     const attackers = units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
       unit.target === index && (unit.mode === "attack" || unit.mode === "suppress")).length;
-    for (const ally of allianceMembers(city)) {
+    for (const ally of supportingAllies(city)) {
       const source = cities.indexOf(ally);
       if (threatened.has(source)) continue;
       const reserves = rivalGuards(source).filter((guard) => guard.ammo > 0);
@@ -3130,8 +3143,8 @@ function updateReserveGarrisons() {
   }
   for (const index of [...frontline]) {
     const city = cities[index];
-    if (!city || city.owned) continue;
-    for (const ally of allianceMembers(city)) frontline.add(cities.indexOf(ally));
+    if (!city) continue;
+    for (const ally of supportingAllies(city)) frontline.add(cities.indexOf(ally));
   }
   for (const unit of units) {
     const index = unit.reserveCity;
@@ -3539,7 +3552,7 @@ function updateFerries(dt) {
     const raidAllowed = invading && allowRaids && city.owned && !home?.owned &&
       !playerAllied(home) && time - lastEnemy < 150;
     if (home && ["boarding", "outbound", "crossing", "arrival"].includes(ship.ferryStage) &&
-        !(invading ? raidAllowed : citiesAllied(city, home))) {
+        !(invading ? raidAllowed : canSupportCity(city, home))) {
       recallFerry(ship);
       continue;
     }
@@ -3549,7 +3562,7 @@ function updateFerries(dt) {
         (invading ? unit.raidGroup === ship.raidGroup && ["raid", "raidRetreat"].includes(unit.mode)
           : unit.mode === "alliedSupport") && specs[unit.type].domain === "land");
       if (survivors.length && (invading ? raidAllowed && survivors.some((unit) => unit.mode === "raid")
-        : citiesAllied(city, home) && needsAlliedSupport(ship.ferryDestination))) continue;
+        : canSupportCity(city, home) && needsAlliedSupport(ship.ferryDestination))) continue;
       for (const unit of survivors) Object.assign(unit, { mode: "embarking", ferry: ship, target: null });
       ship.ferryStage = survivors.length ? "pickup" : "returnDock";
       continue;
@@ -4119,7 +4132,8 @@ function simulation(dt) {
     for (const v of units) {
       if (u.enemy !== v.enemy && playerAllied(cities[(u.enemy ? u : v).guardCity])) continue;
       if (v.dead || v.disabled || v.mode === "aboard" ||
-          (v.enemy === u.enemy && !rivalsInCombat(u, v))) continue;
+          (v.enemy === u.enemy && !rivalsInCombat(u, v) &&
+            !alliedAgainstRaid(u, v) && !alliedAgainstRaid(v, u))) continue;
       if (s.damage === 0 || u.mode === "rivalScout") continue;
       if (u.enemy && u.mode === "guard" && u.guardCity === watchtideIndex && s.domain === "sea" &&
           !v.enemy && specs[v.type].domain === "land" &&
@@ -4179,7 +4193,7 @@ function simulation(dt) {
         tz = city.z;
       }
     } else if (u.enemy && u.mode === "alliedSupport") {
-      if (!citiesAllied(city, cities[u.guardCity]) || !needsAlliedSupport(u.target)) {
+      if (!canSupportCity(city, cities[u.guardCity]) || !needsAlliedSupport(u.target)) {
         if (s.domain === "land" && city && cityIsland(city) !== cityIsland(cities[u.guardCity] ?? city) &&
             units.some((ship) => !ship.dead && ship.enemy && ship.guardCity === u.guardCity &&
               ship.ferryDestination === u.target && ship.ferryStage === "aidStandby")) continue;
