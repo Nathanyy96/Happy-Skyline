@@ -442,6 +442,7 @@ footer button {
   background: #102126df;
   padding: 7px 11px;
   pointer-events: auto;
+  touch-action: none;
   white-space: nowrap;
   font-size: 11px;
   box-shadow: 0 3px 12px #0002;

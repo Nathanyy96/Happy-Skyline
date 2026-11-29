@@ -340,6 +340,21 @@ try {
   await page.waitForFunction(() => window.warClash.test.cameraView().zoom > 600);
   assert.equal(await page.evaluate(() => window.warClash.test.citiesFitViewport()), true);
   const outerCapital = page.locator("#citylabels").getByRole("button", { name: /^蒼海首都，/ });
+  const marker = await outerCapital.boundingBox();
+  const mapTouch = await page.context().newCDPSession(page);
+  await mapTouch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
+  const initialCity = await page.locator("#targetcity").inputValue();
+  const markerPoint = { x: marker.x + marker.width / 2, y: marker.y + marker.height / 2 };
+  await mapTouch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [markerPoint] });
+  await mapTouch.send("Input.dispatchTouchEvent", {
+    type: "touchMove", touchPoints: [{ x: markerPoint.x - 45, y: markerPoint.y }],
+  });
+  await mapTouch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  assert.notEqual((await cameraView()).x, 35, "dragging from a city marker pans the map");
+  assert.equal(await page.locator("#targetcity").inputValue(), initialCity);
+  await mapTouch.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  await mapTouch.detach();
+  await page.getByRole("button", { name: "全圖", exact: true }).click();
   await outerCapital.click();
   assert.equal((await cameraView()).x, 295);
   assert.equal((await cameraView()).z, 65);

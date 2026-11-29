@@ -866,7 +866,8 @@ for (const [i, c] of cities.entries()) {
   btn.className = "city-label";
   btn.innerHTML = `<span></span>${c.name}<small>未偵查</small>`;
   btn.title = c.name;
-  btn.onclick = () => {
+  btn.onclick = (event) => {
+    if (event.detail && dragged) return;
     selectCity(i);
     if (overviewActive) focusSelectedCity();
   };
@@ -1574,7 +1575,7 @@ function anchorCameraToGround(before, clientX, clientY) {
   cameraUpdate();
   return true;
 }
-renderer.domElement.addEventListener("pointerdown", (e) => {
+function beginMapPointer(e) {
   if (e.pointerType === "touch") {
     if (!touchPoints.size) dragged = false;
     touchPoints.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1584,9 +1585,9 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
     down = { x: e.clientX, y: e.clientY, rotate: e.button === 2 };
     dragged = false;
   }
-  renderer.domElement.setPointerCapture(e.pointerId);
-});
-renderer.domElement.addEventListener("pointermove", (e) => {
+  e.currentTarget.setPointerCapture(e.pointerId);
+}
+function moveMapPointer(e) {
   if (placement && e.pointerType !== "touch") {
     const point = worldPoint(e);
     ghost.visible = !!point;
@@ -1642,12 +1643,13 @@ renderer.domElement.addEventListener("pointermove", (e) => {
     }
     if (dragged) { down.x = e.clientX; down.y = e.clientY; }
   }
-});
-renderer.domElement.addEventListener("pointerup", (e) => {
+}
+function endMapPointer(e) {
   if (e.pointerType === "touch") {
     if (!touchPoints.delete(e.pointerId) || touchPoints.size) return;
   }
   down = null;
+  if (e.currentTarget !== renderer.domElement) return;
   if (dragged || (e.pointerType !== "touch" && e.button !== 0)) return;
   const p = worldPoint(e);
   if (!p) return;
@@ -1675,13 +1677,18 @@ renderer.domElement.addEventListener("pointerup", (e) => {
     });
     if (nearest >= 0) selectCity(nearest);
   }
-});
-for (const eventName of ["pointercancel", "lostpointercapture"]) {
-  renderer.domElement.addEventListener(eventName, (event) => {
-    if (!touchPoints.delete(event.pointerId) && !down) return;
-    down = null;
-    dragged = true;
-  });
+}
+for (const surface of [renderer.domElement, ...cities.map((city) => city.label)]) {
+  surface.addEventListener("pointerdown", beginMapPointer);
+  surface.addEventListener("pointermove", moveMapPointer);
+  surface.addEventListener("pointerup", endMapPointer);
+  for (const eventName of ["pointercancel", "lostpointercapture"]) {
+    surface.addEventListener(eventName, (event) => {
+      if (!touchPoints.delete(event.pointerId) && !down) return;
+      down = null;
+      dragged = true;
+    });
+  }
 }
 renderer.domElement.addEventListener("contextmenu", (event) => event.preventDefault());
 renderer.domElement.addEventListener("webglcontextlost", (e) => {
