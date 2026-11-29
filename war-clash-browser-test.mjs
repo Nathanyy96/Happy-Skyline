@@ -386,9 +386,23 @@ try {
   const pendingScout = await campaignPage.evaluate(() =>
     JSON.parse(localStorage.getItem("warclash-save")).scoutTimers[0]);
   assert.equal(pendingScout.index, 1);
+  await campaignPage.evaluate(() => {
+    const g = window.warClash;
+    const hq = g.buildings.find((building) => building.type === "hq");
+    const truck = g.addUnit("recovery", false, hq.x + 24, hq.z);
+    const victim = g.addUnit("heavy", false, truck.x - 2, truck.z + 1);
+    Object.assign(victim, { hp: 1, disabled: true, mode: "disabled", beingTowed: true, towing: true });
+    truck.tow = victim;
+    window.dispatchEvent(new Event("beforeunload"));
+  });
   await campaignPage.reload({ waitUntil: "domcontentloaded" });
+  assert.equal(await campaignPage.evaluate(() =>
+    window.warClash.units.some((unit) => unit.type === "recovery" &&
+      unit.tow?.type === "heavy" && unit.tow.towing)), true);
   await campaignPage.getByRole("button", { name: "情報已掌握", exact: true })
     .waitFor({ timeout: 30000 });
+  await campaignPage.waitForFunction(() =>
+    window.warClash.units.some((unit) => unit.type === "heavy" && !unit.disabled));
   assert.match(await campaignPage.locator('#targetcity option[value="1"]').textContent(), /已偵查/);
   assert.deepEqual(errors, []);
 } finally {

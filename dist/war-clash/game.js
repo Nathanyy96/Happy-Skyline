@@ -1905,6 +1905,8 @@ let loadedCampaign = false;
 function save() {
   if (resetting) return;
   try {
+    const savedUnits = units.filter((unit) => !unit.dead);
+    const savedUnitIndex = new Map(savedUnits.map((unit, index) => [unit, index]));
     gameStorage.setItem(
       "warclash-save",
       JSON.stringify({
@@ -1933,8 +1935,7 @@ function save() {
           scouted,
           stock,
         })),
-        units: units
-          .filter((u) => !u.dead)
+        units: savedUnits
           .map(
             ({
               type,
@@ -1955,6 +1956,7 @@ function save() {
               rally,
               rallyX,
               rallyZ,
+              tow,
             }) => ({
               type,
               enemy,
@@ -1974,6 +1976,8 @@ function save() {
               rally: !!rally,
               rallyX,
               rallyZ,
+              towIndex: savedUnitIndex.get(tow),
+              towAttached: tow?.towing || undefined,
             }),
           ),
       }),
@@ -2031,25 +2035,38 @@ try {
     won = cities.every((city) => city.owned);
     for (const u of units) scene.remove(u.mesh);
     units.length = 0;
-    s.units.slice(0, cap).forEach((u) => {
-      if (specs[u.type])
-        Object.assign(addUnit(u.type, u.enemy, u.x, u.z), {
-          hp: u.hp,
-          target: u.target,
-          mode: u.mode,
-          ammo: u.ammo ?? specs[u.type].ammo,
-          disabled: u.disabled ?? false,
-          reserve: u.reserve ?? 120,
-          unloaded: u.unloaded ?? false,
-          formation: u.formation ?? null,
-          resumeTarget: u.resumeTarget ?? null,
-          raidGroup: Number.isSafeInteger(u.raidGroup) ? u.raidGroup : undefined,
-          guardCity: Number.isInteger(u.guardCity) && cities[u.guardCity]
-            ? u.guardCity : undefined,
-          rally: u.rally === true,
-          rallyX: Number.isFinite(u.rallyX) ? u.rallyX : undefined,
-          rallyZ: Number.isFinite(u.rallyZ) ? u.rallyZ : undefined,
-        });
+    const unitRecords = s.units.slice(0, cap);
+    const restoredUnits = unitRecords.map((u) => {
+      if (!u || !Object.hasOwn(specs, u.type)) return null;
+      const unit = addUnit(u.type, u.enemy, u.x, u.z);
+      if (!unit) return null;
+      return Object.assign(unit, {
+        hp: u.hp,
+        target: u.target,
+        mode: u.mode,
+        ammo: u.ammo ?? specs[u.type].ammo,
+        disabled: u.disabled ?? false,
+        reserve: u.reserve ?? 120,
+        unloaded: u.unloaded ?? false,
+        formation: u.formation ?? null,
+        resumeTarget: u.resumeTarget ?? null,
+        raidGroup: Number.isSafeInteger(u.raidGroup) ? u.raidGroup : undefined,
+        guardCity: Number.isInteger(u.guardCity) && cities[u.guardCity]
+          ? u.guardCity : undefined,
+        rally: u.rally === true,
+        rallyX: Number.isFinite(u.rallyX) ? u.rallyX : undefined,
+        rallyZ: Number.isFinite(u.rallyZ) ? u.rallyZ : undefined,
+      });
+    });
+    unitRecords.forEach((record, index) => {
+      const truck = restoredUnits[index];
+      if (!truck || truck.type !== "recovery" || truck.enemy || truck.disabled ||
+          !Number.isInteger(record.towIndex)) return;
+      const victim = restoredUnits[record.towIndex];
+      if (!victim || victim === truck || victim.enemy || !victim.disabled || victim.beingTowed) return;
+      truck.tow = victim;
+      victim.beingTowed = true;
+      victim.towing = record.towAttached === true;
     });
     formationId = Math.max(formationId, ...units.map((unit) =>
       Number.isSafeInteger(unit.formation) ? unit.formation : 0,
