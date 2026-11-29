@@ -876,10 +876,15 @@ const targetOptions = cities.map((city, index) => {
 targetCity.onchange = () => {
   const index = Number(targetCity.value);
   selectCity(index);
-  focus.x = cities[index].x;
-  focus.z = cities[index].z;
-  cameraUpdate();
+  focusSelectedCity();
 };
+$("#focuscity").onclick = focusSelectedCity;
+function focusSelectedCity() {
+  const city = cities[selected];
+  focus.set(city.x, 0, city.z);
+  zoom = Math.min(zoom, camera.aspect < 0.85 ? 100 : 72);
+  cameraUpdate();
+}
 function notify(t) {
   $("#toast").textContent = t;
   $("#toast").style.opacity = 1;

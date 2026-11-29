@@ -1006,8 +1006,13 @@ footer {
 footer { pointer-events: none; }
 footer button, footer a { pointer-events: auto; }
 
+.city-picker {
+  display: flex;
+  gap: 6px;
+}
 #targetcity {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   min-height: 36px;
   padding: 4px 6px;
   font: inherit;
@@ -1015,6 +1020,11 @@ footer button, footer a { pointer-events: auto; }
   color: #e1ead2;
   background: #183035;
   border: 1px solid #ffffff35;
+}
+#focuscity {
+  flex: none;
+  padding-inline: 8px;
+  white-space: nowrap;
 }
 @media (max-width: 560px) {
   #targetcity {

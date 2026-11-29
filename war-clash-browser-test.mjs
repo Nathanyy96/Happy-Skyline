@@ -155,6 +155,16 @@ try {
   assert.equal(await cityPicker.locator("optgroup").count(), 4);
   assert.equal(await cityPicker.locator("option").count(), 18);
   assert.match(await cityPicker.locator('option[value="1"]').textContent(), /橡木驛 · 已佔領/);
+  await page.getByRole("button", { name: "全圖", exact: true }).click();
+  await page.getByRole("button", { name: "定位選定城鎮" }).click();
+  const focusedCity = await page.evaluate(() => {
+    const { cities, test } = window.warClash;
+    const { x, z } = cities[1];
+    return { view: test.cameraView(), x, z };
+  });
+  assert.equal(focusedCity.view.x, focusedCity.x);
+  assert.equal(focusedCity.view.z, focusedCity.z);
+  assert.ok(focusedCity.view.zoom <= 100, "mobile focus zooms in from the overview");
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.locator("#cards").waitFor({ state: "hidden" });
   await page.setViewportSize({ width: 390, height: 844 });
