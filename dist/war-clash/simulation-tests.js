@@ -304,6 +304,20 @@ await test("聯盟可跨島擴張，城市標籤顯示目前的成員數", () =>
   assert(overseas.label.querySelector(".city-alliance").textContent.includes("（2城）"),
     "an occupied city drops out of the count immediately");
 });
+await test("受攻擊的外島盟友會主動收到兩支空軍增援，陸軍留守", () => {
+  const [origin, target] = [g.cities[13], g.cities[19]];
+  for (const city of [origin, target])
+    Object.assign(city, { owned: false, allianceId: 13, allianceChangedAt: Infinity, hp: 10000 });
+  const defenders = ["tank", "heavy", "heli", "attackheli"].map((type) =>
+    Object.assign(g.addUnit(type, true, origin.x, origin.z), { mode: "guard", guardCity: 13 }));
+  for (let i = 0; i < 3; i++)
+    Object.assign(g.addUnit("heavy", false, target.x, target.z + i), { mode: "attack", target: 19 });
+  t.setAllianceCheckDelay(0);
+  step(0.5);
+  assert(defenders.slice(0, 2).every((unit) => unit.mode === "guard") &&
+    defenders.slice(2).every((unit) => unit.mode === "alliedSupport" && unit.target === 19),
+    "flight-capable allies reinforce over water while protecting their own city");
+});
 await test("電腦城市可以同時偵查兩處戰場，一處停戰時另一處繼續", () => {
   t.setAllianceCheckDelay(350);
   const pairs = [[5, 6], [13, 14]];
@@ -397,11 +411,27 @@ await test("反攻須經玩家同意，城市駐軍在本地巡邏", () => {
   assert(guard.mode === "guard" && partner.mode === "guard" && guard.guardCity === 0,
     "the surviving units return to their own city");
 });
+await test("啟用反攻後，兩座非玩家城市可同時襲向不同領地", () => {
+  for (const city of g.cities) city.owned = false;
+  for (const index of [1, 2]) g.cities[index].owned = true;
+  for (const index of [0, 5]) {
+    const city = g.cities[index];
+    for (const type of ["heavy", "tank", "infantry"])
+      Object.assign(g.addUnit(type, true, city.x, city.z), { mode: "guard", guardCity: index });
+  }
+  t.setRaidsAllowed(true);
+  t.setLastRaidTime(t.saveState().time - 91);
+  step(0.2);
+  const raids = g.units.filter((unit) => unit.mode === "raid");
+  assert(raids.length === 4 && new Set(raids.map((unit) => unit.target)).size === 2 &&
+    new Set(raids.map((unit) => unit.raidGroup)).size === 2, "two groups leave for different player cities");
+});
 await test("已允許反攻時，敵軍能奪回守備薄弱的城鎮", () => {
   t.setRaidsAllowed(true);
   const city = g.cities[1];
   city.hp = 1;
   const enemy = g.addUnit("tank", true, city.x - 5, city.z);
+  enemy.guardCity = 0;
   enemy.mode = "raid";
   enemy.target = 1;
   enemy.raidGroup = 99;
@@ -417,7 +447,8 @@ await test("已允許反攻時，敵軍能奪回守備薄弱的城鎮", () => {
   enemy.cooldown = 0;
   step(1);
   assert(!city.owned && city.hp === city.max, "the attacked city changes ownership");
-  assert(enemy.mode === "raidRetreat", "raider withdraws after securing the city");
+  assert(enemy.mode === "guard" && enemy.guardCity === 1 && city.allianceId === g.cities[0].allianceId &&
+    city.allianceId != null, "the occupied city joins the attacker's coalition and receives a garrison");
 });
 await test("撤退中的敵方戰機脫離交戰並停止射擊", () => {
   const x = t.base.x + 15;
@@ -464,6 +495,20 @@ await test("港口只能占用預定泊位一次，重複建造不扣款", () =>
   assert(g.buildings.filter((building) => building.type === "port").length === 1, "second port rejected");
   assert(t.saveState().money === startingMoney - t.buildSpecs.port.cost, "duplicate port not charged");
 });
+await test("軍事港口會避開受阻泊位，並能在已佔領外島興建", () => {
+  const ship = g.addUnit("ship");
+  t.addBuilding("radar", ship.x, ship.z);
+  document.querySelector('[data-tab="build"]').click();
+  t.selectCity(0);
+  document.querySelector('#cards [data-item="port"]').click();
+  const first = g.buildings.find((building) => building.type === "port");
+  assert(first && !t.landAt(first.x, first.z) && Math.hypot(first.x - ship.x, first.z - ship.z) >= 7,
+    "blocked default berth is replaced with a free water berth");
+  t.selectCity(19);
+  document.querySelector('#cards [data-item="port"]').click();
+  assert(g.buildings.filter((building) => building.type === "port").length === 2,
+    "a different owned island is allowed its own port");
+});
 await test("建設欄顯示現存數量，敵軍可摧毀暴露在敵城旁的設施", () => {
   document.querySelector('[data-tab="build"]').click();
   const count = () => document.querySelector('[data-building-count="supply"]').textContent;
@@ -499,11 +544,11 @@ await test("25 型獨立模型均有有效幾何、邊界與材質", () => {
   }
   assert(count === 25, "catalog count");
 });
-await test("我方 64 支與全場 180 支上限正確執行", () => {
+await test("我方 64 支與全場 230 支上限正確執行", () => {
   for (let i = 0; i < 70; i++) g.addUnit("tank");
   assert(g.units.length === 64, "friendly cap");
-  for (let i = 0; i < 125; i++) g.addUnit("tank", true, 150, 80);
-  assert(g.units.length === 180, "global cap");
+  for (let i = 0; i < 175; i++) g.addUnit("tank", true, 150, 80);
+  assert(g.units.length === 230, "global cap");
   assert(g.addUnit("tank", true) === null, "overflow rejected");
 });
 await test("三支以上才協同出擊，集結後推進", () => {
@@ -664,6 +709,31 @@ await test("實際砲擊能摧毀工事並佔領城鎮", () => {
   assert(g.units.some((unit) => !unit.enemy && unit.guardCity === 0 && unit.mode === "guard"),
     "a surviving occupier automatically guards the city");
 });
+await test("放棄城市會撤出駐軍，重新佔領後恢復自動駐防", () => {
+  t.setAutoGarrison(true);
+  const city = g.cities[1];
+  const guard = g.addUnit("tank", false, city.x, city.z);
+  Object.assign(guard, { mode: "guard", guardCity: 1 });
+  t.selectCity(1);
+  const confirm = window.confirm;
+  try {
+    window.confirm = () => true;
+    document.querySelector("#abandoncity").click();
+  } finally {
+    window.confirm = confirm;
+  }
+  assert(!city.owned && guard.guardCity !== 1 && document.querySelector("#abandoncity").hidden,
+    "the city is relinquished and its guard is reassigned");
+  step(7);
+  assert(!g.units.some((unit) => !unit.enemy && unit.guardCity === 1),
+    "automatic garrison does not refill an abandoned city");
+  city.hp = 1;
+  const attacker = g.addUnit("heavy", false, city.x - 5, city.z);
+  Object.assign(attacker, { mode: "attack", target: 1, cooldown: 0 });
+  step(1);
+  assert(city.owned && attacker.mode === "guard" && attacker.guardCity === 1,
+    "the city automatically receives a garrison after recapture");
+});
 await test("攻陷敵城後多餘部隊返回己方城市並投入駐防巡邏", () => {
   t.setAutoGarrison(true);
   const city = g.cities[0];
@@ -744,7 +814,7 @@ await test("後期城市攔截空軍，戰鬥結束後消耗庫存重建工事",
   assert(city.fort > 0 && city.stock < stock && city.defMesh.visible,
     "the city rebuilds the physical defense using its own supply");
 });
-await test("二十八座城鎮皆可透過實際交火佔領並觸發戰役勝利", () => {
+await test("三十二座城鎮皆可透過實際交火佔領並觸發戰役勝利", () => {
   t.addBuilding("power", t.base.x + 10, t.base.z);
   t.addBuilding("power", t.base.x + 22, t.base.z);
   for (const c of g.cities) {
@@ -803,7 +873,7 @@ await test("指揮中心被摧毀時有明確失敗與重開操作", () => {
     "restart available",
   );
 });
-await test("二十八城保留可通行的主要道路與建築間隔", () => {
+await test("三十二城保留可通行的主要道路與建築間隔", () => {
   const lots = [];
   for (const city of g.cities) {
     assert(city.buildingLots.length > 0, `${city.name} retains buildings`);
@@ -870,6 +940,17 @@ await test("地面車隊受地形阻擋時會一起通過並保留隊形", () =>
   assert(convoy.every((unit) => unit.x === -247), "terrain initially blocks the whole convoy");
   step(2);
   assert(convoy.every((unit) => unit.x > -245 && unit.formation === 99), "all units resume their formation route");
+});
+await test("舊進攻命令和穿越障礙狀態不能讓陸軍跨海", () => {
+  const islandCity = g.cities[19];
+  islandCity.owned = false;
+  const tank = g.addUnit("tank", false, 125, 124);
+  Object.assign(tank, { target: 19, mode: "attack", bypass: 12 });
+  for (let i = 0; i < 12; i++) {
+    step(1);
+    assert(t.landAt(tank.x, tank.z) && tank.z < 180, "the tank stays on the mainland");
+  }
+  assert(tank.target !== 19, "legacy ground orders hand off to sea transport planning");
 });
 await test("進攻編隊被後方卡住時以實際目標判斷停滯並解除隊形等待", () => {
   const convoy = [
@@ -1268,6 +1349,21 @@ await test("登陸艇能跨海把原有陸軍送到東部大陸", () => {
   assert(ferry.mode === "idle" && Math.abs(ferry.x + 160) < 1,
     "the empty transport follows its route back and becomes available");
 });
+await test("外島可用登陸艇接回原有陸軍", () => {
+  const city = g.cities[19];
+  const ferry = g.addUnit("landing");
+  const tank = g.addUnit("tank", false, city.x, city.z);
+  t.selectCity(19);
+  document.querySelector("#extractarmy").click();
+  assert(tank.ferry === ferry && ferry.ferryStage === "pickup", "a ship sails to collect the selected island's troops");
+  let boarded = false;
+  for (let i = 0; i < 170 && ferry.ferryStage; i++) {
+    step(1);
+    if (tank.mode === "aboard") boarded = true;
+  }
+  assert(boarded && !tank.ferry && !ferry.ferryStage && tank.x < -140 && t.landAt(tank.x, tank.z),
+    "the original tank rides the ship back to the mainland");
+});
 await test("航母與水面艦隊會修正舊航線、繞過海岸並持續支援遠方戰線", () => {
   const target = 21;
   const city = g.cities[target];
@@ -1298,7 +1394,7 @@ await test("兵力、隊形、運輸卸載與彈藥狀態均可序列化", () =>
   u.ammo = 7;
   u.formation = 3;
   const state = t.snapshot();
-  assert(state.version === 3 && state.cities.length === 28, "schema");
+  assert(state.version === 3 && state.cities.length === 32, "schema");
   const round = JSON.parse(JSON.stringify(state));
   assert(
     round.units[0].unloaded &&
@@ -1315,20 +1411,20 @@ await test("滿載部隊長時模擬維持彈體與特效上限", () => {
       -150 + (i % 8),
       50 + Math.floor(i / 8),
     );
-  for (let i = 0; i < 116; i++)
+  for (let i = 0; i < 166; i++)
     g.addUnit(
       i % 3 ? "tank" : "heli",
       true,
       -145 + (i % 8),
       50 + Math.floor(i / 8),
     );
-  assert(g.units.length === 180, "starts at the actual world limit");
+  assert(g.units.length === 230, "starts at the actual world limit");
   const start = performance.now();
   step(30);
   const elapsed = performance.now() - start;
   const state = g.getState();
   assert(state.shots <= 100 && state.effects <= 100, "effect budget");
-  assert(g.units.length <= 180, "unit budget");
+  assert(g.units.length <= 230, "unit budget");
   assert(elapsed < 15000, "simulation runtime " + elapsed);
   results.push({
     name: "滿載 30 秒模擬耗時 " + Math.round(elapsed) + " ms",

@@ -45,9 +45,9 @@ function validate(state) {
     !state ||
     state.version !== 3 ||
     !Array.isArray(state.cities) ||
-    ![18, 20, 28].includes(state.cities.length) ||
+    ![18, 20, 28, 32].includes(state.cities.length) ||
     !Array.isArray(state.units) ||
-    state.units.length > 180 ||
+    state.units.length > 230 ||
     !Array.isArray(state.buildings) ||
     state.buildings.length > 90
   )
@@ -190,7 +190,7 @@ export function readCampaignFile(json) {
         .map((timer) => fields(timer, ["index", "t"])),
     }),
     ...(Array.isArray(state.formations) && {
-      formations: state.formations.filter(Boolean).slice(0, 180)
+      formations: state.formations.filter(Boolean).slice(0, 230)
         .map((formation) => fields(formation, ["id", "t"])),
     }),
     ...(Array.isArray(state.training) && { training: state.training.filter(Boolean).slice(0, 76).map((entry) => fields(entry, ["type", "remaining", "facility"])) }),

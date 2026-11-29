@@ -46,9 +46,9 @@ function validate(state) {
     !state ||
     state.version !== 3 ||
     !Array.isArray(state.cities) ||
-    ![18, 20, 28].includes(state.cities.length) ||
+    ![18, 20, 28, 32].includes(state.cities.length) ||
     !Array.isArray(state.units) ||
-    state.units.length > 180 ||
+    state.units.length > 230 ||
     !Array.isArray(state.buildings) ||
     state.buildings.length > 90
   )
