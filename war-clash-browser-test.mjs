@@ -393,17 +393,32 @@ try {
     const victim = g.addUnit("heavy", false, truck.x - 2, truck.z + 1);
     Object.assign(victim, { hp: 1, disabled: true, mode: "disabled", beingTowed: true, towing: true });
     truck.tow = victim;
+    const supply = g.addUnit("truck", false, hq.x, hq.z);
+    Object.assign(supply, { mode: "resupply", reserve: 65, resumeTarget: 0 });
+    for (const [target, distance] of [[0, 32], [1, 8]]) {
+      const tank = g.addUnit("tank", false, hq.x + distance, hq.z);
+      Object.assign(tank, { mode: "attack", target });
+    }
     window.dispatchEvent(new Event("beforeunload"));
   });
   await campaignPage.reload({ waitUntil: "domcontentloaded" });
   assert.equal(await campaignPage.evaluate(() =>
     window.warClash.units.some((unit) => unit.type === "recovery" &&
       unit.tow?.type === "heavy" && unit.tow.towing)), true);
+  assert.equal(await campaignPage.evaluate(() =>
+    window.warClash.units.some((unit) => unit.type === "truck" &&
+      unit.mode === "resupply" && unit.resumeTarget === 0 && unit.reserve >= 65)), true);
   await campaignPage.getByRole("button", { name: "情報已掌握", exact: true })
     .waitFor({ timeout: 30000 });
   await campaignPage.waitForFunction(() =>
     window.warClash.units.some((unit) => unit.type === "heavy" && !unit.disabled));
-  assert.match(await campaignPage.locator('#targetcity option[value="1"]').textContent(), /已偵查/);
+  await campaignPage.waitForFunction(() => {
+    const { buildings, units } = window.warClash;
+    const hq = buildings.find((building) => building.type === "hq");
+    return units.some((unit) => unit.type === "truck" && unit.mode === "idle" &&
+      unit.target === 0 && unit.reserve >= 100 && unit.x > hq.x + 1);
+  });
+  assert.equal(await campaignPage.evaluate(() => window.warClash.cities[1].scouted), true);
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
