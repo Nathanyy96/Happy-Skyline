@@ -766,6 +766,9 @@ for (const [i, c] of cities.entries()) {
   const columns = 8;
   const districtWidth = columns * 3.7 + 2.8;
   const districtDepth = rows * 4.4 + 3.7;
+  c.buildingLots = [];
+  c.districtHalfWidth = districtWidth / 2;
+  c.districtHalfDepth = districtDepth / 2;
   box(houses, 0, 0.11, 0, districtWidth, 0.12, districtDepth, "#676c62");
   box(houses, 0, 0.172, 0, 1.75, 0.02, districtDepth, "#4a504d");
   box(houses, 0, 0.173, 0, districtWidth, 0.023, 2.4, "#4a504d");
@@ -794,6 +797,7 @@ for (const [i, c] of cities.entries()) {
     const broad = j % 4 === 0;
     const width = broad ? 2.65 : 2.1;
     const depth = j % 5 === 0 ? 2.8 : 2.4;
+    c.buildingLots.push({ x, z, halfWidth: width / 2, halfDepth: depth / 2 });
     box(details, x, 0.17, z, 3.2, 0.15, 3.5, "#8d9182");
     box(houses, x, h / 2, z, width, h, depth, skyline.walls[j % 3]);
     if (h < 5 && (j + row) % 3 !== 0) {
@@ -1111,9 +1115,21 @@ $(".dock nav")
       }),
   );
 function hasBuildingSpace(key, x, z) {
+  if (cityBuildingAt(x, z, key === "airfield" ? 9 : 3)) return false;
   return buildings.every((building) => {
     const clearance = key === "airfield" || building.type === "airfield" ? 17 : 7;
     return Math.hypot(building.x - x, building.z - z) >= clearance;
+  });
+}
+function cityBuildingAt(x, z, clearance = 0) {
+  return cities.some((city) => {
+    const localX = x - city.x;
+    const localZ = z - city.z;
+    if (Math.abs(localX) > city.districtHalfWidth + clearance ||
+        Math.abs(localZ) > city.districtHalfDepth + clearance) return false;
+    return city.buildingLots.some((lot) =>
+      Math.abs(localX - lot.x) < lot.halfWidth + clearance &&
+      Math.abs(localZ - lot.z) < lot.halfDepth + clearance);
   });
 }
 
@@ -2674,10 +2690,20 @@ function simulation(dt) {
             return Math.hypot(x + vx * 3, z + vz * 3) < 4;
           },
         );
-        if (obstacle) {
+        const cityObstacle = !cityBuildingAt(u.x, u.z, 0.28) &&
+          cityBuildingAt(u.x + vx * Math.max(step, 0.8), u.z + vz * Math.max(step, 0.8), 0.28);
+        if (obstacle || cityObstacle) {
           const turn = vx;
           vx = -vz;
           vz = turn;
+          if (cityObstacle && cityBuildingAt(u.x + vx * step, u.z + vz * step, 0.28)) {
+            vx = -vx;
+            vz = -vz;
+            if (cityBuildingAt(u.x + vx * step, u.z + vz * step, 0.28)) {
+              vx = 0;
+              vz = 0;
+            }
+          }
         }
       }
       if (s.domain === "land" && !u.bypass) {

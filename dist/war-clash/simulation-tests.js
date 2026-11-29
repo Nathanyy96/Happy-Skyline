@@ -439,6 +439,17 @@ await test("指揮中心被摧毀時有明確失敗與重開操作", () => {
     "restart available",
   );
 });
+await test("地面載具會繞開城市建物", () => {
+  const city = g.cities[1];
+  const lot = city.buildingLots[0];
+  const x = city.x + lot.x - lot.halfWidth - 0.6;
+  const z = city.z + lot.z;
+  const tank = g.addUnit("tank", false, x, z);
+  Object.assign(tank, { guardCity: 1, mode: "guard", offsetX: lot.x + 3, offsetZ: lot.z });
+  t.simulate(1 / 30);
+  assert(Math.abs(tank.z - z) > 0.01 && Math.abs(tank.x - x) < 0.01,
+    "the tank initially steers around the facade instead of moving through it");
+});
 await test("卡住超時會啟用通行保護且之後仍可移動", () => {
   const u = g.addUnit("tank", false, t.base.x + 15, t.base.z);
   u.target = 0;
