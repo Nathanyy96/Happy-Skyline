@@ -77,6 +77,27 @@ await test("招募遇到營區損毀或缺電時，保留進度並可續招募",
   step(20);
   assert(t.saveState().recruits === remaining + 6, "rebuild did not enqueue a second batch");
 });
+await test("可直接訓練步兵並從地圖拆除設施", () => {
+  const camp = t.addBuilding("camp", t.base.x + 15, t.base.z);
+  const button = [...document.querySelectorAll(".quicktools button")]
+    .find((item) => item.textContent === "訓練步兵 $90");
+  button.click();
+  step(12.1);
+  assert(g.units.some((unit) => unit.type === "infantry"), "training deploys a physical infantry unit");
+  const originalConfirm = window.confirm;
+  window.confirm = () => true;
+  try {
+    document.querySelector("#demolish").click();
+    const point = t.screenAt(camp.x, camp.z);
+    g.renderer.domElement.dispatchEvent(new PointerEvent("pointerup", {
+      pointerType: "mouse", clientX: point.x, clientY: point.y,
+    }));
+    assert(!g.buildings.includes(camp), "the selected camp is demolished after confirmation");
+  } finally {
+    window.confirm = originalConfirm;
+    document.querySelector("#cancel").click();
+  }
+});
 await test("兵工廠被摧毀時保留訓練進度，重建後續訓", () => {
   const factory = t.addBuilding("factory", t.base.x + 10, t.base.z);
   document.querySelector('[data-tab="units"]').click();

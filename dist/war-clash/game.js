@@ -711,6 +711,7 @@ ring.position.y = 0.25;
 scene.add(ring);
 const ghost = new THREE.Group();
 let touchBuildSite = null;
+let demolishing = false;
 const ghostMaterial = new THREE.MeshBasicMaterial({
   color: "#a5ef99", transparent: true, opacity: 0.5, depthWrite: false,
 });
@@ -971,7 +972,7 @@ function updateTarget() {
     : c.owned ? "指派待命陸軍駐守此城" : "點選地圖城鎮以切換目標";
   $("#attack").innerHTML = c.owned
     ? "指派駐軍"
-    : "派遣部隊進攻 <span>→</span>";
+    : "開戰 · 派遣部隊 <span>→</span>";
   cities.forEach((c, i) => {
     c.label.classList.toggle("selected", i === selected);
     c.label.classList.toggle("owned", c.owned);
@@ -1119,6 +1120,8 @@ function renderCards() {
     );
 }
 function cancel() {
+  demolishing = false;
+  $("#demolish")?.setAttribute("aria-pressed", "false");
   placement = null;
   touchBuildSite = null;
   $("#confirmbuild").hidden = true;
@@ -1276,6 +1279,16 @@ const recruitButton = document.createElement("button");
 recruitButton.id = "recruit";
 recruitButton.textContent = "招募 6 人 $120";
 toolsbar.append(recruitButton);
+const trainInfantry = document.createElement("button");
+trainInfantry.textContent = "訓練步兵 $90";
+toolsbar.append(trainInfantry);
+trainInfantry.onclick = () => {
+  if (campaignDefeated()) return showDefeat();
+  if (!buildings.some((building) => building.type === "camp" && building.hp > 0))
+    return notify("請先建造訓練營，或按「建營並招募」。");
+  if (!powered()) return notify("供電不足，請先建造燃氣發電站。");
+  queueTraining(["infantry"], specs.infantry.cost, "camp");
+};
 recruitButton.onclick = () => {
   if (campaignDefeated()) return showDefeat();
   const hasCamp = buildings.some((building) => building.type === "camp");
@@ -1656,7 +1669,20 @@ function endMapPointer(e) {
   if (dragged || (e.pointerType !== "touch" && e.button !== 0)) return;
   const p = worldPoint(e);
   if (!p) return;
-  if (placement) {
+  if (demolishing) {
+    const building = buildings.find((item) =>
+      Math.hypot(item.x - p.x, item.z - p.z) < (item.type === "airfield" ? 10 : 4));
+    if (!building) return notify("請點選要拆除的設施。");
+    if (building.type === "hq") return notify("指揮總部無法拆除。");
+    const name = buildSpecs[building.type].name;
+    if (!window.confirm(`確定拆除${name}？拆除不會退還資金。`)) return;
+    scene.remove(building.mesh);
+    buildings.splice(buildings.indexOf(building), 1);
+    cancel();
+    updateUI();
+    save();
+    notify(`已拆除${name}。`);
+  } else if (placement) {
     if (e.pointerType === "touch") {
       const issue = previewBuild(p);
       touchBuildSite = p.clone();
@@ -1758,6 +1784,7 @@ function togglePause() {
   $("#pause").textContent = paused ? "▶" : "Ⅱ";
   $("#pause").setAttribute("aria-label", paused ? "繼續遊戲" : "暫停遊戲");
   $("#state").textContent = paused ? "作戰已暫停" : "作戰進行中";
+  updateUI();
 }
 $("#pause").onclick = togglePause;
 const logistics = document.createElement("div");
@@ -1766,6 +1793,20 @@ logistics.id = "base-logistics";
 logistics.innerHTML =
   '<label for="allowraids"><input id="allowraids" type="checkbox"> 允許敵方攻擊我的城市與基地</label><span id="raidstatus"></span><span id="powerinfo"></span><span id="supplyinfo"></span><span id="unitinfo"></span><span id="traininginfo" hidden></span><button id="quality">畫質：自動</button>';
 $(".mission").append(logistics);
+const demolishButton = document.createElement("button");
+demolishButton.id = "demolish";
+demolishButton.textContent = "拆除設施";
+demolishButton.setAttribute("aria-pressed", "false");
+logistics.append(demolishButton);
+demolishButton.onclick = () => {
+  const wasActive = demolishing;
+  cancel();
+  if (wasActive) return;
+  demolishing = true;
+  demolishButton.setAttribute("aria-pressed", "true");
+  $("#cancel").hidden = false;
+  notify("點選地圖上要拆除的設施，再確認拆除。");
+};
 const raidSetting = $("#allowraids");
 raidSetting.checked = allowRaids;
 raidSetting.onchange = () => {
@@ -1930,6 +1971,7 @@ function updateUI() {
     ? (hasCamp ? "招募 6 人 $120" : "建營並招募 $340")
     : !hasCamp ? `重建訓練營 $${buildSpecs.camp.cost} · 續招募`
     : !hasPower ? "招募暫停：缺電"
+    : paused ? "招募暫停：請繼續遊戲"
     : `招募剩 ${Math.ceil(recruitTimer)} 秒`;
   recruitButton.textContent = `預備役 ${recruits} · ${recruitStatus}`;
   const friendly = units.filter((u) => !u.enemy);
@@ -2181,7 +2223,7 @@ function simulation(dt) {
   time += dt;
   if (recruitTimer > 0 && hasPower && buildings.some((building) => building.type === "camp")) {
     recruitTimer = Math.max(0, recruitTimer - dt);
-    if (!recruitTimer) { recruits = Math.min(60, recruits + 6); notify("6 名新兵已加入預備役。"); }
+    if (!recruitTimer) { recruits = Math.min(60, recruits + 6); notify("6 人加入預備役。按「訓練步兵」部署實體部隊。"); }
   }
   if (training.length && hasPower) {
     const index = training.findIndex(canTrain);
