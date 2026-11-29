@@ -1167,8 +1167,17 @@ recruitButton.textContent = "招募 6 人 $120";
 toolsbar.append(recruitButton);
 recruitButton.onclick = () => {
   if (campaignDefeated()) return showDefeat();
-  if (recruitTimer > 0 || recruits > 54) return notify("招募仍在進行，或預備役已接近上限。");
   const hasCamp = buildings.some((building) => building.type === "camp");
+  if (recruitTimer > 0) {
+    if (!hasCamp) {
+      quickBuild("camp");
+      save();
+      return;
+    }
+    if (!powered()) return notify("招募進度已保留，恢復供電後會自動繼續。");
+    return notify(paused ? "招募進度已保留，繼續遊戲後恢復倒數。" : "招募仍在進行。");
+  }
+  if (recruits > 54) return notify("預備役已接近上限。");
   const cost = 120 + (hasCamp ? 0 : buildSpecs.camp.cost);
   if (money < cost) return notify(`需要 ${cost} 資金才可開始招募。`);
   const balance = powerBalance();
@@ -1182,6 +1191,7 @@ recruitButton.onclick = () => {
   recruitTimer = 18;
   notify(paused ? "招募已排入。恢復遊戲後開始計時。" : "已開始招募，18 秒後有 6 人加入預備役。");
   updateUI();
+  save();
 };
 const toolbarStyle = document.createElement("style");
 toolbarStyle.textContent =
@@ -1811,7 +1821,7 @@ function updateUI() {
   const hasPower = powered();
   const recruitStatus = recruitTimer <= 0
     ? (hasCamp ? "招募 6 人 $120" : "建營並招募 $340")
-    : !hasCamp ? "招募暫停：需訓練營"
+    : !hasCamp ? `重建訓練營 $${buildSpecs.camp.cost} · 續招募`
     : !hasPower ? "招募暫停：缺電"
     : `招募剩 ${Math.ceil(recruitTimer)} 秒`;
   recruitButton.textContent = `預備役 ${recruits} · ${recruitStatus}`;

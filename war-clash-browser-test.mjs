@@ -298,9 +298,12 @@ try {
   assert.match(await recruitButton.innerText(), /預備役 12.*建營並招募/);
   await recruitButton.click();
   assert.match(await recruitButton.innerText(), /預備役 12.*招募剩/);
+  await campaignPage.reload({ waitUntil: "domcontentloaded" });
+  await campaignPage.getByRole("button", { name: "展開建設列" }).click();
+  assert.match(await recruitButton.innerText(), /預備役 12.*招募剩/);
   await campaignPage.getByRole("button", { name: /預備役 18.*招募 6 人/ })
     .waitFor({ timeout: 90_000 });
-  console.log("PASS 新戰役完成實際招募倒數，預備役從 12 增至 18");
+  console.log("PASS 重新載入後續完實際招募倒數，預備役從 12 增至 18");
   const raidConsent = campaignPage.getByRole("checkbox", { name: /允許敵方攻擊/ });
   assert.equal(await raidConsent.isChecked(), false);
   await raidConsent.check();

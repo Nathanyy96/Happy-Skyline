@@ -54,6 +54,29 @@ await test("招募補充預備役，部隊先訓練再部署", () => {
   step(12.1);
   assert(g.units.length === 1 && t.saveState().training === 3, "first unit deployed after training");
 });
+await test("招募遇到營區損毀或缺電時，保留進度並可續招募", () => {
+  const camp = t.addBuilding("camp", t.base.x + 10, t.base.z);
+  const recruit = document.querySelector("#recruit");
+  recruit.click();
+  step(6);
+  camp.hp = 0;
+  step(1);
+  const remaining = t.saveState().recruits;
+  step(20);
+  assert(t.saveState().recruits === remaining, "missing camp pauses the pending batch");
+  assert(recruit.textContent.includes("重建訓練營"), "rebuild action is visible");
+  recruit.click();
+  assert(g.buildings.some((building) => building.type === "camp"), "recruit button rebuilds the camp");
+  const loads = Array.from({ length: 3 }, (_, i) =>
+    t.addBuilding("airfield", t.base.x + 20, t.base.z + 18 * i));
+  step(15);
+  assert(t.saveState().recruits === remaining, "power shortage pauses the same batch");
+  loads.forEach((building) => { building.hp = 0; });
+  step(13);
+  assert(t.saveState().recruits === remaining + 6, "only the remainder of the pending batch runs");
+  step(20);
+  assert(t.saveState().recruits === remaining + 6, "rebuild did not enqueue a second batch");
+});
 await test("兵工廠被摧毀時保留訓練進度，重建後續訓", () => {
   const factory = t.addBuilding("factory", t.base.x + 10, t.base.z);
   document.querySelector('[data-tab="units"]').click();
