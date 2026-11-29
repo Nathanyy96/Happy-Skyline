@@ -274,7 +274,8 @@ for (const city of cities) {
 const base = { x: -195, z: 65 };
 let nextAllianceCheck = 45;
 let nextRivalCheck = 55;
-let rivalMission = null;
+const rivalMissions = new Map();
+const maxRivalFronts = 3;
 let nextGarrisonCheck = 0;
 let autoGarrison = gameStorage.getItem("warclash-auto-garrison") !== "0";
 function cityIsland(city) {
@@ -1143,8 +1144,9 @@ function updateTarget() {
       ? " · 敵軍警戒中"
       : " · 日常巡邏";
   }
-  if (c.scouted && rivalMission &&
-      (rivalMission.target === selected || rivalMission.source === selected)) {
+  const rivalMission = [...rivalMissions.values()].find((mission) =>
+    mission.target === selected || mission.source === selected);
+  if (c.scouted && rivalMission) {
     const status = rivalMission.phase === "scout" ? "偵查途中"
       : time - (rivalMission.lastExchange ?? -Infinity) <= 5 ? "城際交火中"
       : "城際部隊行進中";
@@ -2476,7 +2478,7 @@ function save() {
       JSON.stringify({
         version: 3,
         garrisonRoster: 1,
-        rivalMission, nextRivalCheck,
+        rivalMissions: [...rivalMissions.values()], nextRivalCheck,
         view: { x: focus.x, z: focus.z, yaw, zoom, selected, overview: overviewActive },
         scoutTimers,
         attackOrders: [...attackOrders].map(([target, { limit, expedite }]) => ({ target, limit, expedite: !!expedite })),
@@ -2731,11 +2733,14 @@ try {
     }
     upgradedGarrisons = s.garrisonRoster === 1;
     loadedCityCount = s.cities.length;
-    const mission = s.rivalMission;
-    if (Number.isInteger(mission?.source) && Number.isInteger(mission?.target) &&
-        cities[mission.source] && cities[mission.target] && mission.source !== mission.target &&
-        ["scout", "attack"].includes(mission.phase) && Number.isFinite(mission.deadline)) {
-      rivalMission = mission;
+    for (const mission of (Array.isArray(s.rivalMissions) ? s.rivalMissions : [s.rivalMission]).slice(0, maxRivalFronts)) {
+      if (Number.isInteger(mission?.source) && Number.isInteger(mission?.target) &&
+          cities[mission.source] && cities[mission.target] && mission.source !== mission.target &&
+          ["scout", "attack"].includes(mission.phase) && Number.isFinite(mission.deadline)) {
+        if (!rivalMissions.has(mission.source) && ![...rivalMissions.values()].some((front) =>
+          [front.source, front.target].some((index) => index === mission.source || index === mission.target)))
+          rivalMissions.set(mission.source, mission);
+      }
     }
     if (Number.isFinite(s.nextRivalCheck)) nextRivalCheck = Math.min(s.nextRivalCheck, time + 55);
     loadedCampaign = true;
@@ -2748,7 +2753,7 @@ function updateCityAlliances() {
   nextAllianceCheck = time + 10;
   const threatened = new Set(units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
     (unit.mode === "attack" || unit.mode === "suppress")).map((unit) => unit.target));
-  if (rivalMission?.phase === "attack") threatened.add(rivalMission.target);
+  for (const mission of rivalMissions.values()) if (mission.phase === "attack") threatened.add(mission.target);
   const cycle = Math.floor(time / 45);
   const score = (city, other, index) => {
     const sameIsland = cityIsland(city) === cityIsland(other);
@@ -2808,8 +2813,8 @@ function rivalGuards(index) {
     unit.guardCity === index && unit.mode === "guard" && specs[unit.type].domain !== "sea");
 }
 function updateRivalMission() {
-  if (rivalMission) {
-    const { source, target, phase, deadline } = rivalMission;
+  for (const [source, mission] of rivalMissions) {
+    const { target, phase, deadline } = mission;
     const destination = cities[target];
     const away = units.filter((unit) => !unit.dead && unit.guardCity === source &&
       unit.target === target && (unit.mode === "rivalScout" || unit.mode === "rivalAttack"));
@@ -2822,56 +2827,59 @@ function updateRivalMission() {
           !units.some((unit) => unit.enemy && !unit.dead && !unit.disabled &&
             (unit.guardCity === target || unit.mode === "alliedSupport" && unit.target === target)))) {
       returnHome();
-      rivalMission = null;
-      nextRivalCheck = time + 40;
+      rivalMissions.delete(source);
     } else if (phase === "scout" && away.some((unit) =>
       Math.hypot(unit.x - destination.x, unit.z - destination.z) < 16)) {
       returnHome();
       const reserves = rivalGuards(source).filter((unit) =>
         specs[unit.type].damage > 0 && !specs[unit.type].antiAir && unit.ammo > 0);
       if (rivalGuards(source).length < 3 || reserves.length < 2) {
-        rivalMission = null;
-        nextRivalCheck = time + 40;
-        return;
+        rivalMissions.delete(source);
+        continue;
       }
       for (const unit of reserves.slice(0, 2)) {
         unit.mode = "rivalAttack";
         unit.target = target;
       }
-      rivalMission.phase = "attack";
-      rivalMission.deadline = time + 90;
+      mission.phase = "attack";
+      mission.deadline = time + 90;
     }
-    return;
   }
-  if (time < nextRivalCheck) return;
-  nextRivalCheck = time + 45;
+  if (time < nextRivalCheck || rivalMissions.size >= maxRivalFronts) return;
+  nextRivalCheck = time + 25;
+  const busy = new Set([...rivalMissions.values()].flatMap(({ source, target }) => [source, target]));
   const candidates = [];
   for (const [source, city] of cities.entries()) {
-    if (city.owned) continue;
+    if (city.owned || busy.has(source)) continue;
     const guards = rivalGuards(source);
     if (guards.length < 3) continue;
     for (const [target, other] of cities.entries()) {
-      if (other.owned || city.nation === other.nation || citiesAllied(city, other) ||
+      if (other.owned || busy.has(target) || city.nation === other.nation || citiesAllied(city, other) ||
           cityIsland(city) !== cityIsland(other) || !rivalGuards(target).length ||
           Math.hypot(city.x - other.x, city.z - other.z) > (source >= 20 ? 185 : 105)) continue;
       candidates.push({ source, target, guards });
     }
   }
-  if (!candidates.length) return;
-  const { source, target, guards } = candidates[Math.floor(rand() * candidates.length)];
-  const scout = guards.find((unit) => specs[unit.type].domain === "air") ?? guards[0];
-  scout.mode = "rivalScout";
-  scout.target = target;
-  rivalMission = { source, target, phase: "scout", deadline: time + 90 };
+  while (candidates.length && rivalMissions.size < maxRivalFronts) {
+    const { source, target, guards } = candidates.splice(Math.floor(rand() * candidates.length), 1)[0];
+    if (busy.has(source) || busy.has(target)) continue;
+    const scout = guards.find((unit) => specs[unit.type].domain === "air") ?? guards[0];
+    scout.mode = "rivalScout";
+    scout.target = target;
+    rivalMissions.set(source, { source, target, phase: "scout", deadline: time + 90 });
+    busy.add(source);
+    busy.add(target);
+  }
 }
 function attacksRival(unit, defender) {
-  return unit.mode === "rivalAttack" &&
-    (defender.guardCity === unit.target && defender.mode === "guard" ||
-      defender.mode === "alliedSupport" && defender.target === unit.target);
+  if (unit.mode !== "rivalAttack") return null;
+  const mission = rivalMissions.get(unit.guardCity);
+  if (mission?.phase !== "attack" || mission.target !== unit.target) return null;
+  return (defender.guardCity === unit.target && defender.mode === "guard" ||
+    defender.mode === "alliedSupport" && defender.target === unit.target) ? mission : null;
 }
 function rivalsInCombat(attacker, target) {
-  return attacker.enemy && target.enemy && rivalMission &&
-    (attacksRival(attacker, target) || attacksRival(target, attacker));
+  return attacker.enemy && target.enemy && (attacksRival(attacker, target) ?? attacksRival(target, attacker));
 }
 function updateOccupation(dt, hasPower) {
   for (const [index, city] of cities.entries()) {
@@ -3678,7 +3686,7 @@ function simulation(dt) {
         tz = city.z;
       }
     } else if (u.enemy && u.mode === "alliedSupport") {
-      const rivalry = rivalMission?.phase === "attack" && rivalMission.target === u.target;
+      const rivalry = [...rivalMissions.values()].some((mission) => mission.phase === "attack" && mission.target === u.target);
       if (!citiesAllied(city, cities[u.guardCity]) ||
           (!rivalry && !units.some((unit) => !unit.enemy && !unit.dead && !unit.disabled && unit.target === u.target &&
             (unit.mode === "attack" || unit.mode === "suppress")))) {
@@ -4009,19 +4017,20 @@ function simulation(dt) {
       if (nearest) {
         const victim = nearest;
         const launchedDuringRaid = u.enemy && u.mode === "raid";
-        const rivalry = rivalsInCombat(u, victim) ? rivalMission : null;
+        const rivalry = rivalsInCombat(u, victim);
         u.ammo--;
         projectile(
           u.mesh.position.clone().add(new THREE.Vector3(0, 1, 0)),
           victim.mesh.position.clone(),
           u.enemy ? "#ef9372" : "#eff6ae",
           () => {
-            if (!victim.dead && (!launchedDuringRaid || (allowRaids && u.mode === "raid"))) {
+            if (!victim.dead && (!rivalry || rivalMissions.get(rivalry.source) === rivalry) &&
+                (!launchedDuringRaid || (allowRaids && u.mode === "raid"))) {
               damageUnit(
                 victim,
                 s.damage * (u.enemy ? Math.pow(1.14, -upgradeLevel) : 1),
               );
-              if (rivalry && rivalry === rivalMission) rivalry.lastExchange = time;
+              if (rivalry && rivalMissions.get(rivalry.source) === rivalry) rivalry.lastExchange = time;
             }
           },
         );
@@ -5018,7 +5027,7 @@ if (
       autoGarrison = false;
       nextGarrisonCheck = time;
       squadSize.value = "4";
-      rivalMission = null;
+      rivalMissions.clear();
       nextRivalCheck = time + 150;
       nextAllianceCheck = time + 45;
       autoMuster = false;

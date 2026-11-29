@@ -81,6 +81,17 @@ function validate(state) {
     state.upgradeLevel > 3
   )
     throw Error("資源數值無效");
+  if (state.rivalMissions !== undefined) {
+    const fronts = state.rivalMissions;
+    if (!Array.isArray(fronts) || fronts.length > 3 || fronts.some((front) =>
+      !front || ![front.source, front.target].every((index) => Number.isInteger(index) &&
+        index >= 0 && index < state.cities.length) || front.source === front.target ||
+      !["scout", "attack"].includes(front.phase) || !Number.isFinite(front.deadline) ||
+      (front.lastExchange != null && !Number.isFinite(front.lastExchange))) ||
+      new Set(fronts.flatMap((front) => [front.source, front.target])).size !== fronts.length * 2)
+      throw Error("城際攻勢資料無效");
+  }
+
   if (state.attackOrders !== undefined && (
     !Array.isArray(state.attackOrders) || state.attackOrders.length > state.cities.length ||
     new Set(state.attackOrders.map((order) => order?.target)).size !== state.attackOrders.length ||
@@ -165,6 +176,10 @@ export function readCampaignFile(json) {
     }),
     ...(state.rivalMission && typeof state.rivalMission === "object" && {
       rivalMission: fields(state.rivalMission, ["source", "target", "phase", "deadline", "lastExchange"]),
+    }),
+    ...(Array.isArray(state.rivalMissions) && {
+      rivalMissions: state.rivalMissions.map((mission) =>
+        fields(mission, ["source", "target", "phase", "deadline", "lastExchange"])),
     }),
     ...(Array.isArray(state.attackOrders) && {
       attackOrders: state.attackOrders.map((order) => fields(order, ["target", "limit", "expedite"])),

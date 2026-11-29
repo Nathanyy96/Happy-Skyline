@@ -304,6 +304,32 @@ await test("聯盟可跨島擴張，城市標籤顯示目前的成員數", () =>
   assert(overseas.label.querySelector(".city-alliance").textContent.includes("（2城）"),
     "an occupied city drops out of the count immediately");
 });
+await test("電腦城市可以同時偵查兩處戰場，一處停戰時另一處繼續", () => {
+  t.setAllianceCheckDelay(350);
+  const pairs = [[5, 6], [13, 14]];
+  for (const [source, target] of pairs) {
+    for (const [index, types] of [[source, ["attackheli", "heavy", "tank", "infantry"]], [target, ["heavy"]]]) {
+      const city = g.cities[index];
+      city.owned = false;
+      for (const type of types)
+        Object.assign(g.addUnit(type, true, city.x, city.z), { mode: "guard", guardCity: index });
+    }
+  }
+  step(150.2);
+  const scouts = g.units.filter((unit) => unit.mode === "rivalScout");
+  assert(scouts.length === 2 && scouts[0].target !== scouts[1].target, "two independent scouting parties deploy");
+  const [ended, survivingTarget] = scouts.map((unit) => unit.target);
+  const activeTargets = () => new Set(g.units.filter((unit) =>
+    unit.mode === "rivalAttack").map((unit) => unit.target));
+  for (let i = 0; i < 30 && activeTargets().size < 2; i++) step(1);
+  assert(activeTargets().has(ended) && activeTargets().has(survivingTarget),
+    "both fronts independently advance from scouting to assault");
+  g.cities[ended].owned = true;
+  step(0.2);
+  assert(g.units.filter((unit) => unit.mode === "rivalAttack").length === 2 &&
+    g.units.every((unit) => unit.mode !== "rivalAttack" || unit.target === survivingTarget),
+    "the surviving front launches its own assault");
+});
 await test("獨立城市先偵查對手，再由現有駐軍交戰", () => {
   t.setAllianceCheckDelay(250);
   g.cities[0].owned = true;

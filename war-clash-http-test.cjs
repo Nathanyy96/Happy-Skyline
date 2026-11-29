@@ -116,6 +116,10 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
         ...state.units[0], x: 1050, z: -430, target: 27, mode: "attack",
       })),
       attackOrders: [{ target: 27, limit: 6, expedite: true }],
+      rivalMissions: [
+        { source: 5, target: 6, phase: "attack", deadline: 90, lastExchange: 20 },
+        { source: 13, target: 14, phase: "scout", deadline: 120 },
+      ],
       scoutTimers: [{ index: 27, t: 2.5 }],
     };
     assert.deepEqual(readCampaignFile(pack(continental)), continental);
@@ -153,6 +157,8 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       { training: [{ type: "unknown", remaining: 4 }] },
       { training: Array.from({ length: 65 }, () => ({ type: "tank", remaining: 4 })) },
       { attackOrders: [{ target: 28, limit: 6 }] },
+      { rivalMissions: [{ source: 0, target: 1, phase: "scout", deadline: 50 },
+        { source: 2, target: 1, phase: "scout", deadline: 50 }] },
     ]) {
       const invalidState = { ...state, ...invalid };
       assert.throws(() => readCampaignFile(pack(invalidState)));
