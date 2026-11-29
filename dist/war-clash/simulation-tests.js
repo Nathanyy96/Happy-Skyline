@@ -576,6 +576,14 @@ await test("下達第二條戰線的命令不會調走第一批部隊", () => {
   assert(first.every((unit) => unit.target === 0), "original front keeps its target");
   assert(second.every((unit) => unit.target === 1), "idle troops join the second front");
   assert(first[0].formation !== second[0].formation, "each front has its own formation");
+  assert(document.querySelector("#attackhint").textContent === "集結 3",
+    "only the selected front is counted in the rally summary");
+  second[0].mode = "resupply";
+  second[0].resumeTarget = 1;
+  second[0].target = null;
+  t.selectCity(1);
+  assert(document.querySelector("#attackhint").textContent === "集結 2 · 整補 1",
+    "servicing troops stay associated with their front");
   assert(!document.querySelector("#retreatfront").hidden, "withdrawal action is offered");
   document.querySelector("#retreatfront").click();
   assert(second.every((unit) => unit.mode === "retreat" && unit.target === null), "second front withdraws");

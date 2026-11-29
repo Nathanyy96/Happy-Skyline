@@ -927,7 +927,23 @@ function updateTarget() {
   $("#defensebar").style.width = (clamp(c.hp / c.max, 0, 1) * 100) + "%";
   $("#reward").textContent = `+${c.reward} / 秒`;
   $("#recallguard").hidden = !c.owned || stationed === 0;
-  $("#retreatfront").hidden = c.owned || !units.some((unit) => assignedToFront(unit, selected));
+  const front = c.owned ? [] : units.filter((unit) => assignedToFront(unit, selected));
+  $("#retreatfront").hidden = front.length === 0;
+  const phases = { advance: 0, rally: 0, service: 0, disabled: 0 };
+  for (const unit of front) {
+    if (unit.disabled) phases.disabled++;
+    else if (unit.mode === "resupply" || unit.mode === "repair") phases.service++;
+    else if (unit.rally || unit.mode === "reinforce") phases.rally++;
+    else phases.advance++;
+  }
+  const status = [
+    phases.advance && `出擊 ${phases.advance}`,
+    phases.rally && `集結 ${phases.rally}`,
+    phases.service && `整補 ${phases.service}`,
+    phases.disabled && `待救援 ${phases.disabled}`,
+  ].filter(Boolean);
+  $("#attackhint").textContent = status.length ? status.join(" · ")
+    : c.owned ? "指派待命陸軍駐守此城" : "點選地圖城鎮以切換目標";
   $("#attack").innerHTML = c.owned
     ? "指派駐軍"
     : "派遣部隊進攻 <span>→</span>";
