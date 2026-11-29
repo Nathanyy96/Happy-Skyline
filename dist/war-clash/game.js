@@ -752,29 +752,33 @@ for (const [i, c] of cities.entries()) {
   const windows = new THREE.Group();
   const skyline = cityArchitecture[c.nation];
   const capital = c.name.includes("首");
-  const rows = capital ? 6 : 4;
+  const rows = capital ? 8 : 6;
+  const columns = 8;
+  const districtWidth = columns * 3.7 + 2.8;
   const districtDepth = rows * 4.4 + 3.7;
-  box(houses, 0, 0.11, 0, 25, 0.12, districtDepth, "#676c62");
+  box(houses, 0, 0.11, 0, districtWidth, 0.12, districtDepth, "#676c62");
   box(houses, 0, 0.172, 0, 1.75, 0.02, districtDepth, "#4a504d");
-  box(houses, 0, 0.173, 0, 25, 0.023, 2.4, "#4a504d");
+  box(houses, 0, 0.173, 0, districtWidth, 0.023, 2.4, "#4a504d");
   for (const side of [-1, 1]) {
     const curbDepth = districtDepth / 2 - 1.3;
     for (const segment of [-1, 1]) {
       box(houses, side * 0.94, 0.205, segment * (1.3 + curbDepth / 2),
         0.14, 0.085, curbDepth, "#a3a99b");
-      box(houses, segment * 6.75, 0.205, side * 1.27,
-        11.5, 0.085, 0.14, "#a3a99b");
+      const crossStreetHalf = districtWidth / 2 - 1;
+      box(houses, segment * (1 + crossStreetHalf / 2), 0.205, side * 1.27,
+        crossStreetHalf, 0.085, 0.14, "#a3a99b");
     }
   }
-  for (let x = -11; x <= 11; x += 2.2) {
+  for (let x = -districtWidth / 2 + 1; x < districtWidth / 2; x += 2.2) {
     if (Math.abs(x) > 1.6) box(houses, x, 0.19, 0, 0.92, 0.012, 0.045, "#c2b593");
   }
   for (let z = -districtDepth / 2 + 1; z < districtDepth / 2; z += 2.2) {
     if (Math.abs(z) > 1.6) box(houses, 0, 0.19, z, 0.045, 0.012, 0.92, "#c2b593");
   }
-  for (let j = 0; j < rows * 6; j++) {
-    const x = ((j % 6) - 2.5) * 3.7 + (j % 6 < 3 ? -0.7 : 0.7),
-      row = Math.floor(j / 6);
+  for (let j = 0; j < rows * columns; j++) {
+    const column = j % columns;
+    const x = (column - (columns - 1) / 2) * 3.7 + (column < columns / 2 ? -0.7 : 0.7),
+      row = Math.floor(j / columns);
     const z = (row - (rows - 1) / 2) * 4.4 + (row < rows / 2 ? -0.8 : 0.8);
     const h = (2 + rand() * (capital ? 9 : 4)) * skyline.height;
     const broad = j % 4 === 0;
@@ -880,13 +884,12 @@ function updateTarget() {
     : c.scouted
       ? "已偵查"
       : "未知防禦";
-  const stationed = c.owned
-    ? units.filter((unit) => !unit.enemy && !unit.dead && unit.guardCity === selected).length
-    : 0;
+  const stationed = units.filter((unit) => unit.enemy !== c.owned &&
+    !unit.dead && unit.mode === "guard" && unit.guardCity === selected).length;
   $("#defense").textContent = c.owned
     ? `駐軍 ${stationed} 支`
     : c.scouted
-      ? `${Math.ceil(c.hp)} + 工事 ${Math.ceil(c.fort)}`
+      ? `駐軍 ${stationed} 支 · 工事 ${Math.ceil(c.fort)}`
       : "未知";
   $("#defensebar").style.width = (clamp(c.hp / c.max, 0, 1) * 100) + "%";
   $("#reward").textContent = `+${c.reward} / 秒`;
@@ -1617,7 +1620,7 @@ const logistics = document.createElement("div");
 logistics.className = "logistics";
 logistics.id = "base-logistics";
 logistics.innerHTML =
-  '<label for="allowraids"><input id="allowraids" type="checkbox"> 允許敵方攻擊</label><span id="powerinfo"></span><span id="supplyinfo"></span><span id="unitinfo"></span><span id="traininginfo" hidden></span><button id="quality">畫質：自動</button>';
+  '<label for="allowraids"><input id="allowraids" type="checkbox"> 允許敵方攻擊我的城市與基地</label><span id="raidstatus"></span><span id="powerinfo"></span><span id="supplyinfo"></span><span id="unitinfo"></span><span id="traininginfo" hidden></span><button id="quality">畫質：自動</button>';
 $(".mission").append(logistics);
 const raidSetting = $("#allowraids");
 raidSetting.checked = allowRaids;
@@ -1625,13 +1628,14 @@ raidSetting.onchange = () => {
   allowRaids = raidSetting.checked;
   if (allowRaids) {
     lastEnemy = time;
-    notify("已允許敵方反攻。請注意基地防守。");
+    notify("已允許敵方反攻。90 秒後，敵城駐軍可出擊。");
   } else {
     for (const unit of units) {
       if (unit.enemy && unit.mode === "raid") unit.mode = "raidRetreat";
     }
     notify("敵方反攻已停用，進攻中的部隊會撤離。");
   }
+  updateUI();
   save();
 };
 const ls = document.createElement("style");
@@ -1766,6 +1770,11 @@ function updateUI() {
     " · 基地耐久 " +
     Math.max(0, Math.ceil(buildings.find((b) => b.type === "hq")?.hp ?? 0));
   const recoverySeconds = Math.ceil(recoveryUntil - time);
+  $("#raidstatus").textContent = !allowRaids ? "攻擊保護已啟用"
+    : recoverySeconds > 0 ? `整補保護剩 ${recoverySeconds} 秒`
+    : raidActive ? "敵方部隊行動中"
+    : time - lastEnemy < 90 ? `準備時間剩 ${Math.ceil(90 - (time - lastEnemy))} 秒`
+    : "敵方駐軍可出擊";
   if (recoverySeconds > 0) $("#supplyinfo").textContent += ` · 整補剩 ${recoverySeconds} 秒`;
   const hasCamp = buildings.some((building) => building.type === "camp");
   const hasPower = powered();
@@ -2288,43 +2297,28 @@ function simulation(dt) {
       updateTarget();
     }
   }
-  if (allowRaids && time - lastEnemy > (lastEnemy === 0 ? 180 : 90) && !won && !raidActive && time >= recoveryUntil) {
+  if (allowRaids && time - lastEnemy >= 90 && !won && !raidActive && time >= recoveryUntil) {
     lastEnemy = time;
-    const sources = cities.filter((c) => !c.owned);
+    const garrisons = cities.map((_, index) => units.filter((unit) =>
+      unit.enemy && !unit.dead && unit.mode === "guard" &&
+      unit.guardCity === index && unit.ammo >= Math.ceil(specs[unit.type].ammo / 2)));
+    const sources = cities.filter((city, index) => !city.owned && garrisons[index].length >= 2 &&
+      !units.some((unit) => !unit.enemy && !unit.dead &&
+        Math.hypot(unit.x - city.x, unit.z - city.z) < 25));
     if (sources.length) {
-      const c = sources[Math.floor(rand() * sources.length)];
-      const targets = cities.filter((city) => city.owned && city.x < 245);
+      const targets = cities.filter((city) => city.owned);
       const target = targets.length ? targets[Math.floor(rand() * targets.length)] : null;
-      for (let i = 0; i < 3; i++) {
-        const u = addUnit(
-          time > 600 && i === 2
-            ? "jet"
-            : i === 2
-              ? "heli"
-              : i === 1
-                ? "aa"
-                : "tank",
-          true,
-          c.x + i * 2,
-          c.z + 5,
-        );
-        if (u) {
-          u.mode = "raid";
-          u.raidGroup = Math.floor(time);
-          u.target = target ? cities.indexOf(target) : null;
-        }
+      const destination = target ?? base;
+      const c = sources.reduce((nearest, city) =>
+        Math.hypot(city.x - destination.x, city.z - destination.z) <
+        Math.hypot(nearest.x - destination.x, nearest.z - destination.z) ? city : nearest);
+      for (const unit of garrisons[cities.indexOf(c)].slice(0, 2)) {
+        unit.mode = "raid";
+        unit.raidGroup = Math.floor(time);
+        unit.target = target ? cities.indexOf(target) : null;
       }
-      if (!target && time > 300 && units.length < cap) {
-        const v = addUnit("destroyer", true, 190, 175);
-        if (v) {
-          v.mode = "raid";
-          v.raidGroup = Math.floor(time);
-        }
-      }
-      raidActive = units.some((unit) => unit.enemy && unit.mode === "raid");
-      if (raidActive) notify(target
-        ? `敵方反攻部隊正在前往${target.name}！`
-        : "敵方反攻部隊正在前往基地！");
+      raidActive = true;
+      notify(target ? `${c.name}的駐軍正前往${target.name}！` : `${c.name}的駐軍正前往基地！`);
     }
   }
   for (const u of units) {
@@ -2356,11 +2350,26 @@ function simulation(dt) {
     let tx = u.x,
       tz = u.z;
     let city = u.target !== null ? cities[u.target] : null;
+    if (u.enemy && u.mode === "raid" && (u.ammo < 1 || !units.some((unit) =>
+      unit !== u && unit.enemy && !unit.dead && unit.mode === "raid" && unit.raidGroup === u.raidGroup))) {
+      u.mode = "raidRetreat";
+    }
     if (u.enemy && u.mode === "raidRetreat") {
-      const refuge = cities.find((city) => !city.owned);
+      const home = cities[u.guardCity];
+      const refuge = home && !home.owned ? home : cities.find((city) => !city.owned);
       tx = specs[u.type].domain === "sea" ? 230 : refuge?.x ?? 230;
       tz = specs[u.type].domain === "sea" ? 175 : refuge?.z ?? 0;
-      if (Math.hypot(u.x - tx, u.z - tz) < 8) { u.dead = true; continue; }
+      if (Math.hypot(u.x - tx, u.z - tz) < 8) {
+        if (!refuge || u.guardCity == null) {
+          u.dead = true;
+        } else {
+          u.guardCity = cities.indexOf(refuge);
+          u.mode = "guard";
+          u.raidGroup = undefined;
+          u.target = null;
+        }
+        continue;
+      }
     } else if (u.enemy && u.mode === "raid" && city) {
       if (!city.owned) {
         u.mode = "raidRetreat";
@@ -2377,7 +2386,7 @@ function simulation(dt) {
         u.guardCity = undefined;
         u.mode = "idle";
       }
-    } else if (u.enemy && u.mode === "guard" && u.ammo >= 1) {
+    } else if (u.enemy && u.mode === "guard") {
       if (u.guardCity === undefined || cities[u.guardCity]?.owned) {
         let nearestCity = -1;
         let distance = Infinity;
@@ -2392,6 +2401,11 @@ function simulation(dt) {
       }
       const home = cities[u.guardCity];
       if (home && !home.owned) {
+        if (Math.hypot(u.x - home.x, u.z - home.z) <= 13 && u.ammo < s.ammo) {
+          const rounds = Math.min(s.ammo - u.ammo, Math.floor(home.stock));
+          u.ammo += rounds;
+          home.stock -= rounds;
+        }
         const angle = time * 0.23 + u.offsetX;
         tx = home.x + Math.cos(angle) * 10;
         tz = home.z + Math.sin(angle) * 10;
@@ -2406,28 +2420,6 @@ function simulation(dt) {
       const b = seen[0];
       tx = b ? b.x : base.x + 12;
       tz = s.domain === "sea" ? 175 : b ? b.z : base.z + u.offsetZ;
-      const group = units.filter(
-        (v) =>
-          v.enemy &&
-          v.raidGroup === u.raidGroup &&
-          !v.dead &&
-          specs[v.type].domain !== "sea",
-      );
-      if (group.length > 1 && s.domain !== "sea") {
-        const cx = group.reduce((a, v) => a + v.x, 0) / group.length,
-          cz = group.reduce((a, v) => a + v.z, 0) / group.length;
-        if (!u.bypass && Math.hypot(u.x - cx, u.z - cz) > 14) {
-          tx = cx;
-          tz = cz;
-        }
-      } else if (group.length === 1 && s.domain !== "sea") {
-        const refuge = cities.find((c) => !c.owned);
-        if (refuge) {
-          tx = refuge.x;
-          tz = refuge.z;
-          if (Math.hypot(u.x - tx, u.z - tz) < 8) u.mode = "guard";
-        }
-      }
     } else if (u.mode === "retreat") {
       tx = s.domain === "sea" ? base.x - 5 : base.x;
       tz = s.domain === "sea" ? 155 : base.z;
@@ -2450,6 +2442,15 @@ function simulation(dt) {
           if (shore !== null) tz = shore + 14;
         }
         tx = city.x;
+      }
+    }
+    if (u.enemy && u.mode === "raid" && s.domain !== "sea" && !u.bypass) {
+      const partner = units.find((unit) => unit !== u && unit.enemy && !unit.dead &&
+        unit.mode === "raid" && unit.raidGroup === u.raidGroup && specs[unit.type].domain !== "sea");
+      if (partner && Math.hypot(u.x - partner.x, u.z - partner.z) > 14 &&
+          Math.hypot(tx - u.x, tz - u.z) < Math.hypot(tx - partner.x, tz - partner.z)) {
+        tx = u.x;
+        tz = u.z;
       }
     }
     if (u.rally) {
@@ -2605,13 +2606,14 @@ function simulation(dt) {
     ) {
       if (nearest) {
         const victim = nearest;
+        const launchedDuringRaid = u.enemy && u.mode === "raid";
         u.ammo--;
         projectile(
           u.mesh.position.clone().add(new THREE.Vector3(0, 1, 0)),
           victim.mesh.position.clone(),
           u.enemy ? "#ef9372" : "#eff6ae",
           () => {
-            if (!victim.dead)
+            if (!victim.dead && (!launchedDuringRaid || (allowRaids && u.mode === "raid")))
               damageUnit(
                 victim,
                 s.damage * (u.enemy ? Math.pow(1.14, -upgradeLevel) : 1),
@@ -2661,7 +2663,7 @@ function simulation(dt) {
           new THREE.Vector3(target.x, 2, target.z),
           "#ef9372",
           () => {
-            if (!allowRaids || !target.owned) return;
+            if (!allowRaids || u.mode !== "raid" || !target.owned) return;
             target.hp -= s.damage * 0.75;
             if (target.hp > 0) return;
             target.owned = false;
@@ -2672,7 +2674,7 @@ function simulation(dt) {
           },
         );
         u.cooldown = 1.3;
-      } else if (u.enemy && u.mode !== "guard" && fighting) {
+      } else if (u.enemy && u.mode === "raid" && allowRaids && fighting) {
         const b = buildings
           .filter((b) => Math.hypot(b.x - u.x, b.z - u.z) < s.range)
           .sort(
@@ -2687,6 +2689,7 @@ function simulation(dt) {
             b.mesh.position.clone().add(new THREE.Vector3(0, 1, 0)),
             "#ef9372",
             () => {
+              if (!allowRaids || u.mode !== "raid") return;
               b.hp -= s.damage * Math.pow(1.14, -upgradeLevel);
               if (b.type === "hq" && campaignDefeated()) showDefeat();
             },

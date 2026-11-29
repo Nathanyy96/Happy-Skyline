@@ -73,40 +73,58 @@ await test("兵工廠被摧毀時保留訓練進度，重建後續訓", () => {
   }
 });
 await test("敵方攻勢結束後啟動九十秒整補期", () => {
+  const city = g.cities[0];
+  const guards = ["tank", "infantry"].map((type) => Object.assign(
+    g.addUnit(type, true, city.x, city.z), { mode: "guard", guardCity: 0 },
+  ));
   const raider = g.addUnit("tank", true, t.base.x + 120, t.base.z);
-  raider.mode = "raid";
+  raider.mode = "raidRetreat";
   t.setRaidsAllowed(true);
   // The ordinary cooldown has elapsed, so only the active raid or recovery can prevent a spawn.
   t.setLastRaidTime(t.saveState().time - 100);
   step(0.1);
-  assert(g.units.filter((unit) => unit.enemy).length === 1, "no overlapping wave");
+  assert(guards.every((unit) => unit.mode === "guard"), "no overlapping wave");
   const damaged = g.cities[1];
   damaged.hp = damaged.max / 2;
   raider.dead = true;
   step(0.1);
   assert(t.saveState().recoveryUntil - t.saveState().time > 89, "recovery starts after last raider");
   step(89);
-  assert(!g.units.some((unit) => unit.enemy), "no new raid during recovery");
+  assert(guards.every((unit) => unit.mode === "guard"), "no new raid during recovery");
   assert(damaged.hp === damaged.max, "owned city restores its integrity");
   step(1.1);
-  assert(g.units.some((unit) => unit.enemy && unit.mode === "raid"), "raids resume after recovery");
+  assert(guards.every((unit) => unit.mode === "raid"), "garrison sorties resume after recovery");
 });
 await test("反攻須經玩家同意，城市駐軍在本地巡邏", () => {
   const city = g.cities[0];
   const guard = g.addUnit("tank", true, city.x, city.z);
   guard.mode = "guard";
   guard.guardCity = 0;
+  const partner = Object.assign(g.addUnit("infantry", true, city.x, city.z + 2),
+    { mode: "guard", guardCity: 0 });
+  const otherCity = g.cities[2];
+  otherCity.owned = false;
+  const otherGuard = Object.assign(g.addUnit("apc", true, otherCity.x, otherCity.z),
+    { mode: "guard", guardCity: 2 });
   t.setLastRaidTime(t.saveState().time - 100);
   step(2);
-  assert(g.units.length === 1, "enemy raids are off by default");
+  assert(g.units.every((unit) => unit.mode === "guard"), "enemy raids are off by default");
   const distance = Math.hypot(guard.x - city.x, guard.z - city.z);
   assert(distance > 1 && distance <= 12, "garrison patrol remains in its city");
   document.querySelector("#allowraids").click();
+  step(1);
+  assert(guard.mode === "guard", "enabling raids starts a preparation window");
   t.setLastRaidTime(t.saveState().time - 100);
   step(0.2);
-  assert(g.units.some((unit) => unit.mode === "raid"), "opt-in allows a raid");
+  assert(guard.mode === "raid" && partner.mode === "raid" && g.units.length === 3,
+    "the actual garrison deploys as a squad without spawning units");
+  assert(otherGuard.mode === "guard", "another city keeps its own garrison");
   document.querySelector("#allowraids").click();
-  assert(!g.units.some((unit) => unit.mode === "raid"), "disabling raids orders retreat");
+  assert(guard.mode === "raidRetreat" && partner.mode === "raidRetreat",
+    "disabling raids orders retreat");
+  step(10);
+  assert(guard.mode === "guard" && partner.mode === "guard" && guard.guardCity === 0,
+    "the surviving units return to their own city");
 });
 await test("已允許反攻時，敵軍能奪回守備薄弱的城鎮", () => {
   t.setRaidsAllowed(true);
@@ -115,6 +133,10 @@ await test("已允許反攻時，敵軍能奪回守備薄弱的城鎮", () => {
   const enemy = g.addUnit("tank", true, city.x - 5, city.z);
   enemy.mode = "raid";
   enemy.target = 1;
+  enemy.raidGroup = 99;
+  Object.assign(g.addUnit("infantry", true, city.x - 7, city.z), {
+    mode: "raid", target: 1, raidGroup: 99, cooldown: 5,
+  });
   t.selectCity(1);
   assert(document.querySelector("#allegiance").textContent === "反攻目標", "incoming raid is visible");
   assert(document.querySelector('#targetcity option[value="1"]').textContent.includes("反攻目標"),
