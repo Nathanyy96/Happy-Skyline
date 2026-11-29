@@ -10,6 +10,8 @@ export function installNavigation({
   specs,
   createMilitaryModel,
   getView,
+  getSelectedCity,
+  focusCity,
   getGroundFootprint,
   overviewZoom,
   maxCameraZoom,
@@ -29,8 +31,8 @@ export function installNavigation({
   map.className = "minimap";
   map.id = "strategic-map";
   map.tabIndex = 0;
-  map.setAttribute("aria-label", "戰略小地圖：點選位置或使用方向鍵移動鏡頭");
-  map.title = "點選小地圖移動鏡頭";
+  map.setAttribute("aria-label", "戰略小地圖：點選城市定位，或使用方向鍵移動鏡頭");
+  map.title = "點選城市定位，點選其他位置移動鏡頭";
   $("#app").append(map);
   const ctx = map.getContext("2d");
   const mapToggle = $("#maptoggle");
@@ -45,10 +47,10 @@ export function installNavigation({
     }
   }
   mapToggle.onclick = () => setMapOpen(!map.classList.contains("map-open"));
+  const point = (x, z) => [((x + 280) / 640) * map.width, ((z + 200) / 400) * map.height];
   function redraw() {
     ctx.fillStyle = "#233d45";
     ctx.fillRect(0, 0, 260, 150);
-    const point = (x, z) => [((x + 280) / 640) * 260, ((z + 200) / 400) * 150];
     ctx.fillStyle = "#5e6c53";
     for (const island of islands) {
       const [x, y] = point(island.x, island.z);
@@ -79,6 +81,10 @@ export function installNavigation({
       ctx.closePath();
       ctx.stroke();
     }
+    const selected = cities[getSelectedCity()];
+    const [sx, sy] = point(selected.x, selected.z);
+    ctx.strokeStyle = "#fff4be";
+    ctx.strokeRect(Math.round(sx) - 5.5, Math.round(sy) - 5.5, 11, 11);
     ctx.fillStyle = "#e0e7d3";
     ctx.font = "10px sans-serif";
     ctx.fillText("作戰全圖 · 640 × 400", 9, 14);
@@ -86,10 +92,21 @@ export function installNavigation({
   let last = 0;
   map.onclick = (e) => {
     const r = map.getBoundingClientRect();
-    setView({
-      x: ((e.clientX - r.left) / r.width) * 640 - 280,
-      z: ((e.clientY - r.top) / r.height) * 400 - 200,
-    });
+    const x = e.clientX - r.left;
+    const y = e.clientY - r.top;
+    let nearest = -1;
+    let distance = 11;
+    for (const [index, city] of cities.entries()) {
+      const [cx, cy] = point(city.x, city.z);
+      const gap = Math.hypot(cx * r.width / map.width - x, cy * r.height / map.height - y);
+      if (gap < distance) {
+        nearest = index;
+        distance = gap;
+      }
+    }
+    if (nearest >= 0) focusCity(nearest);
+    else setView({ x: x / r.width * 640 - 280, z: y / r.height * 400 - 200 });
+    redraw();
   };
   const directions = {
     ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],

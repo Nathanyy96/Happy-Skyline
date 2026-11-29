@@ -276,6 +276,24 @@ try {
   const beforeMapKey = await cameraView();
   await page.keyboard.press("ArrowRight");
   assert.equal((await cameraView()).x, beforeMapKey.x + 24);
+  const mapCity = await page.evaluate(() => {
+    const city = window.warClash.cities[9];
+    return { x: city.x, z: city.z };
+  });
+  const mapBounds = await strategicMap.boundingBox();
+  await strategicMap.click({ position: {
+    x: (mapCity.x + 280) / 640 * mapBounds.width,
+    y: (mapCity.z + 200) / 400 * mapBounds.height,
+  } });
+  assert.equal((await cameraView()).x, mapCity.x);
+  assert.equal((await cameraView()).z, mapCity.z);
+  assert.equal(await cityPicker.inputValue(), "9");
+  const selectionColor = await strategicMap.evaluate((canvas, city) => {
+    const x = Math.round(((city.x + 280) / 640) * canvas.width);
+    const y = Math.round(((city.z + 200) / 400) * canvas.height);
+    return Array.from(canvas.getContext("2d").getImageData(x, y - 6, 1, 1).data);
+  }, mapCity);
+  assert.deepEqual(selectionColor, [255, 244, 190, 255]);
   await page.keyboard.press("Escape");
   assert.equal(await strategicMap.isVisible(), false);
   assert.equal(await page.evaluate(() => document.activeElement.id), "maptoggle");

@@ -3340,6 +3340,11 @@ navigation = installNavigation({
   specs,
   createMilitaryModel,
   getView: () => ({ x: focus.x, z: focus.z, zoom }),
+  getSelectedCity: () => selected,
+  focusCity: (index) => {
+    selectCity(index);
+    focusSelectedCity();
+  },
   getGroundFootprint,
   overviewZoom,
   maxCameraZoom,
