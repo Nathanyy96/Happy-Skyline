@@ -3486,6 +3486,7 @@ if (
       });
     },
     cameraView: () => ({ x: focus.x, z: focus.z, zoom, yaw }),
+    catalogView: () => navigation.catalogView(),
     updateHealthBars() {
       updateBars();
       return healthBatches;
