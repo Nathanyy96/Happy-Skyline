@@ -905,10 +905,13 @@ function updateTarget() {
     (c.owned ? `城鎮耐久 ${Math.ceil(c.hp)} / ${c.max} · 陸軍駐防減傷 25%`
       : c.scouted ? "城市地形 · 守軍減傷 25%" : "情報不足 · 需要偵查");
   const raidTargets = new Set();
+  const activeFronts = new Set();
   for (const unit of units) {
     if (unit.enemy && !unit.dead && unit.mode === "raid" && unit.target != null) {
       raidTargets.add(unit.target);
     }
+    const front = unitFront(unit);
+    if (front != null) activeFronts.add(front);
   }
   const recovering = (city) => time < recoveryUntil && city.owned && city.hp < city.max;
   const raidTarget = c.owned && raidTargets.has(selected);
@@ -951,10 +954,11 @@ function updateTarget() {
     c.label.classList.toggle("selected", i === selected);
     c.label.classList.toggle("owned", c.owned);
     c.raidTarget = c.owned && raidTargets.has(i);
+    c.activeFront = !c.owned && activeFronts.has(i);
     c.label.classList.toggle("raid-target", c.raidTarget);
     const repairing = !c.raidTarget && recovering(c);
     c.label.classList.toggle("recovering", repairing);
-    const status = c.raidTarget ? "反攻目標" : repairing ? "整補中"
+    const status = c.raidTarget ? "反攻目標" : c.activeFront ? "我方戰線" : repairing ? "整補中"
       : c.owned ? "已佔領" : c.scouted ? "已偵查" : "未偵查";
     c.label.querySelector("small").textContent = status;
     const optionLabel = c.name + " · " + status;
@@ -1310,11 +1314,13 @@ function assignGarrison() {
 }
 $("#attack").onclick = () => cities[selected].owned ? assignGarrison() : order("attack");
 $("#suppress").onclick = () => order("suppress");
+function unitFront(unit) {
+  if (unit.enemy || unit.dead) return null;
+  return unit.target ?? (["reinforce", "repair", "resupply", "disabled"].includes(unit.mode)
+    ? unit.resumeTarget ?? null : null);
+}
 function assignedToFront(unit, target) {
-  return !unit.enemy && !unit.dead &&
-    (unit.target === target ||
-      (unit.target == null && unit.resumeTarget === target &&
-        ["reinforce", "repair", "resupply", "disabled"].includes(unit.mode)));
+  return unitFront(unit) === target;
 }
 $("#retreatfront").onclick = () => {
   if (campaignDefeated()) return showDefeat();

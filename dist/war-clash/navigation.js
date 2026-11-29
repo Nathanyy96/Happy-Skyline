@@ -62,6 +62,16 @@ export function installNavigation({
       const [x, y] = point(c.x, c.z);
       ctx.fillStyle = c.raidTarget ? "#ff8971" : c.owned ? "#d9ee91" : c.scouted ? "#dba280" : "#99a99d";
       ctx.fillRect(x - 2, y - 2, 4, 4);
+      if (c.activeFront) {
+        ctx.strokeStyle = "#90d9ff";
+        ctx.beginPath();
+        ctx.moveTo(x, y - 5);
+        ctx.lineTo(x + 5, y);
+        ctx.lineTo(x, y + 5);
+        ctx.lineTo(x - 5, y);
+        ctx.closePath();
+        ctx.stroke();
+      }
     }
     for (const u of units) {
       if (u.enemy && !u.mesh.visible) continue;
@@ -88,6 +98,10 @@ export function installNavigation({
     ctx.fillStyle = "#e0e7d3";
     ctx.font = "10px sans-serif";
     ctx.fillText("作戰全圖 · 640 × 400", 9, 14);
+    if (cities.some((city) => city.activeFront)) {
+      ctx.fillStyle = "#90d9ff";
+      ctx.fillText("◇ 我方戰線", 185, 14);
+    }
   }
   let last = 0;
   map.onclick = (e) => {
