@@ -307,6 +307,31 @@ function groundCanMove(unit, x, z) {
       shoreGap(coast, x, z) < start;
   });
 }
+function observeProgress(unit, goal, distance, seconds = 8) {
+  const watch = unit.progressWatch;
+  if (!watch || watch.mode !== unit.mode || watch.goal !== goal || distance < watch.distance - 0.75) {
+    unit.progressWatch = { mode: unit.mode, goal, distance, time };
+    return false;
+  }
+  if (time - watch.time < seconds) return false;
+  unit.progressWatch = null;
+  return true;
+}
+function retreatDestination(unit) {
+  const domain = specs[unit.type].domain;
+  if (domain === "sea") return fleetHarbor;
+  const island = cityIsland(unit);
+  const choices = cities.filter((city) => city.owned && !city.uprising &&
+    (domain === "air" || (island && cityIsland(city) === island)));
+  if (domain === "air" || island === cityIsland(base)) choices.push(base);
+  return choices.reduce((best, point) => !best ||
+    Math.hypot(unit.x - point.x, unit.z - point.z) < Math.hypot(unit.x - best.x, unit.z - best.z)
+    ? point : best, null);
+}
+function finishRetreat(unit) {
+  Object.assign(unit, { mode: "idle", target: null, resumeTarget: null, formation: null,
+    rally: false, unloaded: false, progressWatch: null });
+}
 function advanceUnit(unit, dx, dz) {
   const x = unit.x + dx, z = unit.z + dz;
   if (specs[unit.type].domain === "land" && !groundCanMove(unit, x, z)) return;
@@ -744,13 +769,14 @@ function nearestServiceFacility(unit, facility, domain) {
     }
   }
   return depot ?? buildings.find((building) => building.type === "hq" && building.hp > 0 &&
-    (!island || cityIsland(building) === island));
+    (!island || cityIsland(building) === island)) ?? (island ? retreatDestination(unit) : null);
 }
 function powered() {
   const p = powerBalance();
   return p.available >= p.used;
 }
 const buildingTemplates = new Map();
+const scoutTypes = new Set(["recon", "drone", "radartruck"]);
 function buildingModel(type) {
   if (buildingTemplates.has(type))
     return buildingTemplates.get(type).clone(true);
@@ -1929,7 +1955,7 @@ function assignGarrison() {
 }
 function postGarrison(unit, index) {
   Object.assign(unit, { mode: "guard", guardCity: index, target: null, resumeTarget: null,
-    formation: null, rally: false });
+    formation: null, rally: false, lastCombatAt: time });
 }
 function sendToOwnedCity(unit, captured = null) {
   const spec = specs[unit.type];
@@ -2453,6 +2479,16 @@ garrisonLabel.htmlFor = "autogarrison";
 garrisonLabel.innerHTML = '<input type="checkbox" id="autogarrison"> 閒置部隊自動駐防';
 logistics.append(garrisonLabel);
 const garrisonSetting = $("#autogarrison");
+let showIdleUnits = gameStorage.getItem("warclash-show-idle") === "1";
+const idleLabel = document.createElement("label");
+idleLabel.innerHTML = '<input type="checkbox" id="showidleunits"> 顯示待命部隊';
+logistics.append(idleLabel);
+const idleSetting = $("#showidleunits");
+idleSetting.checked = showIdleUnits;
+idleSetting.onchange = () => {
+  showIdleUnits = idleSetting.checked;
+  gameStorage.setItem("warclash-show-idle", showIdleUnits ? "1" : "0");
+};
 garrisonSetting.checked = autoGarrison;
 garrisonSetting.onchange = () => {
   autoGarrison = garrisonSetting.checked;
@@ -3575,7 +3611,14 @@ function updateFerries(dt) {
     const destination = returning || stage === "boarding" ? dock : city.landingPosition;
     const waypoint = navalWaypoint(ship, destination);
     if (waypoint) moveFerryUnit(ship, waypoint.x, waypoint.z, dt);
-    const docked = Math.hypot(ship.x - destination.x, ship.z - destination.z) < 1.5;
+    let docked = Math.hypot(ship.x - destination.x, ship.z - destination.z) < 1.5;
+    const leg = waypoint ?? destination;
+    if (!docked && observeProgress(ship, leg, Math.hypot(ship.x - leg.x, ship.z - leg.z), 12)) {
+      ship.navalRoute = null;
+      if (returning && waterRouteClear(destination, destination)) docked = true;
+      else recallFerry(ship);
+      if (!docked) continue;
+    }
     if (docked) {
       ship.x = destination.x;
       ship.z = destination.z;
@@ -3594,8 +3637,13 @@ function updateFerries(dt) {
     } else if (stage === "boarding" || stage === "pickup") {
       const inlandZ = stage === "boarding" ? homeInland : shore - 5;
       for (const unit of cargo) {
-        if (unit.mode === "embarking" && moveFerryUnit(unit, destination.x, inlandZ, dt) && docked)
+        if (unit.mode !== "embarking") continue;
+        const arrived = moveFerryUnit(unit, destination.x, inlandZ, dt);
+        if (docked && (arrived || (cityIsland(unit) === cityIsland({ x: destination.x, z: inlandZ }) &&
+            observeProgress(unit, destination, Math.hypot(unit.x - destination.x, unit.z - inlandZ), 12)))) {
           unit.mode = "aboard";
+          unit.progressWatch = null;
+        }
       }
       if (cargo.every((unit) => unit.mode === "aboard"))
         ship.ferryStage = stage === "pickup" ? "returnDock" : "outbound";
@@ -3884,15 +3932,22 @@ function simulation(dt) {
           c.defMesh.visible = c.fort > 0;
         }
     }
+    const garrisonThreatened = u.guardCity != null && units.some((enemy) =>
+      enemy.enemy && !enemy.dead && enemy.mode === "raid" && enemy.target === u.guardCity);
+    const routineService = !scoutTypes.has(u.type) && !u.tow && u.target == null &&
+      (u.mode === "idle" || (u.mode === "guard" && !garrisonThreatened &&
+        time - (u.lastCombatAt ?? -Infinity) >= 6)) &&
+      (u.hp < u.max - 0.01 || u.ammo < s.ammo - 0.01 ||
+        (u.type === "truck" && u.reserve < 119.99 && supplyStock >= 120 - u.reserve));
     const needsTruckRepair = u.type === "truck" && u.hp < u.max * 0.28 &&
       u.mode !== "repair" && u.mode !== "retreat";
     if (
-      needsTruckRepair ||
+      routineService || needsTruckRepair ||
       (s.damage > 0 && (u.ammo < 1 || u.hp < u.max * 0.28) &&
         !["resupply", "repair", "retreat"].includes(u.mode))
     ) {
       u.resumeTarget = u.target ?? u.resumeTarget;
-      u.mode = u.hp < u.max * 0.28 ? "repair" : "resupply";
+      u.mode = u.hp < (routineService ? u.max - 0.01 : u.max * 0.28) ? "repair" : "resupply";
       u.target = null;
       u.rally = false;
     }
@@ -3901,8 +3956,19 @@ function simulation(dt) {
       const depot = nearestServiceFacility(u, facility, s.domain);
       if (depot) {
         const position = s.domain === "sea" ? fleetHarbor : depot;
-        const point = s.domain === "sea" ? navalWaypoint(u, position) ?? position : position;
-        const dx = point.x - u.x, dz = point.z - u.z, d = Math.hypot(dx, dz);
+        const point = s.domain === "sea" ? navalWaypoint(u, position) : position;
+        const remaining = Math.hypot(position.x - u.x, position.z - u.z);
+        if (remaining > 4 && observeProgress(u, point ?? position, point
+          ? Math.hypot(point.x - u.x, point.z - u.z) : remaining, 12)) {
+          if (s.domain !== "land" || cityIsland(u) === cityIsland(position)) {
+            u.x = position.x;
+            u.z = position.z;
+            u.navalRoute = null;
+          }
+        }
+        if (!point && remaining > 4) continue;
+        const destination = point ?? position;
+        const dx = destination.x - u.x, dz = destination.z - u.z, d = Math.hypot(dx, dz);
         if (Math.hypot(position.x - u.x, position.z - u.z) > 4) {
           advanceUnit(u, (dx / d) * s.speed * dt, (dz / d) * s.speed * dt);
           u.mesh.rotation.y = Math.atan2(dx, dz) + Math.PI;
@@ -3926,13 +3992,14 @@ function simulation(dt) {
             supplyStock -= amount;
             u.reserve += amount;
           }
+          const activeAssignment = u.resumeTarget != null || garrisonThreatened;
           const enoughAmmo = u.ammo >= s.ammo - 0.01 ||
-            (supplyStock <= 0 && u.ammo >= Math.max(1, Math.ceil(s.ammo / 3)));
+            (activeAssignment && supplyStock <= 0 && u.ammo >= Math.max(1, Math.ceil(s.ammo / 3)));
           if (
-            u.hp >= u.max * 0.95 &&
+            u.hp >= (activeAssignment ? u.max * 0.95 : u.max - 0.01) &&
             enoughAmmo &&
-            (u.type !== "truck" || u.mode === "repair" || u.reserve > 100 ||
-              (u.reserve >= 24 && supplyStock <= 0))
+            (u.type !== "truck" || u.reserve >= 119.99 || (activeAssignment &&
+              (u.mode === "repair" || u.reserve > 100)) || (u.reserve >= 24 && supplyStock <= 0))
           ) {
             if (u.type === "truck") {
               u.target = cities[u.resumeTarget] && !cities[u.resumeTarget].owned ? u.resumeTarget : null;
@@ -4020,7 +4087,7 @@ function simulation(dt) {
   for (const unit of units) {
     if (unit.enemy || unit.dead || unit.disabled || unit.mode !== "reinforce") continue;
     const target = unit.resumeTarget;
-    if (!cities[target] || cities[target].owned) {
+    if (!cities[target] || cities[target].owned || playerAllied(cities[target])) {
       unit.mode = "idle";
       unit.resumeTarget = null;
       continue;
@@ -4029,16 +4096,31 @@ function simulation(dt) {
     reinforcements.get(target).push(unit);
   }
   for (const [target, group] of reinforcements) {
-    if (group.length < 3) continue;
+    const city = cities[target];
+    if (group.length < 3) {
+      for (const unit of group) {
+        if (!observeProgress(unit, city, 0, 25)) continue;
+        const leader = units.find((other) => !other.enemy && !other.dead && !other.disabled &&
+          other.mode === "attack" && other.target === target);
+        if (leader && (specs[unit.type].domain === "air" || cityIsland(unit) === cityIsland(city))) {
+          Object.assign(unit, { target, mode: "attack", resumeTarget: null, formation: leader.formation, rally: false });
+        } else {
+          if (!attackOrders.has(target)) attackOrders.set(target, { limit: 4 });
+          finishRetreat(unit);
+        }
+      }
+      continue;
+    }
     const id = ++formationId;
+    const anchor = group.find((unit) => specs[unit.type].domain === "land") ?? group[0];
     formations.push({ id, t: 3, launched: false });
     for (const unit of group.slice(0, 6)) {
       unit.target = target;
       unit.mode = "attack";
       unit.formation = id;
       unit.rally = true;
-      unit.rallyX = base.x + 10;
-      unit.rallyZ = base.z;
+      unit.rallyX = anchor.x;
+      unit.rallyZ = anchor.z;
     }
   }
   money += income() * dt;
@@ -4154,6 +4236,11 @@ function simulation(dt) {
       tz = u.z;
     let city = u.target !== null ? cities[u.target] : null;
     let navalTravel = false;
+    if (!u.enemy && ["attack", "suppress"].includes(u.mode) &&
+        (!city || city.owned || playerAllied(city))) {
+      finishRetreat(u);
+      city = null;
+    }
     if (!u.enemy && s.domain === "land" && city && !city.owned &&
         ["attack", "suppress"].includes(u.mode)) {
       const island = cityIsland(u);
@@ -4233,7 +4320,12 @@ function simulation(dt) {
       } else {
         tx = home.x;
         tz = home.z;
-        if (Math.hypot(tx - u.x, tz - u.z) < 6) {
+        const distance = Math.hypot(tx - u.x, tz - u.z);
+        if (distance < 6 || observeProgress(u, home, distance, 12)) {
+          if (distance >= 6 && (s.domain !== "land" || cityIsland(u) === cityIsland(home))) {
+            u.x = home.x;
+            u.z = home.z;
+          }
           if (autoGarrison && s.damage > 0 && !units.some((other) => other !== u &&
               !other.enemy && !other.dead && !other.disabled && other.mode === "guard" &&
               other.guardCity === u.guardCity)) {
@@ -4304,13 +4396,21 @@ function simulation(dt) {
       tx = b ? b.x : base.x + 12;
       tz = s.domain === "sea" ? 175 : b ? b.z : base.z + u.offsetZ;
     } else if (u.mode === "retreat") {
-      const harbor = s.domain === "sea" ? navalWaypoint(u, fleetHarbor) : null;
-      tx = harbor?.x ?? (s.domain === "sea" ? fleetHarbor.x : base.x);
-      tz = harbor?.z ?? (s.domain === "sea" ? fleetHarbor.z : base.z);
-      navalTravel = !!harbor;
-      if (!navalTravel && Math.hypot(tx - u.x, tz - u.z) < 5) {
-        u.mode = "idle";
-        if (u.unloaded) u.unloaded = false;
+      const refuge = retreatDestination(u);
+      const distance = refuge ? Math.hypot(refuge.x - u.x, refuge.z - u.z) : 0;
+      const harbor = refuge && s.domain === "sea" ? navalWaypoint(u, refuge) : null;
+      if (!refuge || distance < 5) {
+        finishRetreat(u);
+      } else if (observeProgress(u, harbor ?? refuge, harbor ?
+        Math.hypot(harbor.x - u.x, harbor.z - u.z) : distance, 12)) {
+        u.x = refuge.x;
+        u.z = refuge.z;
+        u.navalRoute = null;
+        finishRetreat(u);
+      } else if (s.domain !== "sea" || harbor) {
+        tx = (harbor ?? refuge).x;
+        tz = (harbor ?? refuge).z;
+        navalTravel = !!harbor;
       }
     } else if (
       !u.enemy && city &&
@@ -4323,7 +4423,14 @@ function simulation(dt) {
       if (s.domain === "sea") {
         const position = u.type === "landing" ? city.landingPosition : city.navalPosition;
         const waypoint = navalWaypoint(u, position);
-        if (waypoint) {
+        if (waypoint && observeProgress(u, waypoint,
+          Math.hypot(waypoint.x - u.x, waypoint.z - u.z), 12)) {
+          u.navalRoute = null;
+          recallUnit(u);
+          city = null;
+          tx = u.x;
+          tz = u.z;
+        } else if (waypoint) {
           tx = waypoint.x;
           tz = waypoint.z;
           navalTravel = true;
@@ -4357,6 +4464,21 @@ function simulation(dt) {
       !s.antiAir && s.damage > 0 && Math.hypot(city.x - u.x, city.z - u.z) < s.range + 4;
     const advancing = s.domain === "land" && !u.enemy && city && !city.owned &&
       ["attack", "suppress"].includes(u.mode) && (u.rally || (!nearest && !engagingCity));
+    if (advancing && observeProgress(u, city, Math.hypot(city.x - u.x, city.z - u.z), 20)) {
+      const island = cityIsland(u);
+      if (island && cityIsland(city) === island) {
+        const distance = Math.hypot(city.x - u.x, city.z - u.z);
+        const offset = Math.min(0.8, Math.max(0, (s.range - 2) / (distance || 1)));
+        u.x = city.x + (u.x - city.x) * offset;
+        u.z = city.z + (u.z - city.z) * offset;
+        u.rally = false;
+        u.bypass = 0;
+        u.advanceWatch = null;
+        continue;
+      }
+      finishRetreat(u);
+      continue;
+    }
     if (advancing && !u.bypass) {
       const distance = Math.hypot(marchX - u.x, marchZ - u.z);
       const watch = u.advanceWatch;
@@ -4537,6 +4659,7 @@ function simulation(dt) {
     ) {
       if (nearest) {
         const victim = nearest;
+        u.lastCombatAt = time;
         const launchedDuringRaid = u.enemy && (u.mode === "raid" || !!u.ferryStage && u.raidGroup != null);
         const rivalry = rivalsInCombat(u, victim);
         u.ammo--;
@@ -5295,14 +5418,16 @@ function updateBars() {
   const friendlyObservers = units.filter((unit) => !unit.enemy);
   const scoutedCities = cities.filter((city) => city.scouted);
   for (const u of units) {
+    const resting = !showIdleUnits && !u.enemy && u.mode === "idle" && !u.disabled && u.target == null &&
+      !scoutTypes.has(u.type) && !u.tow && u !== inspected;
     const visible = u.mode !== "aboard" && (
       !u.enemy ||
       (u.mode === "guard" && specs[u.type].domain === "sea" && cities[u.guardCity]?.scouted) ||
       scoutedCities.some((c) => (c.x - u.x) ** 2 + (c.z - u.z) ** 2 < 225) ||
       friendlyObservers.some((v) => v.mode !== "aboard" &&
         (v.x - u.x) ** 2 + (v.z - u.z) ** 2 < 289));
-    u.mesh.visible = visible;
-    if (!visible) continue;
+    u.mesh.visible = visible && !resting;
+    if (!u.mesh.visible) continue;
     batchUnitModel(u, batchModels);
 
     barTransform.position.copy(u.mesh.position);

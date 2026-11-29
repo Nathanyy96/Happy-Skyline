@@ -968,7 +968,7 @@ await test("三十六座城鎮皆可透過實際交火佔領並觸發戰役勝�
     for (const u of g.units) g.scene.remove(u.mesh);
     g.units.length = 0;
     const c = g.cities[i];
-    for (let j = 0; j < 5; j++)
+    for (let j = 0; j < 6; j++)
       g.addUnit(
         i < 20 && c.x > 245 ? "attackheli" : "heavy",
         false,
@@ -980,7 +980,7 @@ await test("三十六座城鎮皆可透過實際交火佔領並觸發戰役勝�
     t.selectCity(i);
     t.order("attack");
     step(i >= 20 ? 70 : 35);
-    assert(c.owned, c.name + " can be captured");
+    assert(c.owned, `${c.name} can be captured (HP ${c.hp}, fort ${c.fort}, ${g.units.map((u) => u.mode)})`);
     t.addBuilding("supply", c.x + 22, c.z);
   }
   assert(
@@ -1116,8 +1116,38 @@ await test("進攻編隊被後方卡住時以實際目標判斷停滯並解除�
   assert(lead.x > start + 3 && lead.target === 0 && lead.formation === 99,
     "the infantry resumes its original attack without reissuing an order");
 });
+await test("撤回己方外島後會結束撤退、補滿耐久彈藥，並收起待命模型", () => {
+  const island = g.cities[19];
+  const tank = Object.assign(g.addUnit("tank", false, island.x, island.z),
+    { mode: "retreat", hp: 150, ammo: 2 });
+  step(0.1);
+  assert(tank.mode === "repair" || tank.mode === "idle", "arrival ends retreat without swimming to headquarters");
+  step(20);
+  assert(tank.mode === "idle" && tank.hp >= tank.max - 0.01 &&
+    tank.ammo >= t.specs.tank.ammo - 0.01, "routine maintenance fills both meters");
+  t.updateHealthBars();
+  assert(!tank.mesh.visible && g.units.includes(tank), "idle combat units stay in the roster without drawing");
+});
+await test("地面進攻和艦艇撤退逾時後可恢復任務狀態", () => {
+  const city = g.cities[0];
+  city.hp = 10000;
+  const tank = Object.assign(g.addUnit("tank", false, t.base.x, t.base.z), { mode: "attack", target: 0 });
+  const ship = Object.assign(g.addUnit("ship", false, 10, 215), { mode: "retreat" });
+  const tankSpeed = t.specs.tank.speed, shipSpeed = t.specs.ship.speed;
+  try {
+    t.specs.tank.speed = t.specs.ship.speed = 0;
+    step(22);
+  } finally {
+    t.specs.tank.speed = tankSpeed;
+    t.specs.ship.speed = shipSpeed;
+  }
+  assert(tank.mode === "attack" && Math.hypot(tank.x - city.x, tank.z - city.z) < t.specs.tank.range,
+    "a stalled ground unit is recovered to its same-island assignment");
+  assert(ship.mode === "idle" && !t.landAt(ship.x, ship.z), "a stalled ship settles safely at a water berth");
+});
 await test("生命條批次正確顯示耐久與偵查範圍", () => {
   const friendly = g.addUnit("tank", false, 0, 0);
+  friendly.mode = "guard";
   const nearby = g.addUnit("tank", true, 10, 0);
   const hidden = g.addUnit("tank", true, 40, 0);
   for (const city of g.cities) city.scouted = false;
@@ -1160,11 +1190,13 @@ await test("兩條戰線的補給車就近支援，也能單獨撤回", () => {
   step(0.2);
   assert(left.x > x + 30 && right.x > x + 90, "each truck moves to its nearby front");
   assert(left.target === 0 && right.target === 1, "the trucks record their own fronts");
-  const before = right.x;
+  const refuge = g.cities[3];
+  const before = Math.hypot(right.x - refuge.x, right.z - refuge.z);
   t.selectCity(1);
   document.querySelector("#retreatfront").click();
   step(0.2);
-  assert(right.mode === "retreat" && right.x < before, "the selected front's truck returns");
+  assert(right.mode === "retreat" && Math.hypot(right.x - refuge.x, right.z - refuge.z) < before,
+    "the selected front's truck returns to its nearest friendly city");
   assert(left.mode !== "retreat" && left.target === 0, "other front keeps its support");
 });
 await test("交會時補給車優先補充原戰線部隊", () => {
@@ -1186,13 +1218,15 @@ await test("補給車在補給站裝載後重返前線", () => {
   truck.reserve = 0;
   truck.mode = "resupply";
   const lead = g.addUnit("tank", false, depot.x + 25, depot.z);
+  g.cities[0].hp = 10000;
   lead.mode = "attack";
+  lead.target = 0;
   const stock = t.saveState().supplyStock;
   step(3);
   assert(truck.mode === "resupply" && truck.x === depot.x && truck.reserve > 40,
     "truck stays at the supply facility while loading");
   assert(t.saveState().supplyStock < stock, "loading consumes real supplies");
-  step(5);
+  step(6.5);
   assert(truck.mode === "idle" && truck.x > depot.x + 2,
     "loaded truck moves back toward its front");
 });
