@@ -3025,7 +3025,8 @@ let navigation = null;
 let last = performance.now(),
   acc = 0,
   frames = 0,
-  perf = 0;
+  perf = 0,
+  lastBattleRender = -Infinity;
 const dock = $(".dock");
 const labelProjection = new THREE.Vector3();
 const missionPanel = $(".mission");
@@ -3071,8 +3072,10 @@ function frame(now) {
   last = now;
   battleAudio?.setPaused(paused || document.hidden);
   if (document.hidden) return;
-  if (devicePixelRatio !== renderDensity) updateRenderResolution();
-  if (!paused && !campaignDefeated()) {
+  const densityChanged = devicePixelRatio !== renderDensity;
+  if (densityChanged) updateRenderResolution();
+  const battlePaused = paused || campaignDefeated();
+  if (!battlePaused) {
     const tick = 1 / 30;
     // Preserve the partial tick, while limiting catch-up after slow frames.
     acc += Math.min(elapsed, 6 * tick);
@@ -3097,8 +3100,9 @@ function frame(now) {
     cameraUpdate();
   }
   const galleryActive = navigation?.isActive();
+  const viewChanged = cityLabelsDirty || densityChanged;
   if (!galleryActive && cityLabelsDirty) positionCityLabels();
-  if (paused || campaignDefeated() || galleryActive) {
+  if (battlePaused || galleryActive) {
     frames = 0;
     perf = 0;
   } else if (qualityMode === 0 && autoLow < 2) {
@@ -3116,8 +3120,14 @@ function frame(now) {
       perf = 0;
     }
   }
-  if (!galleryActive) updateBars();
-  if (!navigation?.render(now)) renderer.render(scene, camera);
+  if (navigation?.render(now)) {
+    lastBattleRender = -Infinity;
+    return;
+  }
+  if (battlePaused && !viewChanged && now - lastBattleRender < 80) return;
+  updateBars();
+  renderer.render(scene, camera);
+  lastBattleRender = now;
 }
 addEventListener("resize", () => {
   cityLabelsDirty = true;

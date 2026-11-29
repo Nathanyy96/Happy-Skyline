@@ -75,6 +75,24 @@ try {
       if (canvas.width !== Math.floor(innerWidth * 0.75))
         throw Error("Sustained low FPS must trigger reduced rendering resolution");
       pauseButton.click();
+      const { renderer } = window.warClash;
+      const render = renderer.render;
+      let pausedRenders = 0;
+      renderer.render = function (...args) {
+        pausedRenders++;
+        return render.apply(this, args);
+      };
+      try {
+        const idleStart = start + 15 * 1050;
+        for (let i = 1; i <= 20; i++) nextFrame(idleStart + i * 16);
+        if (pausedRenders < 3 || pausedRenders > 6) throw Error("Paused rendering is not throttled");
+        const beforePan = pausedRenders;
+        document.querySelector("#homeview").click();
+        nextFrame(idleStart + 20 * 16 + 1);
+        if (pausedRenders !== beforePan + 1) throw Error("Paused camera movement must redraw immediately");
+      } finally {
+        renderer.render = render;
+      }
       return modes;
     } finally {
       window.requestAnimationFrame = originalRequestFrame;
