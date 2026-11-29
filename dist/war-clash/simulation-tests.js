@@ -250,6 +250,10 @@ await test("獨立城市先偵查對手，再由現有駐軍交戰", () => {
   const scout = g.units.find((unit) => unit.mode === "rivalScout");
   assert(scout?.target === 6 && !g.units.some((unit) => unit.mode === "rivalAttack"),
     "a scout leaves before the attack");
+  const scoutPosition = { x: scout.x, z: scout.z };
+  step(2);
+  assert(Math.hypot(scout.x - scoutPosition.x, scout.z - scoutPosition.z) > 5,
+    "the scouting unit moves on the map without a player order");
   t.selectCity(6);
   assert(document.querySelector("#targetdesc").textContent.includes("偵查途中"),
     "intelligence distinguishes scouting from fighting");
@@ -533,6 +537,7 @@ await test("偵查後才顯示敵方防禦設施", () => {
   assert(button.textContent === "情報已掌握", "completion reflected by the control");
 });
 await test("實際砲擊能摧毀工事並佔領城鎮", () => {
+  t.setAutoGarrison(true);
   const c = g.cities[0];
   c.fort = 80;
   c.hp = 180;
@@ -544,8 +549,10 @@ await test("實際砲擊能摧毀工事並佔領城鎮", () => {
   step(12);
   assert(c.owned, "city captured by physical attacks");
   assert(c.fort === 0, "fortifications destroyed");
+  assert(g.units.some((unit) => !unit.enemy && unit.guardCity === 0 && unit.mode === "guard"),
+    "a surviving occupier automatically guards the city");
 });
-await test("十八座城鎮皆可透過實際交火佔領並觸發戰役勝利", () => {
+await test("二十座城鎮皆可透過實際交火佔領並觸發戰役勝利", () => {
   t.addBuilding("power", t.base.x + 10, t.base.z);
   for (const c of g.cities) {
     c.owned = false;
@@ -554,6 +561,7 @@ await test("十八座城鎮皆可透過實際交火佔領並觸發戰役勝利",
     c.scouted = true;
   }
   for (let i = 0; i < g.cities.length; i++) {
+    document.querySelector("#squad-size").value = "6";
     for (const u of g.units) g.scene.remove(u.mesh);
     g.units.length = 0;
     const c = g.cities[i];
@@ -772,13 +780,24 @@ await test("戰鬥部隊可使用短缺庫存完成補給，等候編隊", () =>
   assert(tank.mode === "reinforce" && tank.target === null,
     "a partially supplied tank waits for the reinforcement group");
 });
+await test("閒置部隊自動駐防並保留一支可出擊編隊", () => {
+  t.setAutoGarrison(true);
+  const city = g.cities[1];
+  for (let i = 0; i < 6; i++) g.addUnit("tank", false, city.x + i, city.z);
+  step(20);
+  assert(g.units.some((unit) => unit.guardCity === 1), "the nearest city receives a garrison");
+  assert(g.units.filter((unit) => unit.mode === "idle").length === 3,
+    "three ready units remain available for the player");
+});
 await test("下達第二條戰線的命令不會調走第一批部隊", () => {
   g.cities[1].owned = false;
-  const first = Array.from({ length: 3 }, () => g.addUnit("tank"));
+  const ready = Array.from({ length: 6 }, () => g.addUnit("tank"));
+  const first = ready.slice(0, 3);
+  document.querySelector("#squad-size").value = "3";
   t.selectCity(0);
   t.order("attack");
   assert(first.every((unit) => unit.target === 0), "first front is assigned");
-  const second = Array.from({ length: 3 }, () => g.addUnit("tank"));
+  const second = ready.slice(3);
   t.selectCity(1);
   t.order("attack");
   assert(first.every((unit) => unit.target === 0), "original front keeps its target");
@@ -912,9 +931,9 @@ await test("運輸部隊完成集結才卸載，並消耗實際預備役", () =>
     "a second deployment requires three more recruits");
 });
 await test("登陸艇載運現有陸軍到外島，保留原單位", () => {
-  const city = g.cities[16];
+  const city = g.cities[19];
   city.owned = false;
-  t.selectCity(16);
+  t.selectCity(19);
   const ferry = g.addUnit("landing", false, -160, 128);
   const cargo = ["infantry", "tank", "apc"].map((type, i) =>
     g.addUnit(type, false, -161 + i, 105));
@@ -929,7 +948,7 @@ await test("登陸艇載運現有陸軍到外島，保留原單位", () => {
   assert(cargo.every((unit) => !unit.mesh.visible), "loaded units do not appear on the water");
   for (let i = 0; i < 100 && ferry.ferryStage; i++) step(1);
   assert(!ferry.ferryStage && cargo.every((unit) => g.units.includes(unit) && !unit.ferry &&
-    Math.abs(unit.x - city.x) < 6 && unit.z < ferry.z - 8 && unit.target === 16),
+    Math.abs(unit.x - city.x) < 6 && unit.z < ferry.z - 8 && unit.target === 19),
     "the same units land on the destination island");
   assert(t.saveState().recruits === reserve && g.units.length === 4, "the ferry creates no additional units");
 });
@@ -954,7 +973,7 @@ await test("兵力、隊形、運輸卸載與彈藥狀態均可序列化", () =>
   u.ammo = 7;
   u.formation = 3;
   const state = t.snapshot();
-  assert(state.version === 3 && state.cities.length === 18, "schema");
+  assert(state.version === 3 && state.cities.length === 20, "schema");
   const round = JSON.parse(JSON.stringify(state));
   assert(
     round.units[0].unloaded &&

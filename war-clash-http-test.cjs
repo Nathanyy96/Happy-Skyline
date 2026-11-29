@@ -102,6 +102,13 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
     const pack = (campaign) =>
       JSON.stringify({ format: "war-clash-campaign", version: 1, campaign });
     assert.deepEqual(readCampaignFile(pack(state)), state);
+    const expanded = { ...state,
+      cities: [...state.cities, { ...state.cities[0], allyIndex: 19 }, { ...state.cities[0], allyIndex: 18 }],
+      units: [{ ...state.units[0], target: 19, mode: "attack" }],
+      scoutTimers: [{ index: 19, t: 2.5 }],
+    };
+    assert.deepEqual(readCampaignFile(pack(expanded)), expanded);
+    require("./war-clash-service.cjs").validate(expanded);
     const rallying = {
       ...state,
       formations: [{ id: 7, t: 2.5 }],

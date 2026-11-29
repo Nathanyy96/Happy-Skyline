@@ -42,6 +42,7 @@ let zoom = 155,
 let cityLabelsDirty = true;
 const overviewZoom = () => Math.min(2800, Math.max(600, 740 / camera.aspect));
 const maxCameraZoom = () => Math.max(650, overviewZoom());
+const mapBounds = { minX: -330, maxX: 360, minZ: -200, maxZ: 235 };
 let overviewActive = false;
 function cameraUpdate(keepOverview = false) {
   overviewActive = keepOverview;
@@ -100,6 +101,8 @@ const islands = [
   { x: 0, z: 0, radiusX: 245, radiusZ: 155 },
   { x: 290, z: 30, radiusX: 48, radiusZ: 75 },
   { x: -200, z: 145, radiusX: 40, radiusZ: 32 },
+  { x: -282, z: -110, radiusX: 28, radiusZ: 52 },
+  { x: 125, z: 185, radiusX: 41, radiusZ: 28 },
 ];
 function land(x, z) {
   return islands.some((island) =>
@@ -114,8 +117,8 @@ function landingShore(city) {
   const lateral = (city.x - island.x) / island.radiusX;
   return island.z + island.radiusZ * Math.sqrt(1 - lateral ** 2);
 }
-for (let x = -250; x < 345; x += 10)
-  for (let z = -170; z < 181; z += 10) {
+for (let x = -310; x < 345; x += 10)
+  for (let z = -170; z < 216; z += 10) {
     if (!land(x, z)) continue;
     box(terrain, x, -0.45, z, 10.06, 1.1, 10.06, "#717860");
   }
@@ -174,11 +177,16 @@ const cities = [
     hp: 1100,
     reward: 55,
   },
+  { name: "望潮堡", nation: "北境同盟", x: -282, z: -110, hp: 980, reward: 49 },
+  { name: "白沙港", nation: "金原公國", x: 125, z: 185, hp: 1020, reward: 51 },
 ];
+const legacyCityCount = 18;
 const base = { x: -195, z: 65 };
 let nextAllianceCheck = 45;
-let nextRivalCheck = 150;
+let nextRivalCheck = 55;
 let rivalMission = null;
+let nextGarrisonCheck = 0;
+let autoGarrison = gameStorage.getItem("warclash-auto-garrison") !== "0";
 function cityIsland(city) {
   return islands.find((island) =>
     ((city.x - island.x) / island.radiusX) ** 2 +
@@ -800,14 +808,16 @@ function addOuterDistricts(city, houses, skyline, capital) {
     box(houses, x, 0.11, z, 18, 0.12, 16, "#777c70");
     box(houses, x, 0.178, z, 18, 0.022, 2.6, "#474d49");
     box(houses, x, 0.181, z, 2.1, 0.022, 16, "#474d49");
-    const industrial = count % 3 === 2;
+    const industrial = city.nation === "金原公國" ? count % 2 === 1
+      : city.nation === "蒼海共和國" ? count % 2 === 0 : count % 3 === 2;
     for (let row = 0; row < 4; row++) {
       for (let col = 0; col < (industrial ? 2 : 4); col++) {
         const px = x + (industrial ? (col ? 4.8 : -4.8) : [-6.8, -3.1, 3.1, 6.8][col]);
         const pz = z + [-5.8, -3, 3, 5.8][row];
         const width = industrial ? 5.3 : 2.55;
         const depth = industrial ? 2.2 : 2;
-        const h = industrial ? 1.6 : (1.7 + (row + col + count) % 3 * 0.62) * skyline.height;
+        const h = industrial ? (city.nation === "蒼海共和國" ? 2.3 : 1.6)
+          : (1.7 + (row + col + count) % 3 * 0.62) * skyline.height;
         box(houses, px, h / 2, pz, width, h, depth, skyline.walls[(row + col) % 3]);
         box(houses, px, h, pz, width + 0.16, industrial ? 0.24 : 0.65, depth + 0.15,
           skyline.roof, industrial ? boxgeo : gabledRoof);
@@ -1002,6 +1012,7 @@ function updateTarget() {
   }
   $("#stabilizecity").hidden = !c.owned || !Number.isFinite(c.stability) || c.uprising;
   $("#ferryarmy").hidden = cityIsland(c) === cityIsland(base);
+  $("#squad-size").hidden = c.owned;
   const raidTargets = new Set();
   const activeFronts = new Set();
   for (const unit of units) {
@@ -1419,6 +1430,11 @@ extra.className = "tactics";
 extra.innerHTML =
   '<button id="scout">偵查 $100</button><button id="suppress">壓制工事</button><button id="retreat">全軍撤退</button><button id="retreatfront" hidden>撤回本戰線</button><button id="recallguard" hidden>召回本城駐軍</button><button id="stabilizecity" hidden>安定城市 $180</button>';
 $(".target").append(extra);
+const squadSize = document.createElement("select");
+squadSize.id = "squad-size";
+squadSize.setAttribute("aria-label", "每次派遣上限");
+squadSize.innerHTML = '<option value="3">派遣最多 3 支</option><option value="4" selected>派遣最多 4 支</option><option value="6">派遣最多 6 支</option>';
+extra.prepend(squadSize);
 const ferryButton = document.createElement("button");
 ferryButton.id = "ferryarmy";
 ferryButton.textContent = "海運陸軍";
@@ -1476,11 +1492,13 @@ function order(mode) {
     return notify("協同進攻至少需要 3 支有彈藥且狀態良好的作戰單位。");
   if (mode === "suppress" && !c.scouted)
     return notify("必須先偵查才能精準攻擊防禦設施。");
+  available.sort((a, b) => Number(specs[a.type].antiAir === true) - Number(specs[b.type].antiAir === true));
+  const squad = available.slice(0, Number(squadSize.value));
   const id = ++formationId;
-  const rallyX = available.reduce((a, u) => a + u.x, 0) / available.length,
-    rallyZ = available.reduce((a, u) => a + u.z, 0) / available.length;
+  const rallyX = squad.reduce((a, u) => a + u.x, 0) / squad.length,
+    rallyZ = squad.reduce((a, u) => a + u.z, 0) / squad.length;
   formations.push({ id, t: 5, launched: false });
-  for (const u of available) {
+  for (const u of squad) {
     u.target = selected;
     u.mode = mode;
     u.formation = id;
@@ -1489,7 +1507,7 @@ function order(mode) {
     u.rallyZ = rallyZ;
   }
   notify(
-    `${available.length} 支部隊先集結，再協同前往${c.name}${mode === "suppress" ? "壓制防禦設施" : "進攻"}。`,
+    `${squad.length} 支部隊先集結，再協同前往${c.name}${mode === "suppress" ? "壓制防禦設施" : "進攻"}。`,
   );
   updateTarget();
 }
@@ -1502,7 +1520,7 @@ function assignGarrison() {
     const spec = specs[unit.type];
     if (unit.enemy || unit.dead || unit.disabled || unit.mode !== "idle" ||
       unit.ammo < 1 || unit.hp <= unit.max * 0.35 || spec.damage <= 0 ||
-      (spec.domain !== "air" && (spec.domain !== "land" || city.x >= 245))) continue;
+      (spec.domain !== "air" && (spec.domain !== "land" || cityIsland(unit) !== cityIsland(city)))) continue;
     const candidateDistance = Math.hypot(unit.x - city.x, unit.z - city.z);
     if (candidateDistance < distance) {
       nearest = unit;
@@ -1510,14 +1528,13 @@ function assignGarrison() {
     }
   }
   if (!nearest) return notify("需要一支有彈藥且狀態良好的待命部隊。");
-  nearest.mode = "guard";
-  nearest.guardCity = selected;
-  nearest.target = null;
-  nearest.resumeTarget = null;
-  nearest.formation = null;
-  nearest.rally = false;
+  postGarrison(nearest, selected);
   notify(`${specs[nearest.type].name}已奉命前往${city.name}駐防。`);
   updateTarget();
+}
+function postGarrison(unit, index) {
+  Object.assign(unit, { mode: "guard", guardCity: index, target: null, resumeTarget: null,
+    formation: null, rally: false });
 }
 $("#attack").onclick = () => cities[selected].owned ? assignGarrison() : order("attack");
 $("#suppress").onclick = () => order("suppress");
@@ -1643,12 +1660,22 @@ function capture(c) {
   c.flag.material = mat("#d9ee91");
   c.scouted = true;
   money += 250;
-  units
-    .filter((u) => !u.enemy && cities[u.target] === c)
-    .forEach((u) => {
-      u.mode = "idle";
-      u.target = null;
-    });
+  const occupiers = units.filter((u) => !u.enemy && !u.dead && !u.disabled &&
+    cities[u.target] === c);
+  for (const unit of occupiers) {
+    unit.mode = "idle";
+    unit.target = null;
+    unit.rally = false;
+    unit.formation = null;
+  }
+  if (autoGarrison) {
+    const guard = occupiers.find((unit) => specs[unit.type].domain === "land" &&
+      specs[unit.type].damage > 0 && unit.ammo >= 1 &&
+      Math.hypot(unit.x - c.x, unit.z - c.z) < 28)
+      ?? occupiers.find((unit) => specs[unit.type].domain === "air" &&
+        specs[unit.type].damage > 0 && unit.ammo >= 1);
+    if (guard) postGarrison(guard, cities.indexOf(c));
+  }
   const nationDone = cities
     .filter((x) => x.nation === c.nation)
     .every((x) => x.owned);
@@ -1670,8 +1697,8 @@ let ray = new THREE.Raycaster(),
 const touchPoints = new Map();
 function panCamera(dx, dy) {
   const scale = zoom / Math.max(1, innerHeight);
-  focus.x = clamp(focus.x - (dx * Math.cos(yaw) + dy * Math.sin(yaw)) * scale, -260, 340);
-  focus.z = clamp(focus.z + (dx * Math.sin(yaw) - dy * Math.cos(yaw)) * scale, -200, 200);
+  focus.x = clamp(focus.x - (dx * Math.cos(yaw) + dy * Math.sin(yaw)) * scale, mapBounds.minX, mapBounds.maxX);
+  focus.z = clamp(focus.z + (dx * Math.sin(yaw) - dy * Math.cos(yaw)) * scale, mapBounds.minZ, mapBounds.maxZ);
 }
 const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const groundHit = new THREE.Vector3();
@@ -1698,8 +1725,8 @@ function anchorCameraToGround(before, clientX, clientY) {
   camera.updateMatrixWorld();
   const after = worldPoint({ clientX, clientY });
   if (!before || !after) return false;
-  focus.x = clamp(focus.x + before.x - after.x, -260, 340);
-  focus.z = clamp(focus.z + before.z - after.z, -200, 200);
+  focus.x = clamp(focus.x + before.x - after.x, mapBounds.minX, mapBounds.maxX);
+  focus.z = clamp(focus.z + before.z - after.z, mapBounds.minZ, mapBounds.maxZ);
   cameraUpdate();
   return true;
 }
@@ -1965,6 +1992,16 @@ const musterStatus = document.createElement("span");
 musterStatus.id = "musterstatus";
 logistics.append(musterStatus);
 const musterSetting = $("#automuster");
+const garrisonLabel = document.createElement("label");
+garrisonLabel.htmlFor = "autogarrison";
+garrisonLabel.innerHTML = '<input type="checkbox" id="autogarrison"> 閒置部隊自動駐防';
+logistics.append(garrisonLabel);
+const garrisonSetting = $("#autogarrison");
+garrisonSetting.checked = autoGarrison;
+garrisonSetting.onchange = () => {
+  autoGarrison = garrisonSetting.checked;
+  gameStorage.setItem("warclash-auto-garrison", autoGarrison ? "1" : "0");
+};
 musterSetting.checked = autoMuster;
 musterSetting.onchange = () => {
   autoMuster = musterSetting.checked;
@@ -2059,7 +2096,7 @@ function showHelp(victory = false) {
   if (victory) {
     $("#overlaytitle").textContent = "群島已統一。";
     $("#overlaytext").textContent =
-      "你已控制十八座城鎮與四個國家。可以繼續建設，或重新開始戰役。";
+      `你已控制 ${cities.length} 座城鎮與四個國家。可以繼續建設，或重新開始戰役。`;
   }
 }
 function closeHelp() {
@@ -2194,6 +2231,7 @@ let resetting = false,
   saveWarning = false;
 let loadedCampaign = false;
 let upgradedGarrisons = false;
+let loadedCityCount = 0;
 function save() {
   if (resetting) return;
   try {
@@ -2299,7 +2337,7 @@ try {
     s &&
     s.version === 3 &&
     Array.isArray(s.buildings) &&
-    s.cities?.length === cities.length
+    Array.isArray(s.cities) && [legacyCityCount, cities.length].includes(s.cities.length)
   ) {
     money = s.money;
     supplyStock = s.supplyStock ?? 900;
@@ -2422,19 +2460,20 @@ try {
     if (Number.isInteger(view?.selected) && cities[view.selected]) selected = view.selected;
     if ([view?.x, view?.z, view?.yaw, view?.zoom].every(Number.isFinite)) {
       const overview = view.overview === true;
-      focus.set(clamp(view.x, -280, 360), 0, clamp(view.z, -200, 200));
+      focus.set(clamp(view.x, mapBounds.minX, mapBounds.maxX), 0, clamp(view.z, mapBounds.minZ, mapBounds.maxZ));
       yaw = view.yaw % (2 * Math.PI);
       zoom = overview ? overviewZoom() : clamp(view.zoom, 28, maxCameraZoom());
       cameraUpdate(overview);
     }
     upgradedGarrisons = s.garrisonRoster === 1;
+    loadedCityCount = s.cities.length;
     const mission = s.rivalMission;
     if (Number.isInteger(mission?.source) && Number.isInteger(mission?.target) &&
         cities[mission.source] && cities[mission.target] && mission.source !== mission.target &&
         ["scout", "attack"].includes(mission.phase) && Number.isFinite(mission.deadline)) {
       rivalMission = mission;
     }
-    if (Number.isFinite(s.nextRivalCheck)) nextRivalCheck = s.nextRivalCheck;
+    if (Number.isFinite(s.nextRivalCheck)) nextRivalCheck = Math.min(s.nextRivalCheck, time + 55);
     loadedCampaign = true;
   }
 } catch {
@@ -2494,15 +2533,15 @@ function updateRivalMission() {
             (unit.guardCity === target || unit.mode === "alliedSupport" && unit.target === target)))) {
       returnHome();
       rivalMission = null;
-      nextRivalCheck = time + 90;
+      nextRivalCheck = time + 40;
     } else if (phase === "scout" && away.some((unit) =>
       Math.hypot(unit.x - destination.x, unit.z - destination.z) < 16)) {
       returnHome();
       const reserves = rivalGuards(source).filter((unit) =>
         specs[unit.type].damage > 0 && !specs[unit.type].antiAir && unit.ammo > 0);
-      if (rivalGuards(source).length < 4 || reserves.length < 2) {
+      if (rivalGuards(source).length < 3 || reserves.length < 2) {
         rivalMission = null;
-        nextRivalCheck = time + 90;
+        nextRivalCheck = time + 40;
         return;
       }
       for (const unit of reserves.slice(0, 2)) {
@@ -2520,7 +2559,7 @@ function updateRivalMission() {
   for (const [source, city] of cities.entries()) {
     if (city.owned) continue;
     const guards = rivalGuards(source);
-    if (guards.length < 4) continue;
+    if (guards.length < 3) continue;
     for (const [target, other] of cities.entries()) {
       if (other.owned || city.nation === other.nation || cityAlly(source) === other ||
           cityIsland(city) !== cityIsland(other) || !rivalGuards(target).length ||
@@ -2653,9 +2692,9 @@ function updateFerries(dt) {
       }
       if (cargo.every((unit) => unit.mode === "aboard")) ship.ferryStage = "outbound";
     } else if (ship.ferryStage === "outbound") {
-      if (moveFerryUnit(ship, dockX, 190, dt)) ship.ferryStage = "crossing";
+      if (moveFerryUnit(ship, dockX, 224, dt)) ship.ferryStage = "crossing";
     } else if (ship.ferryStage === "crossing") {
-      if (moveFerryUnit(ship, city.x, 190, dt)) ship.ferryStage = "arrival";
+      if (moveFerryUnit(ship, city.x, 224, dt)) ship.ferryStage = "arrival";
     } else if (moveFerryUnit(ship, city.x, shore + 9, dt)) {
       const formation = ++formationId;
       cargo.forEach((unit, index) => {
@@ -2680,10 +2719,37 @@ function updateFerries(dt) {
     }
   }
 }
+function updateAutomaticGarrisons() {
+  if (!autoGarrison || time < nextGarrisonCheck) return;
+  nextGarrisonCheck = time + 6;
+  const reserves = units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
+    unit.mode === "idle" && unit.ammo > 0 && unit.hp > unit.max * 0.35 &&
+    specs[unit.type].damage > 0 && specs[unit.type].domain !== "sea");
+  if (reserves.length <= 3) return;
+  let assignment = null;
+  for (const [index, city] of cities.entries()) {
+    if (!city.owned) continue;
+    const threatened = city.uprising || units.some((unit) =>
+      unit.enemy && !unit.dead && unit.mode === "raid" && unit.target === index);
+    const guards = units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
+      unit.guardCity === index).length;
+    if (guards >= (threatened ? 2 : 1)) continue;
+    for (const unit of reserves) {
+      if (specs[unit.type].domain === "land" && cityIsland(unit) !== cityIsland(city)) continue;
+      const distance = Math.hypot(unit.x - city.x, unit.z - city.z);
+      if (!assignment || (threatened && !assignment.threatened) ||
+          (threatened === assignment.threatened && distance < assignment.distance)) {
+        assignment = { unit, index, distance, threatened };
+      }
+    }
+  }
+  if (assignment) postGarrison(assignment.unit, assignment.index);
+}
 function simulation(dt) {
   const hasPower = powered();
   time += dt;
   updateFerries(dt);
+  updateAutomaticGarrisons();
   updateOccupation(dt, hasPower);
   updateCityAlliances();
   updateRivalMission();
@@ -3746,8 +3812,8 @@ function frame(now) {
     if (length) {
       const speed = 90 * (keys.has("ShiftLeft") || keys.has("ShiftRight") ? 2.5 : 1);
       const distance = speed * dt * Math.max(0.6, zoom / 155) / length;
-      focus.x = clamp(focus.x + (dx * Math.cos(yaw) + dz * Math.sin(yaw)) * distance, -260, 340);
-      focus.z = clamp(focus.z + (dz * Math.cos(yaw) - dx * Math.sin(yaw)) * distance, -200, 200);
+      focus.x = clamp(focus.x + (dx * Math.cos(yaw) + dz * Math.sin(yaw)) * distance, mapBounds.minX, mapBounds.maxX);
+      focus.z = clamp(focus.z + (dz * Math.cos(yaw) - dx * Math.sin(yaw)) * distance, mapBounds.minZ, mapBounds.maxZ);
       cameraUpdate();
     }
   }
@@ -3871,15 +3937,18 @@ for (const b of batches.values()) {
     });
   }
 }
-if (!upgradedGarrisons) {
+if (!upgradedGarrisons || loadedCityCount < cities.length) {
   for (const [index, city] of cities.entries()) {
-    if (city.owned || (loadedCampaign && !units.some((unit) =>
+    const newCity = index >= loadedCityCount;
+    if (city.owned || (!newCity && upgradedGarrisons) || (!newCity && loadedCampaign && !units.some((unit) =>
       unit.enemy && unit.guardCity === index))) continue;
-    const roster = loadedCampaign ? [] : [index % 3 === 0 ? "apc" : "tank", "infantry"];
-    if (index >= 4) roster.push(index % 2 === 0 ? "aa" : "heavy");
+    const frontUnit = index === 18 ? "heavy" : index === 19 || index % 3 === 0 ? "apc" : "tank";
+    const roster = newCity ? [frontUnit, "infantry"] : [];
+    if (index >= 4 && index < legacyCityCount) roster.push(index % 2 === 0 ? "aa" : "heavy");
     if (city.name.includes("首")) roster.push("interceptor");
     if ([7, 15, 16].includes(index)) roster.push("attackheli");
-    if ([12, 14, 16, 17].includes(index)) roster.push(index >= 16 ? "destroyer" : "ship");
+    if ([12, 14, 16, 17, 18, 19].includes(index)) roster.push(
+      index >= 16 && index !== 19 ? "destroyer" : "ship");
     roster.forEach((type, slot) => {
       const seaUnit = specs[type].domain === "sea";
       const x = seaUnit ? city.x : city.x - 6 + slot * 4;
@@ -4111,6 +4180,7 @@ navigation = installNavigation({
   },
   getGroundFootprint,
   overviewZoom,
+  mapBounds,
   maxCameraZoom,
   setView: (v) => {
     if (v.x !== undefined) focus.x = v.x;
@@ -4255,6 +4325,7 @@ if (
       });
     },
     cameraView: () => ({ x: focus.x, z: focus.z, zoom, yaw }),
+    mapBounds,
     catalogView: () => navigation.catalogView(),
     updateHealthBars() {
       updateBars();
@@ -4267,6 +4338,7 @@ if (
     saveState: () => ({ money, supplyStock, time, recruits, recoveryUntil, training: training.length }),
     setRaidsAllowed: (value) => { allowRaids = value; },
     setAutoMuster: (value) => { autoMuster = value; },
+    setAutoGarrison: (value) => { autoGarrison = value; },
     setLastRaidTime: (value) => {
       lastEnemy = value;
     },
@@ -4326,6 +4398,9 @@ if (
       ),
     }),
     clear: () => {
+      autoGarrison = false;
+      nextGarrisonCheck = time;
+      squadSize.value = "4";
       rivalMission = null;
       nextRivalCheck = time + 150;
       nextAllianceCheck = time + 45;

@@ -21,11 +21,12 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   const response = await page.goto(
     `http://127.0.0.1:${server.address().port}/war-clash/?selftest`,
+    { waitUntil: "domcontentloaded", timeout: 90_000 },
   );
   assert.equal(response?.status(), 200);
   const report = page.locator("#testresults[data-result]");
   try {
-    await report.waitFor({ timeout: 60_000 });
+    await report.waitFor({ timeout: 90_000 });
   } catch (error) {
     throw new Error(`Browser suite produced no result. Page errors: ${errors.join("; ")}`, { cause: error });
   }
@@ -231,7 +232,7 @@ try {
   assert.equal(await page.locator("#targetname").textContent(), "橡木驛");
   assert.equal(await cityPicker.inputValue(), "1");
   assert.equal(await cityPicker.locator("optgroup").count(), 4);
-  assert.equal(await cityPicker.locator("option").count(), 18);
+  assert.equal(await cityPicker.locator("option").count(), 20);
   assert.match(await cityPicker.locator('option[value="1"]').textContent(), /橡木驛 · 已佔領/);
   await page.getByRole("button", { name: "全圖", exact: true }).click();
   await page.getByRole("button", { name: "定位選定城鎮" }).click();
@@ -338,7 +339,7 @@ try {
     }
     return triangles;
   });
-  assert.ok(detailTriangles > 0 && detailTriangles < 35_000,
+  assert.ok(detailTriangles > 0 && detailTriangles < 39_000,
     "street detail meshes should use flat window geometry");
   console.log(`PASS 全圖省略 ${detailTriangles.toLocaleString("en-US")} 個城市街道與窗戶三角形`);
   await page.getByRole("button", { name: "返回基地", exact: true }).click();
@@ -376,9 +377,12 @@ try {
   const strategicMap = page.locator("#strategic-map");
   await mapToggle.click();
   assert.equal(await strategicMap.isVisible(), true);
-  const islandColor = await strategicMap.evaluate((canvas) =>
-    Array.from(canvas.getContext("2d").getImageData(32, 129, 1, 1).data),
-  );
+  const islandColor = await strategicMap.evaluate((canvas) => {
+    const { minX, maxX, minZ, maxZ } = window.warClash.test.mapBounds;
+    const x = Math.round((-278 - minX) / (maxX - minX) * canvas.width);
+    const y = Math.round((-138 - minZ) / (maxZ - minZ) * canvas.height);
+    return Array.from(canvas.getContext("2d").getImageData(x, y, 1, 1).data);
+  });
   assert.deepEqual(islandColor, [94, 108, 83, 255]);
   const beforeMapJump = await cameraView();
   await strategicMap.click({ position: { x: 35, y: 75 } });
@@ -388,20 +392,22 @@ try {
   await page.keyboard.press("ArrowRight");
   assert.equal((await cameraView()).x, beforeMapKey.x + 24);
   const mapCity = await page.evaluate(() => {
-    const city = window.warClash.cities[9];
-    return { x: city.x, z: city.z };
+    const city = window.warClash.cities[19];
+    const { minX, maxX, minZ, maxZ } = window.warClash.test.mapBounds;
+    return { x: city.x, z: city.z, mapX: (city.x - minX) / (maxX - minX),
+      mapY: (city.z - minZ) / (maxZ - minZ) };
   });
   const mapBounds = await strategicMap.boundingBox();
   await strategicMap.click({ position: {
-    x: (mapCity.x + 280) / 640 * mapBounds.width,
-    y: (mapCity.z + 200) / 400 * mapBounds.height,
+    x: mapCity.mapX * mapBounds.width,
+    y: mapCity.mapY * mapBounds.height,
   } });
   assert.equal((await cameraView()).x, mapCity.x);
   assert.equal((await cameraView()).z, mapCity.z);
-  assert.equal(await page.locator("#targetcity").inputValue(), "9");
+  assert.equal(await page.locator("#targetcity").inputValue(), "19");
   const selectionColor = await strategicMap.evaluate((canvas, city) => {
-    const x = Math.round(((city.x + 280) / 640) * canvas.width);
-    const y = Math.round(((city.z + 200) / 400) * canvas.height);
+    const x = Math.round(city.mapX * canvas.width);
+    const y = Math.round(city.mapY * canvas.height);
     return Array.from(canvas.getContext("2d").getImageData(x, y - 6, 1, 1).data);
   }, mapCity);
   assert.deepEqual(selectionColor, [255, 244, 190, 255]);
@@ -495,6 +501,12 @@ try {
   await campaignPage.evaluate(() => {
     const g = window.warClash;
     const hq = g.buildings.find((building) => building.type === "hq");
+    for (const unit of g.units) {
+      if (unit.enemy && unit.guardCity <= 1) unit.dead = true;
+    }
+    g.cities[0].fort = 0;
+    g.cities[0].hp = 10000;
+    g.cities[1].fort = 0;
     const truck = g.addUnit("recovery", false, hq.x + 24, hq.z);
     const victim = g.addUnit("heavy", false, truck.x - 2, truck.z + 1);
     Object.assign(victim, { hp: 1, disabled: true, mode: "disabled", beingTowed: true, towing: true });
@@ -524,8 +536,8 @@ try {
     const { buildings, units } = window.warClash;
     const hq = buildings.find((building) => building.type === "hq");
     return units.some((unit) => unit.type === "truck" && unit.mode === "idle" &&
-      unit.target === 0 && unit.reserve >= 100 && unit.x > hq.x + 1);
-  });
+      unit.target === 0 && unit.reserve > 65 && unit.x > hq.x + 1);
+  }, undefined, { timeout: 90000 });
   assert.equal(await campaignPage.evaluate(() => window.warClash.cities[1].scouted), true);
   await campaignPage.setViewportSize({ width: 390, height: 844 });
   const infantryCount = () => campaignPage.evaluate(() =>

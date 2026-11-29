@@ -45,9 +45,9 @@ function validate(state) {
     !state ||
     state.version !== 3 ||
     !Array.isArray(state.cities) ||
-    state.cities.length !== 18 ||
+    ![18, 20].includes(state.cities.length) ||
     !Array.isArray(state.units) ||
-    state.units.length > 80 ||
+    state.units.length > 120 ||
     !Array.isArray(state.buildings) ||
     state.buildings.length > 90
   )
@@ -113,7 +113,7 @@ function validate(state) {
       ![u.x, u.z].every((v) => Number.isFinite(v) && Math.abs(v) < 1000) ||
       !(
         u.target === null ||
-        (Number.isInteger(u.target) && u.target >= 0 && u.target < 18)
+        (Number.isInteger(u.target) && u.target >= 0 && u.target < state.cities.length)
       )
     )
       throw Error("部隊資料無效");
@@ -149,16 +149,30 @@ export function readCampaignFile(json) {
     throw Error("這不是支援的 War Clash 備份檔。");
   const state = validate(file.campaign);
   return {
-    ...fields(state, ["version", "money", "time", "supplyStock", "upgradeLevel", "lastEnemy", "recruits", "recruitTimer", "recoveryUntil", "raidActive", "allowRaids"]),
+    ...fields(state, ["version", "money", "time", "supplyStock", "upgradeLevel", "lastEnemy", "recruits", "recruitTimer", "recoveryUntil", "raidActive", "allowRaids", "garrisonRoster", "nextRivalCheck"]),
+    ...(state.view && typeof state.view === "object" && {
+      view: fields(state.view, ["x", "z", "yaw", "zoom", "selected", "overview"]),
+    }),
+    ...(state.rivalMission && typeof state.rivalMission === "object" && {
+      rivalMission: fields(state.rivalMission, ["source", "target", "phase", "deadline", "lastExchange"]),
+    }),
+    ...(Array.isArray(state.scoutTimers) && {
+      scoutTimers: state.scoutTimers.filter(Boolean).slice(0, state.cities.length)
+        .map((timer) => fields(timer, ["index", "t"])),
+    }),
     ...(Array.isArray(state.formations) && {
-      formations: state.formations.filter(Boolean).slice(0, 80)
+      formations: state.formations.filter(Boolean).slice(0, 120)
         .map((formation) => fields(formation, ["id", "t"])),
     }),
     ...(Array.isArray(state.training) && { training: state.training.filter(Boolean).slice(0, 52).map((entry) => fields(entry, ["type", "remaining", "facility"])) }),
-    cities: state.cities.map((city) => fields(city, ["hp", "fort", "owned", "scouted", "stock"])),
+    cities: state.cities.map((city) =>
+      fields(city, ["hp", "fort", "owned", "scouted", "stock", "stability", "uprising", "allyIndex"])),
     buildings: state.buildings.map((building) => fields(building, ["type", "x", "z", "hp", "ammo"])),
     units: state.units.map((unit) => {
-      const result = fields(unit, ["type", "enemy", "x", "z", "hp", "ammo", "target", "mode", "disabled", "reserve", "unloaded", "formation", "resumeTarget", "raidGroup", "guardCity", "rally", "rallyX", "rallyZ"]);
+      const result = fields(unit, ["type", "enemy", "x", "z", "hp", "ammo", "target", "mode",
+        "disabled", "reserve", "unloaded", "formation", "resumeTarget", "raidGroup", "guardCity",
+        "rally", "rallyX", "rallyZ", "towIndex", "towAttached", "ferryIndex", "ferryStage",
+        "ferryDestination"]);
       if (result.resumeTarget != null && (!Number.isInteger(result.resumeTarget) || result.resumeTarget < 0 || result.resumeTarget >= state.cities.length))
         throw Error("部隊的返回目標無效。");
       return result;

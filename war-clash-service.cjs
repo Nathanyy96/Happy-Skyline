@@ -46,7 +46,7 @@ function validate(state) {
     !state ||
     state.version !== 3 ||
     !Array.isArray(state.cities) ||
-    state.cities.length !== 18 ||
+    ![18, 20].includes(state.cities.length) ||
     !Array.isArray(state.units) ||
     state.units.length > 120 ||
     !Array.isArray(state.buildings) ||
@@ -114,7 +114,7 @@ function validate(state) {
       ![u.x, u.z].every((v) => Number.isFinite(v) && Math.abs(v) < 1000) ||
       !(
         u.target === null ||
-        (Number.isInteger(u.target) && u.target >= 0 && u.target < 18)
+        (Number.isInteger(u.target) && u.target >= 0 && u.target < state.cities.length)
       )
     )
       throw Error("部隊資料無效");

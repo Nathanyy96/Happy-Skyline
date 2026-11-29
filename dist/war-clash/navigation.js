@@ -14,6 +14,7 @@ export function installNavigation({
   focusCity,
   getGroundFootprint,
   overviewZoom,
+  mapBounds,
   maxCameraZoom,
   setView,
   pause,
@@ -47,7 +48,9 @@ export function installNavigation({
     }
   }
   mapToggle.onclick = () => setMapOpen(!map.classList.contains("map-open"));
-  const point = (x, z) => [((x + 280) / 640) * map.width, ((z + 200) / 400) * map.height];
+  const { minX, maxX, minZ, maxZ } = mapBounds;
+  const mapWidth = maxX - minX, mapDepth = maxZ - minZ;
+  const point = (x, z) => [((x - minX) / mapWidth) * map.width, ((z - minZ) / mapDepth) * map.height];
   function redraw() {
     ctx.fillStyle = "#233d45";
     ctx.fillRect(0, 0, 260, 150);
@@ -55,7 +58,8 @@ export function installNavigation({
     for (const island of islands) {
       const [x, y] = point(island.x, island.z);
       ctx.beginPath();
-      ctx.ellipse(x, y, island.radiusX * 260 / 640, island.radiusZ * 150 / 400, 0, 0, Math.PI * 2);
+      ctx.ellipse(x, y, island.radiusX * map.width / mapWidth,
+        island.radiusZ * map.height / mapDepth, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     for (const c of cities) {
@@ -97,7 +101,7 @@ export function installNavigation({
     ctx.strokeRect(Math.round(sx) - 5.5, Math.round(sy) - 5.5, 11, 11);
     ctx.fillStyle = "#e0e7d3";
     ctx.font = "10px sans-serif";
-    ctx.fillText("作戰全圖 · 640 × 400", 9, 14);
+    ctx.fillText("作戰全圖", 9, 14);
     if (cities.some((city) => city.activeFront)) {
       ctx.fillStyle = "#90d9ff";
       ctx.fillText("◇ 我方戰線", 185, 14);
@@ -119,7 +123,7 @@ export function installNavigation({
       }
     }
     if (nearest >= 0) focusCity(nearest);
-    else setView({ x: x / r.width * 640 - 280, z: y / r.height * 400 - 200 });
+    else setView({ x: x / r.width * mapWidth + minX, z: y / r.height * mapDepth + minZ });
     redraw();
   };
   const directions = {
@@ -137,8 +141,8 @@ export function installNavigation({
     event.preventDefault();
     const view = getView();
     setView({
-      x: Math.max(-280, Math.min(360, view.x + direction[0] * 24)),
-      z: Math.max(-200, Math.min(200, view.z + direction[1] * 24)),
+      x: Math.max(minX, Math.min(maxX, view.x + direction[0] * 24)),
+      z: Math.max(minZ, Math.min(maxZ, view.z + direction[1] * 24)),
     });
     redraw();
   });
@@ -148,7 +152,9 @@ export function installNavigation({
     setView({ zoom: Math.max(28, getView().zoom * 0.78) });
   $("#zoomout").onclick = () =>
     setView({ zoom: Math.min(maxCameraZoom(), getView().zoom * 1.25) });
-  $("#overview").onclick = () => setView({ x: 35, z: 0, zoom: overviewZoom(), overview: true });
+  $("#overview").onclick = () => setView({
+    x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, zoom: overviewZoom(), overview: true,
+  });
   const gs = new THREE.Scene();
   gs.background = new THREE.Color("#18272c");
   gs.add(new THREE.HemisphereLight("#dceaf0", "#62665a", 2.3));

@@ -1110,13 +1110,20 @@ footer button, footer a { pointer-events: auto; }
 #confirm-demolish {
   color: #ffb29c;
 }
-.logistics label:is([for="allowraids"], [for="automuster"]) {
+.logistics label:is([for="allowraids"], [for="automuster"], [for="autogarrison"]) {
   display: flex;
   align-items: center;
   gap: 6px;
   min-height: 44px;
   pointer-events: auto;
   cursor: pointer;
+}
+#squad-size {
+  max-width: 100%;
+  min-height: 36px;
+  background: #183035;
+  color: #e1ead2;
+  border: 1px solid #ffffff35;
 }
 
 .mission,
