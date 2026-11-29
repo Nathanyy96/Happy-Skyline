@@ -84,17 +84,24 @@ await test("可直接訓練步兵並從地圖拆除設施", () => {
   button.click();
   step(12.1);
   assert(g.units.some((unit) => unit.type === "infantry"), "training deploys a physical infantry unit");
-  const originalConfirm = window.confirm;
-  window.confirm = () => true;
-  try {
-    document.querySelector("#demolish").click();
-    const point = t.screenAt(camp.x, camp.z);
+  document.querySelector("#demolish").click();
+  const point = t.screenAt(camp.x, camp.z);
+  const pick = () =>
     g.renderer.domElement.dispatchEvent(new PointerEvent("pointerup", {
       pointerType: "mouse", clientX: point.x, clientY: point.y,
     }));
+  try {
+    pick();
+    assert(document.querySelector("#demolish-dialog").open &&
+      document.querySelector("#demolish-title").textContent.includes("步兵訓練營"),
+      "the dialog names the selected facility");
+    document.querySelector("#keep-facility").click();
+    assert(g.buildings.includes(camp), "cancel keeps the selected facility");
+    pick();
+    document.querySelector("#confirm-demolish").click();
     assert(!g.buildings.includes(camp), "the selected camp is demolished after confirmation");
   } finally {
-    window.confirm = originalConfirm;
+    document.querySelector("#demolish-dialog").close();
     document.querySelector("#cancel").click();
   }
 });

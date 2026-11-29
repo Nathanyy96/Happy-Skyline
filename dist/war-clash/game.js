@@ -716,6 +716,7 @@ scene.add(ring);
 const ghost = new THREE.Group();
 let touchBuildSite = null;
 let demolishing = false;
+let demolitionTarget = null;
 const ghostMaterial = new THREE.MeshBasicMaterial({
   color: "#a5ef99", transparent: true, opacity: 0.5, depthWrite: false,
 });
@@ -1702,14 +1703,9 @@ function endMapPointer(e) {
     }
     if (!building) return notify("請點選要拆除的設施。");
     if (building.type === "hq") return notify("指揮總部無法拆除。");
-    const name = buildSpecs[building.type].name;
-    if (!window.confirm(`確定拆除${name}？拆除不會退還資金。`)) return;
-    scene.remove(building.mesh);
-    buildings.splice(buildings.indexOf(building), 1);
-    cancel();
-    updateUI();
-    save();
-    notify(`已拆除${name}。`);
+    demolitionTarget = building;
+    $("#demolish-title").textContent = `拆除${buildSpecs[building.type].name}？`;
+    $("#demolish-dialog").showModal();
   } else if (placement) {
     if (e.pointerType === "touch") {
       const issue = previewBuild(p);
@@ -1822,6 +1818,23 @@ logistics.innerHTML =
   '<label for="allowraids"><input id="allowraids" type="checkbox"> 允許敵方攻擊我的城市與基地</label><span id="raidstatus"></span><span id="powerinfo"></span><span id="supplyinfo"></span><span id="unitinfo"></span><span id="traininginfo" hidden></span><button id="quality">畫質：自動</button>';
 $(".mission").append(logistics);
 const demolishButton = document.createElement("button");
+const demolishDialog = $("#demolish-dialog");
+$("#keep-facility").onclick = () => demolishDialog.close();
+demolishDialog.addEventListener("close", () => {
+  if (!demolishDialog.open) demolitionTarget = null;
+});
+$("#confirm-demolish").onclick = () => {
+  const building = demolitionTarget;
+  demolishDialog.close();
+  const index = buildings.indexOf(building);
+  if (index < 0) return notify("此設施已不存在。");
+  scene.remove(building.mesh);
+  buildings.splice(index, 1);
+  cancel();
+  updateUI();
+  save();
+  notify(`已拆除${buildSpecs[building.type].name}。`);
+};
 demolishButton.id = "demolish";
 demolishButton.textContent = "拆除設施";
 demolishButton.setAttribute("aria-pressed", "false");
