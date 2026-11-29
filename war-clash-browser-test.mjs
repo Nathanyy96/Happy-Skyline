@@ -497,6 +497,20 @@ try {
       unit.target === 0 && unit.reserve >= 100 && unit.x > hq.x + 1);
   });
   assert.equal(await campaignPage.evaluate(() => window.warClash.cities[1].scouted), true);
+  await campaignPage.setViewportSize({ width: 390, height: 844 });
+  const infantryCount = () => campaignPage.evaluate(() =>
+    window.warClash.units.filter((unit) => !unit.enemy && unit.type === "infantry").length);
+  const beforeTraining = await infantryCount();
+  await campaignPage.getByRole("button", { name: "訓練步兵 $90", exact: true }).click();
+  assert.match(await recruitButton.innerText(), /預備役 17/);
+  await campaignPage.waitForFunction((before) =>
+    window.warClash.units.filter((unit) => !unit.enemy && unit.type === "infantry").length > before,
+    beforeTraining, { timeout: 90000 });
+  await campaignPage.locator("#targetcity").selectOption("0");
+  await campaignPage.getByRole("button", { name: /開戰 · 派遣部隊/ }).click();
+  assert.ok(await campaignPage.evaluate(() =>
+    window.warClash.units.filter((unit) => !unit.enemy && unit.target === 0 && unit.rally).length >= 3));
+  console.log("PASS 手機尺寸可訓練實體步兵，並從開戰按鈕下達集結命令");
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
