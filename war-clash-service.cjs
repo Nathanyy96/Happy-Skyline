@@ -138,7 +138,9 @@ function validate(state) {
       !Number.isFinite(c.fort) ||
       c.fort < 0 ||
       typeof c.owned !== "boolean" ||
-      typeof c.scouted !== "boolean"
+      typeof c.scouted !== "boolean" ||
+      (c.allianceId != null && (!Number.isInteger(c.allianceId) ||
+        c.allianceId < 0 || c.allianceId >= state.cities.length))
     )
       throw Error("城鎮資料無效");
   return state;

@@ -276,7 +276,8 @@ await test("鄰近城市會結盟，並派現有駐軍支援盟友", () => {
   const guards = ["tank", "infantry", "apc"].map((type) =>
     Object.assign(g.addUnit(type, true, second.x, second.z + 4), { mode: "guard", guardCity: 1 }));
   step(45.1);
-  assert(first.allyIndex === 1 && second.allyIndex === 0, "nearby independent cities form a reciprocal alliance");
+  assert(first.allianceId != null && first.allianceId === second.allianceId,
+    "nearby independent cities share a named alliance");
   t.selectCity(0);
   assert(document.querySelector("#targetdesc").textContent.includes(second.name), "intelligence names the ally");
   const lead = g.addUnit("tank", false, first.x - 18, first.z);
@@ -290,12 +291,26 @@ await test("鄰近城市會結盟，並派現有駐軍支援盟友", () => {
   step(0.2);
   assert(support.mode === "guard" && support.guardCity === 1, "reinforcements return when the threat ends");
 });
+await test("聯盟可跨島擴張，城市標籤顯示目前的成員數", () => {
+  const [first, second, overseas] = [g.cities[0], g.cities[1], g.cities[26]];
+  second.owned = false;
+  overseas.owned = false;
+  step(45.2);
+  assert(first.allianceId === overseas.allianceId &&
+    overseas.label.querySelector(".city-alliance").textContent.includes("（3城）"),
+    "a cross-island member joins and the on-map badge counts all three cities");
+  second.owned = true;
+  t.selectCity(26);
+  assert(overseas.label.querySelector(".city-alliance").textContent.includes("（2城）"),
+    "an occupied city drops out of the count immediately");
+});
 await test("獨立城市先偵查對手，再由現有駐軍交戰", () => {
+  t.setAllianceCheckDelay(250);
   g.cities[0].owned = true;
   const [ally, source, target] = g.cities.slice(4, 7);
   for (const city of [ally, source, target]) city.owned = false;
-  ally.allyIndex = 5;
-  source.allyIndex = 4;
+  ally.allianceId = 4;
+  source.allianceId = 4;
   for (const type of ["tank", "heavy", "infantry", "attackheli"]) {
     Object.assign(g.addUnit(type, true, source.x, source.z), { mode: "guard", guardCity: 5 });
   }
@@ -727,6 +742,31 @@ await test("指揮中心被摧毀時有明確失敗與重開操作", () => {
     document.querySelector("#begin").textContent === "重新部署",
     "restart available",
   );
+});
+await test("二十八城保留可通行的主要道路與建築間隔", () => {
+  const lots = [];
+  for (const city of g.cities) {
+    assert(city.buildingLots.length > 0, `${city.name} retains buildings`);
+    for (const lot of city.buildingLots) {
+      assert(Math.abs(lot.x) - lot.halfWidth >= 3.2 &&
+        Math.abs(lot.z) - lot.halfDepth >= 3.2, `${city.name} keeps both avenues clear`);
+      lots.push({ ...lot, x: city.x + lot.x, z: city.z + lot.z });
+    }
+  }
+  for (const [index, lot] of lots.entries()) {
+    for (let j = index + 1; j < lots.length; j++) {
+      const other = lots[j];
+      const gapX = Math.abs(other.x - lot.x) - other.halfWidth - lot.halfWidth;
+      const gapZ = Math.abs(other.z - lot.z) - other.halfDepth - lot.halfDepth;
+      if (gapX < 3.39 && gapZ < 3.39) throw Error("adjacent lots leave too little space for armor");
+    }
+  }
+  const city = g.cities[1];
+  const tank = g.addUnit("tank", false, city.x - 14, city.z);
+  Object.assign(tank, { guardCity: 1, mode: "guard", offsetX: 14, offsetZ: 0 });
+  step(4);
+  assert(tank.x > city.x + 9 && Math.abs(tank.z - city.z) < 0.5 && !tank.bypass,
+    "armor drives straight through the city without activating bypass");
 });
 await test("地面載具會繞開城市建物", () => {
   const city = g.cities[1];
@@ -1165,6 +1205,30 @@ await test("登陸艇能跨海把原有陸軍送到東部大陸", () => {
   for (let i = 0; i < 185 && ferry.ferryStage; i++) step(1);
   assert(ferry.mode === "idle" && Math.abs(ferry.x + 160) < 1,
     "the empty transport follows its route back and becomes available");
+});
+await test("航母與水面艦隊會修正舊航線、繞過海岸並持續支援遠方戰線", () => {
+  const target = 21;
+  const city = g.cities[target];
+  city.owned = false;
+  city.hp = 10000;
+  const carrier = g.addUnit("carrier", false, city.x, 14);
+  const escort = g.addUnit("ship");
+  for (const ship of [carrier, escort])
+    Object.assign(ship, { mode: "attack", target, rally: true });
+  step(0.2);
+  assert(!carrier.rally && !escort.rally && !g.units.some((unit) => unit.type === "jet"),
+    "legacy ships leave land assembly and carrier aircraft stay aboard while out of range");
+  let escortTouchedLand = false;
+  for (let i = 0; i < 240; i++) {
+    if (Math.hypot(escort.x - city.navalPosition.x, escort.z - city.navalPosition.z) <= 2) break;
+    step(1);
+    if (t.landAt(escort.x, escort.z)) escortTouchedLand = true;
+  }
+  assert(!escortTouchedLand && Math.hypot(escort.x - city.navalPosition.x, escort.z - city.navalPosition.z) < 2,
+    `the escort reaches its station (mode ${escort.mode}, position ${escort.x.toFixed(1)}, ${escort.z.toFixed(1)},
+      destination ${city.navalPosition.x.toFixed(1)}, ${city.navalPosition.z.toFixed(1)}, land ${escortTouchedLand})`);
+  assert(g.units.some((unit) => unit.type === "jet") && city.hp < 10000,
+    "the recovered carrier supports the destination");
 });
 await test("兵力、隊形、運輸卸載與彈藥狀態均可序列化", () => {
   const u = g.addUnit("transport");

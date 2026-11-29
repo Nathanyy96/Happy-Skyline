@@ -137,7 +137,9 @@ function validate(state) {
       !Number.isFinite(c.fort) ||
       c.fort < 0 ||
       typeof c.owned !== "boolean" ||
-      typeof c.scouted !== "boolean"
+      typeof c.scouted !== "boolean" ||
+      (c.allianceId != null && (!Number.isInteger(c.allianceId) ||
+        c.allianceId < 0 || c.allianceId >= state.cities.length))
     )
       throw Error("城鎮資料無效");
   return state;
@@ -178,7 +180,7 @@ export function readCampaignFile(json) {
     }),
     ...(Array.isArray(state.training) && { training: state.training.filter(Boolean).slice(0, 76).map((entry) => fields(entry, ["type", "remaining", "facility"])) }),
     cities: state.cities.map((city) =>
-      fields(city, ["hp", "fort", "owned", "scouted", "stock", "stability", "uprising", "allyIndex", "rebuildDelay"])),
+      fields(city, ["hp", "fort", "owned", "scouted", "stock", "stability", "uprising", "allyIndex", "allianceId", "rebuildDelay"])),
     buildings: state.buildings.map((building) => fields(building, ["type", "x", "z", "hp", "ammo"])),
     units: state.units.map((unit) => {
       const result = fields(unit, ["type", "enemy", "x", "z", "hp", "ammo", "target", "mode",

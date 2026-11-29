@@ -468,6 +468,17 @@ footer button {
   color: #afc3b9;
   margin-left: 9px;
 }
+.city-label .city-alliance {
+  display: block;
+  margin-bottom: 4px;
+  color: #bad9be;
+  font-size: 10px;
+  font-weight: 600;
+}
+.city-label .city-alliance[hidden],
+.overview-active .city-label .city-alliance {
+  display: none;
+}
 #citylabels {
   position: absolute;
   inset: 0;
