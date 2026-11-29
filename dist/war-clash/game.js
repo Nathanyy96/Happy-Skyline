@@ -727,10 +727,29 @@ for (const [i, c] of cities.entries()) {
   const skyline = cityArchitecture[c.nation];
   const capital = c.name.includes("首");
   const rows = capital ? 6 : 4;
-  box(houses, 0, 0.11, 0, 25, 0.12, rows * 4.5 + 2, "#777b70");
+  const districtDepth = rows * 4.4 + 3.7;
+  box(houses, 0, 0.11, 0, 25, 0.12, districtDepth, "#676c62");
+  box(houses, 0, 0.172, 0, 1.75, 0.02, districtDepth, "#4a504d");
+  box(houses, 0, 0.173, 0, 25, 0.023, 2.4, "#4a504d");
+  for (const side of [-1, 1]) {
+    const curbDepth = districtDepth / 2 - 1.3;
+    for (const segment of [-1, 1]) {
+      box(houses, side * 0.94, 0.205, segment * (1.3 + curbDepth / 2),
+        0.14, 0.085, curbDepth, "#a3a99b");
+      box(houses, segment * 6.75, 0.205, side * 1.27,
+        11.5, 0.085, 0.14, "#a3a99b");
+    }
+  }
+  for (let x = -11; x <= 11; x += 2.2) {
+    if (Math.abs(x) > 1.6) box(houses, x, 0.19, 0, 0.92, 0.012, 0.045, "#c2b593");
+  }
+  for (let z = -districtDepth / 2 + 1; z < districtDepth / 2; z += 2.2) {
+    if (Math.abs(z) > 1.6) box(houses, 0, 0.19, z, 0.045, 0.012, 0.92, "#c2b593");
+  }
   for (let j = 0; j < rows * 6; j++) {
     const x = ((j % 6) - 2.5) * 3.7 + (j % 6 < 3 ? -0.7 : 0.7),
-      z = (Math.floor(j / 6) - (rows - 1) / 2) * 4.4;
+      row = Math.floor(j / 6);
+    const z = (row - (rows - 1) / 2) * 4.4 + (row < rows / 2 ? -0.8 : 0.8);
     const h = (2 + rand() * (capital ? 9 : 4)) * skyline.height;
     const broad = j % 4 === 0;
     const width = broad ? 2.65 : 2.1;
