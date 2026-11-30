@@ -86,7 +86,9 @@ hr{border:0;border-top:1px solid #3d595d;margin:14px 0}
 .mapwrap{height:max(460px,100dvh);min-height:0;max-height:none;aspect-ratio:auto;border:0;border-radius:0;box-shadow:none}
 .topbar{position:absolute;z-index:2;inset:0 0 auto;min-height:0;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 18px;border:0;background:none;pointer-events:none;flex-wrap:nowrap}
 .brand{min-width:0;gap:8px;flex:0 0 auto;align-items:center}
-.brand button,.topbar .resbar{pointer-events:auto}
+.brand button,.brand .back,.topbar .resbar{pointer-events:auto}
+.brand .back{display:grid;place-items:center;min-width:44px;min-height:44px;padding:0;background:#152630e8}
+.brand .back:focus-visible{outline:3px solid #ffe6c2;outline-offset:2px}
 .resbar{flex:0 1 auto;display:grid;grid-template-columns:repeat(2,max-content);gap:4px;order:0;justify-content:end}
 .res{padding:3px 8px;min-width:0;width:auto;border-radius:8px;background:#152630e8}
 .res>span{font-size:15px;display:block}.res b{font-size:12px}.res small{font-size:9px}
