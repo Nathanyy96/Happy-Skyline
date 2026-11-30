@@ -1,4 +1,12 @@
-# Release notes — 0.2.2 PUBLIC TEST
+# Release notes — 0.2.3 PUBLIC TEST
+
+- One invitation still reaches the entire alliance. Nearby eligible cities share up to eight offensive reinforcement slots per target. Other members retain their garrisons.
+- The attacked city activates up to two reservists per muster check with up to eight active units under the frontline rule. Allied cities outside the fighting keep their existing standing garrisons and reserve rosters.
+- Scouting reports defenders and reserves in the city panel. Idle and patrolling enemy units stay off the battlefield display and minimap. Combat and active support remain visible.
+- Automatic graphics quality batches military models when the battlefield is crowded.
+- The local browser passed all 115 regression tests. In a ten-city coalition browser scenario, eight allies deployed and fired. The earlier build sent 40 in the same scenario. [Browser report](simulation-test-results.txt)
+
+## 0.2.2 public test
 
 - With reserves available, a city can field four standing defenders. Active fronts muster up to six reservists per wave and can field up to eighteen under the frontline rule. Rival cities update their supply and reserve production every twelve campaign seconds.
 - One war invitation reaches the entire player alliance. Each eligible city evaluates its own defense, supplies and travel options. The invitation has no five-unit requirement, and each city retains a home guard before sending troops.

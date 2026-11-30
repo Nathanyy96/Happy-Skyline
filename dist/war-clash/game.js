@@ -1932,10 +1932,15 @@ function openAlliedWarInvite(allyIndex) {
     dialog.querySelector(selector).onclick = () => {
       const target = Number(select.value);
       dialog.close();
-      const replies = cities.flatMap((city, index) => {
-        if (!playerAllied(city)) return [];
+      const destination = cities[target];
+      const allies = cities.map((city, index) => ({ city, index }))
+        .filter(({ city }) => playerAllied(city))
+        .sort((a, b) => ((a.city.x - destination.x) ** 2 + (a.city.z - destination.z) ** 2) -
+          ((b.city.x - destination.x) ** 2 + (b.city.z - destination.z) ** 2));
+      const replies = allies.map(({ city, index }) => {
         const count = dispatchAlliedWar(index, target, joint);
-        return [count ? `${city.name}派出 ${count} 支` : `${city.name}婉拒`];
+        if (count) return `${city.name}派出 ${count} 支`;
+        return `${city.name}${alliedAttackSlots(target) ? "婉拒" : "留守（援軍已滿）"}`;
       });
       notify(`參戰回覆：${replies.join("、")}。`);
       updateUI();
@@ -1943,6 +1948,11 @@ function openAlliedWarInvite(allyIndex) {
     };
   }
   dialog.showModal();
+}
+function alliedAttackSlots(targetIndex) {
+  const committed = units.filter((unit) => unit.allyTroop && !unit.dead && unit.mode !== "allyReturn" &&
+    (unit.target === targetIndex || unit.resumeTarget === targetIndex)).length;
+  return Math.max(0, 8 - committed);
 }
 function dispatchAlliedWar(allyIndex, targetIndex, jointOccupation) {
   const ally = cities[allyIndex], target = cities[targetIndex];
@@ -1963,7 +1973,8 @@ function dispatchAlliedWar(allyIndex, targetIndex, jointOccupation) {
   const playerForce = units.filter((unit) => !unit.enemy && !unit.allyTroop && !unit.dead &&
     unit.target === targetIndex && ["attack", "suppress"].includes(unit.mode)).length;
   const requested = Math.min(6, 4 + Math.floor(Math.max(targetDefenders, playerForce) / 3));
-  const squad = [...attackers, ...support].slice(0, Math.min(requested, guards.length - keepAtHome));
+  const squad = [...attackers, ...support]
+    .slice(0, Math.min(requested, guards.length - keepAtHome, alliedAttackSlots(targetIndex)));
   if (!squad.length) return 0;
   for (const unit of squad) {
     scene.remove(unit.mesh);
@@ -3433,14 +3444,23 @@ function updateAutonomousSupport() {
   const fronts = [...new Set(units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
     ["attack", "suppress"].includes(unit.mode)).map((unit) => unit.target))];
   const defenses = cities.flatMap((city, index) => city.owned && needsAlliedSupport(index) ? [index] : []);
+  const assigned = new Map();
+  for (const unit of units) {
+    if (!unit.dead && unit.mode === "autonomousSupport")
+      assigned.set(unit.target, (assigned.get(unit.target) ?? 0) + 1);
+  }
   for (const [index, city] of cities.entries()) {
     if (!city.autonomous || !city.owned || city.uprising || city.abandoned || defenses.includes(index)) continue;
     const guards = units.filter((unit) => unit.mode === "guard" && unit.guardCity === index && readyToFight(unit));
     const available = guards.slice(1);
     for (const unit of available) {
       const target = [...defenses, ...fronts].find((candidate) => candidate !== index && cities[candidate] &&
+        (assigned.get(candidate) ?? 0) < 4 &&
         (specs[unit.type].domain === "air" || cityIsland(unit) === cityIsland(cities[candidate])));
-      if (target != null) Object.assign(unit, { target, mode: "autonomousSupport" });
+      if (target != null) {
+        Object.assign(unit, { target, mode: "autonomousSupport" });
+        assigned.set(target, (assigned.get(target) ?? 0) + 1);
+      }
     }
   }
 }
@@ -3621,14 +3641,12 @@ function updateReserveGarrisons() {
     }
     if (approachingLanding(unit)) frontline.add(unit.ferryDestination);
   }
-  for (const index of [...frontline]) {
-    const city = cities[index];
-    if (!city) continue;
-    for (const ally of supportingAllies(city)) frontline.add(cities.indexOf(ally));
-  }
   const standing = new Map();
+  const deployed = new Map();
   for (const unit of units) {
-    if (unit.enemy && !unit.dead && !unit.disabled && unit.mode === "guard")
+    if (!unit.enemy || unit.dead || unit.guardCity == null) continue;
+    deployed.set(unit.guardCity, (deployed.get(unit.guardCity) ?? 0) + 1);
+    if (!unit.disabled && unit.mode === "guard")
       standing.set(unit.guardCity, (standing.get(unit.guardCity) ?? 0) + 1);
   }
   const minimumGarrison = 4;
@@ -3644,6 +3662,7 @@ function updateReserveGarrisons() {
       ? unit.type : [unit.type, Math.max(0.01, Number(unit.hp.toFixed(2))), Number(unit.ammo.toFixed(2))]);
     unit.dead = true;
     standing.set(index, standing.get(index) - 1);
+    deployed.set(index, deployed.get(index) - 1);
   }
   const activated = new Set([...frontline, ...spotting]);
   for (const [index, city] of cities.entries()) {
@@ -3651,7 +3670,7 @@ function updateReserveGarrisons() {
   }
   const candidates = [...activated].map((index) => ({
     index,
-    count: units.filter((unit) => !unit.dead && unit.enemy && unit.guardCity === index).length,
+    count: deployed.get(index) ?? 0,
   })).sort((a, b) => a.count - b.count);
   for (const { index, count } of candidates) {
     const city = cities[index];
@@ -3676,9 +3695,9 @@ function updateReserveGarrisons() {
       }
     }
     if (!city.reserveRoster?.length) continue;
-    const limit = frontline.has(index) ? 18 : spotting.has(index) ? 8 : minimumGarrison;
+    const limit = frontline.has(index) || spotting.has(index) ? 8 : minimumGarrison;
     const present = frontline.has(index) || spotting.has(index) ? count : standing.get(index) ?? 0;
-    const batch = Math.min(frontline.has(index) ? 6 : 2, limit - present, city.reserveRoster.length);
+    const batch = Math.min(2, limit - present, city.reserveRoster.length);
     for (let slot = 0; slot < batch; slot++) {
       const entry = city.reserveRoster[0];
       const [type, hp, ammo] = typeof entry === "string" ? [entry] : entry;
@@ -6267,6 +6286,7 @@ function updateBars() {
       if (unitStats.textContent !== stats) unitStats.textContent = stats;
     }
   }
+  const busyBattlefield = healthBackgrounds.count >= 32;
   for (let i = 0; i < healthBatches.length; i++) {
     const batch = healthBatches[i];
     batch.count = 0;
@@ -6274,15 +6294,13 @@ function updateBars() {
   }
   [healthBackgrounds, friendlyHealth, enemyHealth, alliedHealth] = healthBatches;
   for (const batch of unitModelBatches.values()) batch.count = 0;
-  const batchModels = qualityMode === 1 || (qualityMode === 0 && autoLow > 0);
+  const batchModels = qualityMode === 1 || (qualityMode === 0 && (autoLow > 0 || busyBattlefield));
   if (batchModels) {
     camera.updateMatrixWorld();
     unitViewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     unitFrustum.setFromProjectionMatrix(unitViewProjection);
   }
   barTransform.quaternion.copy(camera.quaternion);
-  const friendlyObservers = units.filter((unit) => !unit.enemy);
-  const scoutedCities = cities.filter((city) => city.scouted);
   for (const u of units) {
     const resting = !showIdleUnits && !u.enemy && u.mode === "idle" && !u.disabled && u.target == null &&
       !scoutTypes.has(u.type) && !u.tow && u !== inspected;
@@ -6292,12 +6310,8 @@ function updateBars() {
       u.mode === "alliedSupport" || u.ferryStage === "aidStandby" ||
       (u.type === "recovery" && !!u.tow) ||
       u.recoveryMission ||
-      (u.ferryStage && u.raidGroup == null && u.ferryDestination != null &&
-        ["boarding", "outbound", "crossing", "arrival"].includes(u.ferryStage)) ||
-      (u.mode === "guard" && specs[u.type].domain === "sea" && cities[u.guardCity]?.scouted) ||
-      scoutedCities.some((c) => (c.x - u.x) ** 2 + (c.z - u.z) ** 2 < 225) ||
-      friendlyObservers.some((v) => v.mode !== "aboard" &&
-        (v.x - u.x) ** 2 + (v.z - u.z) ** 2 < 289));
+       (u.ferryStage && u.raidGroup == null && u.ferryDestination != null &&
+         ["boarding", "outbound", "crossing", "arrival"].includes(u.ferryStage)));
     u.mesh.visible = visible && !resting;
     if (!u.mesh.visible) continue;
     batchUnitModel(u, batchModels);

@@ -290,8 +290,8 @@ await test("敵城保有常駐守軍，遇戰快速動員並保留傷勢回營",
   Object.assign(intruder, { mode: "attack", target: 0 });
   step(2);
   const active = g.units.filter((unit) => unit.reserveCity === 0);
-  assert(active.length >= 10 && active.length < initial && city.reserveRoster.length + active.length === initial,
-    "only a wave deploys and each live unit is deducted from reserves");
+  assert(active.length === 8 && city.reserveRoster.length + active.length === initial,
+    "the local wave fills eight active slots and each live unit is deducted from reserves");
   active[0].hp = active[0].max * 0.5;
   intruder.mode = "idle";
   intruder.target = null;
@@ -360,6 +360,47 @@ await test("一次邀請通知整個聯盟，少量守軍由各城自行決定",
   assert(alliedBars.count >= 2 && alliedBars.material.color.getHexString() === "38d770" &&
     document.querySelector("#unit-origin").textContent.includes(ready.name),
   "the green allied bar and the unit panel identify the source city");
+});
+await test("十座盟城共用單一戰場援軍名額，重複邀請不會加派", () => {
+  const { ally, dialog } = prepareAlliedWar();
+  const alliedCities = [0, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  for (const index of alliedCities.slice(1)) {
+    const city = g.cities[index];
+    Object.assign(city, { owned: false, allianceId: ally.allianceId, stock: 200 });
+    for (let i = 0; i < 5; i++)
+      Object.assign(g.addUnit("attackheli", true, city.x, city.z), { mode: "guard", guardCity: index });
+  }
+  dialog.querySelector("[data-join]").click();
+  const deployed = () => g.units.filter((unit) => unit.allyTroop && unit.target === 1);
+  assert(deployed().length === 8, "all ten eligible cities share eight deployment slots");
+  assert(alliedCities.every((index) => g.units.some((unit) => unit.mode === "guard" && unit.guardCity === index)),
+    "every city retains its defenders");
+  assert(document.querySelector("#toast").textContent.includes("留守（援軍已滿）"),
+    "the invitation reports which cities are holding back");
+  document.querySelector("#invitewar").click();
+  document.querySelector(".allied-war-dialog [data-join]").click();
+  assert(deployed().length === 8, "a repeated invitation respects existing deployments");
+  deployed()[0].dead = true;
+  document.querySelector("#invitewar").click();
+  document.querySelector(".allied-war-dialog [data-join]").click();
+  assert(deployed().filter((unit) => !unit.dead).length === 8, "a new squad can fill a vacant slot");
+});
+await test("交戰只動員前線預備隊，同聯盟後方城市保持駐軍規模", () => {
+  const coalition = g.cities.slice(0, 10);
+  t.setAllianceCheckDelay(300);
+  t.setRivalCheckDelay(300);
+  for (const city of coalition)
+    Object.assign(city, { owned: false, allianceId: 0, reserveRoster: Array(25).fill("tank") });
+  const target = coalition[0];
+  Object.assign(g.addUnit("tank", false, target.x + 30, target.z),
+    { mode: "attack", target: 0, offsetX: 0, offsetZ: 0, cooldown: 100 });
+  step(2.6);
+  const mobilized = (index) => g.units.filter((unit) => !unit.dead && unit.type === "tank" &&
+    unit.reserveCity === index).length;
+  assert(mobilized(0) === 8 && target.reserveRoster.length === 17,
+    "the besieged city activates eight defenders and retains its remaining roster");
+  assert(coalition.slice(1).every((city, index) => mobilized(index + 1) === 4 && city.reserveRoster.length === 21),
+    "rear cities maintain only their standing garrisons");
 });
 await test("城防見底後進攻隊推進射擊敵方聯盟援軍再接管", () => {
   const target = g.cities[0], source = g.cities[1];
@@ -1660,16 +1701,23 @@ await test("艦艇撤退和整補可使用就近的己方外島軍港", () => {
     ship.ammo >= t.specs.ship.ammo - 0.01 && distance < 5,
     `the ship docks and completes maintenance (mode ${ship.mode}, HP ${ship.hp}, ammo ${ship.ammo}, distance ${distance})`);
 });
-await test("生命條批次正確顯示耐久與偵查範圍", () => {
+await test("偵查保留兵力情報，只有交戰敵軍顯示模型及生命條", () => {
   const friendly = g.addUnit("tank", false, 0, 0);
   friendly.mode = "guard";
   const nearby = g.addUnit("tank", true, 10, 0);
   const hidden = g.addUnit("tank", true, 40, 0);
   for (const city of g.cities) city.scouted = false;
+  nearby.lastCombatAt = t.saveState().time;
+  const city = g.cities[0];
+  Object.assign(city, { scouted: true, reserveRoster: ["tank", "infantry"] });
+  Object.assign(hidden, { x: city.x, z: city.z, mode: "guard", guardCity: 0 });
+  t.selectCity(0);
+  assert(document.querySelector("#defense").textContent.includes("駐軍 1 支 · 預備 2 支"),
+    "scouting reports the idle defenders and reserves without rendering them");
   friendly.hp = friendly.max / 2;
   const [backgrounds, allyFill, enemyFill] = t.updateHealthBars();
   assert(backgrounds.count === 2 && allyFill.count === 1 && enemyFill.count === 1,
-    "only friendly and detected enemy bars are drawn");
+    "only friendly and engaged enemy bars are drawn");
   assert(friendly.mesh.visible && nearby.mesh.visible && !hidden.mesh.visible,
     "enemy model visibility matches its bar");
   const matrix = new THREE.Matrix4();
@@ -1677,10 +1725,10 @@ await test("生命條批次正確顯示耐久與偵查範圍", () => {
   assert(Math.abs(new THREE.Vector3().setFromMatrixScale(matrix).x - 1) < 0.001,
     "half-health fill spans half the background width");
 
-  nearby.x = 45;
+  nearby.lastCombatAt = t.saveState().time - 6;
   t.updateHealthBars();
   assert(backgrounds.count === 1 && enemyFill.count === 0 && !nearby.mesh.visible,
-    "obsolete enemy instances disappear when detection is lost");
+    "enemy instances disappear once the engagement has ended");
 });
 await test("庫存不足時補給受實際製造量約束", () => {
   t.resources({ stock: 0 });
