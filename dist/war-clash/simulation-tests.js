@@ -858,9 +858,13 @@ await test("敵軍超過 260 支仍可部署完整玩家編制並保留戰役存
   const restored = readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign }));
   t.loadCampaignState(restored);
   assert(g.units.length === 357, "campaign export and load preserve all units");
+  for (const unit of g.units) {
+    unit.mode = "guard";
+    unit.lastCombatAt = g.getState().time;
+  }
   const [backgrounds, , enemyBars] = t.updateHealthBars();
   assert(backgrounds.count === 357 && enemyBars.count === 301,
-    "visible units above the former world cap still receive health bars");
+    `visible units above the former world cap receive health bars (${backgrounds.count}/${enemyBars.count})`);
 });
 await test("敵城以資源補充預備隊，缺彈部隊使用盟城庫存", () => {
   const home = g.cities[0], ally = g.cities[1];
