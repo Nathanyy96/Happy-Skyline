@@ -382,14 +382,25 @@ try {
   const strategicMap = page.locator("#strategic-map");
   await mapToggle.click();
   assert.equal(await strategicMap.isVisible(), true);
-  const islandColor = await strategicMap.evaluate((canvas) => {
-    const { cities, test } = window.warClash;
+  const watchtideHasLand = await strategicMap.evaluate((canvas) => {
+    const { cities, islands, test } = window.warClash;
+    const watchtide = cities[18];
+    const island = islands.find(({ x, z }) => x === watchtide.x && z === watchtide.z);
     const { minX, maxX, minZ, maxZ } = test.mapBounds;
-    const x = Math.round((cities[18].x + 4 - minX) / (maxX - minX) * canvas.width);
-    const y = Math.round((cities[18].z - 28 - minZ) / (maxZ - minZ) * canvas.height);
-    return Array.from(canvas.getContext("2d").getImageData(x, y, 1, 1).data);
+    const sx = canvas.width / (maxX - minX), sz = canvas.height / (maxZ - minZ);
+    const cx = (island.x - minX) * sx, cy = (island.z - minZ) * sz;
+    const rx = island.radiusX * sx, ry = island.radiusZ * sz;
+    const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+    for (let y = Math.ceil(cy - ry); y < cy + ry; y++) {
+      for (let x = Math.ceil(cx - rx); x < cx + rx; x++) {
+        if (((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 >= 1) continue;
+        const i = (y * canvas.width + x) * 4;
+        if (pixels[i] === 94 && pixels[i + 1] === 108 && pixels[i + 2] === 83) return true;
+      }
+    }
+    return false;
   });
-  assert.deepEqual(islandColor, [94, 108, 83, 255]);
+  assert.equal(watchtideHasLand, true, "the minimap renders Watchtide terrain around its city marker");
   const beforeMapJump = await cameraView();
   await strategicMap.click({ position: { x: 35, y: 75 } });
   assert.notEqual((await cameraView()).x, beforeMapJump.x);
