@@ -279,26 +279,26 @@ await test("安定措施改善治理，叛軍擊敗駐軍後城市獨立", () =>
   step(4.2);
   assert(city.scouted && !city.requiresRescout, "an explicit scouting mission restores current intelligence");
 });
-await test("敵城的預備隊平時不渲染，遇戰時出勤並在戰後保留傷勢回營", () => {
+await test("敵城保有常駐守軍，遇戰快速動員並保留傷勢回營", () => {
   const city = g.cities[0];
   t.seedCityReserve(0);
   const initial = city.reserveRoster.length;
   assert(initial >= 25 && initial <= 50, "the city has a full strategic roster");
   step(2);
-  assert(g.units.length === 0 && city.reserveRoster.length === initial, "peace does not create physical reserve units");
+  assert(g.units.length === 4 && city.reserveRoster.length === initial - 4, "peace retains four standing defenders");
   const intruder = g.addUnit("tank", false, city.x - 50, city.z);
   Object.assign(intruder, { mode: "attack", target: 0 });
   step(2);
   const active = g.units.filter((unit) => unit.reserveCity === 0);
-  assert(active.length > 0 && active.length < initial && city.reserveRoster.length + active.length === initial,
+  assert(active.length >= 10 && active.length < initial && city.reserveRoster.length + active.length === initial,
     "only a wave deploys and each live unit is deducted from reserves");
   active[0].hp = active[0].max * 0.5;
   intruder.mode = "idle";
   intruder.target = null;
   step(3);
-  assert(!g.units.some((unit) => unit.reserveCity === 0) && city.reserveRoster.length === initial &&
+  assert(g.units.filter((unit) => unit.reserveCity === 0).length === 4 && city.reserveRoster.length === initial - 4 &&
     city.reserveRoster.some((entry) => Array.isArray(entry) && entry[0] === active[0].type),
-    "returning reservists stay off the map and their condition is preserved");
+    "surplus reservists return and preserve their condition");
 });
 await test("據點降低叛變風險、增加編制，並可調用本地兵員", () => {
   const city = g.cities[1];
@@ -325,7 +325,7 @@ await test("玩家可邀請結盟、阻止盟友互攻並退出聯盟", () => {
   document.querySelector("#leavealliance").click();
   assert(!document.querySelector("#attack").disabled, "leaving restores the attack control");
 });
-function prepareAlliedWar() {
+function prepareAlliedWar(guardCount = 8) {
   const ally = g.cities[0], target = g.cities[1];
   target.owned = false;
   target.scouted = true;
@@ -333,7 +333,7 @@ function prepareAlliedWar() {
   target.hp = 1;
   t.selectCity(0);
   document.querySelector("#inviteally").click();
-  const guards = ["heavy", "tank", "tank", "infantry", "infantry", "infantry", "tank", "apc"].map((type, index) =>
+  const guards = ["heavy", "tank", "tank", "infantry", "infantry", "infantry", "tank", "apc"].slice(0, guardCount).map((type, index) =>
     Object.assign(g.addUnit(type, true, ally.x + index, ally.z), {
       mode: "guard", guardCity: 0, cooldown: 0, ammo: t.specs[type].ammo,
     }));
@@ -342,13 +342,55 @@ function prepareAlliedWar() {
   document.querySelector("#invitewar").click();
   return { ally, target, guards, dialog: document.querySelector(".allied-war-dialog") };
 }
-await test("玩家可邀請盟友參戰並由盟友拒絕", () => {
-  const { guards, dialog } = prepareAlliedWar();
-  assert(dialog && dialog.textContent.includes("婉拒參戰") &&
-    dialog.textContent.includes("共同佔領"), "invite offers refusal and joint occupation choices");
-  dialog.querySelector("[data-decline]").click();
-  assert(guards.every((unit) => unit.enemy && unit.mode === "guard") &&
-    !dialog.open, `declining leaves the original garrison unchanged (${guards.map((unit) => `${unit.enemy}/${unit.mode}`).join(",")}; dialog ${dialog.open})`);
+await test("一次邀請通知整個聯盟，少量守軍由各城自行決定", () => {
+  const { ally, guards, dialog } = prepareAlliedWar(2);
+  const ready = g.cities[2], weak = g.cities[3];
+  for (const city of [ready, weak]) Object.assign(city, { owned: false, allianceId: ally.allianceId });
+  const extra = [2, 2, 3].map((guardCity) => Object.assign(
+    g.addUnit("tank", true, g.cities[guardCity].x, g.cities[guardCity].z), { mode: "guard", guardCity },
+  ));
+  assert(dialog && !dialog.querySelector("[data-decline]"), "the invitation does not choose the ally response");
+  dialog.querySelector("[data-join]").click();
+  assert(guards.slice(0, 2).filter((unit) => unit.allyTroop).length === 1 &&
+    extra.filter((unit) => unit.allyTroop && unit.allyHome === 2).length === 1 &&
+    !extra[2].allyTroop, "both two-unit cities join and the lone defender stays home");
+  assert(document.querySelector("#toast").textContent.includes(weak.name + "婉拒"), "each ally replies");
+  t.inspectUnit(extra[0]);
+  const [, , , alliedBars] = t.updateHealthBars();
+  assert(alliedBars.count >= 2 && alliedBars.material.color.getHexString() === "38d770" &&
+    document.querySelector("#unit-origin").textContent.includes(ready.name),
+  "the green allied bar and the unit panel identify the source city");
+});
+await test("城防見底後進攻隊推進射擊敵方聯盟援軍再接管", () => {
+  const target = g.cities[0], source = g.cities[1];
+  Object.assign(target, { hp: 1, fort: 0, allianceId: 0 });
+  Object.assign(source, { owned: false, allianceId: 0 });
+  t.setAllianceCheckDelay(300);
+  const reinforcement = Object.assign(g.addUnit("infantry", true, target.x + 11, target.z), {
+    mode: "alliedSupport", target: 0, guardCity: 1, offsetX: 11, offsetZ: 0, cooldown: 100,
+  });
+  t.inspectUnit(reinforcement);
+  const [, , enemyBars] = t.updateHealthBars();
+  const origin = document.querySelector("#unit-origin").textContent;
+  assert(enemyBars.count === 1 && origin.includes("敵軍") && origin.includes("聯盟") &&
+    origin.includes(source.name) && origin.includes("支援" + target.name), "hostile reinforcements stay red and disclose their mission");
+  for (let i = 0; i < 3; i++) Object.assign(g.addUnit("tank", false, target.x - t.specs.tank.range + 1, target.z), {
+    mode: "attack", target: 0, offsetX: 0, offsetZ: 0, cooldown: 0,
+  });
+  step(1);
+  assert(!target.owned, "the armed reinforcement still contests the center");
+  for (let i = 0; i < 48 && !target.owned; i++) step(0.5);
+  assert(reinforcement.hp < reinforcement.max && target.owned,
+    "tanks advance into range, hit the allied defender and take the city");
+});
+await test("空中軍機和已搭載的敵人不會卡住市中心佔領", () => {
+  const city = g.cities[0];
+  city.hp = 1;
+  city.fort = 0;
+  const aircraft = g.addUnit("interceptor", true, city.x, city.z);
+  const passenger = Object.assign(g.addUnit("infantry", true, city.x, city.z), { mode: "aboard" });
+  t.capture(city);
+  assert(city.owned && !aircraft.dead && !passenger.dead, "only active ground defenders can contest");
 });
 await test("盟友接受參戰後可真實攻城並返回原城", () => {
   const { target, guards, dialog } = prepareAlliedWar();
@@ -854,10 +896,12 @@ await test("敵軍超過 260 支仍可部署完整玩家編制並保留戰役存
   assert(g.units.filter((unit) => !unit.enemy).length === 56, "friendly cap");
   assert(g.units.length === 356, "both forces keep their full count");
   assert(g.addUnit("tank", true, 150, 80), "enemy deployments continue after player slots are full");
+  g.units.find((unit) => !unit.enemy).originCity = 1;
   const campaign = JSON.parse(t.serializedCampaign());
   const restored = readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign }));
   t.loadCampaignState(restored);
   assert(g.units.length === 357, "campaign export and load preserve all units");
+  assert(g.units.some((unit) => !unit.enemy && unit.originCity === 1), "unit provenance survives export and reload");
   for (const unit of g.units) {
     unit.mode = "guard";
     unit.lastCombatAt = g.getState().time;
@@ -872,7 +916,9 @@ await test("敵城以資源補充預備隊，缺彈部隊使用盟城庫存", ()
   Object.assign(ally, { owned: false, stock: 100, allianceId: 0, reserveRoster: [] });
   t.enableRivalCityEconomy();
   step(1 / 30);
-  assert(home.reserveRoster.length === 1 && home.stock < 400, "local production is spent on a new reserve");
+  const newDefender = g.units.filter((unit) => !unit.dead && unit.reserveCity === 0).length;
+  assert(home.reserveRoster.length + newDefender === 1 && home.stock < 400,
+    "local production funds a reserve that can immediately fill a vacant garrison post");
   assert(ally.reserveRoster.length === 0 && ally.stock > 100, "a low-stock city saves its production");
   home.stock = 0;
   const stock = ally.stock;
@@ -1237,6 +1283,54 @@ await test("實際砲擊能摧毀工事並佔領城鎮", () => {
   if (garrison.mode !== "guard") step(30);
   assert(garrison.mode === "guard" && garrison.guardCity === 0,
     "the occupier resumes guarding the city after maintenance");
+});
+await test("失能敵軍守衛不會永久阻塞城市佔領、存檔或重新載入", () => {
+  const city = g.cities[0];
+  g.cities[1].owned = false;
+  const active = Object.assign(g.addUnit("tank", true, city.x, city.z), {
+    mode: "guard", guardCity: 0,
+  });
+  t.capture(city);
+  assert(!city.owned && city.hp === 1, "a live defender still contests occupation");
+
+  active.disabled = true;
+  active.hp = 1;
+  active.mode = "disabled";
+  const stale = Object.assign(g.addUnit("apc", true, city.x + 2, city.z), {
+    mode: "disabled", guardCity: 0, disabled: true, hp: 1,
+  });
+  t.capture(city);
+  assert(city.owned, "disabled defenders no longer hold occupation open");
+  assert(active.dead && stale.dead, "disabled defenders are retired for normal cleanup");
+  const capturedFunds = t.saveState().money;
+  t.capture(city);
+  assert(t.saveState().money === capturedFunds, "repeated capture does not award twice");
+  const campaign = JSON.parse(t.serializedCampaign(false));
+  assert(campaign.cities[0].owned && !campaign.units.some((unit) => unit.disabled),
+    "the captured city saves without stale disabled defenders");
+  const restored = readCampaignFile(JSON.stringify({
+    format: "war-clash-campaign", version: 1, campaign,
+  }));
+  t.loadCampaignState(restored);
+  assert(g.cities[0].owned && !g.units.some((unit) => unit.enemy && unit.disabled),
+    "reloading the campaign preserves occupation without reviving stale units");
+  step(1 / 30);
+  assert(!g.units.includes(active) && !g.units.includes(stale),
+    "retired objects are removed from the simulation on its normal cleanup pass");
+});
+await test("過期的反攻命令會回收守軍，不會留在失效目標旁", () => {
+  const home = g.cities[0];
+  const unit = Object.assign(g.addUnit("tank", true, home.x + 14, home.z), {
+    mode: "rivalAttack", guardCity: 0, target: 1,
+  });
+  t.selectCity(0);
+  step(1 / 30);
+  assert(unit.mode === "guard" && unit.target === null,
+    "a stale attack without a live mission returns to the normal garrison state");
+  const x = unit.x, z = unit.z;
+  step(1);
+  assert(Math.hypot(unit.x - x, unit.z - z) > 0.1,
+    "the recovered unit resumes its patrol instead of staying frozen");
 });
 await test("撤出駐軍保留城市權屬與收入，叛變實際奪城後才失去", () => {
   t.setAutoGarrison(true);

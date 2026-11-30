@@ -327,7 +327,7 @@ for (const city of cities) {
 const base = { x: -195, z: 65 };
 let nextAllianceCheck = 45;
 let nextRivalCheck = 55;
-const cityEconomyInterval = 20;
+const cityEconomyInterval = 12;
 let nextCityEconomy = cityEconomyInterval;
 const rivalMissions = new Map();
 const maxRivalFronts = 3;
@@ -1908,18 +1908,12 @@ extractButton.onclick = () => extractArmy(selected);
 function openAlliedWarInvite(allyIndex) {
   const ally = cities[allyIndex];
   if (!playerAllied(ally)) return notify("必須先與這座城市結盟，才能邀請參戰。");
-  const guards = rivalGuards(allyIndex).filter((unit) => unit.ammo >= 1 && unit.hp > unit.max * 0.35 &&
-    specs[unit.type].damage > 0);
   const targets = cities.map((city, index) => ({ city, index })).filter(({ city }) =>
-    !city.owned && !playerAllied(city) && city.sharedBy == null && !citiesAllied(ally, city) &&
-    guards.filter((unit) => specs[unit.type].domain === "air" || cityIsland(unit) === cityIsland(city)).length >= 4 &&
-    guards.some((unit) => !specs[unit.type].antiAir &&
-      (specs[unit.type].domain === "air" || cityIsland(unit) === cityIsland(city))) &&
-    guards.some((unit) => specs[unit.type].domain === "land" && cityIsland(unit) === cityIsland(city)));
-  if (!targets.length) return notify(`${ally.name}需要至少五支可出戰駐軍，且須能抵達目標城鎮。`);
+    !city.owned && !playerAllied(city) && city.sharedBy == null);
+  if (!targets.length) return notify("目前沒有可邀請盟軍進攻的目標。");
   const dialog = document.createElement("dialog");
   dialog.className = "allied-war-dialog";
-  dialog.innerHTML = `<h2>${ally.name}的盟軍指令</h2><p>選擇攻擊目標，再決定盟友如何回覆邀請。盟軍會保留至少一支部隊守護本城。</p><label>目標城鎮 <select aria-label="盟軍進攻目標"></select></label><div class="ally-actions"><button data-decline>婉拒參戰</button><button data-join>接受：參戰後撤回</button><button class="primary" data-joint>接受：共同佔領</button></div><form method="dialog"><button>取消</button></form>`;
+  dialog.innerHTML = '<h2>邀請聯盟參戰</h2><p>邀請會送達所有盟城，各城自行決定是否出兵。</p><label>目標城鎮 <select aria-label="盟軍進攻目標"></select></label><div class="ally-actions"><button data-join>邀請助攻</button><button class="primary" data-joint>提議共同佔領</button></div><form method="dialog"><button>取消</button></form>';
   const select = dialog.querySelector("select");
   for (const { city, index } of targets) {
     const option = document.createElement("option");
@@ -1934,15 +1928,18 @@ function openAlliedWarInvite(allyIndex) {
     paused = wasPaused;
     dialog.remove();
   }, { once: true });
-  dialog.querySelector("[data-decline]").onclick = () => {
-    dialog.close();
-    notify(`${ally.name}婉拒了參戰邀請。`);
-  };
   for (const [selector, joint] of [["[data-join]", false], ["[data-joint]", true]]) {
     dialog.querySelector(selector).onclick = () => {
       const target = Number(select.value);
       dialog.close();
-      dispatchAlliedWar(allyIndex, target, joint);
+      const replies = cities.flatMap((city, index) => {
+        if (!playerAllied(city)) return [];
+        const count = dispatchAlliedWar(index, target, joint);
+        return [count ? `${city.name}派出 ${count} 支` : `${city.name}婉拒`];
+      });
+      notify(`參戰回覆：${replies.join("、")}。`);
+      updateUI();
+      save();
     };
   }
   dialog.showModal();
@@ -1950,33 +1947,34 @@ function openAlliedWarInvite(allyIndex) {
 function dispatchAlliedWar(allyIndex, targetIndex, jointOccupation) {
   const ally = cities[allyIndex], target = cities[targetIndex];
   if (!playerAllied(ally) || !target || target.owned || playerAllied(target) || target.sharedBy != null)
-    return notify("盟軍任務已失效，請重新選擇目標。");
-  const guards = rivalGuards(allyIndex).filter((unit) => unit.ammo >= 1 && unit.hp > unit.max * 0.35 &&
+    return 0;
+  const guards = rivalGuards(allyIndex);
+  const ready = guards.filter((unit) => unit.ammo >= 1 && unit.hp > unit.max * 0.35 &&
     specs[unit.type].damage > 0 && (specs[unit.type].domain === "air" || cityIsland(unit) === cityIsland(target)));
-  const attackers = guards.filter((unit) => !specs[unit.type].antiAir);
-  const support = guards.filter((unit) => specs[unit.type].antiAir);
-  const homeThreatened = units.some((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
-    unit.target === allyIndex && (unit.mode === "attack" || unit.mode === "suppress"));
-  const keepAtHome = Math.min(guards.length, Math.max(homeThreatened ? 3 : 2,
-    Math.ceil(guards.length * (homeThreatened ? 0.6 : 0.4))));
+  const attackers = ready.filter((unit) => !specs[unit.type].antiAir);
+  const support = ready.filter((unit) => specs[unit.type].antiAir);
+  const homeThreatened = needsAlliedSupport(allyIndex) || [...rivalMissions.values()].some((mission) =>
+    mission.target === allyIndex && mission.phase === "attack");
+  const alreadyEngaged = units.some((unit) => unit.allyTroop && !unit.dead &&
+    unit.allyHome === allyIndex && unit.target === targetIndex);
+  if (homeThreatened || alreadyEngaged || ally.stock < 40 || !attackers.length) return 0;
+  const keepAtHome = Math.max(1, Math.ceil(guards.length * 0.4));
   const targetDefenders = rivalGuards(targetIndex).length;
   const playerForce = units.filter((unit) => !unit.enemy && !unit.allyTroop && !unit.dead &&
     unit.target === targetIndex && ["attack", "suppress"].includes(unit.mode)).length;
   const requested = Math.min(6, 4 + Math.floor(Math.max(targetDefenders, playerForce) / 3));
   const squad = [...attackers, ...support].slice(0, Math.min(requested, guards.length - keepAtHome));
-  if (squad.length < 3 || !squad.some((unit) => specs[unit.type].domain === "land"))
-    return notify(`${ally.name}目前沒有足夠的可用部隊。`);
+  if (!squad.length) return 0;
   for (const unit of squad) {
     scene.remove(unit.mesh);
     unit.enemy = false;
     unit.mesh = createMilitaryModel(unit.type, 0);
     unit.mesh.position.set(unit.x, specs[unit.type].domain === "air" ? 10 : 0.25, unit.z);
     scene.add(unit.mesh);
-    Object.assign(unit, { allyTroop: true, allyHome: allyIndex, jointOccupation,
+    Object.assign(unit, { allyTroop: true, allyHome: allyIndex, jointOccupation: jointOccupation && specs[unit.type].domain === "land",
       mode: "attack", target: targetIndex, rally: false, formation: null });
   }
-  notify(`${ally.name}接受參戰邀請，派出 ${squad.length} 支部隊前往${target.name}${jointOccupation ? "，共同佔領後分享收入" : "，任務結束後撤回"}。`);
-  updateTarget();
+  return squad.length;
 }
 function returnAlliedTroop(unit) {
   const home = cities[unit.allyHome];
@@ -2047,7 +2045,7 @@ const cityActions = {
     if (!joinPlayerAlliance(city)) return notify("對方已有其他聯盟。可先退出目前的聯盟，再申請加入。");
     notify(`已和${city.name}結盟。`);
   }],
-  invitewar: ["邀請盟友參戰", () => openAlliedWarInvite(selected)],
+  invitewar: ["邀請聯盟參戰", () => openAlliedWarInvite(selected)],
   leavealliance: ["退出聯盟", () => {
     for (const unit of units) if (unit.allyTroop) returnAlliedTroop(unit);
     for (const city of cities) if (city.sharedBy != null) city.sharedBy = undefined;
@@ -2214,7 +2212,10 @@ function order(mode, target = selected, limit = Number(squadSize.value), automat
     rallyZ = rallyUnits.reduce((a, u) => a + u.z, 0) / rallyUnits.length;
   formations.push({ id, t: 5, launched: false });
   for (const u of squad) {
-    if (reinforcements.has(u)) u.guardCity = undefined;
+    if (reinforcements.has(u)) {
+      u.originCity ??= u.guardCity;
+      u.guardCity = undefined;
+    }
     u.target = target;
     u.mode = mode;
     u.formation = id;
@@ -2406,17 +2407,22 @@ function damageUnit(u, n) {
     }
   }
 }
+function hostileCityDefender(unit, city) {
+  const spec = specs[unit.type];
+  return unit.enemy && !unit.dead && !unit.ferry && unit.mode !== "aboard" &&
+    spec.domain === "land" && spec.damage > 0 && !playerAllied(cities[unit.guardCity]) &&
+    Math.hypot(unit.x - city.x, unit.z - city.z) < 13;
+}
 function capture(c) {
   if (c.owned || playerAllied(c)) return;
-  if (
-    units.some(
-      (u) => u.enemy && !u.dead && !playerAllied(cities[u.guardCity]) &&
-        Math.hypot(u.x - c.x, u.z - c.z) < 13,
-    )
-  ) {
+  const defenders = units.filter((unit) => hostileCityDefender(unit, c));
+  if (defenders.some((unit) => !unit.disabled)) {
     c.hp = 1;
     return;
   }
+  // Incapacitated defenders cannot contest occupation. Retire these stale map
+  // objects as part of capture so they cannot keep a conquered city obstructed.
+  for (const unit of defenders) unit.dead = true;
   c.formerAllianceId = c.allianceId;
   c.owned = true;
   c.abandoned = false;
@@ -3118,6 +3124,7 @@ function save() {
               resumeTarget,
               raidGroup,
               reserveCity,
+              originCity,
               recoveryTransport,
               recoveryMission,
               rescueTruck,
@@ -3150,6 +3157,7 @@ function save() {
               resumeTarget: resumeTarget ?? null,
               raidGroup: raidGroup ?? null,
               reserveCity,
+              originCity,
               recoveryTransport: recoveryTransport || undefined,
               recoveryMission: recoveryMission || undefined,
               rescueTruckIndex: savedUnitIndex.get(rescueTruck),
@@ -3290,6 +3298,7 @@ function loadCampaignState(s) {
         reserveCity: u.enemy && Number.isInteger(u.reserveCity) && cities[u.reserveCity]
           ? u.reserveCity : undefined,
         recoveryTransport: u.recoveryTransport === true,
+        originCity: Number.isInteger(u.originCity) && cities[u.originCity] ? u.originCity : undefined,
         guardCity: Number.isInteger(u.guardCity) && cities[u.guardCity]
           ? u.guardCity : undefined,
         rally: u.rally === true,
@@ -3589,7 +3598,7 @@ function updateRivalCityEconomy() {
 }
 function updateReserveGarrisons() {
   if (time < nextReserveCheck) return;
-  nextReserveCheck = time + 1;
+  nextReserveCheck = time + 0.5;
   const frontline = new Set();
   const spotting = new Set(scoutTimers.map(({ index }) => index));
   for (const mission of rivalMissions.values()) {
@@ -3617,18 +3626,29 @@ function updateReserveGarrisons() {
     if (!city) continue;
     for (const ally of supportingAllies(city)) frontline.add(cities.indexOf(ally));
   }
+  const standing = new Map();
+  for (const unit of units) {
+    if (unit.enemy && !unit.dead && !unit.disabled && unit.mode === "guard")
+      standing.set(unit.guardCity, (standing.get(unit.guardCity) ?? 0) + 1);
+  }
+  const minimumGarrison = 4;
   for (const unit of units) {
     const index = unit.reserveCity;
     const home = cities[index];
     if (!home || home.owned || unit.dead || unit.disabled || unit.mode !== "guard" ||
         unit.guardCity !== index || frontline.has(index) || spotting.has(index) ||
+        (standing.get(index) ?? 0) <= minimumGarrison ||
         Math.hypot(unit.x - home.x, unit.z - home.z) > 27) continue;
     const spec = specs[unit.type];
     home.reserveRoster.push(unit.hp >= unit.max && unit.ammo >= spec.ammo
       ? unit.type : [unit.type, Math.max(0.01, Number(unit.hp.toFixed(2))), Number(unit.ammo.toFixed(2))]);
     unit.dead = true;
+    standing.set(index, standing.get(index) - 1);
   }
   const activated = new Set([...frontline, ...spotting]);
+  for (const [index, city] of cities.entries()) {
+    if (!city.owned && city.reserveRoster?.length && (standing.get(index) ?? 0) < minimumGarrison) activated.add(index);
+  }
   const candidates = [...activated].map((index) => ({
     index,
     count: units.filter((unit) => !unit.dead && unit.enemy && unit.guardCity === index).length,
@@ -3656,8 +3676,9 @@ function updateReserveGarrisons() {
       }
     }
     if (!city.reserveRoster?.length) continue;
-    const batch = Math.min(frontline.has(index) ? 3 : 1,
-      (frontline.has(index) ? 12 : 6) - count, city.reserveRoster.length);
+    const limit = frontline.has(index) ? 18 : spotting.has(index) ? 8 : minimumGarrison;
+    const present = frontline.has(index) || spotting.has(index) ? count : standing.get(index) ?? 0;
+    const batch = Math.min(frontline.has(index) ? 6 : 2, limit - present, city.reserveRoster.length);
     for (let slot = 0; slot < batch; slot++) {
       const entry = city.reserveRoster[0];
       const [type, hp, ammo] = typeof entry === "string" ? [entry] : entry;
@@ -3717,6 +3738,20 @@ function occupyForCity(target, attacker) {
 }
 function updateRivalMission() {
   if (resetting) return;
+  // Older saves or a captured city can leave a rival order pointing at a
+  // mission that no longer exists. Recover the unit to its standing garrison
+  // rather than letting a stale assault reference strand it on the map.
+  for (const unit of units) {
+    if (!unit.enemy || !["rivalScout", "rivalAttack"].includes(unit.mode)) continue;
+    const mission = rivalMissions.get(unit.guardCity);
+    const expectedPhase = unit.mode === "rivalScout" ? "scout" : "attack";
+    if (!mission || mission.source !== unit.guardCity || mission.target !== unit.target ||
+        mission.phase !== expectedPhase) {
+      unit.mode = "guard";
+      unit.target = null;
+      unit.raidGroup = undefined;
+    }
+  }
   for (const [source, mission] of rivalMissions) {
     const { target, phase, deadline } = mission;
     const destination = cities[target];
@@ -4475,6 +4510,7 @@ function simulation(dt) {
         const unit = depot ? addUnit(entry.type, false, depot.x, depot.z)
           : productionFacility ? addUnit(entry.type, false, productionFacility.x, productionFacility.z) : addUnit(entry.type);
         if (unit) {
+          unit.originCity = depot?.cityIndex ?? productionFacility?.cityIndex;
           training.splice(index, 1);
           if (entry.type === "infantry") {
             latestDeployedInfantry = unit;
@@ -5213,18 +5249,25 @@ function simulation(dt) {
       tx = (u.rallyX ?? base.x + 10) + u.offsetX;
       tz = (u.rallyZ ?? base.z) + u.offsetZ;
     }
+    const contested = !u.enemy && city && !city.owned && city.hp <= 1 && city.fort <= 0 &&
+      ["attack", "suppress"].includes(u.mode) && !u.rally && !s.antiAir && s.domain !== "sea" &&
+      units.find((unit) => !unit.disabled && hostileCityDefender(unit, city));
+    if (contested && !nearest) {
+      tx = contested.x;
+      tz = contested.z;
+    }
     const marchX = tx;
     const marchZ = tz;
     const engagingCity = city && (u.enemy
       ? u.mode === "rivalAttack" && city.owned && city.hp > 0 && !s.antiAir && s.damage > 0 &&
         Math.hypot(city.x - u.x, city.z - u.z) < s.range
-      : !city.owned && !u.rally && !s.antiAir && s.damage > 0 &&
+      : !contested && !city.owned && !u.rally && !s.antiAir && s.damage > 0 &&
         Math.hypot(city.x - u.x, city.z - u.z) < s.range + (s.domain === "sea" ? 0 : 4));
     const advancing = s.domain === "land" && city && (u.enemy
       ? u.mode === "rivalAttack"
       : !u.enemy && !city.owned && ["attack", "suppress"].includes(u.mode)) &&
       (u.rally || (!nearest && !engagingCity));
-    if (advancing && !u.enemy && observeProgress(u, city, Math.hypot(city.x - u.x, city.z - u.z), 20)) {
+    if (advancing && !u.enemy && !contested && observeProgress(u, city, Math.hypot(city.x - u.x, city.z - u.z), 20)) {
       const island = cityIsland(u);
       if (island && cityIsland(city) === island) {
         const distance = Math.hypot(city.x - u.x, city.z - u.z);
@@ -6018,8 +6061,25 @@ unitPanel.id = "unitpanel";
 unitPanel.hidden = true;
 document.querySelector("#app").append(unitPanel);
 let inspected = null;
-unitPanel.innerHTML = '<button aria-label="關閉">×</button><b></b><br><span></span><br><span></span>';
-const [unitName, unitStatus, unitStats] = unitPanel.querySelectorAll("b, span");
+unitPanel.innerHTML = '<button aria-label="關閉">×</button><b></b><br><span id="unit-origin"></span><br><span></span><br><span></span>';
+const [unitName, unitOrigin, unitStatus, unitStats] = unitPanel.querySelectorAll("b, span");
+const isFriendlyAlly = (unit) => unit.allyTroop || unit.mode === "autonomousSupport" ||
+  unit.enemy && playerAllied(cities[unit.guardCity]);
+function unitAffiliation(unit) {
+  const home = cities[unit.allyHome ?? unit.guardCity ?? unit.originCity ?? unit.reserveCity];
+  const faction = isFriendlyAlly(unit) ? "我方盟軍" : unit.enemy ? "敵軍" : "玩家部隊";
+  const alliance = home?.allianceId != null ? allianceLabel(home) : "";
+  const supporting = ["alliedSupport", "autonomousSupport"].includes(unit.mode) ||
+    unit.allyTroop && unit.mode === "attack";
+  const target = supporting ? cities[unit.target] : null;
+  const source = home?.name ?? (unit.enemy ? "來源未明" : "指揮中心");
+  return [faction, alliance, source, target && `支援${target.name}`].filter(Boolean).join(" · ");
+}
+function inspectUnit(unit) {
+  if (!unit) return;
+  inspected = unit;
+  unitPanel.hidden = false;
+}
 unitPanel.querySelector("button").onclick = () => {
   inspected = null;
   unitPanel.hidden = true;
@@ -6043,8 +6103,7 @@ renderer.domElement.addEventListener("click", (e) => {
   if (hits.length) {
     let o = hits[0].object;
     while (o.parent && o.parent !== scene) o = o.parent;
-    inspected = units.find((u) => u.mesh === o);
-    unitPanel.hidden = false;
+    inspectUnit(units.find((u) => u.mesh === o));
   }
 });
 const statusNames = {
@@ -6073,8 +6132,9 @@ const healthBG = new THREE.MeshBasicMaterial({ color: "#25342d" }),
   healthGreen = new THREE.MeshBasicMaterial({ color: "#bfda89" }),
   healthRed = new THREE.MeshBasicMaterial({ color: "#d98e72" }),
   barGeo = new THREE.PlaneGeometry(1, 1);
-let [healthBackgrounds, friendlyHealth, enemyHealth] =
-  [healthBG, healthGreen, healthRed].map((material) => {
+const alliedHealthMaterial = new THREE.MeshBasicMaterial({ color: "#38d770" });
+let [healthBackgrounds, friendlyHealth, enemyHealth, alliedHealth] =
+  [healthBG, healthGreen, healthRed, alliedHealthMaterial].map((material) => {
     const batch = new THREE.InstancedMesh(barGeo, material, 128);
     batch.count = 0;
     batch.frustumCulled = false;
@@ -6082,7 +6142,7 @@ let [healthBackgrounds, friendlyHealth, enemyHealth] =
     scene.add(batch);
     return batch;
   });
-const healthBatches = [healthBackgrounds, friendlyHealth, enemyHealth];
+const healthBatches = [healthBackgrounds, friendlyHealth, enemyHealth, alliedHealth];
 const barTransform = new THREE.Object3D();
 const barOffset = new THREE.Vector3();
 const transportTypes = new Set(["landing", "transport", "transportheli"]);
@@ -6175,6 +6235,7 @@ function updateBars() {
       inspected = null;
     } else {
       const name = specs[inspected.type].name;
+      const origin = unitAffiliation(inspected);
       const service = serviceStatus(inspected);
       const transport = transportStatus(inspected);
       const voyage = inspected.navalRoute;
@@ -6201,6 +6262,7 @@ function updateBars() {
         : "";
       const stats = `耐久 ${Math.ceil(inspected.hp)} / ${inspected.max} · 彈藥 ${Math.floor(inspected.ammo)} / ${specs[inspected.type].ammo}${reserve}`;
       if (unitName.textContent !== name) unitName.textContent = name;
+      if (unitOrigin.textContent !== origin) unitOrigin.textContent = origin;
       if (unitStatus.textContent !== status) unitStatus.textContent = status;
       if (unitStats.textContent !== stats) unitStats.textContent = stats;
     }
@@ -6210,7 +6272,7 @@ function updateBars() {
     batch.count = 0;
     if (units.length > batch.instanceMatrix.count) healthBatches[i] = growUnitBatch(batch, units.length);
   }
-  [healthBackgrounds, friendlyHealth, enemyHealth] = healthBatches;
+  [healthBackgrounds, friendlyHealth, enemyHealth, alliedHealth] = healthBatches;
   for (const batch of unitModelBatches.values()) batch.count = 0;
   const batchModels = qualityMode === 1 || (qualityMode === 0 && autoLow > 0);
   if (batchModels) {
@@ -6247,7 +6309,7 @@ function updateBars() {
     healthBackgrounds.setMatrixAt(healthBackgrounds.count++, barTransform.matrix);
 
     const ratio = clamp(u.hp / u.max, 0, 1);
-    const fill = u.enemy ? enemyHealth : friendlyHealth;
+    const fill = isFriendlyAlly(u) ? alliedHealth : u.enemy ? enemyHealth : friendlyHealth;
     barOffset.set(ratio - 1, 0, 0.01).applyQuaternion(camera.quaternion);
     barTransform.position.add(barOffset);
     barTransform.scale.x = 2 * ratio;
@@ -6434,6 +6496,7 @@ if (
       return healthBatches;
     },
     damageUnit,
+    inspectUnit,
     addBuilding,
     order,
     selectCity,
