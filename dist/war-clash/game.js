@@ -4568,7 +4568,7 @@ function simulation(dt) {
       if (u.ammo < 1) {
         const localDepot = u.mode === "uprising" ? cities[u.target] :
           s.domain === "sea" && !cities[u.guardCity]?.owned ? cities[u.guardCity] : null;
-        const dep = (localDepot?.stock > 0 ? localDepot : null) ?? cities
+        const dep = (s.domain === "sea" || localDepot?.stock > 0 ? localDepot : null) ?? cities
           .filter((c) => !c.owned && c.stock > 0 && (c === cities[u.guardCity] || citiesAllied(c, cities[u.guardCity])) &&
             (s.domain !== "land" || cityIsland(c) === cityIsland(u)))
           .sort(
