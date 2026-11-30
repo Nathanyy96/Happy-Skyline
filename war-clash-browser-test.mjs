@@ -328,9 +328,10 @@ try {
   assert.ok((await cameraView()).zoom >= 1550);
   await page.waitForFunction(() => !window.warClash.test.vegetationVisible());
   await page.waitForFunction(() => window.warClash.cities.every((city) => !city.streetDetails.visible));
-  const detailTriangles = await page.evaluate(() => {
+  const streetDetailTriangles = (visibleOnly) => page.evaluate((active) => {
     let triangles = 0;
     for (const city of window.warClash.cities) {
+      if (active && !city.streetDetails.visible) continue;
       city.streetDetails.traverse((object) => {
         if (object.isMesh) {
           triangles += (object.geometry.index?.count ?? object.geometry.attributes.position.count) / 3;
@@ -338,13 +339,17 @@ try {
       });
     }
     return triangles;
-  });
-  assert.ok(detailTriangles > 0 && detailTriangles < 140_000,
-    "street detail meshes should use flat window geometry");
+  }, visibleOnly);
+  const detailTriangles = await streetDetailTriangles(false);
+  assert.ok(detailTriangles > 0, "the expanded cities have street detail meshes");
+  assert.equal(await streetDetailTriangles(true), 0, "overview culls street detail on all 60 cities");
   console.log(`PASS 全圖省略 ${detailTriangles.toLocaleString("en-US")} 個城市街道與窗戶三角形`);
   await page.getByRole("button", { name: "返回基地", exact: true }).click();
   await page.waitForFunction(() => window.warClash.cities[0].streetDetails.visible &&
     window.warClash.test.vegetationVisible());
+  const nearbyDetailTriangles = await streetDetailTriangles(true);
+  assert.ok(nearbyDetailTriangles > 0 && nearbyDetailTriangles < 140_000,
+    "details near the camera remain inside the rendering triangle budget");
   await page.getByRole("button", { name: "放大戰場" }).click();
   assert.ok((await cameraView()).zoom < 600);
   await page.getByRole("button", { name: "全圖", exact: true }).click();
