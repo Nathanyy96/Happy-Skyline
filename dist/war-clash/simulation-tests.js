@@ -848,9 +848,10 @@ await test("25 型獨立模型均有有效幾何、邊界與材質", () => {
   assert(count === 25, "catalog count");
 });
 await test("我方 56 支與全場 260 支上限正確執行", () => {
+  for (let i = 0; i < 260; i++) g.addUnit("tank", true, 150, 80);
+  assert(g.units.length === 204, "enemy standing forces leave 56 slots for the player");
   for (let i = 0; i < 70; i++) g.addUnit("tank");
-  assert(g.units.length === 56, "friendly cap");
-  for (let i = 0; i < 210; i++) g.addUnit("tank", true, 150, 80);
+  assert(g.units.filter((unit) => !unit.enemy).length === 56, "friendly cap");
   assert(g.units.length === 260, "global cap");
   assert(g.addUnit("tank", true) === null, "overflow rejected");
 });

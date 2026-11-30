@@ -1500,11 +1500,11 @@ function updateTarget() {
   });
 }
 function addUnit(type, enemy = false, x = null, z = null, restoring = false) {
-  if (
-    units.length >= cap ||
-    (!restoring && !enemy && friendlyCount() >= armyLimit())
-  )
-    return null;
+  if (units.length >= cap) return null;
+  if (!restoring) {
+    const playerSlots = Math.max(0, armyLimit() - friendlyCount());
+    if (enemy ? units.length + playerSlots >= cap : playerSlots === 0) return null;
+  }
   const s = specs[type],
     mesh = createMilitaryModel(type, enemy ? (x > 130 ? 2 : x > 0 ? 3 : 1) : 0);
   const isSea = s.domain === "sea";
