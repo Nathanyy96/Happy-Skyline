@@ -1,4 +1,11 @@
-# Release notes — 0.2.0 PUBLIC TEST
+# Release notes — 0.2.1 PUBLIC TEST
+
+- Removed the shared 260-unit cap. Player command capacity remains independent of city garrisons and reserves. Rendering batches grow as units are added.
+- Rival cities produce supplies and spend surplus stock on reserves. Working military facilities improve output or allow cities to train tanks. Units can replenish from stocked allied depots, and allies can send existing reinforcements.
+- Campaign loading and cloud validation accept more than 260 units. The backup and cloud upload size limit is 2 MiB.
+- Chromium passed all 110 self-test results, including a 357-unit save, reload and health-bar check, plus city production and allied ammunition resupply. [Full browser results](simulation-test-results.txt)
+
+## 0.2.0 public test
 
 Expanded map update. This remains a public test build; the commercial-ready objective remains open.
 
@@ -10,7 +17,7 @@ The full-screen 3D surface uses Traditional Chinese controls and self-hosted Bar
 
 ## Evidence and limits
 
-- Chromium self-test passed all 109 results on 2026-11-30. Bun browser bundling and both Node static-server tests passed. The 56-friendly/260-total-unit 30-second simulation took 8.466 s. [Full browser results](simulation-test-results.txt)
+- Chromium self-test passed all 109 results on 2026-11-30. Bun browser bundling and both Node static-server tests passed. The 56-friendly/260-total-unit 30-second simulation took 8.466 s. [0.2.0 browser results](https://github.com/Nathanyy96/Happy-Skyline/blob/71df5b8c96dfff446d4921f9dd6851039692c23b/docs/war-clash/simulation-test-results.txt)
 - Cities can retain ownership and income after withdrawing the garrison, remove outposts, or choose reversible autonomy. Autonomous cities protect their local recruitment pool and send spare stationed troops to active fronts.
 - Surviving military facilities transfer with a captured city. A captured camp deploys infantry in eight seconds at base upgrade level. Local repair and ammunition production use the city's stock.
 - Enemy reinforcements are visible en route and require a valid sea route for transport. Player and enemy carriers can dispatch recovery trucks, retrieve disabled vehicles and return to repair. The suite exercises portable recovery saves and carrier loss.
@@ -27,4 +34,4 @@ Own-force/total caps are 56/260; shots/particles each cap at 100. Simulation run
 
 Geometry and terrain remain visibly prototype/toy-like despite the requested realistic direction. Richer realistic art, cross-GPU/browser/touch validation, sustained stability, actual novice complete-campaign balance, persistent server volume/backups, and final licensing/accessibility review remain required. See `RELEASE_CHECKLIST.md`.
 
-The earlier public-test route https://happy-skyline.onrender.com/war-clash/ served the 36-city build during release validation. The current build is recorded in the live build metadata. The lobby entry, 3D launch and return navigation were observed. Ten primary deployed assets match the tested source SHA-256; unauthenticated save access returns401. Production account save flows and durable database recovery remain unverified. GitHub Actions run45791024033 passed for commit91e91e8.
+The 0.2.0 60-city build went live on 2026-11-30. Chromium loaded the production 3D battlefield, the 60 city choices and 21 land masses, and the autonomy and outpost controls. The deployed game module matched release commit `71df5b8`. The canonical route and WAV delivery passed. Unauthenticated cloud access returned HTTP 401. Local integration tests verified 60-city cloud round trips, account isolation, revisions, restart and SQLite backup recovery. Production account and persistent volume behavior still require separate verification. [Live game](https://happy-skyline.onrender.com/war-clash/) · [Release checks](https://github.com/Nathanyy96/Happy-Skyline/actions/runs/46379999841)

@@ -1,4 +1,9 @@
-# Release checklist — 0.2.0 PUBLIC TEST
+# Release checklist — 0.2.1 PUBLIC TEST
+
+- [x] Chromium passed all 110 self-tests, including a 357-unit campaign round trip, visible health bars above the former cap, city production and allied replenishment.
+- [x] Integrated browser checks passed for mobile training, commands and legacy campaign migration. The isolated cloud server retained a save with more than 260 units.
+
+## 0.2.0 release record
 
 Checked items describe bounded evidence. Commercial release remains blocked by the unchecked gates.
 
@@ -20,7 +25,8 @@ Checked items describe bounded evidence. Commercial release remains blocked by t
 - [ ] Verify production login, independent campaign ownership, upload/download, revision conflicts and reset behavior.
 - [ ] Establish persistent server volume configuration; demonstrate restart/redeploy survival and backup/restore recovery.
 - [x] Release designation aligned to 0.2.0 PUBLIC TEST.
-- [ ] Deploy and verify the 60-city build, cloud saves, route parity and migrations. The currently observed online build is still the 36-city version.
+- [x] Deployed 0.2.0 and verified 60 cities, 21 land masses, WebGL startup, governance controls, the canonical route, WAV delivery and the deployed game module hash.
+- [x] Integrated browser tests preserved the previous campaign in the 60-city migration. The isolated server verified 60-city cloud round trips and backup recovery.
 
 ## Commercial release gates
 
