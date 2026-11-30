@@ -1,9 +1,18 @@
-# Release notes — 0.2.1 PUBLIC TEST
+# Release notes — 0.2.2 PUBLIC TEST
+
+- With reserves available, a city can field four standing defenders. Active fronts muster up to six reservists per wave and can field up to eighteen under the frontline rule. Rival cities update their supply and reserve production every twelve campaign seconds.
+- One war invitation reaches the entire player alliance. Each eligible city evaluates its own defense, supplies and travel options. The invitation has no five-unit requirement, and each city retains a home guard before sending troops.
+- When city defenses are exhausted, attackers close on hostile ground reinforcements contesting the center. Aircraft and embarked troops cannot hold the city center on their own.
+- Player allies have green health bars. The unit inspection panel shows the source city, relevant alliance and current support objective. Units trained in captured cities or released from a garrison can retain a city source through saves.
+- Chromium passed all 114 engine self-tests, including coalition invitations, faster mobilization, direct combat with hostile reinforcements and city capture. [Full browser results](simulation-test-results.txt)
+
+## 0.2.1 public test
 
 - Removed the shared 260-unit cap. Player command capacity remains independent of city garrisons and reserves. Rendering batches grow as units are added.
 - Rival cities produce supplies and spend surplus stock on reserves. Working military facilities improve output or allow cities to train tanks. Units can replenish from stocked allied depots, and allies can send existing reinforcements.
 - Campaign loading and cloud validation accept more than 260 units. The backup and cloud upload size limit is 2 MiB.
 - Chromium passed all 110 self-test results, including a 357-unit save, reload and health-bar check, plus city production and allied ammunition resupply. [Full browser results](simulation-test-results.txt)
+- Render deployed 0.2.1 from `a94cd24`. Chromium opened the live battlefield with 273 active units across 60 cities, and the live game module matched the deployed source. [Release checks](https://github.com/Nathanyy96/Happy-Skyline/actions/runs/46386126447)
 
 ## 0.2.0 public test
 

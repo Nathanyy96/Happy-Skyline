@@ -1,4 +1,9 @@
-# Release checklist — 0.2.1 PUBLIC TEST
+# Release checklist — 0.2.2 PUBLIC TEST
+
+- [x] Chromium passed all 114 self-tests, including allied replies, mobilization, hostile reinforcements, capture, allied health bars and unit provenance.
+- [x] Bun browser bundle and both Node static-server tests passed.
+
+## 0.2.1 release record
 
 - [x] Chromium passed all 110 self-tests, including a 357-unit campaign round trip, visible health bars above the former cap, city production and allied replenishment.
 - [x] Integrated browser checks passed for mobile training, commands and legacy campaign migration. The isolated cloud server retained a save with more than 260 units.

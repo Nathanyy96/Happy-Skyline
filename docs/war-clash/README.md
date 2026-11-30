@@ -1,6 +1,6 @@
 # War Clash — 陸海空聯合作戰
 
-**0.2.1 PUBLIC TEST / 公開測試版**。繁體中文、瀏覽器 WebGL 2 單人即時策略遊戲。現有幾何仍有原型／玩具感；寫實軍事美術是後續方向，尚未達到商業完成品質。
+**0.2.2 PUBLIC TEST / 公開測試版**。繁體中文、瀏覽器 WebGL 2 單人即時策略遊戲。現有幾何仍有原型／玩具感；寫實軍事美術是後續方向，尚未達到商業完成品質。
 
 ## 本機安裝與啟動
 
@@ -30,7 +30,7 @@ node server.js
 
 我方基礎上限 56 支，可隨升級與據點提高至 84 支。各城市兵力與玩家編制獨立計算。彈體與粒子各 100。模擬使用 30 Hz 固定步長與每影格最多 3 次追趕。
 
-2026-11-30 的 Chromium 自測共 110 項結果，全部通過。滿載 30 秒模擬執行耗時 9.516 秒。渲染 FPS 與真人全戰役平衡仍各自待驗。詳見 [發行說明](RELEASE_NOTES.md) 與 [發行清單](RELEASE_CHECKLIST.md)。
+2026-11-30 的 Chromium 自測共 114 項結果，全部通過。滿載 30 秒模擬執行耗時 7.452 秒。渲染 FPS 與真人全戰役平衡仍各自待驗。詳見 [發行說明](RELEASE_NOTES.md) 與 [發行清單](RELEASE_CHECKLIST.md)。
 
 ## 整合與限制
 
@@ -38,4 +38,4 @@ node server.js
 
 目前沒有多人模式；路徑、城市掩護、彈道與損傷規則均有簡化。上市前仍需更寫實美術、跨 GPU／瀏覽器／觸控驗證、長時穩定性、真人新手全戰役平衡、伺服器持久磁碟與備份證據、最終授權及無障礙審查。
 
-Three.js 0.170.0（MIT）位於 `vendor`，Barlow Condensed Bold（OFL）位於 `assets`；模型、材質與音效由程式產生。授權文件見 `THIRD-PARTY.md`。發行標記為 0.2.1 PUBLIC TEST。
+Three.js 0.170.0（MIT）位於 `vendor`，Barlow Condensed Bold（OFL）位於 `assets`；模型、材質與音效由程式產生。授權文件見 `THIRD-PARTY.md`。發行標記為 0.2.2 PUBLIC TEST。
