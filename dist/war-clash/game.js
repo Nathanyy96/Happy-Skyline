@@ -6496,6 +6496,7 @@ if (
       ),
     }),
     clear: () => {
+      document.querySelector(".allied-war-dialog[open]")?.close();
       nextPatrolScan = time;
       nextReserveCheck = time;
       autoGarrison = false;

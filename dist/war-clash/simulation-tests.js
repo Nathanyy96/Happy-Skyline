@@ -1018,6 +1018,28 @@ await test("救援航母在海上損毀會清除任務與拖救預約", () => {
   assert(!g.units.includes(ship) && !g.units.includes(truck) && victim.disabled && !victim.recoveryTransport,
     "the lost ship and embarked truck are removed and the casualty can be rescued again");
 });
+for (const interruption of ["目標恢復", "拖車失能"]) {
+  await test(`外島救援遇到${interruption}會解除拖救預約`, () => {
+    t.setAutoMuster(true);
+    const city = g.cities[19];
+    city.owned = false;
+    const ship = Object.assign(g.addUnit("carrier", false, t.ferryDock.x, t.ferryDock.z), { mode: "idle" });
+    const truck = Object.assign(g.addUnit("recovery", false, t.base.x, t.base.z), { mode: "idle" });
+    const victim = Object.assign(g.addUnit("tank", false, city.x, city.z),
+      { mode: "disabled", disabled: true, hp: 1 });
+    for (let i = 0; i < 350 && ship.ferryStage !== "rescueWaiting"; i++) step(0.5);
+    assert(ship.ferryStage === "rescueWaiting" && ship.rescueTruck === truck,
+      "the original truck has disembarked before the interruption");
+    t.setAutoMuster(false);
+    if (interruption === "目標恢復") Object.assign(victim, { disabled: false, mode: "idle", hp: victim.max });
+    else Object.assign(truck, { disabled: true, mode: "disabled", hp: 1 });
+    step(0.1);
+    assert(!ship.recoveryMission && !truck.recoveryTransport && !victim.recoveryTransport &&
+      !truck.tow && !victim.beingTowed, "cancellation releases both vehicles");
+    assert(interruption === "目標恢復" ? !victim.disabled : victim.disabled,
+      "the game keeps the casualty's real condition after cancellation");
+  });
+}
 await test("失能的救援車會釋放載具，讓另一輛接手", () => {
   const tank = g.addUnit("tank", false, t.base.x + 24, t.base.z);
   tank.hp = 1;
