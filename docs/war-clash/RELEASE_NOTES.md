@@ -10,10 +10,12 @@ The full-screen 3D surface uses Traditional Chinese controls and self-hosted Bar
 
 ## Evidence and limits
 
-- Chromium self-test passed all 109 results on 2026-11-30. Bun browser bundling and both Node static-server tests passed. The 56-friendly/260-total-unit 30-second simulation took 7.831 s. [Full browser results](simulation-test-results.txt)
+- Chromium self-test passed all 109 results on 2026-11-30. Bun browser bundling and both Node static-server tests passed. The 56-friendly/260-total-unit 30-second simulation took 8.466 s. [Full browser results](simulation-test-results.txt)
 - Cities can retain ownership and income after withdrawing the garrison, remove outposts, or choose reversible autonomy. Autonomous cities protect their local recruitment pool and send spare stationed troops to active fronts.
 - Surviving military facilities transfer with a captured city. A captured camp deploys infantry in eight seconds at base upgrade level. Local repair and ammunition production use the city's stock.
 - Enemy reinforcements are visible en route and require a valid sea route for transport. Player and enemy carriers can dispatch recovery trucks, retrieve disabled vehicles and return to repair. The suite exercises portable recovery saves and carrier loss.
+- A fresh campaign in the regular Chromium game scouted 灰石鎮, trained troops, captured the town, established an outpost and promoted it to autonomy. After reloading that campaign, demotion and outpost removal preserved ownership.
+- The world unit cap reserves slots for the player's army during campaign initialization. Cities keep the remaining enemy troops in their reserves until a front requires them.
 - Additional Node tests passed for all 100 unit-type/faction model combinations and storage-denial fallback.
 - Existing account/save backend tests and new HTTP route, account isolation and revision checks passed in the integration work.
 - Manual local integrated UI: login and upload with 7 units → create 11 → restore 7 → reset to 3 passed. This establishes a local integration flow, not production persistence or backup recovery.
@@ -25,4 +27,4 @@ Own-force/total caps are 56/260; shots/particles each cap at 100. Simulation run
 
 Geometry and terrain remain visibly prototype/toy-like despite the requested realistic direction. Richer realistic art, cross-GPU/browser/touch validation, sustained stability, actual novice complete-campaign balance, persistent server volume/backups, and final licensing/accessibility review remain required. See `RELEASE_CHECKLIST.md`.
 
-The earlier public-test route https://happy-skyline.onrender.com/war-clash/ remains the 36-city online build; the 60-city expansion is local and has not been deployed. The lobby entry, 3D launch and return navigation were observed. Ten primary deployed assets match the tested source SHA-256; unauthenticated save access returns401. Production account save flows and durable database recovery remain unverified. GitHub Actions run45791024033 passed for commit91e91e8.
+The earlier public-test route https://happy-skyline.onrender.com/war-clash/ served the 36-city build during release validation. The current build is recorded in the live build metadata. The lobby entry, 3D launch and return navigation were observed. Ten primary deployed assets match the tested source SHA-256; unauthenticated save access returns401. Production account save flows and durable database recovery remain unverified. GitHub Actions run45791024033 passed for commit91e91e8.
