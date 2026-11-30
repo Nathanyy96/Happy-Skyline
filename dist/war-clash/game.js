@@ -450,7 +450,6 @@ let money = 4200,
   won = false,
   scoutTimers = [];
 let toastTime = 10;
-const cap = 260;
 let recruits = 12, recruitTimer = 0, recoveryUntil = 0, raidActive = false;
 const recoveryDuration = 90;
 let allowRaids = false;
@@ -468,9 +467,8 @@ function queueTraining(types, cost, facility = null) {
   if (facility && !productionFacility) return notify(`沒有可用的${buildSpecs[facility].name}。`);
   if (money < cost) return notify("資金不足。");
   if (recruits < types.length) return notify("預備役不足。建造步兵訓練營後可招募。");
-  if (friendlyCount() + training.length + types.length > armyLimit() ||
-      units.length + training.length + types.length > cap)
-    return notify("兵力或全場單位容量不足。");
+  if (friendlyCount() + training.length + types.length > armyLimit())
+    return notify("玩家兵力編制不足。");
   money -= cost;
   recruits -= types.length;
   for (const type of types) training.push({ type, remaining: 12, facility,
@@ -1500,11 +1498,7 @@ function updateTarget() {
   });
 }
 function addUnit(type, enemy = false, x = null, z = null, restoring = false) {
-  if (units.length >= cap) return null;
-  if (!restoring) {
-    const playerSlots = Math.max(0, armyLimit() - friendlyCount());
-    if (enemy ? units.length + playerSlots >= cap : playerSlots === 0) return null;
-  }
+  if (!restoring && !enemy && friendlyCount() >= armyLimit()) return null;
   const s = specs[type],
     mesh = createMilitaryModel(type, enemy ? (x > 130 ? 2 : x > 0 ? 3 : 1) : 0);
   const isSea = s.domain === "sea";
@@ -3267,7 +3261,7 @@ function loadCampaignState(s) {
     won = cities.every((city) => city.owned);
     for (const u of units) scene.remove(u.mesh);
     units.length = 0;
-    const unitRecords = s.units.slice(0, cap);
+    const unitRecords = s.units;
     const restoredUnits = unitRecords.map((u) => {
       if (!u || !Object.hasOwn(specs, u.type)) return null;
       const { x, z } = u.mode === "aboard" ? u :
@@ -3346,12 +3340,11 @@ function loadCampaignState(s) {
       if (specs[unit.type].domain === "land" && ferry?.ferryStage && unit.enemy === ferry.enemy) unit.ferry = ferry;
       else unit.mode = "idle";
     });
-    formationId = Math.max(formationId, ...units.map((unit) =>
-      Number.isSafeInteger(unit.formation) ? unit.formation : 0,
-    ));
+    formationId = units.reduce((max, unit) =>
+      Number.isSafeInteger(unit.formation) ? Math.max(max, unit.formation) : max, formationId);
     const pending = new Map();
     if (Array.isArray(s.formations)) {
-      for (const { id, t } of s.formations.filter(Boolean).slice(0, cap)) {
+      for (const { id, t } of s.formations.filter(Boolean)) {
         if (Number.isSafeInteger(id) && id > 0 && Number.isFinite(t) &&
             units.some((unit) => unit.rally && unit.formation === id))
           pending.set(id, { id, t: Math.min(5, Math.max(0, t)), launched: false });
@@ -3614,9 +3607,6 @@ function updateReserveGarrisons() {
       ? unit.type : [unit.type, Math.max(0.01, Number(unit.hp.toFixed(2))), Number(unit.ammo.toFixed(2))]);
     unit.dead = true;
   }
-  // Keep production headroom for the player's full army, even on several active fronts.
-  const reservedForPlayer = Math.max(0, armyLimit() - friendlyCount() - training.length);
-  let available = cap - units.length - training.length - reservedForPlayer;
   const activated = new Set([...frontline, ...spotting]);
   const candidates = [...activated].map((index) => ({
     index,
@@ -3624,7 +3614,7 @@ function updateReserveGarrisons() {
   })).sort((a, b) => a.count - b.count);
   for (const { index, count } of candidates) {
     const city = cities[index];
-    if (!city || city.owned || available <= 0) continue;
+    if (!city || city.owned) continue;
     const repair = city.facilities.find((facility) => facility.type === "repair" && facility.hp > 0);
     if (frontline.has(index) && repair && city.stock >= 45 && !units.some((unit) =>
         unit.enemy && !unit.dead && unit.type === "recovery" && unit.guardCity === index)) {
@@ -3632,10 +3622,9 @@ function updateReserveGarrisons() {
       if (truck) {
         Object.assign(truck, { mode: "guard", guardCity: index, reserveCity: index });
         city.stock -= 45;
-        available--;
       }
     }
-    if (frontline.has(index) && repair && city.stock >= 300 && available > 0 &&
+    if (frontline.has(index) && repair && city.stock >= 300 &&
         waterRouteClear(city.landingPosition, city.landingPosition) &&
         !units.some((unit) => unit.enemy && !unit.dead && unit.type === "carrier" && unit.guardCity === index)) {
       const dock = city.landingPosition;
@@ -3643,12 +3632,11 @@ function updateReserveGarrisons() {
       if (carrier) {
         Object.assign(carrier, { mode: "guard", guardCity: index });
         city.stock -= 300;
-        available--;
       }
     }
     if (!city.reserveRoster?.length) continue;
     const batch = Math.min(frontline.has(index) ? 3 : 1,
-      (frontline.has(index) ? 12 : 6) - count, available, city.reserveRoster.length);
+      (frontline.has(index) ? 12 : 6) - count, city.reserveRoster.length);
     for (let slot = 0; slot < batch; slot++) {
       const entry = city.reserveRoster[0];
       const [type, hp, ammo] = typeof entry === "string" ? [entry] : entry;
@@ -3658,7 +3646,6 @@ function updateReserveGarrisons() {
       if (hp != null) unit.hp = Math.min(unit.max, hp);
       if (ammo != null) unit.ammo = Math.min(specs[type].ammo, ammo);
       city.reserveRoster.shift();
-      available--;
     }
   }
 }
@@ -3854,7 +3841,7 @@ function updateOccupation(dt, hasPower) {
       Math.hypot(building.x - city.x, building.z - city.z) < 30);
     city.stability = clamp(city.stability + ((served ? 0.5 : -0.23) + (city.outpost ? 0.18 : 0) +
       (city.autonomous ? 0.22 : 0)) * dt, 0, 100);
-    if (city.stability > 0 || units.length + training.length + 2 > cap) continue;
+    if (city.stability > 0) continue;
     for (const [slot, type] of ["infantry", "apc"].entries()) {
       const unit = addUnit(type, true, city.x + 9, city.z + (slot ? 2 : -2));
       if (unit) Object.assign(unit, { mode: "uprising", target: index });
@@ -3937,7 +3924,7 @@ function trainAutomatically(type, anchor = base) {
   if (queued) return `訓練${specs[queued.type].name} · 剩 ${Math.ceil(queued.remaining / trainingRate(queued))} 秒`;
   const spec = specs[type];
   const facility = type === "infantry" ? "hq" : spec.need;
-  if (friendlyCount() + training.length >= armyLimit() || units.length + training.length >= cap)
+  if (friendlyCount() + training.length >= armyLimit())
     return "等待作戰部隊返回或可用兵力名額";
   const status = (facility === "hq" || findOperationalFacility(facility, anchor)
     ? "" : prepareFacility(facility, anchor)) || preparePower(anchor);
@@ -5541,7 +5528,6 @@ function simulation(dt) {
       cities[carrier.target] && !cities[carrier.target].owned &&
       Math.hypot(carrier.x - cities[carrier.target].x, carrier.z - cities[carrier.target].z) <= specs.carrier.aircraftRange &&
       !carrier.unloaded &&
-      units.length + training.length + 2 <= cap &&
       friendlyCount() + training.length + 2 <= armyLimit() && recruits >= 2
     ) {
       recruits -= 2;
@@ -6065,9 +6051,9 @@ const healthBG = new THREE.MeshBasicMaterial({ color: "#25342d" }),
   healthGreen = new THREE.MeshBasicMaterial({ color: "#bfda89" }),
   healthRed = new THREE.MeshBasicMaterial({ color: "#d98e72" }),
   barGeo = new THREE.PlaneGeometry(1, 1);
-const [healthBackgrounds, friendlyHealth, enemyHealth] =
+let [healthBackgrounds, friendlyHealth, enemyHealth] =
   [healthBG, healthGreen, healthRed].map((material) => {
-    const batch = new THREE.InstancedMesh(barGeo, material, cap);
+    const batch = new THREE.InstancedMesh(barGeo, material, 128);
     batch.count = 0;
     batch.frustumCulled = false;
     batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -6080,8 +6066,7 @@ const barOffset = new THREE.Vector3();
 const transportTypes = new Set(["landing", "transport", "transportheli"]);
 function transportCapacityMessage() {
   if (recruits < 3) return "需要 3 名預備役";
-  if (units.length + training.length + 3 > cap ||
-      friendlyCount() + training.length + 3 > armyLimit()) return "等待 3 支部隊名額";
+  if (friendlyCount() + training.length + 3 > armyLimit()) return "等待 3 支部隊名額";
   return "";
 }
 function transportStatus(unit) {
@@ -6135,15 +6120,31 @@ function batchUnitModel(unit, useBatch) {
         });
         lowUnitMaterials.set(source, material);
       }
-      batch = new THREE.InstancedMesh(part.geometry, material, cap);
+      batch = new THREE.InstancedMesh(part.geometry, material, 32);
       batch.count = 0;
       batch.frustumCulled = false;
       batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       scene.add(batch);
       unitModelBatches.set(part.geometry, batch);
     }
+    if (batch.count === batch.instanceMatrix.count) {
+      batch = growUnitBatch(batch, batch.count + 1);
+      unitModelBatches.set(part.geometry, batch);
+    }
     batch.setMatrixAt(batch.count++, part.matrixWorld);
   }
+}
+function growUnitBatch(batch, minimum) {
+  const grown = new THREE.InstancedMesh(batch.geometry, batch.material,
+    Math.max(minimum, batch.instanceMatrix.count * 2));
+  grown.count = batch.count;
+  grown.frustumCulled = false;
+  grown.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  grown.instanceMatrix.array.set(batch.instanceMatrix.array.subarray(0, batch.count * 16));
+  scene.remove(batch);
+  batch.dispose();
+  scene.add(grown);
+  return grown;
 }
 function updateBars() {
   if (inspected) {
@@ -6182,7 +6183,12 @@ function updateBars() {
       if (unitStats.textContent !== stats) unitStats.textContent = stats;
     }
   }
-  for (const batch of healthBatches) batch.count = 0;
+  for (let i = 0; i < healthBatches.length; i++) {
+    const batch = healthBatches[i];
+    batch.count = 0;
+    if (units.length > batch.instanceMatrix.count) healthBatches[i] = growUnitBatch(batch, units.length);
+  }
+  [healthBackgrounds, friendlyHealth, enemyHealth] = healthBatches;
   for (const batch of unitModelBatches.values()) batch.count = 0;
   const batchModels = qualityMode === 1 || (qualityMode === 0 && autoLow > 0);
   if (batchModels) {

@@ -60,7 +60,7 @@ export function installCloud({ save, notify, replaceState, pause }) {
     input.value = "";
     if (!file) return;
     try {
-      if (file.size > MAX_CAMPAIGN_BYTES) throw Error("備份檔超過 128 KiB。");
+      if (file.size > MAX_CAMPAIGN_BYTES) throw Error("備份檔超過 2 MiB。");
       const state = readCampaignFile(await file.text());
       if (window.confirm("要用此備份取代目前的本機戰役嗎？"))
         replaceState(state, () => gameStorage.removeItem("warclash-cloud-sync"));

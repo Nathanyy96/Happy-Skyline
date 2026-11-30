@@ -138,7 +138,7 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
     assert.deepEqual(readCampaignFile(pack(rallying)), rallying);
     const staffing = {
       ...state,
-      units: [...state.units, { ...state.units[0], enemy: true, mode: "guard", guardCity: 3 }],
+      units: [...state.units, ...Array.from({ length: 301 }, () => ({ ...state.units[0], enemy: true, mode: "guard", guardCity: 3 }))],
       recruits: 6,
       recruitTimer: 8,
       recoveryUntil: 200,
@@ -181,7 +181,7 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
     assert.deepEqual(readCampaignFile(pack(withExtraField)), state);
     assert.throws(() => readCampaignFile(pack({ ...state, buildings: [] })));
     assert.throws(() => readCampaignFile(pack({ ...state, units: [{ ...state.units[0], resumeTarget: 99 }] })));
-    assert.throws(() => readCampaignFile(" ".repeat(128 * 1024 + 1)), /128 KiB/);
+    assert.throws(() => readCampaignFile(" ".repeat(2 * 1024 * 1024 + 1)), /2 MiB/);
     assert.equal(
       (await (await request("/api/me/saves")).json()).length,
       0,

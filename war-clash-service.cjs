@@ -48,7 +48,6 @@ function validate(state) {
     !Array.isArray(state.cities) ||
     ![18, 20, 28, 32, 36, 60].includes(state.cities.length) ||
     !Array.isArray(state.units) ||
-    state.units.length > 260 ||
     !Array.isArray(state.buildings) ||
     state.buildings.length > 90
   )
@@ -257,8 +256,8 @@ function createWarClashApi(store) {
         chunks = [];
       for await (const c of req) {
         n += c.length;
-        if (n > 128 * 1024) {
-          send(413, { message: "戰役存檔超過 128 KiB 上限" });
+        if (n > 2 * 1024 * 1024) {
+          send(413, { message: "戰役存檔超過 2 MiB 上限" });
           return true;
         }
         chunks.push(c);

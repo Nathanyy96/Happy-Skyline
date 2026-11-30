@@ -47,12 +47,11 @@ function validate(state) {
     !Array.isArray(state.cities) ||
     ![18, 20, 28, 32, 36, 60].includes(state.cities.length) ||
     !Array.isArray(state.units) ||
-    state.units.length > 260 ||
     !Array.isArray(state.buildings) ||
     state.buildings.length > 90
   )
     throw Error("存檔格式或數量無效");
-  if (state.units.filter((unit) => !unit.enemy).length > 84) throw Error("我方部隊超過八十四支上限");
+  if (state.units.filter((unit) => !unit.enemy && unit.allyTroop !== true).length > 84) throw Error("我方部隊超過八十四支上限");
   const walk = (o, depth = 0) => {
     if (depth > 8) throw Error("存檔層級無效");
     if (typeof o === "number" && !Number.isFinite(o))
@@ -225,7 +224,7 @@ export function restoreCityRecords(cities, savedCities) {
   return cities;
 }
 
-export const MAX_CAMPAIGN_BYTES = 128 * 1024;
+export const MAX_CAMPAIGN_BYTES = 2 * 1024 * 1024;
 
 const fields = (value, keys) => Object.fromEntries(
   keys.filter((key) => Object.hasOwn(value, key)).map((key) => [key, value[key]]),
@@ -233,7 +232,7 @@ const fields = (value, keys) => Object.fromEntries(
 
 export function readCampaignFile(json) {
   if (new TextEncoder().encode(json).length > MAX_CAMPAIGN_BYTES)
-    throw Error("備份檔超過 128 KiB。");
+    throw Error("備份檔超過 2 MiB。");
   const file = JSON.parse(json);
   if (file?.format !== "war-clash-campaign" || file.version !== 1)
     throw Error("這不是支援的 War Clash 備份檔。");
@@ -259,7 +258,7 @@ export function readCampaignFile(json) {
         .map((timer) => fields(timer, ["index", "t"])),
     }),
     ...(Array.isArray(state.formations) && {
-      formations: state.formations.filter(Boolean).slice(0, 260)
+      formations: state.formations.filter(Boolean)
         .map((formation) => fields(formation, ["id", "t"])),
     }),
     ...(Array.isArray(state.training) && { training: state.training.filter(Boolean).slice(0, 84).map((entry) =>

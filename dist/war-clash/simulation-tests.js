@@ -847,13 +847,20 @@ await test("25 型獨立模型均有有效幾何、邊界與材質", () => {
   }
   assert(count === 25, "catalog count");
 });
-await test("我方 56 支與全場 260 支上限正確執行", () => {
-  for (let i = 0; i < 260; i++) g.addUnit("tank", true, 150, 80);
-  assert(g.units.length === 204, "enemy standing forces leave 56 slots for the player");
+await test("敵軍超過 260 支仍可部署完整玩家編制並保留戰役存檔", () => {
+  for (let i = 0; i < 300; i++) g.addUnit("tank", true, 150, 80);
+  assert(g.units.length === 300, "enemy deployments do not share the player cap");
   for (let i = 0; i < 70; i++) g.addUnit("tank");
   assert(g.units.filter((unit) => !unit.enemy).length === 56, "friendly cap");
-  assert(g.units.length === 260, "global cap");
-  assert(g.addUnit("tank", true) === null, "overflow rejected");
+  assert(g.units.length === 356, "both forces keep their full count");
+  assert(g.addUnit("tank", true, 150, 80), "enemy deployments continue after player slots are full");
+  const campaign = JSON.parse(t.serializedCampaign());
+  const restored = readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign }));
+  t.loadCampaignState(restored);
+  assert(g.units.length === 357, "campaign export and load preserve all units");
+  const [backgrounds, , enemyBars] = t.updateHealthBars();
+  assert(backgrounds.count === 357 && enemyBars.count === 301,
+    "visible units above the former world cap still receive health bars");
 });
 await test("三支以上才協同出擊，集結後推進", () => {
   g.addUnit("tank");
@@ -1997,13 +2004,13 @@ await test("滿載部隊長時模擬維持彈體與特效上限", () => {
       -145 + (i % 8),
       50 + Math.floor(i / 8),
     );
-  assert(g.units.length === 260, "starts at the actual world limit");
+  assert(g.units.length === 260, "starts with the 260-unit benchmark workload");
   const start = performance.now();
   step(30);
   const elapsed = performance.now() - start;
   const state = g.getState();
   assert(state.shots <= 100 && state.effects <= 100, "effect budget");
-  assert(g.units.length <= 260, "unit budget");
+  assert(g.units.length <= 260, "benchmark has no new deployment orders");
   assert(elapsed < 15000, "simulation runtime " + elapsed);
   results.push({
     name: "滿載 30 秒模擬耗時 " + Math.round(elapsed) + " ms",
