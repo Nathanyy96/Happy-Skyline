@@ -4,9 +4,9 @@ Checked items describe bounded evidence. Commercial release remains blocked by t
 
 ## Public-test evidence
 
-- [x] Chromium self-test passed all 107 results on 2026-11-30. The [full report](simulation-test-results.txt) includes 60-city map and migration, combat and capture, operational facilities, alliances, and both factions' carrier rescue.
+- [x] Chromium self-test passed all 109 results on 2026-11-30. The [full report](simulation-test-results.txt) includes 60-city map and migration, combat and capture, operational facilities, alliances, and both factions' carrier rescue.
 - [x] Bun browser bundle and both standalone Node static-server tests passed, including all five WAV files.
-- [x] The 30-second bounded simulation completed in 8.618 s with the 56/260 caps.
+- [x] The 30-second bounded simulation completed in 7.831 s with the 56/260 caps.
 - [ ] Measure rendering performance across supported devices.
 - [x] Node checks passed for 100 model type/faction combinations and storage-denial fallback.
 - [x] Existing account/save tests and additional HTTP route/isolation/revision tests passed in local integration.

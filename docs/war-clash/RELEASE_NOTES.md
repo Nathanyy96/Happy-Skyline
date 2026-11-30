@@ -10,7 +10,7 @@ The full-screen 3D surface uses Traditional Chinese controls and self-hosted Bar
 
 ## Evidence and limits
 
-- Chromium self-test passed all 107 results on 2026-11-30. Bun browser bundling and both Node static-server tests passed. The 56-friendly/260-total-unit 30-second simulation took 8.618 s. [Full browser results](simulation-test-results.txt)
+- Chromium self-test passed all 109 results on 2026-11-30. Bun browser bundling and both Node static-server tests passed. The 56-friendly/260-total-unit 30-second simulation took 7.831 s. [Full browser results](simulation-test-results.txt)
 - Cities can retain ownership and income after withdrawing the garrison, remove outposts, or choose reversible autonomy. Autonomous cities protect their local recruitment pool and send spare stationed troops to active fronts.
 - Surviving military facilities transfer with a captured city. A captured camp deploys infantry in eight seconds at base upgrade level. Local repair and ammunition production use the city's stock.
 - Enemy reinforcements are visible en route and require a valid sea route for transport. Player and enemy carriers can dispatch recovery trucks, retrieve disabled vehicles and return to repair. The suite exercises portable recovery saves and carrier loss.
