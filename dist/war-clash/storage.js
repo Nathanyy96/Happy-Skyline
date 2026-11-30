@@ -1,4 +1,6 @@
 const memory = new Map();
+// Pending changes that could not reach disk override stale persisted values.
+const pending = new Set();
 const selfTest = ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname) &&
   new URLSearchParams(globalThis.location.search).has("selftest");
 let persistent = true;
@@ -7,11 +9,12 @@ export const gameStorage = {
     return persistent;
   },
   getItem(key) {
-    if (selfTest) return memory.get(key) ?? null;
+    if (selfTest || pending.has(key)) return memory.get(key) ?? null;
     try {
       const value = window.localStorage.getItem(key);
       if (value !== null) memory.set(key, value);
-      return value ?? memory.get(key) ?? null;
+      else memory.delete(key);
+      return value;
     } catch {
       persistent = false;
       return memory.get(key) ?? null;
@@ -22,9 +25,11 @@ export const gameStorage = {
     if (selfTest) return true;
     try {
       window.localStorage.setItem(key, String(value));
+      pending.delete(key);
       return true;
     } catch {
       persistent = false;
+      pending.add(key);
       return false;
     }
   },
@@ -33,9 +38,11 @@ export const gameStorage = {
     if (selfTest) return true;
     try {
       window.localStorage.removeItem(key);
+      pending.delete(key);
       return true;
     } catch {
       persistent = false;
+      pending.add(key);
       return false;
     }
   },
@@ -55,6 +62,7 @@ export function persistCampaignRestore(state) {
       return false;
     }
     memory.set(key, value);
+    pending.delete(key);
     return true;
   }
 
