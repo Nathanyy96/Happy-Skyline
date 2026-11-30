@@ -3566,6 +3566,26 @@ function seedCityReserve(index) {
     (_, slot) => mix[(slot + index) % mix.length]);
 }
 let nextReserveCheck = 0;
+const cityEconomyInterval = 20;
+let nextCityEconomy = cityEconomyInterval;
+function updateRivalCityEconomy() {
+  if (time < nextCityEconomy) return;
+  nextCityEconomy = time + cityEconomyInterval;
+  for (const [index, city] of cities.entries()) {
+    if (city.owned) continue;
+    const operational = (type) => city.facilities.some((facility) => facility.type === type && facility.hp > 0);
+    const production = operational("arms") ? 80 : operational("supply") || operational("refinery") ? 40 : 20;
+    city.stock = Math.min(500, city.stock + production);
+    const roster = city.reserveRoster;
+    const standing = units.filter((unit) => unit.enemy && !unit.dead && unit.guardCity === index).length;
+    if (!roster || standing + roster.length >= 50) continue;
+    const type = operational("factory") ? "tank" : "infantry";
+    const cost = type === "tank" ? 120 : operational("camp") ? 40 : 60;
+    if (city.stock < 250 + cost) continue;
+    city.stock -= cost;
+    roster.push(type);
+  }
+}
 function updateReserveGarrisons() {
   if (time < nextReserveCheck) return;
   nextReserveCheck = time + 1;
@@ -4426,6 +4446,7 @@ function simulation(dt) {
   updateOccupation(dt, hasPower);
   updateRivalMission();
   updateCityAlliances();
+  updateRivalCityEconomy();
   updateReserveGarrisons();
   if (recruitTimer > 0 && hasPower && hasRecruitmentCamp()) {
     recruitTimer = Math.max(0, recruitTimer - dt);
@@ -4546,8 +4567,8 @@ function simulation(dt) {
       if (u.ammo < 1) {
         const localDepot = u.mode === "uprising" ? cities[u.target] :
           s.domain === "sea" && !cities[u.guardCity]?.owned ? cities[u.guardCity] : null;
-        const dep = localDepot ?? cities
-          .filter((c) => !c.owned && (c === cities[u.guardCity] || citiesAllied(c, cities[u.guardCity])) &&
+        const dep = (localDepot?.stock > 0 ? localDepot : null) ?? cities
+          .filter((c) => !c.owned && c.stock > 0 && (c === cities[u.guardCity] || citiesAllied(c, cities[u.guardCity])) &&
             (s.domain !== "land" || cityIsland(c) === cityIsland(u)))
           .sort(
             (a, b) =>
@@ -6431,6 +6452,7 @@ if (
     seedCityReserve,
     setAllianceCheckDelay: (seconds) => { nextAllianceCheck = time + seconds; },
     setRivalCheckDelay: (seconds) => { nextRivalCheck = time + seconds; },
+    enableRivalCityEconomy: () => { nextCityEconomy = time; },
     setAutoGarrison: (value) => { autoGarrison = value; },
     setLastRaidTime: (value) => {
       lastEnemy = value;
@@ -6505,6 +6527,7 @@ if (
       document.querySelector(".allied-war-dialog[open]")?.close();
       nextPatrolScan = time;
       nextReserveCheck = time;
+      nextCityEconomy = Infinity;
       autoGarrison = false;
       nextGarrisonCheck = time;
       squadSize.value = "4";

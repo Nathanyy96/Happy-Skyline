@@ -862,6 +862,22 @@ await test("敵軍超過 260 支仍可部署完整玩家編制並保留戰役存
   assert(backgrounds.count === 357 && enemyBars.count === 301,
     "visible units above the former world cap still receive health bars");
 });
+await test("敵城以資源補充預備隊，缺彈部隊使用盟城庫存", () => {
+  const home = g.cities[0], ally = g.cities[1];
+  Object.assign(home, { owned: false, stock: 400, allianceId: 0, reserveRoster: [] });
+  Object.assign(ally, { owned: false, stock: 100, allianceId: 0, reserveRoster: [] });
+  t.enableRivalCityEconomy();
+  step(1 / 30);
+  assert(home.reserveRoster.length === 1 && home.stock < 400, "local production is spent on a new reserve");
+  assert(ally.reserveRoster.length === 0 && ally.stock > 100, "a low-stock city saves its production");
+  home.stock = 0;
+  const stock = ally.stock;
+  const unit = Object.assign(g.addUnit("tank", true, ally.x, ally.z), {
+    mode: "guard", guardCity: 0, ammo: 0,
+  });
+  step(1 / 30);
+  assert(unit.ammo > 0 && ally.stock < stock, "a unit draws ammunition from a stocked allied depot");
+});
 await test("三支以上才協同出擊，集結後推進", () => {
   g.addUnit("tank");
   g.addUnit("apc");
