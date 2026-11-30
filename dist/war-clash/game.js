@@ -327,6 +327,8 @@ for (const city of cities) {
 const base = { x: -195, z: 65 };
 let nextAllianceCheck = 45;
 let nextRivalCheck = 55;
+const cityEconomyInterval = 20;
+let nextCityEconomy = cityEconomyInterval;
 const rivalMissions = new Map();
 const maxRivalFronts = 3;
 let nextGarrisonCheck = 0;
@@ -3185,6 +3187,7 @@ function loadCampaignState(s) {
     supplyStock = s.supplyStock ?? 900;
     for (let j = 0; j < (s.upgradeLevel ?? 0); j++) applyUpgrade(false);
     time = s.time;
+    nextCityEconomy = (Math.floor(time / cityEconomyInterval) + 1) * cityEconomyInterval;
     lastEnemy = s.lastEnemy ?? 0;
     recruits = Number.isInteger(s.recruits) ? clamp(s.recruits, 0, 60) : 12;
     recruitTimer = Number.isFinite(s.recruitTimer) ? clamp(s.recruitTimer, 0, 18) : 0;
@@ -3566,11 +3569,9 @@ function seedCityReserve(index) {
     (_, slot) => mix[(slot + index) % mix.length]);
 }
 let nextReserveCheck = 0;
-const cityEconomyInterval = 20;
-let nextCityEconomy = cityEconomyInterval;
 function updateRivalCityEconomy() {
   if (time < nextCityEconomy) return;
-  nextCityEconomy = time + cityEconomyInterval;
+  nextCityEconomy = (Math.floor(time / cityEconomyInterval) + 1) * cityEconomyInterval;
   for (const [index, city] of cities.entries()) {
     if (city.owned) continue;
     const operational = (type) => city.facilities.some((facility) => facility.type === type && facility.hp > 0);
