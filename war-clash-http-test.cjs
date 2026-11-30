@@ -144,7 +144,12 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       recoveryUntil: 200,
       raidActive: false,
       allowRaids: true,
-      training: [{ type: "tank", remaining: 4 }],
+      training: [{ type: "infantry", remaining: 4, facility: "camp", facilityCity: 56 }],
+      cities: Array.from({ length: 60 }, (_, index) => ({
+        ...state.cities[0],
+        ...(index === 56 ? { owned: true, autonomous: true, outpost: true,
+          facilities: [{ type: "camp", hp: 475, ammo: 0 }] } : {}),
+      })),
     };
     assert.deepEqual(readCampaignFile(pack(staffing)), staffing);
     r = await request("/api/war-clash/save", "PUT", { revision: 0, state: staffing });

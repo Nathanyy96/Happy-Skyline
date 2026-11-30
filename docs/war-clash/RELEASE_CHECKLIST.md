@@ -1,11 +1,13 @@
-# Release checklist — 0.1.0 PUBLIC TEST
+# Release checklist — 0.2.0 PUBLIC TEST
 
 Checked items describe bounded evidence. Commercial release remains blocked by the unchecked gates.
 
 ## Public-test evidence
 
-- [x] Engine regressions pass: 25 model geometries, own40/total80 limits, ammunition and recovery, recon, fortification combat, 18-city target fixtures, victory/defeat and serialization. Record: `release/simulation-test-results.txt`.
-- [x] Bounded 80-unit simulation exercised for 30 simulated seconds; approximately 298ms on test host. No render-FPS inference.
+- [x] Chromium self-test passed all 107 results on 2026-11-30. The [full report](simulation-test-results.txt) includes 60-city map and migration, combat and capture, operational facilities, alliances, and both factions' carrier rescue.
+- [x] Bun browser bundle and both standalone Node static-server tests passed, including all five WAV files.
+- [x] The 30-second bounded simulation completed in 8.618 s with the 56/260 caps.
+- [ ] Measure rendering performance across supported devices.
 - [x] Node checks passed for 100 model type/faction combinations and storage-denial fallback.
 - [x] Existing account/save tests and additional HTTP route/isolation/revision tests passed in local integration.
 - [x] Manual local UI login/upload7 → create11 → restore7/reset3 passed.
@@ -14,10 +16,11 @@ Checked items describe bounded evidence. Commercial release remains blocked by t
 
 ## Deployment verification
 
-- [ ] Verify the deployed `/war-clash/` route, static modules/fonts and return-to-lobby navigation at https://happy-skyline.onrender.com.
+- [x] Verified deployed `/war-clash/`, ten primary asset hashes, 3D launch and return-to-lobby navigation at https://happy-skyline.onrender.com.
 - [ ] Verify production login, independent campaign ownership, upload/download, revision conflicts and reset behavior.
 - [ ] Establish persistent server volume configuration; demonstrate restart/redeploy survival and backup/restore recovery.
-- [x] Release designation aligned to 0.1.0 PUBLIC TEST.
+- [x] Release designation aligned to 0.2.0 PUBLIC TEST.
+- [ ] Deploy and verify the 60-city build, cloud saves, route parity and migrations. The currently observed online build is still the 36-city version.
 
 ## Commercial release gates
 

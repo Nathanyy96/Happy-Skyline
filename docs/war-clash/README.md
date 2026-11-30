@@ -1,6 +1,6 @@
 # War Clash — 陸海空聯合作戰
 
-**0.1.0 PUBLIC TEST / 公開測試版**。繁體中文、瀏覽器 WebGL 2 單人即時策略遊戲。現有幾何仍有原型／玩具感；寫實軍事美術是後續方向，尚未達到商業完成品質。
+**0.2.0 PUBLIC TEST / 公開測試版**。繁體中文、瀏覽器 WebGL 2 單人即時策略遊戲。現有幾何仍有原型／玩具感；寫實軍事美術是後續方向，尚未達到商業完成品質。
 
 ## 本機安裝與啟動
 
@@ -12,28 +12,30 @@ node server.js
 
 開啟 [本機遊戲](http://localhost:5173)。亦可用 `npm start`。需要支援 WebGL 2 且啟用硬體加速的瀏覽器。
 
-瀏覽器模擬回歸測試：[http://localhost:5173/?selftest](http://localhost:5173/?selftest)。測試模式不修改實際戰役存檔；結果見 `release/simulation-test-results.txt`。`npm run check` 僅檢查主程式語法。
+瀏覽器模擬回歸測試：[本機自測](http://localhost:5173/?selftest)。自測使用隔離儲存。完整結果見 [瀏覽器測試紀錄](simulation-test-results.txt)。另可執行 `node --check game.js` 與 `node --test static-server-test.mjs`。
 
 ## 遊玩內容
 
-- 25 型獨立建模陸海空與後勤單位、4 組陣營配色；640 × 400 作戰範圍、4 個虛構國家及 18 座城鎮。
+- 25 型獨立建模陸海空與後勤單位、4 組陣營配色；約 2,980 × 2,070 作戰範圍、21 塊陸地、4 個虛構國家及 60 座城鎮。
 - 13 型建築（含指揮中心）；預設自動配置、$650 先遣隊、3 階全軍升級與部隊分組。
 - 偵查與戰爭迷霧、可破壞工事、敵軍襲擊、運輸步兵卸載、航母艦載機。
 - 有限彈藥、自動撤退補給與維修、失能載具救援；本機持久存檔及獨立帳號雲端戰役。
+- 佔領城市即可接管保存完好的訓練營、兵工廠、維修中心等設施。城市訓練可加速，軍備廠補充當地庫存，軍用維修消耗當地物資。
+- 玩家可撤除據點，或升降格自治城市。自治城市保留守軍、派其他現有部隊支援，並停止徵調本地居民。
 - 全螢幕 3D 指揮介面、裝備展示、手機收合面板與操作指南；主要手機地圖導航及戰術按鈕至少 44px。
 
 拖曳旋轉、滾輪縮放、WASD 平移；手機亦有直接地圖導航與縮放按鈕。先偵查，集結至少三支健康且有彈藥的部隊後出擊。帳號與雲端 API 由整合大廳後端提供；根目錄 `server.js` 僅提供靜態檔案，本機單獨啟動不包含帳號服務。
 
 ## 效能與驗證範圍
 
-我方上限 40 支，全場 80 支；彈體與粒子各 100。30 Hz 固定步長、每影格最多 3 次追趕、背景暫停、低效能自動降低畫質；使用靜態 instancing、合併模型幾何與共用快取。
+我方基礎上限 56 支，可隨升級與據點提高至 84 支。全場上限 260 支，彈體與粒子各 100。模擬使用 30 Hz 固定步長與每影格最多 3 次追趕。
 
-引擎測試全數通過，包含 18 城各自交火佔領／勝利條件 fixtures 與失敗流程；這不是真人完整戰役通關。測試主機上的 80 單位、30 秒模擬約耗時 298ms，此數字不是渲染 FPS。詳見 `RELEASE_NOTES.md` 與 `RELEASE_CHECKLIST.md`。
+2026-11-30 的 Chromium 自測共 107 項結果，全部通過。滿載 30 秒模擬執行耗時 8.618 秒。渲染 FPS 與真人全戰役平衡仍各自待驗。詳見 [發行說明](RELEASE_NOTES.md) 與 [發行清單](RELEASE_CHECKLIST.md)。
 
 ## 整合與限制
 
-GitHub： [Nathanyy96/Happy-Skyline](https://github.com/Nathanyy96/Happy-Skyline)。規劃正式入口：[War Clash](https://happy-skyline.onrender.com/war-clash/)；此文件不代表正式部署已驗證。
+線上入口與部署驗證範圍記錄於發行說明。正式帳號與持久磁碟仍待驗證。 [GitHub](https://github.com/Nathanyy96/Happy-Skyline) · [公開測試入口](https://happy-skyline.onrender.com/war-clash/)
 
 目前沒有多人模式；路徑、城市掩護、彈道與損傷規則均有簡化。上市前仍需更寫實美術、跨 GPU／瀏覽器／觸控驗證、長時穩定性、真人新手全戰役平衡、伺服器持久磁碟與備份證據、最終授權及無障礙審查。
 
-Three.js 0.170.0（MIT）位於 `vendor`，Barlow Condensed Bold（OFL）位於 `assets`；模型、材質與音效由程式產生。授權文件見 `THIRD-PARTY.md`。發行標記為 0.1.0 PUBLIC TEST。
+Three.js 0.170.0（MIT）位於 `vendor`，Barlow Condensed Bold（OFL）位於 `assets`；模型、材質與音效由程式產生。授權文件見 `THIRD-PARTY.md`。發行標記為 0.2.0 PUBLIC TEST。

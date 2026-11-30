@@ -45,7 +45,7 @@ function validate(state) {
     !state ||
     state.version !== 3 ||
     !Array.isArray(state.cities) ||
-    ![18, 20, 28, 32, 36].includes(state.cities.length) ||
+    ![18, 20, 28, 32, 36, 60].includes(state.cities.length) ||
     !Array.isArray(state.units) ||
     state.units.length > 260 ||
     !Array.isArray(state.buildings) ||
@@ -87,6 +87,7 @@ function validate(state) {
       !front || ![front.source, front.target].every((index) => Number.isInteger(index) &&
         index >= 0 && index < state.cities.length) || front.source === front.target ||
       !["scout", "attack"].includes(front.phase) || !Number.isFinite(front.deadline) ||
+      (front.playerTarget != null && typeof front.playerTarget !== "boolean") ||
       (front.lastExchange != null && !Number.isFinite(front.lastExchange))) ||
       new Set(fronts.flatMap((front) => [front.source, front.target])).size !== fronts.length * 2)
       throw Error("城際攻勢資料無效");
@@ -117,7 +118,9 @@ function validate(state) {
     state.training.some((entry) =>
       !entry || !TYPES.has(entry.type) ||
       !Number.isFinite(entry.remaining) || entry.remaining < 0 || entry.remaining > 12 ||
-      (entry.facility != null && !BUILDINGS.has(entry.facility))
+      (entry.facility != null && !BUILDINGS.has(entry.facility)) ||
+      (entry.facilityCity != null && (!entry.facility || !Number.isInteger(entry.facilityCity) ||
+        entry.facilityCity < 0 || entry.facilityCity >= state.cities.length))
     )
   )) throw Error("訓練佇列資料無效");
   for (const u of state.units)
@@ -128,6 +131,16 @@ function validate(state) {
         u.reserveCity < 0 || u.reserveCity >= state.cities.length)) ||
       (u.guardCity != null && (!Number.isInteger(u.guardCity) ||
         u.guardCity < 0 || u.guardCity >= state.cities.length)) ||
+      (u.allyTroop != null && typeof u.allyTroop !== "boolean") ||
+      (u.allyHome != null && (!Number.isInteger(u.allyHome) || u.allyHome < 0 ||
+        u.allyHome >= state.cities.length || u.allyTroop !== true || u.enemy)) ||
+      (u.jointOccupation != null && typeof u.jointOccupation !== "boolean") ||
+      (u.recoveryTransport != null && typeof u.recoveryTransport !== "boolean") ||
+      (u.recoveryMission != null && (typeof u.recoveryMission !== "boolean" || !["landing", "carrier"].includes(u.type))) ||
+      (u.rescueTruckIndex != null && (!Number.isInteger(u.rescueTruckIndex) || u.rescueTruckIndex < 0 || u.rescueTruckIndex >= state.units.length)) ||
+      (u.rescueVictimIndex != null && (!Number.isInteger(u.rescueVictimIndex) || u.rescueVictimIndex < 0 || u.rescueVictimIndex >= state.units.length)) ||
+      (u.rescuePickup != null && (!Number.isFinite(u.rescuePickup.x) || !Number.isFinite(u.rescuePickup.z) ||
+        Math.abs(u.rescuePickup.x) >= 1600 || Math.abs(u.rescuePickup.z) >= 1600)) ||
       !Number.isFinite(u.hp) ||
       u.hp < 0 ||
       u.hp > 2000 ||
@@ -167,11 +180,49 @@ function validate(state) {
         !c.reserveRoster.every(validReserve))) ||
       (c.formerAllianceId != null && (!Number.isInteger(c.formerAllianceId) ||
         c.formerAllianceId < 0 || c.formerAllianceId >= state.cities.length)) ||
+      (c.sharedBy != null && (!c.owned || !Number.isInteger(c.sharedBy) ||
+        c.sharedBy < 0 || c.sharedBy >= state.cities.length)) ||
+      (c.abandoned != null && typeof c.abandoned !== "boolean") ||
+      (c.abandoned === true && !c.owned) ||
+      (c.autonomous != null && (typeof c.autonomous !== "boolean" || c.autonomous && !c.owned)) ||
+      (c.facilities != null && (!Array.isArray(c.facilities) || c.facilities.length > 11 ||
+        c.facilities.some((facility) => !facility || !BUILDINGS.has(facility.type) ||
+          !Number.isFinite(facility.hp) || facility.hp < 0 || facility.hp > 500 ||
+          !Number.isFinite(facility.ammo) || facility.ammo < 0 || facility.ammo > 200))) ||
       (c.allianceId != null && (!Number.isInteger(c.allianceId) ||
         c.allianceId < 0 || c.allianceId >= state.cities.length))
     )
       throw Error("城鎮資料無效");
   return state;
+}
+
+export function restoreCityRecords(cities, savedCities) {
+  cities.forEach((city, index) => {
+    if (savedCities[index]) {
+      const { facilities, ...record } = savedCities[index];
+      Object.assign(city, { autonomous: false, abandoned: false, sharedBy: undefined }, record);
+    }
+    else Object.assign(city, {
+      hp: city.max,
+      fort: city.maxfort,
+      owned: false,
+      autonomous: false,
+      abandoned: false,
+      sharedBy: undefined,
+      scouted: false,
+      stock: 500,
+      stability: undefined,
+      uprising: false,
+      allianceId: undefined,
+      rebuildDelay: 0,
+      reserveRoster: undefined,
+      requiresRescout: false,
+      outpost: false,
+      outpostRecruitAt: undefined,
+      formerAllianceId: undefined,
+    });
+  });
+  return cities;
 }
 
 export const MAX_CAMPAIGN_BYTES = 128 * 1024;
@@ -193,11 +244,11 @@ export function readCampaignFile(json) {
       view: fields(state.view, ["x", "z", "yaw", "zoom", "selected", "overview"]),
     }),
     ...(state.rivalMission && typeof state.rivalMission === "object" && {
-      rivalMission: fields(state.rivalMission, ["source", "target", "phase", "deadline", "lastExchange"]),
+      rivalMission: fields(state.rivalMission, ["source", "target", "phase", "deadline", "lastExchange", "playerTarget"]),
     }),
     ...(Array.isArray(state.rivalMissions) && {
       rivalMissions: state.rivalMissions.map((mission) =>
-        fields(mission, ["source", "target", "phase", "deadline", "lastExchange"])),
+        fields(mission, ["source", "target", "phase", "deadline", "lastExchange", "playerTarget"])),
     }),
     ...(Array.isArray(state.attackOrders) && {
       attackOrders: state.attackOrders.map((order) => fields(order, ["target", "limit", "expedite"])),
@@ -211,14 +262,20 @@ export function readCampaignFile(json) {
       formations: state.formations.filter(Boolean).slice(0, 260)
         .map((formation) => fields(formation, ["id", "t"])),
     }),
-    ...(Array.isArray(state.training) && { training: state.training.filter(Boolean).slice(0, 84).map((entry) => fields(entry, ["type", "remaining", "facility"])) }),
-    cities: state.cities.map((city) =>
-      fields(city, ["hp", "fort", "owned", "scouted", "stock", "stability", "uprising", "allyIndex", "allianceId", "rebuildDelay", "reserveRoster", "requiresRescout", "outpost", "outpostRecruitAt", "formerAllianceId"])),
+    ...(Array.isArray(state.training) && { training: state.training.filter(Boolean).slice(0, 84).map((entry) =>
+      fields(entry, ["type", "remaining", "facility", "facilityCity"])) }),
+    cities: state.cities.map((city) => ({
+      ...fields(city, ["hp", "fort", "owned", "scouted", "stock", "stability", "uprising", "allyIndex",
+        "allianceId", "rebuildDelay", "reserveRoster", "requiresRescout", "outpost", "outpostRecruitAt",
+        "formerAllianceId", "sharedBy", "abandoned", "autonomous"]),
+      ...(Array.isArray(city.facilities) && { facilities: city.facilities.map((facility) =>
+        fields(facility, ["type", "hp", "ammo"])) }),
+    })),
     buildings: state.buildings.map((building) => fields(building, ["type", "x", "z", "hp", "ammo"])),
     units: state.units.map((unit) => {
       const result = fields(unit, ["type", "enemy", "x", "z", "hp", "ammo", "target", "mode",
         "disabled", "reserve", "unloaded", "formation", "resumeTarget", "raidGroup", "guardCity",
-        "rally", "rallyX", "rallyZ", "towIndex", "towAttached", "ferryIndex", "ferryStage",
+        "allyTroop", "allyHome", "jointOccupation", "recoveryTransport", "recoveryMission", "rescueTruckIndex", "rescueVictimIndex", "rescuePickup", "rally", "rallyX", "rallyZ", "towIndex", "towAttached", "ferryIndex", "ferryStage",
         "ferryDestination", "reserveCity"]);
       if (result.resumeTarget != null && (!Number.isInteger(result.resumeTarget) || result.resumeTarget < 0 || result.resumeTarget >= state.cities.length))
         throw Error("部隊的返回目標無效。");

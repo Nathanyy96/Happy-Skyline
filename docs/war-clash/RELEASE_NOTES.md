@@ -1,26 +1,28 @@
-# Release notes — 0.1.0 PUBLIC TEST
+# Release notes — 0.2.0 PUBLIC TEST
 
-2026-11-26. This is a public test build. The commercial-ready objective remains open.
+Expanded map update. This remains a public test build; the commercial-ready objective remains open.
 
 ## Included
 
-25 independently modeled unit types with four faction palettes; 18 cities across four fictional countries in a 640 × 400 strategic extent; 13 building types including headquarters. Default automatic construction, a $650 starter force, three upgrade levels and grouping simplify command. Combat includes finite ammunition, fog/reconnaissance, destructible fortifications, enemy raids, infantry transport drops, carrier aircraft, automatic retreat/resupply/repair and vehicle recovery.
+25 independently modeled unit types with four faction palettes; allied city forces can accept or decline a battle invitation, attack a selected city, return home after capture, or share occupation garrison and half the city's income; 60 cities across 21 islands and four fictional countries in an approximately 2,980 × 2,070 strategic extent; 13 building types including headquarters. Default automatic construction, a $650 starter force, three upgrade levels and grouping simplify command. Combat includes finite ammunition, fog/reconnaissance, destructible fortifications, enemy raids, infantry transport drops, carrier aircraft, automatic retreat/resupply/repair and vehicle recovery.
 
 The full-screen 3D surface uses Traditional Chinese controls and self-hosted Barlow Latin branding. Mobile panels collapse, help remains accessible, and primary map navigation/tactical targets have a 44px minimum. Three public-test mobile review fixes addressed navigation/tactical targets, help access and compact panel presentation. Local campaign persistence and independent account cloud saves are implemented.
 
 ## Evidence and limits
 
-- `release/simulation-test-results.txt`: all engine regression tests passed, including per-city 18-target combat/capture/victory fixtures and defeat handling. These fixtures do not establish a human whole-campaign playthrough or novice balance.
-- 80 units over 30 simulated seconds took approximately 298ms on the test host. This measures simulation execution, not rendering FPS or device-wide performance.
+- Chromium self-test passed all 107 results on 2026-11-30. Bun browser bundling and both Node static-server tests passed. The 56-friendly/260-total-unit 30-second simulation took 8.618 s. [Full browser results](simulation-test-results.txt)
+- Cities can retain ownership and income after withdrawing the garrison, remove outposts, or choose reversible autonomy. Autonomous cities protect their local recruitment pool and send spare stationed troops to active fronts.
+- Surviving military facilities transfer with a captured city. A captured camp deploys infantry in eight seconds at base upgrade level. Local repair and ammunition production use the city's stock.
+- Enemy reinforcements are visible en route and require a valid sea route for transport. Player and enemy carriers can dispatch recovery trucks, retrieve disabled vehicles and return to repair. The suite exercises portable recovery saves and carrier loss.
 - Additional Node tests passed for all 100 unit-type/faction model combinations and storage-denial fallback.
 - Existing account/save backend tests and new HTTP route, account isolation and revision checks passed in the integration work.
 - Manual local integrated UI: login and upload with 7 units → create 11 → restore 7 → reset to 3 passed. This establishes a local integration flow, not production persistence or backup recovery.
 - JPEG evidence in `release` documents desktop, mobile, help, tactics and model views. Its softness does not certify crisp rendering or final art quality.
 
-Own-force/total caps are 40/80; shots/particles each cap at 100. Simulation runs at fixed 30Hz with at most three catch-up steps; static instancing, merged/shared model geometry, automatic lower quality and background pause constrain work.
+Own-force/total caps are 56/260; shots/particles each cap at 100. Simulation runs at fixed 30Hz with at most three catch-up steps; static instancing, merged/shared model geometry, automatic lower quality and background pause constrain work.
 
 ## Open release gates
 
 Geometry and terrain remain visibly prototype/toy-like despite the requested realistic direction. Richer realistic art, cross-GPU/browser/touch validation, sustained stability, actual novice complete-campaign balance, persistent server volume/backups, and final licensing/accessibility review remain required. See `RELEASE_CHECKLIST.md`.
 
-The planned production route is https://happy-skyline.onrender.com/war-clash/ in Nathanyy96/Happy-Skyline. No production availability or live save verification is asserted here.
+The earlier public-test route https://happy-skyline.onrender.com/war-clash/ remains the 36-city online build; the 60-city expansion is local and has not been deployed. The lobby entry, 3D launch and return navigation were observed. Ten primary deployed assets match the tested source SHA-256; unauthenticated save access returns401. Production account save flows and durable database recovery remain unverified. GitHub Actions run45791024033 passed for commit91e91e8.

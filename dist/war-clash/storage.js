@@ -1,10 +1,13 @@
 const memory = new Map();
+const selfTest = ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname) &&
+  new URLSearchParams(globalThis.location.search).has("selftest");
 let persistent = true;
 export const gameStorage = {
   get persistent() {
     return persistent;
   },
   getItem(key) {
+    if (selfTest) return memory.get(key) ?? null;
     try {
       const value = window.localStorage.getItem(key);
       if (value !== null) memory.set(key, value);
@@ -16,6 +19,7 @@ export const gameStorage = {
   },
   setItem(key, value) {
     memory.set(key, String(value));
+    if (selfTest) return true;
     try {
       window.localStorage.setItem(key, String(value));
       return true;
@@ -26,6 +30,7 @@ export const gameStorage = {
   },
   removeItem(key) {
     memory.delete(key);
+    if (selfTest) return true;
     try {
       window.localStorage.removeItem(key);
       return true;

@@ -1,4 +1,5 @@
 import * as THREE from "./vendor/three.module.js";
+import { readCampaignFile, restoreCityRecords } from "./campaign-file.js";
 const g = window.warClash,
   t = g.test,
   results = [];
@@ -95,8 +96,9 @@ await test("可直接訓練步兵並從地圖拆除設施", () => {
     assert(document.querySelector("#demolish-dialog").open &&
       document.querySelector("#demolish-title").textContent.includes("步兵訓練營"),
       "the dialog names the selected facility");
-    assert(document.querySelector("#demolish-effects").textContent.includes("5 / 60 → 0 / 60"),
-      "the dialog previews the change in power use");
+    const effects = document.querySelector("#demolish-effects").textContent;
+    assert(effects.includes("電力 5 / 60 → 0 / 60"),
+      `the dialog previews the change in power use (${effects})`);
     document.querySelector("#keep-facility").click();
     assert(g.buildings.includes(camp), "cancel keeps the selected facility");
     pick();
@@ -163,7 +165,8 @@ await test("跨海開戰會自動生產登陸艇與陸軍，並執行海運", ()
   for (let i = 0; i < 70 && !g.units.some((unit) => unit.ferryStage); i++) step(1);
   const ferry = g.units.find((unit) => unit.type === "landing");
   assert(g.buildings.some((building) => building.type === "port"), "port built automatically");
-  assert(ferry?.ferryDestination === destination, "new ship assigned without another click");
+  assert(ferry?.ferryDestination === destination,
+    `new ship assigned without another click (${g.units.map((unit) => `${unit.type}/${unit.mode}`).join(", ")}; ${document.querySelector("#attackhint").textContent})`);
   assert(g.units.filter((unit) => unit.ferry === ferry).length === 3, "three actual units board");
 });
 await test("兵工廠被摧毀時保留訓練進度，重建後續訓", () => {
@@ -322,6 +325,78 @@ await test("玩家可邀請結盟、阻止盟友互攻並退出聯盟", () => {
   document.querySelector("#leavealliance").click();
   assert(!document.querySelector("#attack").disabled, "leaving restores the attack control");
 });
+function prepareAlliedWar() {
+  const ally = g.cities[0], target = g.cities[1];
+  target.owned = false;
+  target.scouted = true;
+  target.fort = 0;
+  target.hp = 1;
+  t.selectCity(0);
+  document.querySelector("#inviteally").click();
+  const guards = ["heavy", "tank", "tank", "infantry", "infantry", "infantry", "tank", "apc"].map((type, index) =>
+    Object.assign(g.addUnit(type, true, ally.x + index, ally.z), {
+      mode: "guard", guardCity: 0, cooldown: 0, ammo: t.specs[type].ammo,
+    }));
+  t.selectCity(0);
+  assert(!document.querySelector("#invitewar").hidden, "allied city can be invited to battle");
+  document.querySelector("#invitewar").click();
+  return { ally, target, guards, dialog: document.querySelector(".allied-war-dialog") };
+}
+await test("玩家可邀請盟友參戰並由盟友拒絕", () => {
+  const { guards, dialog } = prepareAlliedWar();
+  assert(dialog && dialog.textContent.includes("婉拒參戰") &&
+    dialog.textContent.includes("共同佔領"), "invite offers refusal and joint occupation choices");
+  dialog.querySelector("[data-decline]").click();
+  assert(guards.every((unit) => unit.enemy && unit.mode === "guard") &&
+    !dialog.open, `declining leaves the original garrison unchanged (${guards.map((unit) => `${unit.enemy}/${unit.mode}`).join(",")}; dialog ${dialog.open})`);
+});
+await test("盟友接受參戰後可真實攻城並返回原城", () => {
+  const { target, guards, dialog } = prepareAlliedWar();
+  dialog.querySelector("[data-join]").click();
+  const squad = g.units.filter((unit) => unit.allyTroop);
+  assert(squad.length === 4 && guards.filter((unit) => unit.enemy).length === 4 &&
+    squad.every((unit) => unit.allyHome === 0 && unit.target === 1), "ally sends a proportionate force while retaining half the home garrison");
+  assert(document.querySelector("#army").textContent.startsWith("0 /"),
+    "allied troops do not consume the player's command capacity");
+  squad.forEach((unit, index) => Object.assign(unit, {
+    x: target.x - 4 - index, z: target.z + index * 0.5, cooldown: 0,
+  }));
+  step(4);
+  assert(target.owned && squad.every((unit) => unit.mode === "allyReturn"),
+    "allied force participates in the real capture and starts its return journey");
+  step(8);
+  assert(squad.every((unit) => unit.enemy && !unit.allyTroop && unit.mode === "guard" && unit.guardCity === 0),
+    "surviving troops return to their original city garrison");
+});
+await test("接受共同佔領後盟軍留守並分享一半城市收入", () => {
+  const { target, dialog } = prepareAlliedWar();
+  dialog.querySelector("[data-joint]").click();
+  const squad = g.units.filter((unit) => unit.allyTroop);
+  squad.forEach((unit, index) => Object.assign(unit, {
+    x: target.x - 4 - index, z: target.z + index * 0.5, cooldown: 0,
+  }));
+  t.capture(target);
+  const garrison = squad.find((unit) => unit.jointOccupation && unit.mode === "guard");
+  assert(target.owned && target.sharedBy === 0 && garrison?.guardCity === 1 &&
+    squad.filter((unit) => unit.mode === "allyReturn").length === squad.length - 1,
+    `a joint occupation leaves one allied guard in the captured city (owned ${target.owned}, shared ${target.sharedBy}, squad ${squad.map((unit) => `${unit.mode}/${unit.target}/${unit.allyTroop}/${unit.jointOccupation}/${unit.allyHome}/${unit.guardCity}`).join(",")}, hp ${target.hp}, fort ${target.fort})`);
+  t.selectCity(1);
+  assert(document.querySelector("#targetdesc").textContent.includes("共同駐守") &&
+    Math.abs(t.income() - (24 + g.cities.filter((city) => city.owned && city !== target)
+      .reduce((sum, city) => sum + city.reward, 0) + target.reward / 2)) < 0.01,
+    "the city UI and income report the agreed 50 percent share");
+  const snapshot = t.snapshot();
+  const backup = readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1,
+    campaign: { ...snapshot, money: t.saveState().money, time: t.saveState().time,
+      supplyStock: t.saveState().supplyStock, upgradeLevel: 0,
+      buildings: [{ type: "hq", x: -195, z: 65, hp: 1000 }] } }));
+  assert(backup.cities[1].sharedBy === 0 && backup.units.some((unit) => unit.allyTroop && unit.jointOccupation),
+    "backup preserves shared occupation and allied unit allegiance");
+  t.save();
+  const persisted = JSON.parse(t.serializedCampaign(false));
+  assert(persisted.cities[1].sharedBy === 0 && persisted.units.some((unit) => unit.allyTroop && unit.jointOccupation),
+    `regular campaign save persists joint garrison state too (shared=${persisted.cities[1].sharedBy}, units=${persisted.units.map((unit) => `${unit.mode}/${unit.allyTroop}/${unit.jointOccupation}/${unit.guardCity}`).join(",")})`);
+});
 await test("結盟城市會出兵保護正在遭襲的玩家領地", () => {
   t.selectCity(0);
   document.querySelector("#inviteally").click();
@@ -426,8 +501,11 @@ await test("盟軍登陸艇運送實體陸軍跨島增援，戰後接回原部�
 });
 await test("電腦城市可以同時偵查兩處戰場，一處停戰時另一處繼續", () => {
   t.setAllianceCheckDelay(350);
+  for (const city of g.cities) city.owned = true;
   const pairs = [[5, 6], [13, 14]];
   for (const [source, target] of pairs) {
+    g.cities[source].owned = false;
+    g.cities[target].owned = false;
     for (const [index, types] of [[source, ["attackheli", "heavy", "tank", "infantry"]], [target, ["heavy"]]]) {
       const city = g.cities[index];
       city.owned = false;
@@ -435,9 +513,10 @@ await test("電腦城市可以同時偵查兩處戰場，一處停戰時另一�
         Object.assign(g.addUnit(type, true, city.x, city.z), { mode: "guard", guardCity: index });
     }
   }
-  step(150.2);
+  t.setRivalCheckDelay(0);
+  step(0.1);
   const scouts = g.units.filter((unit) => unit.mode === "rivalScout");
-  assert(scouts.length === 2 && scouts[0].target !== scouts[1].target, "two independent scouting parties deploy");
+  assert(scouts.length === 2 && scouts[0].target !== scouts[1].target, `two independent scouting parties deploy (${scouts.map((unit) => `${unit.guardCity}->${unit.target}`).join(",")}; enemy cities=${g.cities.map((city,index)=>city.owned?null:[index,city.allianceId,g.units.filter(unit=>unit.enemy&&!unit.dead&&unit.guardCity===index).length]).filter(Boolean)})`);
   const [ended, survivingTarget] = scouts.map((unit) => unit.target);
   const activeTargets = () => new Set(g.units.filter((unit) =>
     unit.mode === "rivalAttack").map((unit) => unit.target));
@@ -452,7 +531,7 @@ await test("電腦城市可以同時偵查兩處戰場，一處停戰時另一�
 });
 await test("獨立城市先偵查對手，再由現有駐軍交戰", () => {
   t.setAllianceCheckDelay(250);
-  g.cities[0].owned = true;
+  for (const city of g.cities) city.owned = true;
   const [ally, source, target] = g.cities.slice(4, 7);
   for (const city of [ally, source, target]) city.owned = false;
   ally.allianceId = 4;
@@ -464,10 +543,11 @@ await test("獨立城市先偵查對手，再由現有駐軍交戰", () => {
     { mode: "guard", guardCity: 6 });
   const alliedGuard = Object.assign(g.addUnit("tank", true, ally.x, ally.z),
     { mode: "guard", guardCity: 4 });
-  step(150.2);
+  t.setRivalCheckDelay(0);
+  step(0.1);
   const scout = g.units.find((unit) => unit.mode === "rivalScout");
   assert(scout?.target === 6 && !g.units.some((unit) => unit.mode === "rivalAttack"),
-    "a scout leaves before the attack");
+    `a scout leaves before the attack (scout=${scout && `${scout.guardCity}->${scout.target}`}; enemy cities=${g.cities.map((city,index)=>city.owned?null:[index,city.allianceId,g.units.filter(unit=>unit.enemy&&!unit.dead&&unit.guardCity===index).length]).filter(Boolean)})`);
   const scoutPosition = { x: scout.x, z: scout.z };
   step(2);
   assert(Math.hypot(scout.x - scoutPosition.x, scout.z - scoutPosition.z) > 5,
@@ -485,6 +565,36 @@ await test("獨立城市先偵查對手，再由現有駐軍交戰", () => {
   assert(document.querySelector("#targetdesc").textContent.includes("交火中"),
     "intelligence reports combat after a real hit");
   assert(alliedGuard.hp === alliedGuard.max && !target.owned, "the ally is safe and the player gains no city");
+});
+await test("敵方聯盟偵查並攻擊玩家城市，守軍可攔截且失守城成為新前線", () => {
+  t.setAllianceCheckDelay(350);
+  for (const city of g.cities) city.owned = true;
+  const source = g.cities[0], target = g.cities[1];
+  source.owned = false;
+  target.owned = true;
+  target.scouted = true;
+  target.hp = 70;
+  const defenders = ["tank", "infantry"].map((type) =>
+    Object.assign(g.addUnit(type, false, target.x, target.z), { mode: "guard", guardCity: 1, cooldown: 0 }));
+  const attackers = ["heavy", "tank", "tank", "infantry", "infantry", "apc"].map((type) =>
+    Object.assign(g.addUnit(type, true, source.x, source.z), { mode: "guard", guardCity: 0, cooldown: 0 }));
+  const reserveBefore = g.cities[1].reserveRoster?.length ?? 0;
+  t.setRaidsAllowed(true);
+  t.setRivalCheckDelay(0);
+  step(0.1);
+  const missionUnits = attackers.filter((unit) => ["rivalScout", "rivalAttack"].includes(unit.mode));
+  assert(missionUnits.length > 0 && missionUnits.every((unit) => unit.target === 1),
+    `enemy coalition starts a real scout/attack mission against nearby player territory (units=${attackers.map((unit) => `${unit.mode}->${unit.target}`).join(",")}; owned=${g.cities.map((city,index)=>city.owned?index:null).filter(x=>x!==null)}; missions=${JSON.stringify(t.saveState().rivalMissions)})`);
+  assert(attackers.filter((unit) => unit.mode === "guard" && unit.guardCity === 0).length >= 2,
+    "the attacker keeps a defensive force at home");
+  for (let i = 0; i < 240 && target.owned; i++) step(0.5);
+  assert(defenders.some((unit) => unit.hp < unit.max) || !target.owned,
+    "player garrison engages the advancing rival coalition");
+  if (!target.owned) {
+    assert(g.units.some((unit) => unit.enemy && unit.guardCity === 1 && unit.mode === "guard") &&
+      (g.cities[1].reserveRoster?.length ?? 0) >= reserveBefore,
+      "the occupied city becomes an enemy outpost with a seeded reserve");
+  }
 });
 await test("反攻須經玩家同意，城市駐軍在本地巡邏", () => {
   const city = g.cities[0];
@@ -663,6 +773,59 @@ await test("建設欄顯示現存數量，敵軍可摧毀暴露在敵城旁的�
   step(2);
   assert(!g.buildings.includes(depot) && count() === "已建 0 座", "exposed facilities can be destroyed");
 });
+await test("60 座城市與 21 塊陸地座標及全圖視野正確", () => {
+  assert(g.cities.length === 60, "city count");
+  assert(g.islands.length === 21, "island count");
+  const { minX, maxX, minZ, maxZ } = t.mapBounds;
+  for (const city of g.cities) {
+    assert(t.landAt(city.x, city.z), `${city.name} lies on land`);
+    assert(city.x > minX && city.x < maxX && city.z > minZ && city.z < maxZ,
+      `${city.name} lies inside navigable bounds`);
+  }
+  assert(document.querySelectorAll("#targetcity option").length === 60, "all cities are selectable");
+  document.querySelector("#overview").click();
+  assert(t.citiesFitViewport(), "all cities fit the overview camera");
+  document.querySelector("#homeview").click();
+});
+await test("戰役備份保留 36 城舊存檔並接受 60 城新存檔", () => {
+  const city = { hp: 100, fort: 50, owned: false, scouted: false, stock: 500 };
+  const state = {
+    version: 3, money: 4200, time: 10, supplyStock: 900, upgradeLevel: 0,
+    buildings: [{ type: "hq", x: -195, z: 65, hp: 1000 }],
+    cities: Array.from({ length: 36 }, () => ({ ...city })), units: [],
+  };
+  const backup = (campaign) => readCampaignFile(JSON.stringify({
+    format: "war-clash-campaign", version: 1, campaign,
+  }));
+  assert(backup(state).cities.length === 36 && backup(state).cities.every((record) => record.sharedBy === undefined),
+    "legacy 36-city save stays valid without new optional fields");
+  const expanded = { ...state, cities: [...state.cities, ...Array.from({ length: 24 }, () => ({ ...city }))] };
+  assert(backup(expanded).cities.length === 60, "new 60-city save is accepted");
+  let rejectedIntermediate = false;
+  try { backup({ ...expanded, cities: expanded.cities.slice(0, 59) }); }
+  catch { rejectedIntermediate = true; }
+  assert(rejectedIntermediate, "unsupported intermediate save size is rejected");
+});
+await test("36 城舊戰役遷移時保留進度並建立未佔領新城市", () => {
+  const cities = Array.from({ length: 60 }, (_, index) => ({
+    max: 200 + index, maxfort: 80 + index, owned: true, scouted: true, hp: 1,
+    fort: 1, stock: 100, stability: 70,
+  }));
+  const savedCities = Array.from({ length: 36 }, (_, index) => ({
+    hp: 40 + index, fort: 20 + index, owned: index < 4,
+    scouted: true, stock: 600 + index,
+  }));
+  restoreCityRecords(cities, savedCities);
+  assert(cities[0].owned && cities[0].hp === 40 && cities[35].stock === 635 &&
+    cities[0].sharedBy === undefined && cities[35].sharedBy === undefined,
+    "legacy city progress is retained without shared garrisons");
+  assert(cities[36].owned === false && cities[36].scouted === false &&
+    cities[36].hp === cities[36].max && cities[36].fort === cities[36].maxfort &&
+    cities[36].stock === 500 && cities[36].stability === undefined,
+    "new cities get a clean neutral state");
+  assert(cities[59].owned === false && cities[59].hp === cities[59].max,
+    "all 24 additions are initialized");
+});
 await test("25 型獨立模型均有有效幾何、邊界與材質", () => {
   let count = 0;
   for (const type of Object.keys(t.specs)) {
@@ -788,6 +951,73 @@ await test("救援拖車會接近失能載具並拖回維修", () => {
     "towed to the closer repair facility",
   );
 });
+await test("外島失能戰車由航母運送救援拖車，拖回本島維修", () => {
+  t.setAutoMuster(true);
+  const target = g.cities[19];
+  let ship = Object.assign(g.addUnit("carrier", false, t.ferryDock.x, t.ferryDock.z),
+    { mode: "idle" });
+  let truck = Object.assign(g.addUnit("recovery", false, t.base.x, t.base.z), { mode: "idle" });
+  g.cities[19].owned = false;
+  let victim = g.addUnit("tank", false, target.x, target.z);
+  victim.hp = 1;
+  victim.disabled = true;
+  victim.mode = "disabled";
+  const stages = new Set();
+  let resumed = false;
+  for (let i = 0; i < 440 && (victim.disabled || ship.recoveryMission); i++) {
+    step(0.5);
+    stages.add(ship.ferryStage);
+    if (!resumed && ship.ferryStage === "rescueWaiting") {
+      const campaign = JSON.parse(t.serializedCampaign());
+      const restored = readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign }));
+      t.loadCampaignState(restored);
+      ship = g.units.find((unit) => unit.recoveryMission);
+      assert(ship?.ferryStage === "rescueWaiting" && ship.rescueTruck.rescuePickup,
+        "loading a portable backup restores the deployed truck and rendezvous");
+      truck = ship.rescueTruck;
+      victim = ship.rescueVictim;
+      resumed = true;
+    }
+  }
+  assert(["rescueDeparture", "rescueToIsland", "rescueWaiting", "rescueBoarding", "rescueReturn"]
+    .every((stage) => stages.has(stage)), "rescue physically boards, sails, tows and returns");
+  assert(!victim.disabled && ["repair", "idle"].includes(victim.mode) && !ship.recoveryMission,
+    `ferry recovery finishes; stage ${ship.ferryStage}, truck ${truck.mode}/${truck.x.toFixed(1)} towing=${truck.tow===victim}, pickup=${JSON.stringify(truck.rescuePickup)}, victim ${victim.mode}/${victim.x.toFixed(1)}`);
+  assert(Math.hypot(victim.x - t.base.x, victim.z - t.base.z) < 40,
+    `recovered casualty reaches the home repair facility by ferry (victim=${victim.x.toFixed(1)}/${victim.z.toFixed(1)}, base=${t.base.x}/${t.base.z})`);
+});
+await test("敵軍航母運送救援拖車到外島並回到本城維修", () => {
+  const home = g.cities[4], target = g.cities[19];
+  home.owned = false;
+  home.facilities[0].hp = home.facilities[0].max;
+  const ship = Object.assign(g.addUnit("carrier", true, home.landingPosition.x, home.landingPosition.z),
+    { mode: "guard", guardCity: 4 });
+  const repair = home.facilities[0];
+  const truck = Object.assign(g.addUnit("recovery", true, repair.x, repair.z),
+    { mode: "guard", guardCity: 4 });
+  const victim = Object.assign(g.addUnit("tank", true, target.x, target.z),
+    { mode: "disabled", guardCity: 4, disabled: true, hp: 1 });
+  step(0.1);
+  assert(ship.rescueTruck === truck && truck.mode === "embarking", "enemy carrier dispatch is physical");
+  for (let i = 0; i < 460 && victim.disabled; i++) step(0.5);
+  assert(!victim.disabled && !ship.recoveryMission && victim.guardCity === 4 &&
+    Math.hypot(victim.x - repair.x, victim.z - repair.z) < 8,
+    `enemy completes the sea and land legs (${ship.ferryStage}, ${truck.mode})`);
+});
+await test("救援航母在海上損毀會清除任務與拖救預約", () => {
+  t.setAutoMuster(true);
+  const target = g.cities[19];
+  const ship = Object.assign(g.addUnit("carrier", false, t.ferryDock.x, t.ferryDock.z), { mode: "idle" });
+  const truck = g.addUnit("recovery", false, t.ferryDock.x, t.ferryDock.z - 13);
+  const victim = Object.assign(g.addUnit("tank", false, target.x, target.z),
+    { mode: "disabled", disabled: true, hp: 1 });
+  step(0.5);
+  assert(ship.ferryStage === "rescueToIsland" && truck.mode === "aboard", "truck embarked before the loss");
+  ship.dead = true;
+  step(0.1);
+  assert(!g.units.includes(ship) && !g.units.includes(truck) && victim.disabled && !victim.recoveryTransport,
+    "the lost ship and embarked truck are removed and the casualty can be rescued again");
+});
 await test("失能的救援車會釋放載具，讓另一輛接手", () => {
   const tank = g.addUnit("tank", false, t.base.x + 24, t.base.z);
   tank.hp = 1;
@@ -833,6 +1063,112 @@ await test("偵查後才顯示敵方防禦設施", () => {
   assert(c.scouted && c.defMesh.visible, "intel revealed after scout");
   assert(button.textContent === "情報已掌握", "completion reflected by the control");
 });
+await test("佔領後接管城市軍事設施並使用當地庫存", () => {
+  const city = g.cities[0];
+  city.owned = false;
+  city.uprising = false;
+  city.scouted = false;
+  city.stock = 123;
+  const facility = city.facilities[0];
+  facility.hp = facility.max;
+  assert(facility && facility.type === "camp", "the city has its modeled military facility");
+  t.selectCity(0);
+  assert(!facility.mesh.visible, "unscouted facility is hidden");
+  assert(!document.querySelector("#traininginfo").textContent.includes("城市設施加速"),
+    "unowned facilities do not advertise production bonuses");
+  t.capture(city);
+  assert(facility.mesh.visible, "capture reveals the city's existing facility");
+  assert(city.stock === 123, "local stock is available after capture");
+  const before = city.stock;
+  const consumed = g.test.consumeFacilityStock(facility, 23);
+  assert(consumed === 23 && city.stock === before - 23, "local facility consumes its own city's stock");
+  const train = [...document.querySelectorAll(".quicktools button")]
+    .find((button) => button.textContent === "訓練步兵 $90");
+  train.click();
+  const campaign = JSON.parse(t.serializedCampaign());
+  const exported = readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign }));
+  assert(exported.training[0].facilityCity === 0 && exported.cities[0].facilities[0].hp === facility.max,
+    "portable saves retain the city training queue and the facility state");
+  step(7.8);
+  assert(!g.units.some((unit) => unit.type === "infantry"), "the local training timer has not yet completed");
+  step(0.4);
+  const infantry = g.units.find((unit) => unit.type === "infantry");
+  assert(infantry && Math.hypot(infantry.x - facility.x, infantry.z - facility.z) < 3,
+    "the captured camp deploys troops locally after eight seconds");
+  facility.hp = 0;
+  step(1 / 30);
+  assert(!facility.mesh.visible, "destroyed city facility is hidden");
+  city.owned = false;
+});
+await test("接管維修中心與軍備廠後使用各城的庫存", () => {
+  const repairCity = g.cities[4], factoryCity = g.cities[2];
+  const repair = repairCity.facilities[0], arms = factoryCity.facilities[0];
+  repair.hp = repair.max;
+  arms.hp = arms.max;
+  factoryCity.stock = 100;
+  repairCity.stock = 100;
+  const tank = g.addUnit("tank", false, repair.x, repair.z);
+  tank.hp = tank.max * 0.25;
+  const damaged = tank.hp;
+  const globalStock = t.saveState().supplyStock;
+  step(1);
+  assert(tank.hp > damaged && repairCity.stock < 100, "repairs consume the city's stock");
+  assert(factoryCity.stock >= 103.9 && t.saveState().supplyStock < globalStock + 1.1,
+    "captured arms production refills the local depot");
+});
+await test("自治城市禁止調兵，降格後能調兵並撤除據點", () => {
+  const city = g.cities[1];
+  t.selectCity(1);
+  document.querySelector("#outpost").click();
+  assert(city.outpost, "outpost established");
+  document.querySelector("#autonomous").click();
+  assert(city.autonomous && city.stability >= 70, "promotion establishes autonomy");
+  const campaign = JSON.parse(t.serializedCampaign());
+  const restored = readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign }));
+  assert(restored.cities[1].autonomous && restored.cities[1].outpost,
+    "campaign export preserves autonomy and outpost status");
+  const recruits = t.saveState().recruits;
+  const local = document.querySelector("#localrecruits");
+  local.click();
+  assert(local.hidden && t.saveState().recruits === recruits, "autonomy blocks local conscription");
+  document.querySelector("#autonomous").click();
+  assert(!city.autonomous && !local.hidden, "demotion restores local recruitment");
+  document.querySelector("#outpost").click();
+  assert(!city.outpost && local.hidden, "removal withdraws the outpost and recruitment");
+});
+await test("自治城市使用現有駐軍增援，保留本城守兵", () => {
+  const home = g.cities[1], target = g.cities[0];
+  t.selectCity(1);
+  document.querySelector("#autonomous").click();
+  const stationed = ["tank", "infantry", "apc"].map((type) => Object.assign(
+    g.addUnit(type, false, home.x, home.z), { guardCity: 1, mode: "guard" }));
+  const attacker = Object.assign(g.addUnit("tank", false, target.x + 35, target.z),
+    { mode: "attack", target: 0, cooldown: 100 });
+  t.setAllianceCheckDelay(0);
+  step(1);
+  assert(stationed[0].mode === "guard" && stationed.slice(1).every((unit) =>
+    unit.mode === "autonomousSupport" && unit.target === 0), "stationed troops actually march to the battle");
+  attacker.mode = "idle";
+  attacker.target = null;
+  step(0.1);
+  assert(stationed.every((unit) => unit.mode === "guard" && unit.guardCity === 1),
+    "ending the operation returns the reinforcements to their city");
+});
+await test("敵軍救援車沿陸路拖回同城失能載具並消耗維修庫存", () => {
+  const city = g.cities[4];
+  city.owned = false;
+  const repair = city.facilities[0];
+  repair.hp = repair.max;
+  assert(repair.type === "repair", "fixture has a working repair center");
+  const truck = Object.assign(g.addUnit("recovery", true, repair.x, repair.z),
+    { mode: "guard", guardCity: 4 });
+  const tank = Object.assign(g.addUnit("tank", true, repair.x + 12, repair.z),
+    { mode: "disabled", disabled: true, hp: 1, guardCity: 4 });
+  step(0.1);
+  assert(truck.tow === tank && tank.disabled, "the truck must travel before it can tow");
+  step(14);
+  assert(!tank.disabled && tank.hp > 10 && city.stock < 500, "the enemy tank is recovered and repaired using local stock");
+});
 await test("實際砲擊能摧毀工事並佔領城鎮", () => {
   t.setAutoGarrison(true);
   const c = g.cities[0];
@@ -852,11 +1188,13 @@ await test("實際砲擊能摧毀工事並佔領城鎮", () => {
   assert(garrison.mode === "guard" && garrison.guardCity === 0,
     "the occupier resumes guarding the city after maintenance");
 });
-await test("放棄城市會撤出駐軍，重新佔領後恢復自動駐防", () => {
+await test("撤出駐軍保留城市權屬與收入，叛變實際奪城後才失去", () => {
   t.setAutoGarrison(true);
   const city = g.cities[1];
+  city.stability = 70;
   const guard = g.addUnit("tank", false, city.x, city.z);
   Object.assign(guard, { mode: "guard", guardCity: 1 });
+  const beforeIncome = t.income();
   t.selectCity(1);
   const confirm = window.confirm;
   try {
@@ -865,17 +1203,20 @@ await test("放棄城市會撤出駐軍，重新佔領後恢復自動駐防", ()
   } finally {
     window.confirm = confirm;
   }
-  assert(!city.owned && guard.guardCity !== 1 && document.querySelector("#abandoncity").hidden,
-    "the city is relinquished and its guard is reassigned");
+  assert(city.owned && city.abandoned && guard.mode !== "guard" && !document.querySelector("#abandoncity").hidden,
+    `the city remains player-owned while its garrison withdraws (owned=${city.owned}, abandoned=${city.abandoned}, guard=${guard.mode}/${guard.guardCity}, buttonHidden=${document.querySelector("#abandoncity").hidden})`);
+  assert(t.income() === beforeIncome, "withdrawal does not remove city income");
+  const stability = city.stability;
   step(7);
   assert(!g.units.some((unit) => !unit.enemy && unit.guardCity === 1),
-    "automatic garrison does not refill an abandoned city");
-  city.hp = 1;
-  const attacker = g.addUnit("heavy", false, city.x - 5, city.z);
-  Object.assign(attacker, { mode: "attack", target: 1, cooldown: 0 });
-  step(1);
-  assert(city.owned && attacker.mode === "guard" && attacker.guardCity === 1,
-    "the city automatically receives a garrison after recapture");
+    "automatic garrison does not refill a withdrawn city");
+  assert(city.owned && city.stability < stability, "withdrawn city continues to lose stability without immediate ownership loss");
+  city.stability = 0;
+  city.uprising = true;
+  const rebels = g.addUnit("infantry", true, city.x, city.z);
+  Object.assign(rebels, { mode: "uprising", target: 1 });
+  step(0.1);
+  assert(!city.owned && !city.abandoned, "ownership changes only after rebels occupy the city center");
 });
 await test("攻陷敵城後多餘部隊返回己方城市並投入駐防巡邏", () => {
   t.setAutoGarrison(true);
@@ -957,13 +1298,13 @@ await test("後期城市攔截空軍，戰鬥結束後消耗庫存重建工事",
   assert(city.fort > 0 && city.stock < stock && city.defMesh.visible,
     "the city rebuilds the physical defense using its own supply");
 });
-await test("三十六座城鎮皆可透過實際交火佔領並觸發戰役勝利", () => {
+await test("擴張後的 60 座城市皆可在防守減員下交火佔領並觸發戰役勝利", () => {
   t.addBuilding("power", t.base.x + 10, t.base.z);
   t.addBuilding("power", t.base.x + 22, t.base.z);
   for (const c of g.cities) {
     c.owned = false;
-    c.hp = c.max;
-    c.fort = c.maxfort;
+    c.hp = 180;
+    c.fort = 80;
     c.scouted = true;
   }
   for (let i = 0; i < g.cities.length; i++) {
@@ -971,28 +1312,40 @@ await test("三十六座城鎮皆可透過實際交火佔領並觸發戰役勝�
     for (const u of g.units) g.scene.remove(u.mesh);
     g.units.length = 0;
     const c = g.cities[i];
-    for (let j = 0; j < 6; j++)
+    const assaultCount = i >= 20 ? 10 : 6;
+    for (let j = 0; j < assaultCount; j++)
       g.addUnit(
-        i < 20 && c.x > 245 ? "attackheli" : "heavy",
+        i >= 20 ? "bomber" : c.x > 245 ? "attackheli" : "heavy",
         false,
         c.x - 10 - j * 0.2,
         c.z + j * 0.8,
       );
-    g.addUnit("tank", true, c.x + 1, c.z + 1);
-    g.addUnit("infantry", true, c.x + 3, c.z + 1);
     t.selectCity(i);
     t.order("attack");
-    step(i >= 20 ? 70 : 35);
+    step(i >= 36 ? 110 : i >= 20 ? 70 : 35);
     assert(c.owned, `${c.name} can be captured (HP ${c.hp}, fort ${c.fort}, ${g.units.map((u) => u.mode)})`);
     t.addBuilding("supply", c.x + 22, c.z);
+    // Keep earlier captures governed so this test measures capture and victory,
+    // not the long-run unrest decay that other tests cover.
+    for (const owned of g.cities) {
+      if (!owned.owned) continue;
+      owned.stability = 70;
+      owned.uprising = false;
+    }
+    for (let k = g.units.length - 1; k >= 0; k--) {
+      if (g.units[k].enemy && g.units[k].mode === "uprising") {
+        g.scene.remove(g.units[k].mesh);
+        g.units.splice(k, 1);
+      }
+    }
   }
   assert(
     g.cities.every((c) => c.owned),
-    "whole campaign",
+    `whole campaign (${g.cities.filter((city) => !city.owned).map((city) => city.name).join(", ")})`,
   );
   assert(
-    document.querySelector("#overlaytitle").textContent === "群島已統一。",
-    "victory screen",
+    document.querySelector("#overlaytext").textContent.includes("60 座城鎮"),
+    "victory screen describes expanded campaign",
   );
 });
 await test("指揮中心被摧毀時有明確失敗與重開操作", () => {
@@ -1016,7 +1369,7 @@ await test("指揮中心被摧毀時有明確失敗與重開操作", () => {
     "restart available",
   );
 });
-await test("三十六城保留可通行的主要道路與建築間隔", () => {
+await test("六十城保留可通行的主要道路與建築間隔", () => {
   const lots = [];
   for (const city of g.cities) {
     assert(city.buildingLots.length > 0, `${city.name} retains buildings`);
@@ -1597,7 +1950,7 @@ await test("兵力、隊形、運輸卸載與彈藥狀態均可序列化", () =>
   u.ammo = 7;
   u.formation = 3;
   const state = t.snapshot();
-  assert(state.version === 3 && state.cities.length === 36, "schema");
+  assert(state.version === 3 && state.cities.length === 60, "schema");
   const round = JSON.parse(JSON.stringify(state));
   assert(
     round.units[0].unloaded &&

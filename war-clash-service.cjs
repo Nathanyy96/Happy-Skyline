@@ -46,14 +46,14 @@ function validate(state) {
     !state ||
     state.version !== 3 ||
     !Array.isArray(state.cities) ||
-    ![18, 20, 28, 32, 36].includes(state.cities.length) ||
+    ![18, 20, 28, 32, 36, 60].includes(state.cities.length) ||
     !Array.isArray(state.units) ||
     state.units.length > 260 ||
     !Array.isArray(state.buildings) ||
     state.buildings.length > 90
   )
     throw Error("存檔格式或數量無效");
-  if (state.units.filter((unit) => !unit.enemy).length > 84) throw Error("我方部隊超過八十四支上限");
+  if (state.units.filter((unit) => !unit.enemy && unit.allyTroop !== true).length > 84) throw Error("我方部隊超過八十四支上限");
   const walk = (o, depth = 0) => {
     if (depth > 8) throw Error("存檔層級無效");
     if (typeof o === "number" && !Number.isFinite(o))
@@ -118,13 +118,18 @@ function validate(state) {
     state.training.some((entry) =>
       !entry || !TYPES.has(entry.type) ||
       !Number.isFinite(entry.remaining) || entry.remaining < 0 || entry.remaining > 12 ||
-      (entry.facility != null && !BUILDINGS.has(entry.facility))
+      (entry.facility != null && !BUILDINGS.has(entry.facility)) ||
+      (entry.facilityCity != null && (!entry.facility || !Number.isInteger(entry.facilityCity) ||
+        entry.facilityCity < 0 || entry.facilityCity >= state.cities.length))
     )
   )) throw Error("訓練佇列資料無效");
   for (const u of state.units)
     if (
       !TYPES.has(u.type) ||
       typeof u.enemy !== "boolean" ||
+      (u.allyTroop != null && typeof u.allyTroop !== "boolean") ||
+      (u.allyTroop === true && (u.enemy || !Number.isInteger(u.allyHome) ||
+        u.allyHome < 0 || u.allyHome >= state.cities.length)) ||
       (u.reserveCity != null && (!u.enemy || !Number.isInteger(u.reserveCity) ||
         u.reserveCity < 0 || u.reserveCity >= state.cities.length)) ||
       (u.guardCity != null && (!Number.isInteger(u.guardCity) ||
@@ -162,6 +167,11 @@ function validate(state) {
       typeof c.owned !== "boolean" ||
       typeof c.scouted !== "boolean" ||
       (c.outpost != null && typeof c.outpost !== "boolean") ||
+      (c.autonomous != null && (typeof c.autonomous !== "boolean" || c.autonomous && !c.owned)) ||
+      (c.facilities != null && (!Array.isArray(c.facilities) || c.facilities.length > 11 ||
+        c.facilities.some((facility) => !facility || !BUILDINGS.has(facility.type) ||
+          !Number.isFinite(facility.hp) || facility.hp < 0 || facility.hp > 500 ||
+          !Number.isFinite(facility.ammo) || facility.ammo < 0 || facility.ammo > 200))) ||
       (c.outpostRecruitAt != null && !Number.isFinite(c.outpostRecruitAt)) ||
       (c.requiresRescout != null && typeof c.requiresRescout !== "boolean") ||
       (c.reserveRoster != null && (!Array.isArray(c.reserveRoster) || c.reserveRoster.length > 50 ||
