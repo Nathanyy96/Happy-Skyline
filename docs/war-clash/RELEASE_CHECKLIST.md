@@ -1,7 +1,7 @@
 # Release checklist — 0.2.3 PUBLIC TEST
 
-- [x] Chromium passed 115 regression tests, including ten-city coalition deployment, local reserves and scouting visibility.
-- [x] WebGL playthrough confirmed scouting, training and the first city capture. In a staged ten-city attack, every deployed ally was visible and opened fire.
+- [x] Chromium passed 121 regression tests, including coalition deployment, scouting visibility, convoy routing, allied rescue and autonomous forces.
+- [x] WebGL playthrough confirmed scouting, training and the first city capture. In a staged ten-city attack, every deployed ally was visible and opened fire. Three player tanks followed a safe detour and opened fire at the objective.
 - [x] Bun browser bundle and both standalone static-server tests passed.
 
 ## 0.2.2 release record

@@ -132,6 +132,10 @@ function validate(state) {
         u.guardCity < 0 || u.guardCity >= state.cities.length)) ||
       (u.originCity != null && (!Number.isInteger(u.originCity) ||
         u.originCity < 0 || u.originCity >= state.cities.length)) ||
+      (u.autonomousHome != null && (!Number.isInteger(u.autonomousHome) ||
+        u.autonomousHome < 0 || u.autonomousHome >= state.cities.length ||
+        state.cities[u.autonomousHome]?.autonomous !== true ||
+        (u.enemy && u.mode !== "uprising"))) ||
       (u.allyTroop != null && typeof u.allyTroop !== "boolean") ||
       (u.allyHome != null && (!Number.isInteger(u.allyHome) || u.allyHome < 0 ||
         u.allyHome >= state.cities.length || u.allyTroop !== true || u.enemy)) ||
@@ -277,7 +281,7 @@ export function readCampaignFile(json) {
       const result = fields(unit, ["type", "enemy", "x", "z", "hp", "ammo", "target", "mode",
         "disabled", "reserve", "unloaded", "formation", "resumeTarget", "raidGroup", "guardCity",
         "allyTroop", "allyHome", "jointOccupation", "recoveryTransport", "recoveryMission", "rescueTruckIndex", "rescueVictimIndex", "rescuePickup", "rally", "rallyX", "rallyZ", "towIndex", "towAttached", "ferryIndex", "ferryStage",
-        "ferryDestination", "reserveCity", "originCity"]);
+        "ferryDestination", "reserveCity", "originCity", "autonomousHome"]);
       if (result.resumeTarget != null && (!Number.isInteger(result.resumeTarget) || result.resumeTarget < 0 || result.resumeTarget >= state.cities.length))
         throw Error("部隊的返回目標無效。");
       return result;

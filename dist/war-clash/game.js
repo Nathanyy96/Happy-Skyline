@@ -402,6 +402,82 @@ function citiesAllied(first, second) {
   return first !== second && first && second && !first.owned && !second.owned &&
     first.allianceId != null && first.allianceId === second.allianceId;
 }
+function canRecoverUnit(truck, victim) {
+  const home = cities[truck.guardCity], origin = cities[victim.guardCity];
+  if (truck.enemy !== victim.enemy) return playerAllied(truck.enemy ? home : origin);
+  if (!truck.enemy) return true;
+  return !!home && !!origin && !home.owned && !origin.owned &&
+    (home === origin || citiesAllied(home, origin));
+}
+const hostileCityClearance = 36;
+function cityAvoidanceWaypoint(unit, x, z) {
+  const previous = unit.cityAvoidance;
+  if (previous && previous.mode === unit.mode && previous.target === unit.target &&
+      time < previous.until && Math.hypot(x - previous.x, z - previous.z) < 6 &&
+      (!previous.point || Math.hypot(unit.x - previous.point.x, unit.z - previous.point.z) > 2))
+    return previous.point;
+
+  const island = cityIsland(unit);
+  const home = cities[unit.guardCity] ?? cities[unit.allyHome];
+  const target = cities[unit.target];
+  const goal = { x, z };
+  const avoids = (city) => {
+    if (city === target || city === home || cityIsland(city) !== island) return false;
+    return unit.enemy ? (city.owned ? !playerAllied(home) : !citiesAllied(home, city))
+      : !city.owned && !playerAllied(city);
+  };
+  const clearance = (city) => target
+    ? Math.min(hostileCityClearance, Math.max(12, Math.hypot(target.x - city.x, target.z - city.z) - 8))
+    : hostileCityClearance;
+  const hazards = island ? cities.filter(avoids).map((city) => ({
+    x: city.x, z: city.z, radius: clearance(city),
+  })) : [];
+  const intersects = (from, to, city) => {
+    const dx = to.x - from.x, dz = to.z - from.z;
+    const ox = from.x - city.x, oz = from.z - city.z;
+    const limit = city.radius ** 2;
+    const projected = ox * dx + oz * dz;
+    if (ox * ox + oz * oz < limit && projected >= 0) return false;
+    const fraction = clamp(-projected / (dx * dx + dz * dz || 1), 0, 1);
+    return (ox + dx * fraction) ** 2 + (oz + dz * fraction) ** 2 < limit;
+  };
+  const blocker = hazards.find((city) => intersects(unit, goal, city));
+  let point = null;
+  if (blocker) {
+    let best = Infinity;
+    const radius = blocker.radius + 5;
+    const ring = Array.from({ length: 12 }, (_, index) => {
+      const angle = (index * Math.PI) / 6;
+      return { x: blocker.x + radius * Math.cos(angle), z: blocker.z + radius * Math.sin(angle) };
+    });
+    const accessible = ring.map((candidate) => Math.hypot(unit.x - candidate.x, unit.z - candidate.z) > 2 &&
+      cityIsland(candidate) === island &&
+      !hazards.some((hazard) => intersects(unit, candidate, hazard)));
+    const exits = ring.map((candidate) => !intersects(candidate, goal, blocker));
+    for (let i = 0; i < ring.length; i++) {
+      if (!accessible[i]) continue;
+      for (const direction of [-1, 1]) {
+        for (let step = 0; step < ring.length; step++) {
+          const index = (i + direction * step + ring.length) % ring.length;
+          const candidate = ring[index];
+          if (cityIsland(candidate) !== island || hazards.some((hazard) => hazard !== blocker &&
+              Math.hypot(candidate.x - hazard.x, candidate.z - hazard.z) < hazard.radius)) break;
+          if (!exits[index]) continue;
+          const score = Math.hypot(unit.x - ring[i].x, unit.z - ring[i].z) +
+            step * radius * Math.PI / 6 + Math.hypot(x - candidate.x, z - candidate.z);
+          if (score < best) {
+            best = score;
+            point = ring[i];
+          }
+          break;
+        }
+      }
+    }
+    point ??= { x: unit.x, z: unit.z };
+  }
+  unit.cityAvoidance = { mode: unit.mode, target: unit.target, x, z, point, hazards, until: time + 0.75 };
+  return point;
+}
 function allianceMembers(city) {
   return cities.filter((candidate) => citiesAllied(city, candidate));
 }
@@ -459,7 +535,8 @@ let autoMuster = gameStorage.getItem("warclash-auto-muster") !== "0";
 const training = [];
 const outpostBonus = () => Math.min(16, 2 * cities.filter((city) => city.owned && city.outpost).length);
 const armyLimit = () => 56 + 4 * upgradeLevel + outpostBonus();
-const friendlyCount = () => units.filter((unit) => !unit.enemy && !unit.dead && !unit.allyTroop).length;
+const friendlyCount = () => units.filter((unit) => !unit.enemy && !unit.dead && !unit.allyTroop &&
+  unit.autonomousHome == null).length;
 const reserveLimit = 60;
 const musterMix = { infantry: 8, tank: 5, apc: 3, attackheli: 3,
   interceptor: 2, landing: 1, carrier: 1, destroyer: 1, truck: 2, recovery: 1 };
@@ -1445,13 +1522,16 @@ function updateTarget() {
   const stationed = units.filter((unit) => unit.enemy !== c.owned &&
     !unit.dead && unit.mode === "guard" && unit.guardCity === selected).length;
   $("#defense").textContent = c.owned
-    ? `駐軍 ${stationed} 支`
+    ? c.autonomous
+      ? `自治軍 ${units.filter((unit) => unit.autonomousHome === selected && !unit.dead).length} 支 · 預備 ${c.reserveRoster?.length ?? 0} 支`
+      : `駐軍 ${stationed} 支`
     : c.scouted
       ? `駐軍 ${stationed} 支 · 預備 ${c.reserveRoster?.length ?? 0} 支 · 工事 ${Math.ceil(c.fort)}`
       : "未知";
   $("#defensebar").style.width = (clamp(c.hp / c.max, 0, 1) * 100) + "%";
   $("#reward").textContent = `+${c.reward} / 秒`;
-  $("#recallguard").hidden = !c.owned || stationed === 0;
+  $("#recallguard").hidden = !c.owned || !units.some((unit) => !unit.enemy && !unit.dead &&
+    unit.guardCity === selected && unit.autonomousHome == null);
   const front = c.owned ? [] : units.filter((unit) => assignedToFront(unit, selected));
   const order = attackOrders.get(selected);
   $("#retreatfront").hidden = front.length === 0 && !order;
@@ -2016,8 +2096,11 @@ const cityActions = {
     city.stability = city.autonomous ? Math.max(70, city.stability ?? 70) : city.stability;
     if (city.autonomous) {
       city.abandoned = false;
+      replenishAutonomousGarrison(selected);
       for (const unit of units) if (!unit.enemy && unit.target === selected &&
           ["attack", "suppress"].includes(unit.mode)) recallUnit(unit);
+    } else {
+      demobilizeAutonomousGarrison(selected);
     }
     updateUI();
     save();
@@ -2093,6 +2176,10 @@ abandonButton.onclick = () => {
   const index = selected;
   const city = cities[index];
   if (!city.owned || !window.confirm(`從${city.name}撤出駐軍？城市仍屬我方，但無駐軍時穩定度會持續下降。`)) return;
+  if (city.autonomous) {
+    demobilizeAutonomousGarrison(index);
+    city.autonomous = false;
+  }
   city.abandoned = true;
   city.sharedBy = undefined;
   attackOrders.delete(index);
@@ -2148,7 +2235,7 @@ $("#scout").onclick = () => {
   save();
 };
 function readyToFight(u) {
-  return !u.enemy && !u.allyTroop && !u.dead && !u.disabled && u.ammo >= 1 &&
+  return !u.enemy && !u.allyTroop && u.autonomousHome == null && !u.dead && !u.disabled && u.ammo >= 1 &&
     u.hp > u.max * 0.35 && specs[u.type].damage > 0;
 }
 function enemyRepairFacility(unit, anchor = unit) {
@@ -2323,6 +2410,12 @@ $("#retreatfront").onclick = () => {
 };
 function recallUnit(unit) {
   if (unit.ferry || unit.ferryStage) return;
+  if (unit.autonomousHome != null) {
+    if (!unit.disabled) unit.mode = "guard";
+    unit.target = null;
+    unit.resumeTarget = null;
+    return;
+  }
   unit.mode = "retreat";
   unit.serviceBerth = null;
   unit.target = null;
@@ -2334,7 +2427,8 @@ $("#recallguard").onclick = () => {
   if (campaignDefeated()) return showDefeat();
   const city = cities[selected];
   if (!city.owned) return;
-  const garrison = units.filter((unit) => !unit.enemy && !unit.dead && unit.guardCity === selected);
+  const garrison = units.filter((unit) => !unit.enemy && !unit.dead && unit.guardCity === selected &&
+    unit.autonomousHome == null);
   garrison.forEach(recallUnit);
   notify(`${city.name}的 ${garrison.length} 支駐軍已奉命返回基地。`);
   updateTarget();
@@ -2397,10 +2491,11 @@ function damageUnit(u, n) {
     if (
       specs[u.type].domain === "land" &&
       u.type !== "infantry" &&
-      (!u.enemy || units.some((truck) => truck.enemy && !truck.dead && !truck.disabled &&
-        truck.type === "recovery" && truck.guardCity === u.guardCity &&
+      (!u.enemy || units.some((truck) => !truck.dead && !truck.disabled &&
+        truck.type === "recovery" && canRecoverUnit(truck, u) &&
         (cityIsland(truck) === cityIsland(u) || units.some((ship) => ship.enemy && !ship.dead &&
-          ship.type === "carrier" && ship.guardCity === u.guardCity)) && enemyRepairFacility(truck))) &&
+          ship.type === "carrier" && ship.guardCity === truck.guardCity)) &&
+        (truck.enemy ? enemyRepairFacility(truck) : nearestServiceFacility(truck, "repair", "land")))) &&
       rand() < 0.75
     ) {
       u.hp = 1;
@@ -2439,7 +2534,7 @@ function capture(c) {
   c.abandoned = false;
   c.autonomous = false;
   c.allianceId = undefined;
-  c.reserveRoster = [];
+  c.reserveRoster ??= [];
   c.stability = 70;
   c.uprising = false;
   operationalFacilityKey = "";
@@ -3121,6 +3216,7 @@ function save() {
               enemy,
               allyTroop,
               allyHome,
+              autonomousHome,
               jointOccupation,
               x,
               z,
@@ -3154,6 +3250,7 @@ function save() {
               enemy,
               allyTroop,
               allyHome,
+              autonomousHome,
               jointOccupation,
               x,
               z,
@@ -3250,6 +3347,7 @@ function loadCampaignState(s) {
       });
     });
     restoreCityRecords(cities, s.cities);
+    playerAlliance = Number.isInteger(s.playerAlliance) && cities[s.playerAlliance] ? s.playerAlliance : null;
     cities.forEach((c, i) => {
       c.stock = Number.isFinite(c.stock) ? c.stock : 500;
       const savedFacilities = s.cities[i]?.facilities;
@@ -3295,6 +3393,8 @@ function loadCampaignState(s) {
       return Object.assign(unit, {
         allyTroop: u.allyTroop === true,
         allyHome: Number.isInteger(u.allyHome) && cities[u.allyHome] ? u.allyHome : undefined,
+        autonomousHome: Number.isInteger(u.autonomousHome) && cities[u.autonomousHome]?.autonomous
+          ? u.autonomousHome : undefined,
         jointOccupation: u.jointOccupation === true,
         hp: u.hp,
         target: u.target,
@@ -3322,8 +3422,8 @@ function loadCampaignState(s) {
       if (!truck || truck.type !== "recovery" || truck.disabled ||
           !Number.isInteger(record.towIndex)) return;
       const victim = restoredUnits[record.towIndex];
-      if (!victim || victim === truck || victim.enemy !== truck.enemy ||
-          (truck.enemy && truck.guardCity !== victim.guardCity) || !victim.disabled || victim.beingTowed) return;
+      if (!victim || victim === truck || !canRecoverUnit(truck, victim) ||
+          !victim.disabled || victim.beingTowed) return;
       truck.tow = victim;
       victim.beingTowed = true;
       victim.towing = record.towAttached === true;
@@ -3335,7 +3435,7 @@ function loadCampaignState(s) {
         const truck = restoredUnits[record.rescueTruckIndex];
         const victim = restoredUnits[record.rescueVictimIndex];
         if (isFerry(unit) && truck?.type === "recovery" && victim?.disabled && truck !== victim &&
-            truck.enemy === unit.enemy && victim.enemy === unit.enemy &&
+            truck.enemy === unit.enemy && canRecoverUnit(truck, victim) &&
             truck.recoveryTransport && victim.recoveryTransport) {
           unit.recoveryMission = true;
           unit.rescueTruck = truck;
@@ -3414,7 +3514,6 @@ function loadCampaignState(s) {
       }
     }
     if (Number.isFinite(s.nextRivalCheck)) nextRivalCheck = Math.min(s.nextRivalCheck, time + 55);
-    playerAlliance = Number.isInteger(s.playerAlliance) && cities[s.playerAlliance] ? s.playerAlliance : null;
     allianceOffer = Number.isInteger(s.allianceOffer) && cities[s.allianceOffer] ? s.allianceOffer : null;
     if (Number.isFinite(s.nextPlayerOffer)) nextPlayerOffer = s.nextPlayerOffer;
     loadedCampaign = true;
@@ -3440,21 +3539,69 @@ function needsAlliedSupport(index) {
       (unit.target === index && ["attack", "suppress"].includes(unit.mode) ||
         unit.ferryDestination === index && approachingLanding(unit)));
 }
+function replenishAutonomousGarrison(index) {
+  const city = cities[index];
+  city.reserveRoster ??= [];
+  const garrison = units.filter((unit) => !unit.dead && unit.autonomousHome === index);
+  for (let slot = garrison.length; slot < 4; slot++) {
+    const needsAircraft = slot === 3 && !garrison.some((unit) => specs[unit.type].domain === "air");
+    const air = needsAircraft
+      ? city.reserveRoster.findIndex((entry) => specs[typeof entry === "string" ? entry : entry[0]].domain === "air")
+      : -1;
+    const trainAircraft = needsAircraft && air < 0 && city.stock >= 120;
+    const entry = trainAircraft ? "attackheli" : city.reserveRoster.splice(air >= 0 ? air : 0, 1)[0];
+    if (trainAircraft) city.stock -= 120;
+    if (!entry && city.stock < 60) break;
+    if (!entry) city.stock -= 60;
+    const localType = city.facilities.some((facility) => facility.type === "factory" && facility.hp > 0) ? "tank" : "infantry";
+    const [type, hp, ammo] = Array.isArray(entry) ? entry : [entry ?? localType];
+    const unit = addUnit(type, false, city.x + (slot - 1.5) * 3, city.z + 5, true);
+    Object.assign(unit, { autonomousHome: index, originCity: index, guardCity: index, mode: "guard" });
+    if (hp != null) unit.hp = Math.min(unit.max, hp);
+    if (ammo != null) unit.ammo = Math.min(specs[type].ammo, ammo);
+  }
+}
+function demobilizeAutonomousGarrison(index) {
+  const city = cities[index];
+  city.reserveRoster ??= [];
+  for (const unit of units) {
+    if (unit.dead || unit.autonomousHome !== index) continue;
+    if (city.reserveRoster.length < 50) {
+      city.reserveRoster.push([unit.type, Math.max(0.01, Number(unit.hp.toFixed(2))), Number(unit.ammo.toFixed(2))]);
+    }
+    unit.dead = true;
+  }
+}
+let nextAutonomousCheck = 0;
 function updateAutonomousSupport() {
-  const fronts = [...new Set(units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
-    ["attack", "suppress"].includes(unit.mode)).map((unit) => unit.target))];
+  if (resetting || time < nextAutonomousCheck) return;
+  nextAutonomousCheck = time + 0.5;
+  const autonomy = cities.flatMap((city, index) =>
+    city.autonomous && city.owned && !city.uprising && !city.abandoned ? [index] : []);
+  if (!autonomy.length) return;
+  const fronts = new Set(attackOrders.keys());
+  for (const unit of units) {
+    if (!unit.enemy && !unit.dead && !unit.disabled && ["attack", "suppress"].includes(unit.mode))
+      fronts.add(unit.target);
+  }
   const defenses = cities.flatMap((city, index) => city.owned && needsAlliedSupport(index) ? [index] : []);
+  const destinations = [...new Set([...defenses, ...fronts])].filter((index) =>
+    cities[index] && (defenses.includes(index) || (!cities[index].owned && !playerAllied(cities[index]))));
   const assigned = new Map();
   for (const unit of units) {
-    if (!unit.dead && unit.mode === "autonomousSupport")
-      assigned.set(unit.target, (assigned.get(unit.target) ?? 0) + 1);
+    if (unit.dead || unit.mode !== "autonomousSupport") continue;
+    if (defenses.includes(unit.autonomousHome) || (defenses.length && !defenses.includes(unit.target)))
+      Object.assign(unit, { mode: "guard", target: null });
+    else assigned.set(unit.target, (assigned.get(unit.target) ?? 0) + 1);
   }
-  for (const [index, city] of cities.entries()) {
-    if (!city.autonomous || !city.owned || city.uprising || city.abandoned || defenses.includes(index)) continue;
-    const guards = units.filter((unit) => unit.mode === "guard" && unit.guardCity === index && readyToFight(unit));
+  for (const index of autonomy) {
+    replenishAutonomousGarrison(index);
+    if (defenses.includes(index)) continue;
+    const guards = units.filter((unit) => unit.autonomousHome === index && unit.mode === "guard" &&
+      !unit.enemy && !unit.dead && !unit.disabled && unit.ammo >= 1 && specs[unit.type].damage > 0);
     const available = guards.slice(1);
     for (const unit of available) {
-      const target = [...defenses, ...fronts].find((candidate) => candidate !== index && cities[candidate] &&
+      const target = destinations.find((candidate) => candidate !== index &&
         (assigned.get(candidate) ?? 0) < 4 &&
         (specs[unit.type].domain === "air" || cityIsland(unit) === cityIsland(cities[candidate])));
       if (target != null) {
@@ -3472,7 +3619,6 @@ const alliedAgainstRaid = (unit, raider) => unit.mode === "alliedSupport" &&
 function updateCityAlliances() {
   if (resetting || time < nextAllianceCheck) return;
   nextAllianceCheck = time + 10;
-  updateAutonomousSupport();
   if (playerAlliance != null && !cities.some(playerAllied)) playerAlliance = null;
   if (allianceOffer != null && cities[allianceOffer].owned) allianceOffer = null;
   if (playerAlliance == null && allianceOffer == null && time >= nextPlayerOffer) {
@@ -3602,12 +3748,13 @@ function updateRivalCityEconomy() {
   if (time < nextCityEconomy) return;
   nextCityEconomy = (Math.floor(time / cityEconomyInterval) + 1) * cityEconomyInterval;
   for (const [index, city] of cities.entries()) {
-    if (city.owned) continue;
+    if (city.owned && (!city.autonomous || city.uprising)) continue;
     const operational = (type) => city.facilities.some((facility) => facility.type === type && facility.hp > 0);
     const production = operational("arms") ? 80 : operational("supply") || operational("refinery") ? 40 : 20;
     city.stock = Math.min(500, city.stock + production);
     const roster = city.reserveRoster;
-    const standing = units.filter((unit) => unit.enemy && !unit.dead && unit.guardCity === index).length;
+    const standing = units.filter((unit) => !unit.dead &&
+      (unit.enemy && unit.guardCity === index || unit.autonomousHome === index)).length;
     if (!roster || standing + roster.length >= 50) continue;
     const type = operational("factory") ? "tank" : "infantry";
     const cost = type === "tank" ? 120 : operational("camp") ? 40 : 60;
@@ -3713,6 +3860,7 @@ function updateReserveGarrisons() {
 function occupyForCity(target, attacker) {
   const city = cities[target];
   const wasPlayerOwned = city.owned;
+  if (city.autonomous) demobilizeAutonomousGarrison(target);
   if (!city.owned) city.formerAllianceId = city.allianceId;
   const origin = cities[attacker.guardCity];
   if (origin && !origin.owned) {
@@ -3884,29 +4032,31 @@ function updateOccupation(dt, hasPower) {
         operationalFacilityKey = "";
         city.stability = 45;
         notify(`${city.name}的叛變已平息。`);
-      } else if (rebels.some((unit) => Math.hypot(unit.x - city.x, unit.z - city.z) < 4) &&
+      } else if (rebels.some((unit) => !unit.disabled && specs[unit.type].domain === "land" &&
+          Math.hypot(unit.x - city.x, unit.z - city.z) < 4) &&
           !units.some((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
             specs[unit.type].damage > 0 && Math.hypot(unit.x - city.x, unit.z - city.z) < 18)) {
         city.owned = false;
         operationalFacilityKey = "";
         city.abandoned = false;
         city.outpost = false;
+        const wasAutonomous = city.autonomous;
         city.autonomous = false;
         city.uprising = false;
         city.scouted = false;
         city.requiresRescout = true;
         city.defMesh.visible = false;
-        city.reserveRoster = [];
         city.stability = undefined;
         city.hp = city.max;
         city.flag.material = mat("#b96855");
         won = false;
         for (const unit of rebels) {
-          unit.mode = "guard";
+          unit.mode = unit.disabled ? "disabled" : "guard";
           unit.target = null;
           unit.guardCity = index;
+          unit.autonomousHome = undefined;
         }
-        seedCityReserve(index);
+        if (!wasAutonomous) seedCityReserve(index);
         notify(`${city.name}的叛軍奪下市中心，城市重新獨立。`);
       }
       continue;
@@ -3915,11 +4065,23 @@ function updateOccupation(dt, hasPower) {
       (building.type === "supply" || building.type === "camp") &&
       Math.hypot(building.x - city.x, building.z - city.z) < 30);
     city.stability = clamp(city.stability + ((served ? 0.5 : -0.23) + (city.outpost ? 0.18 : 0) +
-      (city.autonomous ? 0.22 : 0)) * dt, 0, 100);
+      (city.autonomous ? 0.225 : 0)) * dt, 0, 100);
     if (city.stability > 0) continue;
-    for (const [slot, type] of ["infantry", "apc"].entries()) {
-      const unit = addUnit(type, true, city.x + 9, city.z + (slot ? 2 : -2));
-      if (unit) Object.assign(unit, { mode: "uprising", target: index });
+    if (city.autonomous) {
+      replenishAutonomousGarrison(index);
+      for (const unit of units) {
+        if (unit.dead || unit.autonomousHome !== index) continue;
+        scene.remove(unit.mesh);
+        unit.mesh = createMilitaryModel(unit.type, city.x > 130 ? 2 : city.x > 0 ? 3 : 1);
+        unit.mesh.position.set(unit.x, specs[unit.type].domain === "air" ? 8 : 0.25, unit.z);
+        scene.add(unit.mesh);
+        Object.assign(unit, { enemy: true, mode: "uprising", target: index, lastCombatAt: time });
+      }
+    } else {
+      for (const [slot, type] of ["infantry", "apc"].entries()) {
+        const unit = addUnit(type, true, city.x + 9, city.z + (slot ? 2 : -2));
+        if (unit) Object.assign(unit, { mode: "uprising", target: index });
+      }
     }
     city.uprising = true;
     operationalFacilityKey = "";
@@ -4076,19 +4238,23 @@ function dispatchCarrierRecovery(enemy) {
   const trucks = units.filter((unit) => unit.type === "recovery" && unit.enemy === enemy &&
     !unit.dead && !unit.disabled && !unit.tow && !unit.recoveryTransport);
   for (const victim of units) {
-    if (victim.enemy !== enemy || victim.dead || !victim.disabled || victim.beingTowed ||
+    if (victim.dead || !victim.disabled || victim.beingTowed ||
         victim.recoveryTransport || victim.type === "recovery") continue;
     const island = cityIsland(victim);
-    const home = enemy ? cities[victim.guardCity] : base;
-    if (!island || !home || (enemy && home.owned) || island === cityIsland(home) ||
-        trucks.some((truck) => cityIsland(truck) === island && (!enemy || truck.guardCity === victim.guardCity))) continue;
-    const truck = trucks.find((unit) => cityIsland(unit) === cityIsland(home) &&
-      (!enemy || unit.guardCity === victim.guardCity && enemyRepairFacility(unit)));
+    if (!island ||
+        trucks.some((truck) => cityIsland(truck) === island && canRecoverUnit(truck, victim) &&
+          (!enemy || enemyRepairFacility(truck)))) continue;
+    let ship;
+    const truck = trucks.find((unit) => {
+      const departure = enemy ? cities[unit.guardCity] : base;
+      if (!canRecoverUnit(unit, victim) || !departure || cityIsland(unit) !== cityIsland(departure) ||
+          cityIsland(departure) === island || (enemy && !enemyRepairFacility(unit))) return false;
+      ship = units.find((carrier) => carrier.type === "carrier" && carrier.enemy === enemy &&
+        !carrier.dead && !carrier.disabled && !carrier.ferryStage && (enemy
+          ? carrier.mode === "guard" && carrier.guardCity === unit.guardCity : carrier.mode === "idle"));
+      return !!ship;
+    });
     if (!truck) continue;
-    const ship = units.find((unit) => unit.type === "carrier" && unit.enemy === enemy &&
-      !unit.dead && !unit.disabled && !unit.ferryStage && (enemy
-        ? unit.mode === "guard" && unit.guardCity === victim.guardCity : unit.mode === "idle"));
-    if (!ship) continue;
     const islandCity = cities.findIndex((city) => cityIsland(city) === island);
     if (islandCity < 0) continue;
     const city = cities[islandCity];
@@ -4194,7 +4360,8 @@ function updateFerries(dt) {
       const victim = ship.rescueVictim;
       const cargo = units.filter((unit) => !unit.dead && unit.ferry === ship);
       const city = cities[ship.ferryDestination];
-      if (ship.dead || ship.disabled || !city || !truck || !victim || truck.dead || truck.disabled || victim.dead) {
+      if (ship.dead || ship.disabled || !city || !truck || !victim || truck.dead || truck.disabled ||
+          victim.dead || !canRecoverUnit(truck, victim)) {
         releaseFerry(ship, cargo);
         continue;
       }
@@ -4500,6 +4667,7 @@ function simulation(dt) {
   updateAutomaticGarrisons();
   updateOccupation(dt, hasPower);
   updateRivalMission();
+  updateAutonomousSupport();
   updateCityAlliances();
   updateRivalCityEconomy();
   updateReserveGarrisons();
@@ -4649,12 +4817,16 @@ function simulation(dt) {
     }
     if (u.type === "recovery" && !u.disabled) {
       if (u.enemy && !u.recoveryTransport && !enemyRepairFacility(u)) continue;
+      if (u.tow && !canRecoverUnit(u, u.tow)) releaseTow(u);
       let victim = u.tow;
       if (!victim) {
+        const reserved = u.recoveryTransport
+          ? units.find((ship) => ship.recoveryMission && ship.rescueTruck === u)?.rescueVictim
+          : null;
         let nearest = Infinity;
         for (const candidate of units) {
-          if (candidate === u || candidate.enemy !== u.enemy || candidate.dead ||
-              (u.enemy && candidate.guardCity !== u.guardCity) ||
+          if (candidate === u || !canRecoverUnit(u, candidate) || candidate.dead ||
+              (reserved ? candidate !== reserved : candidate.recoveryTransport) ||
               !candidate.disabled || candidate.beingTowed ||
               specs[candidate.type].domain !== "land" || cityIsland(candidate) !== cityIsland(u)) continue;
           const dx = candidate.x - u.x;
@@ -4688,7 +4860,7 @@ function simulation(dt) {
             victim.disabled = false;
             releaseTow(u);
             victim.hp = Math.max(10, victim.max * 0.12);
-            victim.mode = u.enemy ? "guard" : "repair";
+            victim.mode = victim.enemy ? "guard" : "repair";
             victim.mesh.rotation.z = 0;
             if (!u.enemy) notify("受損載具已拖回維修中心。");
           }
@@ -4731,12 +4903,16 @@ function simulation(dt) {
     }
     if (["resupply", "repair"].includes(u.mode)) {
       const facility = u.mode === "repair" ? "repair" : "supply";
-      const depot = nearestServiceFacility(u, facility, s.domain);
+      const autonomousCity = cities[u.autonomousHome];
+      const depot = autonomousCity?.owned
+        ? autonomousCity.facilities.find((building) => building.type === facility && building.hp > 0) ?? autonomousCity
+        : nearestServiceFacility(u, facility, s.domain);
       if (depot) {
         const position = depot;
-        const point = s.domain === "sea" ? navalWaypoint(u, position) : position;
+        const detour = s.domain === "land" && cityAvoidanceWaypoint(u, position.x, position.z);
+        const point = s.domain === "sea" ? navalWaypoint(u, position) : detour || position;
         const remaining = Math.hypot(position.x - u.x, position.z - u.z);
-        if (remaining > 4 && observeProgress(u, point ?? position, point
+        if (remaining > 4 && !detour && observeProgress(u, point ?? position, point
           ? Math.hypot(point.x - u.x, point.z - u.z) : remaining, 12)) {
           if (s.domain !== "land" || cityIsland(u) === cityIsland(position)) {
             u.x = position.x;
@@ -4748,22 +4924,23 @@ function simulation(dt) {
         const destination = point ?? position;
         const dx = destination.x - u.x, dz = destination.z - u.z, d = Math.hypot(dx, dz);
         if (Math.hypot(position.x - u.x, position.z - u.z) > 4) {
+          if (d < 0.01) continue;
           advanceUnit(u, (dx / d) * s.speed * dt, (dz / d) * s.speed * dt);
           u.mesh.rotation.y = Math.atan2(dx, dz) + Math.PI;
-        } else if (hasPower) {
-          if (u.hp < u.max && money > 0) {
+        } else if (hasPower || autonomousCity) {
+          if (u.hp < u.max && (autonomousCity ? autonomousCity.stock > 0 : money > 0)) {
             const localRepair = depot.type === "repair" && Number.isInteger(depot.cityIndex);
             const n = Math.min(
               u.max - u.hp,
               (depot.type === "repair" || s.domain === "sea" && buildings.some((building) =>
                 building.type === "repair" && building.hp > 0 &&
                 Math.hypot(building.x - depot.x, building.z - depot.z) < 55) ? 22 : 6) * dt,
-              money / 0.6,
-              localRepair ? facilityStock(depot) * 4 : Infinity,
+              autonomousCity ? Infinity : money / 0.6,
+              localRepair || autonomousCity ? facilityStock(depot) * 4 : Infinity,
             );
             u.hp += n;
-            money = Math.max(0, money - n * 0.6);
-            if (localRepair) consumeFacilityStock(depot, n / 4);
+            if (!autonomousCity) money = Math.max(0, money - n * 0.6);
+            if (localRepair || autonomousCity) consumeFacilityStock(depot, n / 4);
           }
           const stock = facilityStock(depot);
           if (stock > 0 && u.ammo < s.ammo) {
@@ -4791,6 +4968,8 @@ function simulation(dt) {
               u.target = cities[u.resumeTarget] && !cities[u.resumeTarget].owned ? u.resumeTarget : null;
               u.resumeTarget = null;
               u.mode = "idle";
+            } else if (u.autonomousHome != null) {
+              Object.assign(u, { target: null, resumeTarget: null, mode: "guard", guardCity: u.autonomousHome });
             } else if (s.domain === "sea" && u.resumeTarget != null && cities[u.resumeTarget] &&
                 !cities[u.resumeTarget].owned) {
               u.mode = "attack";
@@ -4986,6 +5165,10 @@ function simulation(dt) {
       }
     }
   }
+  const worldFacilities = allWorldFacilities();
+  const enemyTargets = units.filter((unit) => unit.enemy && !unit.dead);
+  const friendlyTargets = units.filter((unit) => !unit.enemy && !unit.dead);
+  const enemyInfighting = rivalMissions.size > 0 || enemyTargets.some((unit) => unit.mode === "alliedSupport");
   for (const u of units) {
     if (u.dead || u.mode === "aboard" || u.enemy && u.type === "recovery" && u.tow ||
         u.enemy && u.hp < u.max * 0.5 && specs[u.type].domain === "land" && enemyRepairFacility(u)) continue;
@@ -4996,30 +5179,25 @@ function simulation(dt) {
     }
     u.bypass = Math.max(0, (u.bypass ?? 0) - dt);
     u.cooldown -= dt;
-    let nearest = null,
-      nd = s.range;
-    for (const v of units) {
+    let nearest = null, nearestDistance = s.range ** 2;
+    const targets = u.enemy ? (enemyInfighting ? units : friendlyTargets) : enemyTargets;
+    const cannotHitAir = u.type === "tank" || u.type === "heavy" ||
+      u.type === "artillery" || u.type === "longmissile";
+    if (s.damage > 0 && u.mode !== "rivalScout") for (const v of targets) {
+      const distance = (v.x - u.x) ** 2 + (v.z - u.z) ** 2;
+      if (distance >= nearestDistance || v.dead || v.disabled || v.mode === "aboard") continue;
+      const domain = specs[v.type].domain;
+      if (s.antiAir && domain !== "air" || cannotHitAir && domain === "air") continue;
       if (u.enemy !== v.enemy && playerAllied(cities[(u.enemy ? u : v).guardCity])) continue;
       if ((u.allyTroop && v.enemy && v.guardCity === u.allyHome) ||
           (v.allyTroop && u.enemy && u.guardCity === v.allyHome)) continue;
-      if (v.dead || v.disabled || v.mode === "aboard" ||
-          (v.enemy === u.enemy && !rivalsInCombat(u, v) &&
-            !alliedAgainstRaid(u, v) && !alliedAgainstRaid(v, u))) continue;
-      if (s.damage === 0 || u.mode === "rivalScout") continue;
+      if (v.enemy === u.enemy && !rivalsInCombat(u, v) &&
+          !alliedAgainstRaid(u, v) && !alliedAgainstRaid(v, u)) continue;
       if (u.enemy && u.mode === "guard" && u.guardCity === watchtideIndex && s.domain === "sea" &&
-          !v.enemy && specs[v.type].domain === "land" &&
+          !v.enemy && domain === "land" &&
           (v.target !== watchtideIndex || !["attack", "suppress"].includes(v.mode))) continue;
-      if (s.antiAir && specs[v.type].domain !== "air") continue;
-      if (
-        ["tank", "heavy", "artillery", "longmissile"].includes(u.type) &&
-        specs[v.type].domain === "air"
-      )
-        continue;
-      const d = Math.hypot(v.x - u.x, v.z - u.z);
-      if (d < nd) {
-        nearest = v;
-        nd = d;
-      }
+      nearest = v;
+      nearestDistance = distance;
     }
     let tx = u.x,
       tz = u.z;
@@ -5104,7 +5282,7 @@ function simulation(dt) {
       tz = city.z + u.offsetZ;
     } else if (!u.enemy && u.mode === "autonomousSupport") {
       const home = cities[u.guardCity];
-      const active = city?.owned ? needsAlliedSupport(u.target) : units.some((unit) =>
+      const active = city?.owned ? needsAlliedSupport(u.target) : attackOrders.has(u.target) || units.some((unit) =>
         !unit.enemy && !unit.dead && !unit.disabled && unit.target === u.target &&
         ["attack", "suppress"].includes(unit.mode));
       if (!home?.autonomous || !city || !active || needsAlliedSupport(u.guardCity)) {
@@ -5187,13 +5365,13 @@ function simulation(dt) {
         }
       }
     } else if (u.enemy && u.mode !== "guard" && !u.ferry && !u.ferryStage && u.ammo >= 1) {
-      const seen = allWorldFacilities()
-        .filter((b) => Math.hypot(b.x - u.x, b.z - u.z) < 22)
-        .sort(
-          (a, b) =>
-            Math.hypot(a.x - u.x, a.z - u.z) - Math.hypot(b.x - u.x, b.z - u.z),
-        );
-      const b = seen[0];
+      let b = null, distance = 22 ** 2;
+      for (const facility of worldFacilities) {
+        const squared = (facility.x - u.x) ** 2 + (facility.z - u.z) ** 2;
+        if (squared >= distance) continue;
+        b = facility;
+        distance = squared;
+      }
       tx = b ? b.x : base.x + 12;
       tz = s.domain === "sea" ? 175 : b ? b.z : base.z + u.offsetZ;
     } else if (u.mode === "allyReturn") {
@@ -5275,6 +5453,15 @@ function simulation(dt) {
       tx = contested.x;
       tz = contested.z;
     }
+    const home = cities[u.guardCity];
+    const marching = u.mode !== "guard" || !home || Math.hypot(home.x - u.x, home.z - u.z) > 18;
+    let detour = s.domain === "land" && marching && Math.hypot(tx - u.x, tz - u.z) > 1 &&
+      cityAvoidanceWaypoint(u, tx, tz);
+    if (detour) {
+      tx = detour.x;
+      tz = detour.z;
+      u.progressWatch = null;
+    }
     const marchX = tx;
     const marchZ = tz;
     const engagingCity = city && (u.enemy
@@ -5286,7 +5473,9 @@ function simulation(dt) {
       ? u.mode === "rivalAttack"
       : !u.enemy && !city.owned && ["attack", "suppress"].includes(u.mode)) &&
       (u.rally || (!nearest && !engagingCity));
-    if (advancing && !u.enemy && !contested && observeProgress(u, city, Math.hypot(city.x - u.x, city.z - u.z), 20)) {
+    if (advancing && !u.enemy && !contested && !detour &&
+        !cityAvoidanceWaypoint(u, city.x, city.z) &&
+        observeProgress(u, city, Math.hypot(city.x - u.x, city.z - u.z), 20)) {
       const island = cityIsland(u);
       if (island && cityIsland(city) === island) {
         const distance = Math.hypot(city.x - u.x, city.z - u.z);
@@ -5356,7 +5545,7 @@ function simulation(dt) {
         city = null;
         tx = base.x;
         tz = base.z;
-      } else if (!u.bypass && squad.length) {
+      } else if (!u.bypass && !detour && squad.length) {
         const peers = squad.filter((v) => specs[v.type].domain === s.domain);
         const cx = peers.reduce((a, v) => a + v.x, 0) / Math.max(1, peers.length),
           cz = peers.reduce((a, v) => a + v.z, 0) / Math.max(1, peers.length);
@@ -5366,16 +5555,23 @@ function simulation(dt) {
         }
       }
     }
+    if (s.domain === "land" && !detour && (tx !== marchX || tz !== marchZ)) {
+      detour = cityAvoidanceWaypoint(u, tx, tz);
+      if (detour) {
+        tx = detour.x;
+        tz = detour.z;
+      }
+    }
     let d = Math.hypot(tx - u.x, tz - u.z);
     let fighting = !u.rally && (!!nearest || engagingCity);
     if (
       u.enemy &&
       (u.mode === "raid" || u.mode === "rivalAttack") &&
-      allWorldFacilities().some((b) => Math.hypot(b.x - u.x, b.z - u.z) < s.range)
+      worldFacilities.some((b) => (b.x - u.x) ** 2 + (b.z - u.z) ** 2 < s.range ** 2)
     )
       fighting = true;
     if (
-      (!fighting || navalTravel || u.mode === "raidRetreat") &&
+      (!fighting || (detour && !engagingCity) || navalTravel || u.mode === "raidRetreat") &&
       d > 1 &&
       !["resupply", "repair"].includes(u.mode) &&
       u.type !== "recovery" &&
@@ -5393,7 +5589,7 @@ function simulation(dt) {
         vz = 0;
       }
       if (s.domain === "land" && !(u.bypass > 0)) {
-        const obstacle = allWorldFacilities().find(
+        const obstacle = worldFacilities.find(
           (b) => {
             const x = u.x - b.x;
             const z = u.z - b.z;
@@ -5430,7 +5626,13 @@ function simulation(dt) {
           vz = (tz - u.z) / d;
         }
       }
-      advanceUnit(u, vx * step, vz * step);
+      const advanceX = u.x + vx * step, advanceZ = u.z + vz * step;
+      const risksCity = s.domain === "land" && marching && u.cityAvoidance?.hazards.some((hazard) => {
+        const approach = (advanceX - hazard.x) ** 2 + (advanceZ - hazard.z) ** 2;
+        return approach < hazard.radius ** 2 && approach < (u.x - hazard.x) ** 2 + (u.z - hazard.z) ** 2;
+      });
+      if (risksCity) u.cityAvoidance = null;
+      else advanceUnit(u, vx * step, vz * step);
       u.mesh.rotation.y = Math.atan2(tx - u.x, tz - u.z) + Math.PI;
     } else {
       u.stallClock = 0;
@@ -6082,11 +6284,12 @@ document.querySelector("#app").append(unitPanel);
 let inspected = null;
 unitPanel.innerHTML = '<button aria-label="關閉">×</button><b></b><br><span id="unit-origin"></span><br><span></span><br><span></span>';
 const [unitName, unitOrigin, unitStatus, unitStats] = unitPanel.querySelectorAll("b, span");
-const isFriendlyAlly = (unit) => unit.allyTroop || unit.mode === "autonomousSupport" ||
+const isFriendlyAlly = (unit) => unit.allyTroop || !unit.enemy && unit.autonomousHome != null ||
   unit.enemy && playerAllied(cities[unit.guardCity]);
 function unitAffiliation(unit) {
   const home = cities[unit.allyHome ?? unit.guardCity ?? unit.originCity ?? unit.reserveCity];
-  const faction = isFriendlyAlly(unit) ? "我方盟軍" : unit.enemy ? "敵軍" : "玩家部隊";
+  const faction = unit.autonomousHome != null && !unit.enemy ? "自治軍"
+    : isFriendlyAlly(unit) ? "我方盟軍" : unit.enemy ? "敵軍" : "玩家部隊";
   const alliance = home?.allianceId != null ? allianceLabel(home) : "";
   const supporting = ["alliedSupport", "autonomousSupport"].includes(unit.mode) ||
     unit.allyTroop && unit.mode === "attack";
@@ -6304,9 +6507,10 @@ function updateBars() {
   for (const u of units) {
     const resting = !showIdleUnits && !u.enemy && u.mode === "idle" && !u.disabled && u.target == null &&
       !scoutTypes.has(u.type) && !u.tow && u !== inspected;
-    const visible = u.mode !== "aboard" && (
+    const visible = !u.dead && u.mode !== "aboard" && (
       !u.enemy ||
       time - (u.lastCombatAt ?? -Infinity) < 6 ||
+      u.mode === "uprising" ||
       u.mode === "alliedSupport" || u.ferryStage === "aidStandby" ||
       (u.type === "recovery" && !!u.tow) ||
       u.recoveryMission ||
@@ -6605,6 +6809,7 @@ if (
       document.querySelector(".allied-war-dialog[open]")?.close();
       nextPatrolScan = time;
       nextReserveCheck = time;
+      nextAutonomousCheck = time;
       nextCityEconomy = Infinity;
       autoGarrison = false;
       nextGarrisonCheck = time;

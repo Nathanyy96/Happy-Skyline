@@ -4,7 +4,9 @@
 - The attacked city activates up to two reservists per muster check with up to eight active units under the frontline rule. Allied cities outside the fighting keep their existing standing garrisons and reserve rosters.
 - Scouting reports defenders and reserves in the city panel. Idle and patrolling enemy units stay off the battlefield display and minimap. Combat and active support remain visible.
 - Automatic graphics quality batches military models when the battlefield is crowded.
-- The local browser passed all 115 regression tests. In a ten-city coalition browser scenario, eight allies deployed and fired. The earlier build sent 40 in the same scenario. [Browser report](simulation-test-results.txt)
+- Ground units route around hostile cities encountered on the way to a different objective. Allied recovery vehicles can retrieve each other's casualties on land and by carrier, including after a campaign reload.
+- Autonomous cities mobilize local reserves under their own command, reinforce the player promptly, and turn their own army against the garrison in an uprising.
+- The local browser passed all 121 regression tests. In a ten-city coalition browser scenario, eight allies deployed and fired. The earlier build sent 40 in the same scenario. [Browser report](simulation-test-results.txt)
 
 ## 0.2.2 public test
 

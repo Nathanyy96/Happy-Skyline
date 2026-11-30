@@ -1119,6 +1119,27 @@ await test("敵軍航母運送救援拖車到外島並回到本城維修", () =>
     Math.hypot(victim.x - repair.x, victim.z - repair.z) < 8,
     `enemy completes the sea and land legs (${ship.ferryStage}, ${truck.mode})`);
 });
+await test("盟軍航母可救外島的同盟城市載具並在讀檔後繼續航行", () => {
+  const home = g.cities[4], ally = g.cities[2], target = g.cities[19];
+  Object.assign(home, { owned: false, allianceId: 4 });
+  Object.assign(ally, { owned: false, allianceId: 4 });
+  const repair = home.facilities[0];
+  repair.hp = repair.max;
+  Object.assign(g.addUnit("carrier", true, home.landingPosition.x, home.landingPosition.z),
+    { mode: "guard", guardCity: 4 });
+  Object.assign(g.addUnit("recovery", true, repair.x, repair.z), { mode: "guard", guardCity: 4 });
+  Object.assign(g.addUnit("tank", true, target.x, target.z),
+    { mode: "disabled", guardCity: 2, disabled: true, hp: 1 });
+  step(0.1);
+  const campaign = JSON.parse(t.serializedCampaign());
+  t.loadCampaignState(readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign })));
+  const ship = g.units.find((unit) => unit.type === "carrier");
+  const victim = g.units.find((unit) => unit.type === "tank");
+  assert(ship.rescueVictim === victim && ship.recoveryMission, "allied casualty is still assigned after reload");
+  for (let i = 0; i < 460 && victim.disabled; i++) step(0.5);
+  assert(!victim.disabled && victim.guardCity === 2 && !ship.recoveryMission,
+    "the allied carrier returned the casualty to its repair depot");
+});
 await test("救援航母在海上損毀會清除任務與拖救預約", () => {
   t.setAutoMuster(true);
   const target = g.cities[19];
@@ -1273,23 +1294,77 @@ await test("自治城市禁止調兵，降格後能調兵並撤除據點", () =>
   document.querySelector("#outpost").click();
   assert(!city.outpost && local.hidden, "removal withdraws the outpost and recruitment");
 });
-await test("自治城市使用現有駐軍增援，保留本城守兵", () => {
+await test("自治軍以本地預備隊立即支援，玩家駐軍不用被調走", () => {
   const home = g.cities[1], target = g.cities[0];
+  home.reserveRoster = ["tank", "heavy", "apc", "attackheli", "infantry"];
   t.selectCity(1);
+  const armyBefore = document.querySelector("#army").textContent;
   document.querySelector("#autonomous").click();
-  const stationed = ["tank", "infantry", "apc"].map((type) => Object.assign(
-    g.addUnit(type, false, home.x, home.z), { guardCity: 1, mode: "guard" }));
+  const stationed = g.units.filter((unit) => unit.autonomousHome === 1);
+  assert(stationed.length === 4 && home.reserveRoster.length === 1 &&
+    document.querySelector("#army").textContent === armyBefore,
+    "local formations use the city's roster and no player slots");
+  const guard = Object.assign(g.addUnit("tank", false, home.x, home.z), { guardCity: 1, mode: "guard" });
   const attacker = Object.assign(g.addUnit("tank", false, target.x + 35, target.z),
     { mode: "attack", target: 0, cooldown: 100 });
-  t.setAllianceCheckDelay(0);
-  step(1);
+  step(0.1);
   assert(stationed[0].mode === "guard" && stationed.slice(1).every((unit) =>
-    unit.mode === "autonomousSupport" && unit.target === 0), "stationed troops actually march to the battle");
+    unit.mode === "autonomousSupport" && unit.target === 0) && guard.mode === "guard",
+    "only local troops immediately march to the battle");
   attacker.mode = "idle";
   attacker.target = null;
   step(0.1);
   assert(stationed.every((unit) => unit.mode === "guard" && unit.guardCity === 1),
     "ending the operation returns the reinforcements to their city");
+});
+await test("玩家城市遭襲時，自治軍優先協防並保留獨立軍籍", () => {
+  const home = g.cities[1], defended = g.cities[3], enemy = g.cities[0];
+  home.reserveRoster = ["tank", "tank", "heavy", "apc"];
+  t.selectCity(1);
+  document.querySelector("#autonomous").click();
+  t.setRaidsAllowed(true);
+  for (let i = 0; i < 2; i++)
+    Object.assign(g.addUnit("tank", true, enemy.x, enemy.z + i),
+      { mode: "raid", target: 3, raidGroup: 22, guardCity: 0 });
+  step(0.1);
+  const campaign = JSON.parse(t.serializedCampaign());
+  const restored = readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign }));
+  t.loadCampaignState(restored);
+  assert(defended.owned && g.units.filter((unit) => unit.autonomousHome === 1 &&
+    unit.guardCity === 1 && unit.mode === "autonomousSupport" && unit.target === 3).length === 3,
+    "immediate allied defenders remain assigned through save import");
+});
+await test("罕見的自治城市叛變由自己的部隊奪取市中心", () => {
+  const city = g.cities[1];
+  city.reserveRoster = ["tank", "heavy", "apc", "infantry", "aa"];
+  t.selectCity(1);
+  document.querySelector("#autonomous").click();
+  const soldiers = g.units.filter((unit) => unit.autonomousHome === 1);
+  step(5);
+  assert(city.stability > 69.9, "autonomy sharply slows the loss of stability");
+  city.stability = 0;
+  step(0.1);
+  assert(city.owned && city.uprising && soldiers.every((unit) =>
+    unit.enemy && unit.mode === "uprising" && unit.target === 1),
+    "the same independent army switches allegiance at the start of the rebellion");
+  step(8);
+  assert(!city.owned && !city.autonomous && city.reserveRoster.includes("aa") &&
+    soldiers.some((unit) => unit.guardCity === 1 && unit.mode === "guard"),
+    "rebel forces must reach the center and retain their reserves after independence");
+});
+await test("自治軍可派本城空軍跨島支援，陸軍留守", () => {
+  const home = g.cities[1], objective = g.cities[19];
+  home.reserveRoster = ["tank", "heavy", "apc", "infantry"];
+  objective.owned = false;
+  t.selectCity(1);
+  document.querySelector("#autonomous").click();
+  Object.assign(g.addUnit("attackheli", false, objective.x + 22, objective.z),
+    { mode: "attack", target: 19, cooldown: 100 });
+  step(0.2);
+  const garrison = g.units.filter((unit) => unit.autonomousHome === 1);
+  assert(garrison.some((unit) => unit.type === "attackheli" && unit.mode === "autonomousSupport" && unit.target === 19) &&
+    garrison.filter((unit) => t.specs[unit.type].domain === "land").every((unit) => unit.mode === "guard"),
+    "only the city's operational aircraft crosses the sea");
 });
 await test("敵軍救援車沿陸路拖回同城失能載具並消耗維修庫存", () => {
   const city = g.cities[4];
@@ -1305,6 +1380,28 @@ await test("敵軍救援車沿陸路拖回同城失能載具並消耗維修庫�
   assert(truck.tow === tank && tank.disabled, "the truck must travel before it can tow");
   step(14);
   assert(!tank.disabled && tank.hp > 10 && city.stock < 500, "the enemy tank is recovered and repaired using local stock");
+});
+await test("救援拖車會救同盟城市的失能載具並略過敵對載具", () => {
+  const depot = g.cities[4], ally = g.cities[2], rival = g.cities[5];
+  Object.assign(depot, { owned: false, allianceId: 4 });
+  Object.assign(ally, { owned: false, allianceId: 4 });
+  Object.assign(rival, { owned: false, allianceId: 5 });
+  const repair = depot.facilities[0];
+  repair.hp = repair.max;
+  const truck = Object.assign(g.addUnit("recovery", true, repair.x, repair.z),
+    { mode: "guard", guardCity: 4 });
+  const disabledAt = (guardCity, offset) => Object.assign(
+    g.addUnit("tank", true, repair.x + offset, repair.z),
+    { mode: "disabled", disabled: true, hp: 1, guardCity },
+  );
+  const hostile = disabledAt(5, 3);
+  const allied = disabledAt(2, 12);
+  step(0.1);
+  assert(truck.tow === allied && !hostile.beingTowed, "the farther allied tank has priority over a hostile tank");
+  step(14);
+  assert(!allied.disabled && allied.guardCity === 2 && allied.hp > 10 && depot.stock < 500,
+    "allied tank keeps its home city and gets repaired at the partner's depot");
+  assert(hostile.disabled, "the hostile vehicle remains disabled");
 });
 await test("實際砲擊能摧毀工事並佔領城鎮", () => {
   t.setAutoGarrison(true);
@@ -1591,6 +1688,24 @@ await test("地面載具會繞開城市建物", () => {
   t.simulate(1 / 30);
   assert(Math.abs(tank.z - z) > 0.01 && Math.abs(tank.x - x) < 0.01,
     "the tank initially steers around the facade instead of moving through it");
+});
+await test("前往目標的車隊繞開途中的敵城，包括通行保護期間", () => {
+  const blocker = g.cities[0], target = g.cities[3];
+  target.owned = false;
+  target.hp = 10000;
+  Object.assign(g.addUnit("tank", true, blocker.x, blocker.z), { guardCity: 0, mode: "guard" });
+  const tank = Object.assign(g.addUnit("tank", false, t.base.x, t.base.z),
+    { target: 3, mode: "attack", offsetX: 0, offsetZ: 0, bypass: 12 });
+  let closest = Infinity;
+  for (let i = 0; i < 300 && !tank.dead; i++) {
+    step(0.2);
+    closest = Math.min(closest, Math.hypot(tank.x - blocker.x, tank.z - blocker.z));
+    if (Number.isFinite(tank.lastCombatAt)) break;
+  }
+  assert(closest >= 35 && !tank.dead && tank.hp === tank.max, `convoy avoided the hostile city (${closest})`);
+  assert(Number.isFinite(tank.lastCombatAt) &&
+    Math.hypot(tank.x - target.x, tank.z - target.z) < t.specs.tank.range + 5,
+    `convoy reached and engaged its objective at ${tank.x}, ${tank.z}`);
 });
 await test("卡住超時會啟用通行保護且之後仍可移動", () => {
   const u = g.addUnit("tank", false, t.base.x + 15, t.base.z);
