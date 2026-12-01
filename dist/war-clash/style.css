@@ -1680,6 +1680,102 @@ article,
   }
 }
 
+
+/* ==========================================================================
+   War Clash v0.3.2 — Fine Operations UI Craft & Eco-UI Compositor Savings
+   ========================================================================== */
+.dock-top {
+  background: rgba(255, 255, 255, 0.025);
+  border-radius: 12px 12px 0 0;
+}
+
+.quicktools {
+  padding-top: 9px;
+}
+
+.quicktools button,
+.quicktools select {
+  border-radius: 7px;
+  background: rgba(20, 39, 44, 0.9);
+  border: 1px solid rgba(196, 224, 214, 0.22);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.quicktools button:hover,
+.quicktools select:hover {
+  border-color: var(--line-bright);
+  background: rgba(29, 52, 57, 0.96);
+}
+
+.quicktools #quickarmy {
+  background: linear-gradient(180deg, rgba(216, 242, 133, 0.18), rgba(216, 242, 133, 0.07));
+  border-color: rgba(216, 242, 133, 0.45);
+  font-weight: 600;
+}
+
+.card .icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: rgba(8, 18, 23, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.card h3 {
+  letter-spacing: 0.3px;
+}
+
+.card p {
+  line-height: 1.45;
+}
+
+.logistics > span {
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 6px;
+  padding: 4px 7px;
+}
+
+.logistics label {
+  border-radius: 6px;
+  padding: 2px 5px;
+  transition: background 0.15s ease;
+}
+
+.logistics label:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.logistics input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+
+footer {
+  background: linear-gradient(180deg, transparent, rgba(8, 18, 23, 0.72));
+}
+
+.catalogpanel {
+  border-radius: 14px;
+  border: 1px solid var(--line-bright);
+  box-shadow: var(--shadow-panel);
+}
+
+.catalogactions button,
+.catalogactions select {
+  border-radius: 8px;
+}
+
+/* Eco-UI mode: disable expensive GPU backdrop-filter compositing in low-power/auto-low mode */
+body.eco-ui :is(header, .mission, .target, .dock, .worldnav button, .worldnav a, .city-label, #toast, #unitpanel, article, #demolish-dialog, .map-label, .battlelog) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+body.eco-ui :is(.mission, .target, .dock, .battlelog) {
+  background: rgba(12, 25, 31, 0.94);
+}
+
 @media (max-width: 560px) {
   .target {
     width: min(160px, 45vw);

@@ -174,13 +174,51 @@ const islands = [
   { x: 140, z: 1280, radiusX: 280, radiusZ: 205 },
   { x: 1320, z: 1320, radiusX: 260, radiusZ: 195 },
 ];
-for (const island of islands) {
-  island.minX = island.x - island.radiusX;
-  island.maxX = island.x + island.radiusX;
-  island.minZ = island.z - island.radiusZ;
-  island.maxZ = island.z + island.radiusZ;
-  island.padRX = island.radiusX + 3;
-  island.padRZ = island.radiusZ + 3;
+function islandRadiusFactor(island, angle) {
+  const sh = island.shape;
+  if (!sh) return 1;
+  const raw = 1.01 +
+    sh.a2 * Math.cos(2 * angle + sh.p2) +
+    sh.a3 * Math.sin(3 * angle + sh.p3) +
+    sh.a4 * Math.cos(4 * angle + sh.p4) +
+    sh.a5 * Math.sin(5 * angle + sh.p5);
+  return Math.max(0.84, Math.min(1.13, raw));
+}
+for (let idx = 0; idx < islands.length; idx++) {
+  const island = islands[idx];
+  const h = (k) => Math.sin((idx + 1) * 12.9898 + k * 78.233) * 43758.5453;
+  const frac = (k) => h(k) - Math.floor(h(k));
+  island.shape = {
+    a2: 0.055 + frac(1) * 0.045,
+    p2: frac(2) * Math.PI * 2,
+    a3: 0.075 + frac(3) * 0.055,
+    p3: frac(4) * Math.PI * 2,
+    a4: 0.04 + frac(5) * 0.035,
+    p4: frac(6) * Math.PI * 2,
+    a5: 0.025 + frac(7) * 0.025,
+    p5: frac(8) * Math.PI * 2,
+  };
+  let maxF = 1;
+  const contour = [];
+  const segs = 48;
+  for (let sIdx = 0; sIdx < segs; sIdx++) {
+    const a = (sIdx / segs) * Math.PI * 2;
+    const f = islandRadiusFactor(island, a);
+    if (f > maxF) maxF = f;
+    contour.push([Math.cos(a) * f, Math.sin(a) * f]);
+  }
+  island.maxFactor = maxF;
+  island.contour = contour;
+  island.waterBoundary = contour.map(([x, z]) => ({
+    x: island.x + x * (island.radiusX + 3),
+    z: island.z + z * (island.radiusZ + 3),
+  }));
+  island.minX = island.x - island.radiusX * maxF;
+  island.maxX = island.x + island.radiusX * maxF;
+  island.minZ = island.z - island.radiusZ * maxF;
+  island.maxZ = island.z + island.radiusZ * maxF;
+  island.padRX = (island.radiusX + 3) * maxF;
+  island.padRZ = (island.radiusZ + 3) * maxF;
   island.invRX = 1 / island.radiusX;
   island.invRZ = 1 / island.radiusZ;
 }
@@ -190,21 +228,32 @@ function land(x, z) {
     if (x <= island.minX || x >= island.maxX || z <= island.minZ || z >= island.maxZ) continue;
     const nx = (x - island.x) * island.invRX;
     const nz = (z - island.z) * island.invRZ;
-    if (nx * nx + nz * nz < 1) return true;
+    const rf = islandRadiusFactor(island, Math.atan2(nz, nx));
+    if (nx * nx + nz * nz < rf * rf) return true;
   }
   return false;
 }
 function landingShore(city) {
-  const island = city._island ?? islands.find((entry) =>
-    city.x > entry.minX && city.x < entry.maxX && city.z > entry.minZ && city.z < entry.maxZ &&
-    ((city.x - entry.x) * entry.invRX) ** 2 + ((city.z - entry.z) * entry.invRZ) ** 2 < 1,
-  );
+  const island = city._island ?? islands.find((entry) => {
+    if (city.x <= entry.minX || city.x >= entry.maxX || city.z <= entry.minZ || city.z >= entry.maxZ) return false;
+    const nx = (city.x - entry.x) * entry.invRX, nz = (city.z - entry.z) * entry.invRZ;
+    const rf = islandRadiusFactor(entry, Math.atan2(nz, nx));
+    return nx * nx + nz * nz < rf * rf;
+  });
   if (!island) return null;
-  const lateral = (city.x - island.x) * island.invRX;
-  return island.z + island.radiusZ * Math.sqrt(Math.max(0, 1 - lateral * lateral));
+  if (city.shoreZ != null) return city.shoreZ;
+  let inland = city.z;
+  let offshore = island.maxZ + 1;
+  for (let i = 0; i < 16; i++) {
+    const z = (inland + offshore) / 2;
+    if (land(city.x, z)) inland = z;
+    else offshore = z;
+  }
+  return inland;
 }
-const fleetHarbor = { x: -155, z: landingShore({ x: -155, z: 0 }) + 12 };
-const ferryDock = { x: -160, z: landingShore({ x: -160, z: 0 }) + 8 };
+const fleetHarbor = { x: -155, z: landingShore({ x: -155, z: 0 }) + 14 };
+const ferryShore = landingShore({ x: -160, z: 0 });
+const ferryDock = { x: -160, z: ferryShore + 10 };
 function waterRouteClear(from, to) {
   const segMinX = from.x < to.x ? from.x : to.x;
   const segMaxX = from.x > to.x ? from.x : to.x;
@@ -212,13 +261,31 @@ function waterRouteClear(from, to) {
   const segMaxZ = from.z > to.z ? from.z : to.z;
   for (let i = 0; i < islands.length; i++) {
     const island = islands[i];
-    if (segMaxX < island.minX - 3 || segMinX > island.maxX + 3 ||
-        segMaxZ < island.minZ - 3 || segMinZ > island.maxZ + 3) continue;
     const rx = island.padRX, rz = island.padRZ;
+    if (segMaxX < island.x - rx || segMinX > island.x + rx ||
+        segMaxZ < island.z - rz || segMinZ > island.z + rz) continue;
     const x = (from.x - island.x) / rx, z = (from.z - island.z) / rz;
     const dx = (to.x - from.x) / rx, dz = (to.z - from.z) / rz;
     const t = clamp(-(x * dx + z * dz) / (dx * dx + dz * dz || 1), 0, 1);
-    if ((x + dx * t) ** 2 + (z + dz * t) ** 2 < 1) return false;
+    if ((x + dx * t) ** 2 + (z + dz * t) ** 2 >= 1) continue;
+    const boundary = island.waterBoundary;
+    const routeX = to.x - from.x, routeZ = to.z - from.z;
+    let fromInside = false, toInside = false;
+    for (let edge = 0, previous = boundary.length - 1; edge < boundary.length; previous = edge++) {
+      const a = boundary[previous], b = boundary[edge];
+      const edgeX = b.x - a.x, edgeZ = b.z - a.z;
+      if ((a.z > from.z) !== (b.z > from.z) &&
+          from.x < a.x + (from.z - a.z) * edgeX / edgeZ) fromInside = !fromInside;
+      if ((a.z > to.z) !== (b.z > to.z) &&
+          to.x < a.x + (to.z - a.z) * edgeX / edgeZ) toInside = !toInside;
+      const determinant = routeX * edgeZ - routeZ * edgeX;
+      if (determinant === 0) continue;
+      const offsetX = a.x - from.x, offsetZ = a.z - from.z;
+      const routeFraction = (offsetX * edgeZ - offsetZ * edgeX) / determinant;
+      const edgeFraction = (offsetX * routeZ - offsetZ * routeX) / determinant;
+      if (routeFraction >= 0 && routeFraction <= 1 && edgeFraction >= 0 && edgeFraction <= 1) return false;
+    }
+    if (fromInside || toInside) return false;
   }
   return true;
 }
@@ -226,8 +293,9 @@ const seaWaypoints = islands.flatMap((island) => {
   const count = Math.max(island.radiusX, island.radiusZ) < 130 ? 16 : 20;
   return Array.from({ length: count }, (_, i) => {
     const angle = (i * Math.PI * 2) / count;
-    return { x: island.x + Math.cos(angle) * (island.radiusX + 13),
-      z: island.z + Math.sin(angle) * (island.radiusZ + 13) };
+    const rf = islandRadiusFactor(island, angle);
+    return { x: island.x + Math.cos(angle) * (island.radiusX * Math.max(rf, island.maxFactor) + 12),
+      z: island.z + Math.sin(angle) * (island.radiusZ * Math.max(rf, island.maxFactor) + 12) };
   });
 }).filter((point) => waterRouteClear(point, point));
 let seaConnections;
@@ -279,63 +347,161 @@ function navalWaypoint(unit, target) {
     point = voyage.route[++voyage.step];
   return point ?? null;
 }
-const islandDiscGeo = new THREE.CylinderGeometry(1, 1.03, 1, 48);
-const islandShallowMat = new THREE.MeshStandardMaterial({ color: "#366c7a", roughness: 0.55, metalness: 0.12 });
-const islandBeachMat = new THREE.MeshStandardMaterial({ color: "#c2b690", roughness: 0.92, flatShading: true });
-const islandHighlandMat = new THREE.MeshStandardMaterial({ color: "#5c6d4d", roughness: 0.94, flatShading: true });
+function makeIrregularIslandGeo(island, segments, ridge = false) {
+  const geo = new THREE.CylinderGeometry(1, ridge ? 1.12 : 1.045, 1, segments);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i), vz = pos.getZ(i);
+    const r = Math.hypot(vx, vz);
+    if (r > 0.05) {
+      const a = Math.atan2(vz, vx);
+      const wave = ridge
+        ? islandRadiusFactor(island, a + 0.55) * (0.88 + 0.16 * Math.sin(3 * a - 0.8))
+        : islandRadiusFactor(island, a);
+      pos.setX(i, vx * wave);
+      pos.setZ(i, vz * wave);
+    }
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+function islandBiome(island) {
+  if (island.z < -340) return "tundra";
+  if (island.x < -420) return "redrock";
+  if (island.x > 420) return "golden";
+  return "archipelago";
+}
+const BIOME_PALETTES = {
+  tundra: { land: "#6d7f6e", ridge: "#b9c6c9", beach: "#a3afa7", shallow: "#2f6476" },
+  redrock: { land: "#807358", ridge: "#8c684d", beach: "#c8b38a", shallow: "#356878" },
+  golden: { land: "#788956", ridge: "#607546", beach: "#d3c496", shallow: "#36707c" },
+  archipelago: { land: "#667e57", ridge: "#536b49", beach: "#c6ba92", shallow: "#326e7e" },
+};
+// Per-island irregular coastline & ridge geometries built below.
+const sandCanvas = document.createElement("canvas");
+sandCanvas.width = sandCanvas.height = 256;
+const sc = sandCanvas.getContext("2d");
+sc.fillStyle = "#d8cca8";
+sc.fillRect(0, 0, 256, 256);
+for (let y = 0; y < 256; y += 6) {
+  sc.fillStyle = y % 12 === 0 ? "rgba(255,250,235,0.16)" : "rgba(130,112,78,0.12)";
+  sc.fillRect(0, y, 256, 3);
+}
+for (let i = 0; i < 3600; i++) {
+  const v = 165 + ((i * 53) % 60);
+  sc.fillStyle = `rgba(${v},${v - 8},${v - 24},0.22)`;
+  sc.fillRect((i * 73) % 256, (i * 137) % 256, 2, 2);
+}
+const sandTex = new THREE.CanvasTexture(sandCanvas);
+sandTex.wrapS = sandTex.wrapT = THREE.RepeatWrapping;
+sandTex.repeat.set(12, 12);
+const islandFoamMat = new THREE.MeshBasicMaterial({
+  color: "#c8eef5",
+  transparent: true,
+  opacity: 0.3,
+  depthWrite: false,
+});
+const biomeShallowMats = {};
+const biomeBeachMats = {};
+const biomeRidgeMats = {};
+for (const [key, pal] of Object.entries(BIOME_PALETTES)) {
+  biomeShallowMats[key] = new THREE.MeshStandardMaterial({ color: pal.shallow, roughness: 0.52, metalness: 0.12 });
+  biomeBeachMats[key] = new THREE.MeshStandardMaterial({ color: pal.beach, map: sandTex, roughness: 0.9, flatShading: true });
+  biomeRidgeMats[key] = new THREE.MeshStandardMaterial({ color: pal.ridge, roughness: 0.93, flatShading: true });
+}
 const islandMeshes = [];
-for (const island of islands) {
+const islandEntries = [];
+for (let idx = 0; idx < islands.length; idx++) {
+  const island = islands[idx];
   const { x: cx, z: cz, radiusX, radiusZ } = island;
-  const shallow = new THREE.Mesh(islandDiscGeo, islandShallowMat);
-  shallow.position.set(cx, -0.82, cz);
-  shallow.scale.set(radiusX * 1.06, 0.3, radiusZ * 1.06);
+  const biome = islandBiome(island);
+  const group = new THREE.Group();
+  group.position.set(cx, 0, cz);
+  const coastGeo = makeIrregularIslandGeo(island, 64, false);
+
+  const shallow = new THREE.Mesh(coastGeo, biomeShallowMats[biome]);
+  shallow.position.set(0, -0.82, 0);
+  shallow.scale.set(radiusX * 1.07, 0.3, radiusZ * 1.07);
   shallow.receiveShadow = true;
-  scene.add(shallow);
+  group.add(shallow);
 
-  const beach = new THREE.Mesh(islandDiscGeo, islandBeachMat);
-  beach.position.set(cx, -0.52, cz);
-  beach.scale.set(radiusX * 1.015, 0.85, radiusZ * 1.015);
+  const foam = new THREE.Mesh(coastGeo, islandFoamMat);
+  foam.position.set(0, -0.66, 0);
+  foam.scale.set(radiusX * 1.032, 0.08, radiusZ * 1.032);
+  group.add(foam);
+
+  const beach = new THREE.Mesh(coastGeo, biomeBeachMats[biome]);
+  beach.position.set(0, -0.52, 0);
+  beach.scale.set(radiusX * 1.014, 0.85, radiusZ * 1.014);
   beach.receiveShadow = true;
-  scene.add(beach);
+  group.add(beach);
 
-  const landmass = new THREE.Mesh(islandDiscGeo, mat("#6c7c58"));
-  landmass.position.set(cx, -0.35, cz);
+  const landmass = new THREE.Mesh(coastGeo, mat(BIOME_PALETTES[biome].land));
+  landmass.position.set(0, -0.35, 0);
   landmass.scale.set(radiusX * 0.985, 0.9, radiusZ * 0.985);
   landmass.receiveShadow = true;
-  scene.add(landmass);
+  landmass.userData.biome = biome;
+  group.add(landmass);
   islandMeshes.push(landmass);
 
   if (radiusX >= 90 && radiusZ >= 80) {
-    const ridge = new THREE.Mesh(islandDiscGeo, islandHighlandMat);
-    ridge.position.set(cx, -0.18, cz);
-    ridge.scale.set(radiusX * 0.62, 0.65, radiusZ * 0.62);
+    const ridgeGeo = makeIrregularIslandGeo(island, 40, true);
+    const ridge = new THREE.Mesh(ridgeGeo, biomeRidgeMats[biome]);
+    ridge.position.set(radiusX * 0.04, -0.17, -radiusZ * 0.03);
+    ridge.scale.set(radiusX * 0.58, 0.68, radiusZ * 0.58);
     ridge.receiveShadow = true;
-    scene.add(ridge);
+    group.add(ridge);
   }
+  scene.add(group);
+  islandEntries.push({
+    group,
+    bounds: new THREE.Sphere(new THREE.Vector3(cx, 0, cz), Math.max(radiusX, radiusZ) * (island.maxFactor + 0.14)),
+  });
 }
 let seed = 29;
 function rand() {
   seed = (seed * 16807) % 2147483647;
   return (seed - 1) / 2147483646;
 }
+const rockGeo = new THREE.DodecahedronGeometry(1, 0);
 for (let i = 0; i < 3400; i++) {
   const x = rand() * (mapBounds.maxX - mapBounds.minX) + mapBounds.minX,
     z = rand() * (mapBounds.maxZ - mapBounds.minZ) + mapBounds.minZ;
   if (!land(x, z) || Math.abs(z) < 8 || (x < -155 && z > 35)) continue;
   const tree = new THREE.Group();
   tree.userData.vegetation = true;
+  const scTree = 0.8 + rand() * 0.45;
+  const isTundra = z < -340;
+  const isRedrock = x < -420 && !isTundra;
   box(tree, 0, 0.55, 0, 0.24, 1.3, 0.24, "#594e3f");
-  if (i % 2 === 0) {
-    box(tree, 0, 1.6, 0, 1.15, 1.9, 1.15, "#334d3e", conegeo);
-    box(tree, 0, 2.45, 0, 0.85, 1.5, 0.85, "#42634c", conegeo);
+  if (i % 2 === 0 || isTundra) {
+    box(tree, 0, 1.6, 0, 1.15, 1.9, 1.15, isTundra ? "#2d4843" : isRedrock ? "#48583c" : "#334d3e", conegeo);
+    box(tree, 0, 2.45, 0, 0.85, 1.5, 0.85, isTundra ? "#b6c9cd" : isRedrock ? "#5d6b47" : "#42634c", conegeo);
   } else {
-    box(tree, 0, 1.45, 0, 1.25, 1.2, 1.2, "#3f5b43", spheregeo);
-    box(tree, 0.28, 1.95, -0.15, 0.88, 0.95, 0.88, "#51704d", spheregeo);
+    box(tree, 0, 1.45, 0, 1.25, 1.2, 1.2, isRedrock ? "#55613e" : "#3f5b43", spheregeo);
+    box(tree, 0.28, 1.95, -0.15, 0.88, 0.95, 0.88, isRedrock ? "#6d7448" : "#51704d", spheregeo);
   }
   tree.position.set(x, 0, z);
+  tree.rotation.y = rand() * Math.PI * 2;
+  tree.scale.set(scTree, scTree * (0.9 + rand() * 0.25), scTree);
   terrain.add(tree);
 }
-// Smooth coastal beaches are rendered via sculpted island shelves above.
+// Instanced natural rock outcrops & highland crags (auto-batched into 2 draw calls)
+for (let i = 0; i < 620; i++) {
+  const x = rand() * (mapBounds.maxX - mapBounds.minX) + mapBounds.minX,
+    z = rand() * (mapBounds.maxZ - mapBounds.minZ) + mapBounds.minZ;
+  if (!land(x, z) || Math.abs(z) < 12 || (x < -150 && z > 30)) continue;
+  const rock = new THREE.Group();
+  rock.userData.vegetation = true;
+  const rockCol = z < -340 ? "#7a858a" : x < -420 ? "#856750" : "#6c7066";
+  const sx = 0.75 + rand() * 1.15, sy = 0.42 + rand() * 0.65, sz = 0.75 + rand() * 1.15;
+  box(rock, 0, sy * 0.4, 0, sx, sy, sz, rockCol, rockGeo);
+  if (i % 3 === 0) box(rock, sx * 0.45, sy * 0.25, sz * 0.2, sx * 0.58, sy * 0.55, sz * 0.58, rockCol, rockGeo);
+  rock.position.set(x, 0, z);
+  rock.rotation.y = rand() * Math.PI * 2;
+  terrain.add(rock);
+}
+// Sculpted multi-biome islands, surf rings & instanced natural outcrops above.
 const cities = [
   { name: "灰石鎮", nation: "赤岩聯邦", x: -140, z: 65, hp: 180, reward: 15 },
   { name: "橡木驛", nation: "赤岩聯邦", x: -115, z: 28, hp: 260, reward: 18 },
@@ -433,9 +599,13 @@ const legacyCityCount = 18;
 const watchtideIndex = 18;
 for (const [index, city] of cities.entries()) {
   city.index = index;
-  city._island = islands.find((island) =>
-    city.x > island.minX && city.x < island.maxX && city.z > island.minZ && city.z < island.maxZ &&
-    ((city.x - island.x) * island.invRX) ** 2 + ((city.z - island.z) * island.invRZ) ** 2 < 1) ?? null;
+  city._island = islands.find((island) => {
+    if (city.x <= island.minX || city.x >= island.maxX || city.z <= island.minZ || city.z >= island.maxZ) return false;
+    const nx = (city.x - island.x) * island.invRX, nz = (city.z - island.z) * island.invRZ;
+    const rf = islandRadiusFactor(island, Math.atan2(nz, nx));
+    return nx * nx + nz * nz < rf * rf;
+  }) ?? null;
+  city.shoreZ = landingShore(city);
   const shore = seaWaypoints.reduce((closest, point) =>
     Math.hypot(point.x - city.x, point.z - city.z) <
     Math.hypot(closest.x - city.x, closest.z - city.z) ? point : closest);
@@ -461,19 +631,22 @@ function cityIsland(point) {
         point.z <= island.minZ || point.z >= island.maxZ) continue;
     const nx = (point.x - island.x) * island.invRX;
     const nz = (point.z - island.z) * island.invRZ;
-    if (nx * nx + nz * nz < 1) return island;
+    const radius = islandRadiusFactor(island, Math.atan2(nz, nx));
+    if (nx * nx + nz * nz < radius * radius) return island;
   }
   return undefined;
 }
 function groundCanMove(unit, x, z) {
-  const shoreGap = (island, px, pz) =>
-    Math.hypot((px - island.x) / island.radiusX, (pz - island.z) / island.radiusZ);
+  const shoreGap = (island, px, pz) => {
+    const nx = (px - island.x) * island.invRX, nz = (pz - island.z) * island.invRZ;
+    return Math.hypot(nx, nz) - islandRadiusFactor(island, Math.atan2(nz, nx));
+  };
   const island = cityIsland(unit);
-  if (island) return shoreGap(island, x, z) < 1;
+  if (island) return shoreGap(island, x, z) < 0;
   // A legacy save or a landing can leave a unit just outside the coast.
   return islands.some((coast) => {
     const start = shoreGap(coast, unit.x, unit.z);
-    return (start - 1) * Math.max(coast.radiusX, coast.radiusZ) < 12 &&
+    return start * Math.max(coast.radiusX, coast.radiusZ) < 12 &&
       shoreGap(coast, x, z) < start;
   });
 }
@@ -714,48 +887,58 @@ const specs = {
   tank: {
     name: "主力坦克",
     cost: 220,
-    hp: 200,
-    damage: 40,
+    hp: 215,
+    damage: 52,
+    reload: 1.5,
+    armorClass: "armor",
     speed: 3.6,
-    range: 10,
+    range: 11,
     need: "factory",
     domain: "land",
   },
   apc: {
     name: "裝甲戰車",
     cost: 150,
-    hp: 125,
-    damage: 20,
+    hp: 130,
+    damage: 22,
+    reload: 0.65,
+    armorClass: "light",
     speed: 5.7,
-    range: 9,
+    range: 9.5,
     need: "factory",
     domain: "land",
   },
   jet: {
     name: "多用途戰機",
     cost: 380,
-    hp: 125,
-    damage: 55,
+    hp: 130,
+    damage: 74,
+    reload: 1.45,
+    armorClass: "air",
     speed: 11,
-    range: 16,
+    range: 17,
     need: "airfield",
     domain: "air",
   },
   heli: {
     name: "武裝直升機",
     cost: 290,
-    hp: 160,
-    damage: 36,
+    hp: 165,
+    damage: 44,
+    reload: 1.05,
+    armorClass: "air",
     speed: 6.2,
-    range: 13,
+    range: 13.5,
     need: "airfield",
     domain: "air",
   },
   ship: {
     name: "飛彈巡防艦",
     cost: 460,
-    hp: 340,
-    damage: 70,
+    hp: 380,
+    damage: 92,
+    reload: 1.75,
+    armorClass: "naval",
     speed: 4.5,
     range: 55,
     need: "port",
@@ -766,10 +949,12 @@ Object.assign(specs, {
   heavy: {
     name: "重型主戰坦克",
     cost: 360,
-    hp: 350,
-    damage: 65,
+    hp: 380,
+    damage: 88,
+    reload: 1.85,
+    armorClass: "heavy",
     speed: 2.8,
-    range: 13,
+    range: 14,
     need: "factory",
     domain: "land",
   },
@@ -778,6 +963,8 @@ Object.assign(specs, {
     cost: 170,
     hp: 100,
     damage: 16,
+    reload: 0.75,
+    armorClass: "light",
     speed: 6.5,
     range: 10,
     need: "factory",
@@ -787,7 +974,9 @@ Object.assign(specs, {
     name: "自走榴彈砲",
     cost: 340,
     hp: 115,
-    damage: 85,
+    damage: 105,
+    reload: 2.25,
+    armorClass: "light",
     speed: 2.7,
     range: 30,
     need: "arms",
@@ -796,8 +985,10 @@ Object.assign(specs, {
   infantry: {
     name: "步兵火力班",
     cost: 90,
-    hp: 90,
-    damage: 15,
+    hp: 95,
+    damage: 14,
+    reload: 0.55,
+    armorClass: "soft",
     speed: 2.8,
     range: 9,
     need: "camp",
@@ -806,8 +997,10 @@ Object.assign(specs, {
   attackheli: {
     name: "重型攻擊直升機",
     cost: 440,
-    hp: 230,
-    damage: 65,
+    hp: 235,
+    damage: 78,
+    reload: 1.15,
+    armorClass: "air",
     speed: 5.8,
     range: 17,
     need: "airfield",
@@ -815,9 +1008,15 @@ Object.assign(specs, {
   },
   transportheli: {
     name: "運輸支援直升機",
+    desc: "空運步兵並提供 15 格內友軍空投彈藥補給",
     cost: 300,
     hp: 190,
     damage: 12,
+    reload: 0.9,
+    armorClass: "air",
+    supplyRadius: 15,
+    supplyRate: 7,
+    supplyMax: 120,
     speed: 7,
     range: 10,
     need: "airfield",
@@ -826,8 +1025,10 @@ Object.assign(specs, {
   interceptor: {
     name: "制空攔截戰機",
     cost: 420,
-    hp: 140,
-    damage: 70,
+    hp: 145,
+    damage: 86,
+    reload: 1.25,
+    armorClass: "air",
     speed: 13,
     range: 20,
     need: "airfield",
@@ -836,8 +1037,10 @@ Object.assign(specs, {
   bomber: {
     name: "戰術轟炸機",
     cost: 580,
-    hp: 220,
-    damage: 125,
+    hp: 230,
+    damage: 165,
+    reload: 2.4,
+    armorClass: "air",
     speed: 8,
     range: 24,
     need: "airfield",
@@ -845,9 +1048,15 @@ Object.assign(specs, {
   },
   truck: {
     name: "彈藥補給卡車",
+    desc: "16 格內高速彈藥補給並提供野戰緊急搶修",
     cost: 160,
     hp: 110,
     damage: 0,
+    armorClass: "light",
+    supplyRadius: 16,
+    supplyRate: 9,
+    supplyRepair: 6,
+    supplyMax: 120,
     speed: 4,
     range: 0,
     need: "supply",
@@ -859,6 +1068,7 @@ Object.assign(specs, {
     cost: 230,
     hp: 190,
     damage: 0,
+    armorClass: "armor",
     speed: 3.5,
     range: 0,
     need: "repair",
@@ -867,8 +1077,10 @@ Object.assign(specs, {
   destroyer: {
     name: "防空飛彈驅逐艦",
     cost: 640,
-    hp: 500,
-    damage: 95,
+    hp: 540,
+    damage: 135,
+    reload: 1.95,
+    armorClass: "naval",
     speed: 3.6,
     range: 70,
     need: "port",
@@ -878,9 +1090,16 @@ Object.assign(specs, {
 Object.assign(specs, {
   carrier: {
     name: "遠征航空母艦",
+    desc: "艦載機打擊 · 22 格內海上／沿岸友軍彈藥補給與搶修",
     cost: 900,
-    hp: 1100,
-    damage: 70,
+    hp: 1200,
+    damage: 85,
+    reload: 1.7,
+    armorClass: "naval",
+    supplyRadius: 22,
+    supplyRate: 10,
+    supplyRepair: 8,
+    supplyMax: 240,
     speed: 7,
     range: 45,
     aircraftRange: 110,
@@ -892,6 +1111,8 @@ Object.assign(specs, {
     cost: 260,
     hp: 300,
     damage: 18,
+    reload: 1.1,
+    armorClass: "naval",
     speed: 11,
     range: 16,
     need: "port",
@@ -899,9 +1120,15 @@ Object.assign(specs, {
   },
   transport: {
     name: "步兵運輸裝甲車",
+    desc: "部署步兵並為 11 格內友軍步兵班即時補充彈藥",
     cost: 180,
     hp: 180,
     damage: 18,
+    reload: 0.7,
+    armorClass: "light",
+    supplyRadius: 11,
+    supplyRate: 5,
+    supplyMax: 80,
     speed: 11,
     range: 12,
     need: "factory",
@@ -911,7 +1138,9 @@ Object.assign(specs, {
     name: "雙聯防空砲車",
     cost: 220,
     hp: 170,
-    damage: 38,
+    damage: 44,
+    reload: 0.75,
+    armorClass: "light",
     speed: 10,
     range: 24,
     need: "factory",
@@ -922,7 +1151,9 @@ Object.assign(specs, {
     name: "地對空導彈車",
     cost: 320,
     hp: 150,
-    damage: 80,
+    damage: 98,
+    reload: 1.65,
+    armorClass: "light",
     speed: 8,
     range: 45,
     need: "arms",
@@ -934,6 +1165,7 @@ Object.assign(specs, {
     cost: 200,
     hp: 130,
     damage: 0,
+    armorClass: "light",
     speed: 10,
     range: 0,
     need: "factory",
@@ -943,7 +1175,9 @@ Object.assign(specs, {
     name: "戰術長程導彈車",
     cost: 520,
     hp: 150,
-    damage: 150,
+    damage: 185,
+    reload: 3.1,
+    armorClass: "light",
     speed: 7,
     range: 85,
     need: "arms",
@@ -954,6 +1188,7 @@ Object.assign(specs, {
     cost: 160,
     hp: 70,
     damage: 0,
+    armorClass: "air",
     speed: 22,
     range: 0,
     need: "airfield",
@@ -963,7 +1198,9 @@ Object.assign(specs, {
     name: "攜行防空步兵班",
     cost: 130,
     hp: 100,
-    damage: 45,
+    damage: 56,
+    reload: 1.35,
+    armorClass: "soft",
     speed: 7,
     range: 20,
     need: "camp",
@@ -971,6 +1208,38 @@ Object.assign(specs, {
     antiAir: true,
   },
 });
+function combatMultiplier(attackerType, victimType) {
+  const atk = specs[attackerType], def = specs[victimType];
+  if (!atk || !def) return 1;
+  const cls = def.armorClass ?? "light";
+  if (attackerType === "infantry") {
+    if (cls === "soft") return 1.45;
+    if (cls === "armor" || cls === "heavy" || cls === "naval") return 0.35;
+    return 0.75;
+  }
+  if (attackerType === "apc" || attackerType === "recon" || attackerType === "transport") {
+    if (cls === "soft") return 1.35;
+    if (cls === "heavy" || cls === "naval") return 0.55;
+    return 1;
+  }
+  if (attackerType === "tank" || attackerType === "heavy") {
+    if (cls === "armor" || cls === "heavy") return 1.35;
+    if (cls === "soft") return 0.85;
+    return 1.1;
+  }
+  if (attackerType === "artillery" || attackerType === "longmissile") {
+    return cls === "soft" ? 1.4 : 1.25;
+  }
+  if (attackerType === "interceptor") return cls === "air" ? 1.65 : 0.75;
+  if (attackerType === "jet") return cls === "air" ? 1.25 : 1.2;
+  if (attackerType === "bomber") return cls === "naval" || cls === "heavy" || cls === "armor" ? 1.35 : 1.15;
+  if (attackerType === "attackheli" || attackerType === "heli") {
+    return cls === "armor" || cls === "heavy" ? 1.35 : 1.05;
+  }
+  if (atk.antiAir) return cls === "air" ? 1.55 : 0.6;
+  if (atk.domain === "sea") return cls === "naval" ? 1.4 : cls === "armor" || cls === "heavy" ? 1.25 : 1.1;
+  return 1;
+}
 for (const v of Object.values(specs)) {
   v.speed *= v.speed < 15 ? 2 : 1;
 }
@@ -1087,18 +1356,29 @@ function buildingModel(type) {
     glass = "#68929b";
   box(g, 0, 0.14, 0, 5.4, 0.24, 5.4, "#858f7c");
   box(g, 0, 0.27, 0, 4.9, 0.06, 4.9, "#a4ad96");
+  // Corner safety bollards on base pad
+  for (const sx of [-2.45, 2.45]) for (const sz of [-2.45, 2.45]) {
+    box(g, sx, 0.38, sz, 0.18, 0.26, 0.18, "#d4c37b");
+  }
   if (type === "hq") {
     box(g, 0, 0.9, 0, 4.4, 1.3, 3.6, c);
     box(g, 0, 1.85, 0.15, 3.1, 0.9, 2.5, "#6f8a6b");
     box(g, 0, 1.9, -1.12, 2.4, 0.38, 0.08, glass);
+    box(g, 0, 1.05, -1.86, 2.3, 0.14, 0.55, trim); // armored entrance canopy
     box(g, -1.1, 2.55, 0.2, 0.9, 0.65, 0.9, "#d2dcc0", spheregeo);
+    const sat = box(g, 0.35, 2.65, 0.65, 0.85, 0.16, 0.85, "#dce6cb", cylgeo);
+    sat.rotation.x = 0.45;
     box(g, 1.55, 3.2, 0.2, 0.12, 3.6, 0.12, "#c8d4b8");
     box(g, 2.15, 4.4, 0.2, 1.2, 0.72, 0.08, "#d9ee91");
-    box(g, 0, 0.32, -2.1, 2.2, 0.05, 0.6, "#d4c88c");
+    box(g, 0, 0.32, -2.15, 2.4, 0.05, 0.65, "#d8ce8a");
   } else if (type === "factory") {
     box(g, 0, 1.15, 0.2, 4.3, 1.9, 3.6, c);
-    for (const z of [-0.7, 0.3, 1.3]) box(g, 0, 2.32, z, 4.5, 0.42, 0.85, trim);
+    for (const z of [-0.7, 0.3, 1.3]) {
+      box(g, 0, 2.32, z, 4.5, 0.42, 0.85, trim);
+      box(g, 0, 2.42, z - 0.44, 3.8, 0.16, 0.06, glass);
+    }
     box(g, -0.85, 1.0, -1.65, 1.75, 1.55, 0.14, "#243531");
+    box(g, -0.85, 0.32, -2.05, 1.9, 0.06, 0.7, "#c9bc78"); // loading bay stripe
     box(g, 1.25, 1.4, -1.65, 1.1, 0.45, 0.1, glass);
     box(g, 1.65, 3.1, 1.25, 0.55, 2.5, 0.55, steel, cylgeo);
     box(g, 1.65, 4.35, 1.25, 0.66, 0.18, 0.66, "#c29265", cylgeo);
@@ -1110,6 +1390,9 @@ function buildingModel(type) {
     box(g, 4, 0.18, -1, 5.4, 0.12, 24, "#434e4b");
     for (let i = -10; i <= 10; i += 2)
       box(g, 4, 0.26, i - 1, 0.14, 0.02, 0.8, "#e6e7ca");
+    for (const tz of [-11.5, 9.5]) for (const tx of [2.4, 3.2, 4.8, 5.6]) {
+      box(g, tx, 0.26, tz, 0.38, 0.02, 1.35, "#eef0d4"); // runway threshold piano keys
+    }
     for (const x of [1.6, 6.4])
       for (let i = -11; i < 12; i += 3)
         box(g, x, 0.34, i, 0.14, 0.14, 0.14, "#e6d88b");
@@ -1126,6 +1409,10 @@ function buildingModel(type) {
       box(g, -0.1, 5.3, z, 3.8, 0.26, 0.26, "#d4c37b");
     }
     box(g, -1.5, 0.9, 2.0, 1.1, 1.3, 1.1, "#9ea894", cylgeo);
+    // Stacked maritime cargo containers
+    box(g, -1.3, 0.72, 0.45, 1.1, 0.56, 0.6, "#a65c4b");
+    box(g, -1.3, 1.28, 0.45, 1.05, 0.54, 0.58, "#4c7885");
+    box(g, 0.1, 0.72, -2.55, 1.15, 0.56, 0.62, "#6a8058");
   } else if (type === "refinery") {
     for (const x of [-1.25, 0.1, 1.35]) {
       const h = x === 0.1 ? 3.5 : 2.7;
@@ -1214,6 +1501,7 @@ function addBuilding(type, x, z) {
     max: type === "hq" ? 2200 : 500,
     ammo: type === "missile" ? 30 : 0,
     mesh,
+    bounds: new THREE.Sphere(new THREE.Vector3(x, 2, z), type === "airfield" ? 18 : 6),
     cooldown: 0,
   });
   return buildings.at(-1);
@@ -1499,15 +1787,49 @@ for (const [i, c] of cities.entries()) {
   }
   c.defMesh.visible = false;
   c.mesh.add(c.defMesh);
-  const facilityType = cityFacilityTypes[i % cityFacilityTypes.length];
+  const primaryType = cityFacilityTypes[i % cityFacilityTypes.length];
   facilityOffset ??= { x: 0, z: 0 };
-  const facilityMesh = buildingModel(facilityType);
-  facilityMesh.scale.setScalar(0.58);
-  facilityMesh.position.set(facilityOffset.x, 0.2, facilityOffset.z);
-  facilityMesh.visible = false;
-  c.mesh.add(facilityMesh);
-  c.facilities.push({ type: facilityType, cityIndex: i, x: c.x + facilityOffset.x,
-    z: c.z + facilityOffset.z, hp: 500, max: 500, ammo: 0, cooldown: 0, mesh: facilityMesh });
+  const isPortCity = c.name.includes("港") || c.name.includes("灣");
+  const isFortCity = c.name.includes("堡") || c.name.includes("塞") || c.name.includes("城");
+  const extraPool = capital
+    ? ["factory", "airfield", "radar", "supply", "refinery"]
+    : isPortCity
+      ? ["refinery", "supply", "repair", "arms"]
+      : isFortCity
+        ? ["factory", "repair", "radar", "camp", "supply"]
+        : ["supply", "refinery", "mine", "camp"];
+  const targetFacCount = capital ? 4 : (isPortCity || isFortCity) ? 3 : 2;
+  const assignedTypes = [primaryType];
+  for (const cand of extraPool) {
+    if (assignedTypes.length >= targetFacCount) break;
+    if (!assignedTypes.includes(cand)) assignedTypes.push(cand);
+  }
+  const facOffsets = [
+    facilityOffset,
+    { x: c.districtHalfWidth + 4.4, z: -3.6 },
+    { x: -(c.districtHalfWidth + 4.4), z: 3.6 },
+    { x: 0, z: c.districtHalfDepth + 4.6 },
+  ];
+  for (let slotIdx = 0; slotIdx < assignedTypes.length; slotIdx++) {
+    const fType = assignedTypes[slotIdx];
+    const off = facOffsets[slotIdx];
+    const fMesh = buildingModel(fType);
+    fMesh.scale.setScalar(fType === "airfield" ? 0.44 : 0.68);
+    fMesh.position.set(off.x, 0.2, off.z);
+    fMesh.visible = false;
+    c.mesh.add(fMesh);
+    c.facilities.push({
+      type: fType,
+      cityIndex: i,
+      x: c.x + off.x,
+      z: c.z + off.z,
+      hp: 500,
+      max: 500,
+      ammo: 0,
+      cooldown: 0,
+      mesh: fMesh,
+    });
+  }
   box(c.mesh, 0, 0.22, 0, 5.2, 0.14, 5.2, "#9ca494");
   if (capital) {
     box(c.mesh, 0, 1.35, 0, 3.2, 2.1, 3.2, skyline.walls[0]);
@@ -1533,7 +1855,7 @@ for (const [i, c] of cities.entries()) {
   c.label = btn;
   c.bounds = new THREE.Sphere(
     new THREE.Vector3(c.x, 4, c.z),
-    Math.hypot(c.districtHalfWidth, c.districtHalfDepth) + 18,
+    Math.hypot(c.districtHalfWidth, c.districtHalfDepth) + 26,
   );
 }
 const cityGridCellSize = 160;
@@ -1877,7 +2199,7 @@ function addUnit(type, enemy = false, x = null, z = null, restoring = false) {
     hp: enemy ? s.hp / Math.pow(1.1, upgradeLevel) : s.hp,
     max: enemy ? s.hp / Math.pow(1.1, upgradeLevel) : s.hp,
     ammo: s.ammo,
-    reserve: 120,
+    reserve: s.supplyMax ?? 120,
     disabled: false,
     x: x ?? (isSea ? dock.x : base.x + rand() * 14 - 7),
     z: z ?? (isSea ? dock.z : base.z + rand() * 14 - 7),
@@ -3317,6 +3639,7 @@ function applyQuality() {
   const low = qualityMode === 1 || (qualityMode === 0 && autoLow);
   updateRenderResolution();
   renderer.shadowMap.enabled = !low;
+  document.body.classList.toggle("eco-ui", !!low);
   $("#quality").textContent = "畫質：" + [
     autoLow ? "自動（省效能）" : "自動",
     "省效能",
@@ -3421,6 +3744,9 @@ function income() {
     }, 0)
   );
 }
+function setText(el, val) {
+  if (el && el.textContent !== val) el.textContent = val;
+}
 function updateUI() {
   updateBuildingCounts();
   locateInfantry.hidden = !latestDeployedInfantry || latestDeployedInfantry.dead;
@@ -3480,13 +3806,15 @@ function updateUI() {
       : !hasPower ? "缺電暫停" : seconds > 0 ? `剩 ${seconds} 秒${Number.isInteger(next.facilityCity) ? " · 城市設施加速" : ""}` : "等待部署空間";
     trainingInfo.textContent = `訓練 ${training.length} · ${specs[next.type].name} ${status}`;
   }
-  $("#money").textContent = Math.floor(money).toLocaleString();
-  $("#income").textContent = "+" + income();
-  $("#army").textContent =
-    friendlyCount() + " / " + armyLimit();
-  const n = cities.filter((c) => c.owned).length;
-  $("#progress").textContent = n + " / " + cities.length;
-  $("#progressbar").style.width = (n / cities.length) * 100 + "%";
+  setText($("#money"), Math.floor(money).toLocaleString());
+  setText($("#income"), "+" + income());
+  setText($("#army"), friendlyCount() + " / " + armyLimit());
+  let n = 0;
+  for (let i = 0; i < cities.length; i++) if (cities[i].owned) n++;
+  setText($("#progress"), n + " / " + cities.length);
+  const pct = ((n / cities.length) * 100).toFixed(2) + "%";
+  const pb = $("#progressbar");
+  if (pb && pb.style.width !== pct) pb.style.width = pct;
   const nationEl = $("#nationprogress");
   if (nationEl) {
     const shortNames = [["赤岩聯邦", "赤岩"], ["北境同盟", "北境"], ["金原公國", "金原"], ["蒼海共和國", "蒼海"]];
@@ -3505,15 +3833,10 @@ function updateUI() {
       nationEl.innerHTML = html;
     }
   }
-  $("#clock").textContent = `${Math.floor(time / 60)
-    .toString()
-    .padStart(2, "0")}:${Math.floor(time % 60)
-    .toString()
-    .padStart(2, "0")}`;
-  $("#objective").textContent =
-    n === cities.length
-      ? "戰役完成：四國全境已控制"
-      : `目標：偵查並佔領${cities.find((c) => !c.owned).name}`;
+  setText($("#clock"), `${Math.floor(time / 60).toString().padStart(2, "0")}:${Math.floor(time % 60).toString().padStart(2, "0")}`);
+  setText($("#objective"), n === cities.length
+    ? "戰役完成：四國全境已控制"
+    : `目標：偵查並佔領${cities.find((c) => !c.owned).name}`);
   updateTarget();
 }
 let resetting = false,
@@ -4736,7 +5059,7 @@ function updateFerries(dt) {
         continue;
       }
       const dock = home?.landingPosition ?? ferryDock;
-      const homeInland = { x: dock.x, z: home ? landingShore(home) - 5 : dock.z - 13 };
+      const homeInland = { x: home?.x ?? dock.x, z: home ? landingShore(home) - 5 : ferryShore - 3 };
       if (ship.ferryStage === "rescueDeparture") {
         const waypoint = navalWaypoint(ship, dock);
         if (waypoint) moveFerryUnit(ship, waypoint.x, waypoint.z, dt);
@@ -4804,15 +5127,8 @@ function updateFerries(dt) {
           truck.x = pickup.x;
           truck.z = pickup.z;
           if (!land(truck.x, truck.z)) {
-            const island = islands.find((entry) =>
-              ((city.x - entry.x) / entry.radiusX) ** 2 +
-              ((city.z - entry.z) / entry.radiusZ) ** 2 < 1);
-            if (island) {
-              const dx = city.x - island.x, dz = city.z - island.z;
-              const length = Math.hypot(dx, dz) || 1;
-              truck.x = island.x + dx / length * island.radiusX * 0.85;
-              truck.z = island.z + dz / length * island.radiusZ * 0.85;
-            }
+            truck.x = city.x;
+            truck.z = landingShore(city) - 5;
           }
           truck.mode = "idle";
           truck.target = null;
@@ -4885,7 +5201,8 @@ function updateFerries(dt) {
     const stage = ship.ferryStage;
     const returning = stage.startsWith("return");
     const dock = home?.landingPosition ?? ferryDock;
-    const homeInland = home ? landingShore(home) - 5 : ferryDock.z - 13;
+    const homeInland = home ? landingShore(home) - 5 : ferryShore - 3;
+    const inlandX = home?.x ?? dock.x;
     const destination = returning || stage === "boarding" ? dock : city.landingPosition;
     const waypoint = navalWaypoint(ship, destination);
     if (waypoint) moveFerryUnit(ship, waypoint.x, waypoint.z, dt);
@@ -4903,7 +5220,7 @@ function updateFerries(dt) {
     if (returning) {
       if (docked) {
         for (const unit of cargo) {
-          unit.x = dock.x;
+          unit.x = inlandX;
           unit.z = homeInland;
           unit.ferry = null;
           if (invading) unit.raidGroup = undefined;
@@ -4915,9 +5232,10 @@ function updateFerries(dt) {
       const inlandZ = stage === "boarding" ? homeInland : shore - 5;
       for (const unit of cargo) {
         if (unit.mode !== "embarking") continue;
-        const arrived = moveFerryUnit(unit, destination.x, inlandZ, dt);
-        if (docked && (arrived || (cityIsland(unit) === cityIsland({ x: destination.x, z: inlandZ }) &&
-            observeProgress(unit, destination, Math.hypot(unit.x - destination.x, unit.z - inlandZ), 12)))) {
+        const shoreX = stage === "boarding" ? inlandX : city.x;
+        const arrived = moveFerryUnit(unit, shoreX, inlandZ, dt);
+        if (docked && (arrived || (cityIsland(unit) === cityIsland({ x: shoreX, z: inlandZ }) &&
+            observeProgress(unit, destination, Math.hypot(unit.x - shoreX, unit.z - inlandZ), 12)))) {
           unit.mode = "aboard";
           unit.progressWatch = null;
         }
@@ -5441,11 +5759,51 @@ function simulation(dt) {
           if (u.reserve <= 0) break;
           const recipientOnFront = u.target != null && unitFront(v) === u.target;
           if (v === u || v.enemy || v.dead || v.disabled || recipientOnFront !== sameFront ||
-              Math.hypot(v.x - u.x, v.z - u.z) >= 9) continue;
-          const n = Math.min(specs[v.type].ammo - v.ammo, 5 * dt, u.reserve);
+              Math.hypot(v.x - u.x, v.z - u.z) >= (s.supplyRadius ?? 16)) continue;
+          const n = Math.min(specs[v.type].ammo - v.ammo, (s.supplyRate ?? 9) * dt, u.reserve);
           if (n > 0) {
             v.ammo += n;
             u.reserve -= n;
+          }
+          if (s.supplyRepair && v.hp < v.max && u.reserve > 0.2) {
+            const heal = Math.min(v.max - v.hp, s.supplyRepair * dt, u.reserve * 4);
+            if (heal > 0) {
+              v.hp += heal;
+              u.reserve = Math.max(0, u.reserve - heal * 0.25);
+            }
+          }
+        }
+      }
+    } else if (!u.enemy && s.supplyRadius && u.type !== "truck") {
+      // Multi-domain organic logistics: carrier (fleet/coastal), transportheli (airdrop), transport (infantry ammo)
+      const cap = s.supplyMax ?? 120;
+      if (u.reserve < cap && supplyStock > 0 &&
+          (Math.hypot(u.x - base.x, u.z - base.z) < 28 ||
+            (s.domain === "sea" && Math.hypot(u.x - fleetHarbor.x, u.z - fleetHarbor.z) < 22))) {
+        const loaded = Math.min(cap - u.reserve, 18 * dt, supplyStock);
+        u.reserve += loaded;
+        supplyStock -= loaded;
+      }
+      if (u.reserve > 0) {
+        const radSq = s.supplyRadius * s.supplyRadius;
+        for (let vi = 0; vi < units.length && u.reserve > 0; vi++) {
+          const v = units[vi];
+          if (v === u || v.enemy || v.dead || v.disabled) continue;
+          if (u.type === "transport" && v.type !== "infantry" && v.type !== "aainfantry") continue;
+          const dx = v.x - u.x, dz = v.z - u.z;
+          if (dx * dx + dz * dz >= radSq) continue;
+          const needAmmo = specs[v.type].ammo - v.ammo;
+          if (needAmmo > 0) {
+            const given = Math.min(needAmmo, s.supplyRate * dt, u.reserve);
+            v.ammo += given;
+            u.reserve -= given;
+          }
+          if (s.supplyRepair && v.hp < v.max && u.reserve > 0.2) {
+            const heal = Math.min(v.max - v.hp, s.supplyRepair * dt, u.reserve * 4);
+            if (heal > 0) {
+              v.hp += heal;
+              u.reserve = Math.max(0, u.reserve - heal * 0.25);
+            }
           }
         }
       }
@@ -6115,13 +6473,13 @@ function simulation(dt) {
                   u.raidGroup != null && u.ferryStage && u.ferryStage !== "pickup" && !u.ferryStage.startsWith("return"))))) {
               damageUnit(
                 victim,
-                s.damage * (u.enemy ? Math.pow(1.14, -upgradeLevel) : 1),
+                s.damage * combatMultiplier(u.type, victim.type) * (u.enemy ? Math.pow(1.14, -upgradeLevel) : 1),
               );
               if (rivalry && rivalMissions.get(rivalry.source) === rivalry) rivalry.lastExchange = time;
             }
           },
         );
-        u.cooldown = u.type === "apc" ? 0.65 : 1.3;
+        u.cooldown = s.reload ?? (u.type === "apc" ? 0.65 : 1.3);
       } else if (
         !u.enemy &&
         city &&
@@ -6140,9 +6498,10 @@ function simulation(dt) {
           () => {
             if (target.owned || playerAllied(target)) return;
             if (target.fort > 0) {
+              const fortFactor = u.type === "bomber" ? 1.45 : (u.type === "artillery" || u.type === "longmissile" || s.domain === "sea") ? 1.3 : u.type === "infantry" ? 0.55 : 1;
               target.fort = Math.max(
                 0,
-                target.fort - s.damage * (u.mode === "suppress" ? 1.8 : 0.65),
+                target.fort - s.damage * fortFactor * (u.mode === "suppress" ? 1.8 : 0.65),
               );
               if (target.fort === 0) {
                 target.defMesh.visible = false;
@@ -6155,7 +6514,7 @@ function simulation(dt) {
             }
           },
         );
-        u.cooldown = 1.3;
+        u.cooldown = s.reload ?? 1.3;
       } else if (u.enemy && ["raid", "rivalAttack"].includes(u.mode) && city?.owned && !s.antiAir &&
           s.damage > 0 && Math.hypot(city.x - u.x, city.z - u.z) < s.range) {
         const target = city;
@@ -6270,7 +6629,7 @@ function simulation(dt) {
     const c = cities[u.target];
     const shore = c && u.type === "landing" ? landingShore(c) : null;
     const inRange = c && (u.type === "landing"
-      ? shore !== null && Math.hypot(c.x - u.x, shore + 14 - u.z) < 8
+      ? shore !== null && Math.hypot(c.landingPosition.x - u.x, c.landingPosition.z - u.z) < 8
       : Math.hypot(c.x - u.x, c.z - u.z) < 20);
     if (
       c &&
@@ -6495,6 +6854,14 @@ function positionCityLabels() {
     mesh.material = lowDetail ? economical : detailed;
   }
   const wideOverview = !overviewActive && zoom > 1800;
+  for (let i = 0; i < islandEntries.length; i++) {
+    const entry = islandEntries[i];
+    entry.group.visible = cityFrustum.intersectsSphere(entry.bounds);
+  }
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (b.bounds) b.mesh.visible = b.hp > 0 && cityFrustum.intersectsSphere(b.bounds);
+  }
   for (let i = 0; i < cities.length; i++) {
     const c = cities[i];
     const inView = cityFrustum.intersectsSphere(c.bounds);
@@ -6581,6 +6948,7 @@ function frame(now) {
   if (!battlePaused) {
     seaTex.offset.x = (seaTex.offset.x + dt * 0.008) % 1;
     seaTex.offset.y = (seaTex.offset.y + dt * 0.005) % 1;
+    islandFoamMat.opacity = 0.22 + 0.13 * Math.sin(time * 1.35);
     ringOuter.rotation.z += dt * 0.55;
     for (let i = 0; i < cities.length; i++) {
       const c = cities[i];
@@ -6623,30 +6991,56 @@ document.addEventListener("visibilitychange", () => {
   }
 }); // Batch the static terrain and vegetation by geometry and material: hundreds of tiles become a handful of draw calls.
 const groundCanvas = document.createElement("canvas");
-groundCanvas.width = groundCanvas.height = 256;
+groundCanvas.width = groundCanvas.height = 512;
 const gc = groundCanvas.getContext("2d");
-gc.fillStyle = "#8c9079";
-gc.fillRect(0, 0, 256, 256);
-for (let i = 0; i < 12500; i++) {
-  const v = 90 + Math.floor(rand() * 85);
+gc.fillStyle = "#949a82";
+gc.fillRect(0, 0, 512, 512);
+for (let i = 0; i < 90; i++) {
+  const gx = rand() * 512, gy = rand() * 512, gr = 18 + rand() * 54;
+  const grad = gc.createRadialGradient(gx, gy, 2, gx, gy, gr);
+  const bright = i % 2 === 0;
+  grad.addColorStop(0, bright ? "rgba(182,190,152,0.16)" : "rgba(72,80,58,0.15)");
+  grad.addColorStop(1, "rgba(128,136,110,0)");
+  gc.fillStyle = grad;
+  gc.beginPath();
+  gc.arc(gx, gy, gr, 0, Math.PI * 2);
+  gc.fill();
+}
+gc.strokeStyle = "rgba(255,255,240,0.045)";
+gc.lineWidth = 1.5;
+for (let r = 36; r < 250; r += 34) {
+  gc.beginPath();
+  gc.arc(256, 256, r, 0, Math.PI * 2);
+  gc.stroke();
+}
+for (let i = 0; i < 16000; i++) {
+  const v = 96 + Math.floor(rand() * 88);
   gc.fillStyle =
-    "rgba(" + v + "," + (v + 3) + "," + Math.floor(v * 0.82) + ",0.24)";
-  gc.fillRect(rand() * 256, rand() * 256, 1 + rand() * 3, 1 + rand() * 3);
+    "rgba(" + v + "," + (v + 4) + "," + Math.floor(v * 0.84) + ",0.22)";
+  gc.fillRect(rand() * 512, rand() * 512, 1 + rand() * 3, 1 + rand() * 3);
 }
 const groundTex = new THREE.CanvasTexture(groundCanvas);
 groundTex.wrapS = groundTex.wrapT = THREE.RepeatWrapping;
-groundTex.repeat.set(8, 8);
-const landMat = mat("#6c7c58");
-landMat.map = groundTex;
-landMat.needsUpdate = true;
-const landEcoMat = new THREE.MeshBasicMaterial({ color: landMat.color, map: landMat.map });
+groundTex.repeat.set(10, 10);
+const biomeLandMats = {};
+for (const [key, pal] of Object.entries(BIOME_PALETTES)) {
+  const detailed = mat(pal.land);
+  detailed.map = groundTex;
+  detailed.roughness = 0.92;
+  detailed.needsUpdate = true;
+  const economical = new THREE.MeshBasicMaterial({ color: detailed.color, map: groundTex });
+  biomeLandMats[key] = { detailed, economical };
+}
 const seaEcoMat = new THREE.MeshBasicMaterial({ color: seaDetailedMat.color, map: seaDetailedMat.map });
 terrain.updateMatrixWorld(true);
 const batches = new Map();
 const vegetationBatches = [];
 const terrainSurfaceMaterials = [
   { mesh: seaMesh, detailed: seaDetailedMat, economical: seaEcoMat },
-  ...islandMeshes.map((mesh) => ({ mesh, detailed: landMat, economical: landEcoMat })),
+  ...islandMeshes.map((mesh) => {
+    const pair = biomeLandMats[mesh.userData.biome] || biomeLandMats.archipelago;
+    return { mesh, detailed: pair.detailed, economical: pair.economical };
+  }),
 ];
 terrain.traverse((o) => {
   if (!o.isMesh) return;
@@ -6940,8 +7334,8 @@ function updateBars() {
         : (navalStatus ?? statusNames[inspected.mode] ?? inspected.mode)) +
         (service ? " · " + service : "") + (transport ? " · " + transport : "") +
         (!inspected.disabled && inspected.bypass > 0 ? " · 正在穿越障礙" : "");
-      const reserve = inspected.type === "truck"
-        ? " · 車載補給 " + Math.floor(inspected.reserve)
+      const reserve = specs[inspected.type].supplyRadius
+        ? ` · 補給庫存 ${Math.floor(inspected.reserve)} / ${specs[inspected.type].supplyMax ?? 120}`
         : "";
       const stats = `耐久 ${Math.ceil(inspected.hp)} / ${inspected.max} · 彈藥 ${Math.floor(inspected.ammo)} / ${specs[inspected.type].ammo}${reserve}`;
       if (unitName.textContent !== name) unitName.textContent = name;

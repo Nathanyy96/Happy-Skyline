@@ -69,17 +69,33 @@ export function installNavigation({
   for (let gy = 25; gy < map.height; gy += 25) {
     terrainCtx.beginPath(); terrainCtx.moveTo(0, gy); terrainCtx.lineTo(map.width, gy); terrainCtx.stroke();
   }
+  function traceIsland(targetCtx, island, cx, cy, rx, rz, pad) {
+    const contour = island.contour;
+    targetCtx.beginPath();
+    if (contour && contour.length > 2) {
+      for (let i = 0; i < contour.length; i++) {
+        const px = cx + contour[i][0] * (rx + pad);
+        const py = cy + contour[i][1] * (rz + pad);
+        if (i === 0) targetCtx.moveTo(px, py);
+        else targetCtx.lineTo(px, py);
+      }
+      targetCtx.closePath();
+    } else {
+      targetCtx.ellipse(cx, cy, rx + pad, rz + pad, 0, 0, Math.PI * 2);
+    }
+  }
   for (const island of islands) {
     const [x, y] = point(island.x, island.z);
     const rx = island.radiusX * map.width / mapWidth;
     const rz = island.radiusZ * map.height / mapDepth;
-    terrainCtx.fillStyle = "rgba(74, 134, 146, 0.35)";
-    terrainCtx.beginPath();
-    terrainCtx.ellipse(x, y, rx + 2.2, rz + 2.2, 0, 0, Math.PI * 2);
+    terrainCtx.fillStyle = "rgba(74, 134, 146, 0.38)";
+    traceIsland(terrainCtx, island, x, y, rx, rz, 2.2);
     terrainCtx.fill();
-    terrainCtx.fillStyle = "#627855";
-    terrainCtx.beginPath();
-    terrainCtx.ellipse(x, y, rx, rz, 0, 0, Math.PI * 2);
+    terrainCtx.fillStyle = island.z < -340 ? "#6f8574"
+      : island.x < -420 ? "#827459"
+      : island.x > 420 ? "#778855"
+      : "#627c55";
+    traceIsland(terrainCtx, island, x, y, rx, rz, 0);
     terrainCtx.fill();
   }
   function redraw() {

@@ -395,7 +395,7 @@ try {
       for (let x = Math.ceil(cx - rx); x < cx + rx; x++) {
         if (((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 >= 1) continue;
         const i = (y * canvas.width + x) * 4;
-        if (pixels[i] === 98 && pixels[i + 1] === 120 && pixels[i + 2] === 85) return true;
+        if (pixels[i] === 130 && pixels[i + 1] === 116 && pixels[i + 2] === 89) return true;
       }
     }
     return false;

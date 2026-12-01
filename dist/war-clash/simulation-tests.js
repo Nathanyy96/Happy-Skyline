@@ -1727,17 +1727,23 @@ await test("卡住超時會啟用通行保護且之後仍可移動", () => {
 });
 await test("地面車隊受地形阻擋時會一起通過並保留隊形", () => {
   const convoy = ["tank", "heavy", "apc", "infantry"].map((type, index) => {
-    const unit = g.addUnit(type, false, -247, index * 2);
+    const z = index * 2;
+    let x = -247;
+    while (x > -350 && t.landAt(x, z)) x--;
+    while (x < -160 && !t.landAt(x + 2, z)) x++;
+    assert(!t.landAt(x, z) && t.landAt(x + 2, z), "fixture starts just outside the current coastline");
+    x -= 4;
+    const unit = g.addUnit(type, false, x, z);
     unit.target = 0;
     unit.mode = "attack";
     unit.formation = 99;
     unit.offsetX = unit.offsetZ = 0;
-    return unit;
+    return { unit, x };
   });
   step(3.8);
-  assert(convoy.every((unit) => unit.x === -247), "terrain initially blocks the whole convoy");
+  assert(convoy.every(({ unit, x }) => unit.x === x), "terrain initially blocks the whole convoy");
   step(2);
-  assert(convoy.every((unit) => unit.x > -245 && unit.formation === 99), "all units resume their formation route");
+  assert(convoy.every(({ unit, x }) => unit.x > x + 2 && unit.formation === 99), "all units resume their formation route");
 });
 await test("舊進攻命令和穿越障礙狀態不能讓陸軍跨海", () => {
   const islandCity = g.cities[19];
@@ -2212,16 +2218,18 @@ await test("登陸艇載運現有陸軍到外島，保留原單位", () => {
 await test("登陸艇抵達外島岸邊後，步兵會在陸地卸載", () => {
   const city = g.cities[16];
   city.owned = false;
-  const boat = g.addUnit("landing", false, city.x, 40);
+  const berth = city.landingPosition;
+  const boat = g.addUnit("landing", false, berth.x, berth.z + 20);
   boat.mode = "attack";
   boat.target = 16;
   step(0.2);
   assert(!boat.unloaded, "being near the city over water is insufficient");
-  boat.z = 117;
+  boat.x = berth.x;
+  boat.z = berth.z;
   step(1 / 30);
   const infantry = g.units.filter((unit) => unit.type === "infantry");
   assert(boat.unloaded && infantry.length === 3, "shore arrival releases the passengers");
-  assert(infantry.every((unit) => unit.x === city.x && unit.z > 90 && unit.z < 103),
+  assert(infantry.every((unit) => unit.x === city.x && unit.z < city.shoreZ && t.landAt(unit.x, unit.z)),
     "passengers spawn inland on the same island");
 });
 await test("登陸艇能跨海把原有陸軍送到東部大陸", () => {

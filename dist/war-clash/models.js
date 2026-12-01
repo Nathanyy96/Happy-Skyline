@@ -241,37 +241,64 @@ function tank(g, p, heavy = false) {
 }
 function soldier(g, p, x = 0, z = 0, aa = false) {
   const h = new THREE.Group();
-  part(h, 0, 0.95, 0, 0.24, 0.37, 0.17, p.armor, ball);
-  part(h, 0, 1.05, -0.08, 0.38, 0.44, 0.18, p.shade);
-  for (let j = -1; j <= 1; j++)
-    part(h, j * 0.11, 1.02, -0.19, 0.085, 0.13, 0.08, p.armor);
-  part(h, 0, 1.02, 0.15, 0.37, 0.43, 0.18, p.shade);
-  part(h, 0, 1.49, 0, 0.17, 0.22, 0.17, "#b79b7e", ball);
-  part(h, 0, 1.6, 0, 0.22, 0.13, 0.23, p.armor, ball);
-  part(h, 0, 1.5, -0.15, 0.26, 0.06, 0.05, "#34433f");
-  part(h, 0, 1.42, -0.17, 0.035, 0.05, 0.07, "#b79b7e");
-  part(h, 0, 1.68, 0.03, 0.06, 0.04, 0.04, p.mark);
+  // Torso, modular plate carrier, triple mag pouches, shoulder armor & tactical radio pack
+  part(h, 0, 0.98, 0, 0.26, 0.38, 0.19, p.armor, ball);
+  part(h, 0, 1.05, -0.08, 0.42, 0.46, 0.2, p.shade);
+  for (let j = -1; j <= 1; j++) {
+    part(h, j * 0.115, 0.98, -0.2, 0.085, 0.15, 0.085, p.armor);
+  }
+  for (const side of [-1, 1]) {
+    part(h, side * 0.24, 1.21, 0, 0.13, 0.16, 0.18, p.shade);
+  }
+  part(h, 0, 1.05, 0.17, 0.36, 0.44, 0.2, p.shade);
+  beam(h, [0.14, 1.24, 0.2], [0.16, 1.72, 0.22], 0.015, p.metal);
+  // Head, FAST high-cut tactical helmet, NVG shroud, visor goggles, comms headset & strobe
+  part(h, 0, 1.49, 0, 0.165, 0.21, 0.165, "#bfa184", ball);
+  part(h, 0, 1.6, 0.01, 0.23, 0.145, 0.245, p.armor, ball);
+  part(h, 0, 1.59, -0.19, 0.085, 0.09, 0.06, "#2c3430");
+  part(h, 0, 1.51, -0.155, 0.265, 0.068, 0.055, "#4c707b");
+  for (const side of [-1, 1]) {
+    part(h, side * 0.19, 1.51, 0.02, 0.05, 0.09, 0.08, "#29312e");
+  }
+  part(h, 0, 1.7, 0.04, 0.07, 0.045, 0.05, p.mark);
+  // Articulated legs with kneepads & combat boots
   for (const side of [-1, 1]) {
     const leg = new THREE.Group();
     leg.position.set(side * 0.13, 0.7, 0);
     leg.userData.limb = true;
     leg.userData.phase = side > 0 ? Math.PI : 0;
     beam(leg, [0, 0, 0], [side * 0.04, -0.55, 0], 0.12, p.armor);
-    part(leg, side * 0.04, -0.62, -0.08, 0.15, 0.17, 0.28, "#2e352f");
-    part(leg, 0, -0.3, -0.07, 0.13, 0.16, 0.05, p.shade);
+    part(leg, side * 0.04, -0.62, -0.08, 0.155, 0.175, 0.29, "#272e29");
+    part(leg, 0, -0.28, -0.08, 0.135, 0.16, 0.065, "#2f3833");
     h.add(leg);
   }
-  beam(h, [-0.24, 1.2, 0], [-0.3, 0.95, -0.32], 0.105, p.armor);
-  beam(h, [0.24, 1.2, 0], [0.1, 1.01, -0.42], 0.105, p.armor);
-  part(h, -0.08, 1.05, -0.49, 0.065, 0.1, 0.83, p.metal);
-  part(h, -0.08, 1.14, -0.43, 0.04, 0.045, 0.18, "#252b28");
-  part(h, -0.08, 0.94, -0.35, 0.045, 0.16, 0.11, "#252b28");
-  part(h, -0.3, 0.95, -0.32, 0.08, 0.08, 0.1, "#b79b7e", ball);
-  part(h, 0.1, 1.01, -0.42, 0.08, 0.08, 0.1, "#b79b7e", ball);
+  // Arms gripping modern tactical carbine / assault rifle
+  beam(h, [-0.25, 1.2, 0], [-0.28, 0.97, -0.34], 0.1, p.armor);
+  beam(h, [0.25, 1.2, 0], [0.06, 1.0, -0.46], 0.1, p.armor);
+  part(h, -0.28, 0.97, -0.34, 0.08, 0.08, 0.095, "#bfa184", ball);
+  part(h, 0.06, 1.0, -0.46, 0.08, 0.08, 0.095, "#bfa184", ball);
+  // Detailed modern assault rifle: telescoping stock, upper/lower receiver, rail handguard, barrel, muzzle brake, curved mag, pistol grip, ACOG optic & PEQ laser
+  const rx = -0.08;
+  part(h, rx, 1.05, -0.14, 0.055, 0.125, 0.24, "#242b28"); // stock
+  part(h, rx, 1.06, -0.42, 0.072, 0.115, 0.38, p.metal); // receiver
+  part(h, rx, 1.06, -0.74, 0.062, 0.095, 0.34, "#2c3431"); // picatinny handguard
+  part(h, rx, 1.07, -1.04, 0.026, 0.34, 0.026, "#1f2523", cylinder).rotation.x = Math.PI / 2; // barrel
+  part(h, rx, 1.07, -1.22, 0.042, 0.08, 0.042, "#38413e", cylinder).rotation.x = Math.PI / 2; // muzzle brake / suppressor
+  const mag = part(h, rx, 0.92, -0.46, 0.042, 0.21, 0.09, "#222926");
+  mag.rotation.x = 0.22; // curved magazine
+  const grip = part(h, rx, 0.94, -0.28, 0.042, 0.13, 0.06, "#222926");
+  grip.rotation.x = -0.28; // pistol grip
+  part(h, rx, 1.155, -0.42, 0.052, 0.065, 0.19, "#252c29"); // ACOG / holographic sight
+  part(h, rx, 1.155, -0.52, 0.036, 0.042, 0.02, "#65858b"); // optic lens glint
+  part(h, rx + 0.045, 1.09, -0.78, 0.035, 0.035, 0.11, p.shade); // side PEQ laser module
   if (aa) {
-    const t = part(h, 0.29, 1.3, -0.14, 0.2, 0.2, 1.3, p.shade);
-    t.rotation.x = -0.25;
-    part(h, 0.29, 1.3, -0.8, 0.25, 0.25, 0.1, p.mark);
+    // Detailed MANPADS shoulder-fired SAM launcher: launch tube, seeker cone, IFF antenna & gripstock
+    const tube = part(h, 0.31, 1.32, -0.18, 0.14, 1.48, 0.14, p.shade, cylinder);
+    tube.rotation.x = Math.PI / 2 - 0.24;
+    part(h, 0.31, 1.49, -0.92, 0.21, 0.21, 0.16, p.mark);
+    part(h, 0.31, 1.5, -1.01, 0.12, 0.12, 0.04, "#4c707b");
+    part(h, 0.44, 1.42, -0.68, 0.18, 0.08, 0.22, p.metal); // IFF array
+    part(h, 0.31, 1.2, -0.46, 0.09, 0.2, 0.16, "#272f2c"); // gripstock & BCU
   }
   h.position.set(x, 0, z);
   g.add(h);

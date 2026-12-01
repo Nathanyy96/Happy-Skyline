@@ -35,9 +35,9 @@ test("All 100 3D models pass geometry, triangle, and draw-call budgets", () => {
 });
 
 test("0.3.0 hot-path optimizations (zero cities.indexOf, static facility cache, pooled tick indexes, stationary matrix skip)", () => {
-  assert.equal(versionJson.version, "0.3.0");
-  assert.equal(pkgJson.version, "0.3.0");
-  assert.ok(indexHtml.includes("測試版 0.3.0"));
+  assert.match(versionJson.version, /^0\.3\.\d+$/);
+  assert.equal(pkgJson.version, versionJson.version);
+  assert.ok(indexHtml.includes("測試版 " + versionJson.version));
   assert.equal((gameSrc.match(/cities\.indexOf\(/g) || []).length, 0, "all linear cities.indexOf() scans replaced by O(1) city.index");
   assert.ok(gameSrc.includes("const staticCityFacilities = cities.flatMap"));
   assert.ok(gameSrc.includes("function rebuildTickIndexes()"));
