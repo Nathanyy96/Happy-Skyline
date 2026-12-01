@@ -46,13 +46,13 @@ function validate(state) {
     !state ||
     state.version !== 3 ||
     !Array.isArray(state.cities) ||
-    ![18, 20, 28, 32, 36, 60].includes(state.cities.length) ||
+    ![18, 20, 28, 32, 36, 60, 84].includes(state.cities.length) ||
     !Array.isArray(state.units) ||
     !Array.isArray(state.buildings) ||
-    state.buildings.length > 90
+    state.buildings.length > 120
   )
     throw Error("存檔格式或數量無效");
-  if (state.units.filter((unit) => !unit.enemy && unit.allyTroop !== true).length > 84) throw Error("我方部隊超過八十四支上限");
+  if (state.units.filter((unit) => !unit.enemy && unit.allyTroop !== true && unit.autonomousHome == null).length > 96) throw Error("我方部隊超過九十六支上限");
   const walk = (o, depth = 0) => {
     if (depth > 8) throw Error("存檔層級無效");
     if (typeof o === "number" && !Number.isFinite(o))
@@ -103,7 +103,7 @@ function validate(state) {
   if ([state.playerAlliance, state.allianceOffer].some((index) => index != null &&
       (!Number.isInteger(index) || index < 0 || index >= state.cities.length)) ||
       (state.nextPlayerOffer != null && !Number.isFinite(state.nextPlayerOffer))) throw Error("玩家聯盟資料無效");
-  const limit = 84;
+  const limit = 96;
   // Older saves lack recruitment fields and keep the original defaults.
   if (
     (state.recruits !== undefined && (!Number.isInteger(state.recruits) || state.recruits < 0 || state.recruits > 60)) ||
@@ -133,13 +133,17 @@ function validate(state) {
         u.reserveCity < 0 || u.reserveCity >= state.cities.length)) ||
       (u.guardCity != null && (!Number.isInteger(u.guardCity) ||
         u.guardCity < 0 || u.guardCity >= state.cities.length)) ||
+      (u.autonomousHome != null && (!Number.isInteger(u.autonomousHome) ||
+        u.autonomousHome < 0 || u.autonomousHome >= state.cities.length ||
+        state.cities[u.autonomousHome]?.autonomous !== true ||
+        (u.enemy && u.mode !== "uprising"))) ||
       !Number.isFinite(u.hp) ||
       u.hp < 0 ||
       u.hp > 2000 ||
       !Number.isFinite(u.ammo) ||
       u.ammo < 0 ||
       u.ammo > 200 ||
-      ![u.x, u.z].every((v) => Number.isFinite(v) && Math.abs(v) < 1600) ||
+      ![u.x, u.z].every((v) => Number.isFinite(v) && Math.abs(v) < 3200) ||
       !(
         u.target === null ||
         (Number.isInteger(u.target) && u.target >= 0 && u.target < state.cities.length)

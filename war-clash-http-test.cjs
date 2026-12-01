@@ -59,7 +59,9 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       if (p.endsWith(".js"))
         assert.match(r.headers.get("content-type"), /javascript/);
     }
-    assert.match(await (await request("/")).text(), /href="\/war-clash\/"/);
+    const lobby = await (await request("/")).text();
+    assert.match(lobby, /29 塊陸地的四國 84 城/);
+    assert.match(lobby, /href="\/war-clash\/"/);
     assert.equal((await request("/api/war-clash/save")).status, 401);
     let r = await request("/api/session/login", "POST", {
       name: "wc-test-a",
@@ -155,7 +157,7 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
     r = await request("/api/war-clash/save", "PUT", { revision: 0, state: staffing });
     assert.equal(r.status, 200);
     assert.equal((await r.json()).revision, 1);
-    const saved = await (await request("/api/war-clash/save")).json();
+    let saved = await (await request("/api/war-clash/save")).json();
     assert.deepEqual(saved.save.state, staffing);
     for (const invalid of [
       { units: [{ ...state.units[0], guardCity: 18 }] },
@@ -166,7 +168,7 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       { allowRaids: "true" },
       { training: [{ type: "tank", remaining: 13 }] },
       { training: [{ type: "unknown", remaining: 4 }] },
-      { training: Array.from({ length: 85 }, () => ({ type: "tank", remaining: 4 })) },
+      { training: Array.from({ length: 97 }, () => ({ type: "tank", remaining: 4 })) },
       { attackOrders: [{ target: 28, limit: 6 }] },
       { cities: state.cities.map((city, index) => index === 0
         ? { ...city, reserveRoster: [["tank", -1, 15]] } : city) },
@@ -193,6 +195,30 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
         .status,
       409,
     );
+    const current = {
+      ...staffing,
+      cities: [...staffing.cities, ...Array.from({ length: 24 }, () => ({ ...state.cities[0] }))],
+      buildings: [...state.buildings, ...Array.from({ length: 119 }, () => ({
+        type: "camp", x: 2300, z: -1500, hp: 400,
+      }))],
+      units: [
+        ...Array.from({ length: 96 }, () => ({
+          ...state.units[0], x: 3199, z: -3199, target: 83, mode: "attack",
+        })),
+        { ...state.units[0], autonomousHome: 56, guardCity: 56, mode: "guard" },
+      ],
+    };
+    assert.deepEqual(readCampaignFile(pack(current)), current);
+    for (const invalid of [
+      { cities: current.cities.slice(0, 83) },
+      { buildings: [...current.buildings, current.buildings[1]] },
+      { units: [...current.units, current.units[0]] },
+      { units: [{ ...current.units[0], x: 3200 }] },
+      { units: [{ ...current.units[0], autonomousHome: 83 }] },
+    ]) {
+      assert.throws(() => readCampaignFile(pack({ ...current, ...invalid })));
+      assert.throws(() => require("./war-clash-service.cjs").validate({ ...current, ...invalid }));
+    }
     await new Promise((r) => setTimeout(r, 1020));
     assert.equal(
       (
@@ -214,6 +240,12 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       ).status,
       403,
     );
+    await new Promise((resolve) => setTimeout(resolve, 1020));
+    r = await request("/api/war-clash/save", "PUT", { revision: 1, state: current });
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).revision, 2);
+    saved = await (await request("/api/war-clash/save")).json();
+    assert.deepEqual(saved.save.state, current);
     r = await request("/api/session/login", "POST", {
       name: "wc-test-b",
       password: "test-password-only",

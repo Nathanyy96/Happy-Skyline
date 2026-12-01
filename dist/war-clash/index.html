@@ -22,20 +22,21 @@
             <i class="dot blue"></i>每秒收入 <strong id="income">+24</strong>
           </div>
           <div>
-            <i class="dot green"></i>部隊 <strong id="army">0 / 40</strong>
+            <i class="dot green"></i>部隊 <strong id="army">0 / 56</strong>
           </div>
           <div id="hud-power">電力 <strong id="powerlevel">0 / 60</strong></div>
         </div>
-        <button id="pause" class="square" aria-label="暫停遊戲">Ⅱ</button>
+        <button id="speedtoggle" class="square" aria-label="切換戰場倍速" title="切換 1x / 2x 倍速">1x</button><button id="pause" class="square" aria-label="暫停遊戲">Ⅱ</button>
       </header>
       <aside class="mission">
-        <div class="live"><span></span> 單人戰役 · 測試版 0.2.3</div>
+        <div class="live"><span></span> 單人戰役 · 測試版 0.3.0</div>
         <h1>群島爭霸</h1>
         <p>建造你的基地。擴張你的版圖。</p>
         <div class="progress-label">
-          <span>戰役控制率</span><b id="progress">0 / 36</b>
+          <span>戰役控制率</span><b id="progress">0 / 84</b>
         </div>
         <div class="track"><i id="progressbar"></i></div>
+        <div id="nationprogress" class="nation-progress" aria-label="四國佔領進度"></div>
         <div id="objective">首要目標：佔領鄰近的「灰石鎮」</div>
         <button id="help">操作指南 ↗</button>
       </aside>
@@ -48,7 +49,7 @@
         <h2 id="targetname">灰石鎮</h2>
         <div class="city-picker">
           <select id="targetcity" aria-label="選擇目標城鎮"></select>
-          <button id="focuscity" type="button" aria-label="定位選定城鎮">定位</button>
+          <button id="focuscity" type="button" aria-label="定位選定城鎮">定位</button><button id="nextcity" type="button" aria-label="定位下一座未佔領城鎮" title="快捷鍵 N">下城</button>
         </div>
         <p id="targetdesc">赤岩聯邦 · 城鎮</p>
         <div class="target-stat">
@@ -61,6 +62,7 @@
         <button id="attack" class="primary">開戰 · 派遣部隊 <span>→</span></button
         ><small id="attackhint">點選地圖城鎮以切換目標</small>
       </aside>
+      <aside id="battlelog" class="battlelog" hidden aria-label="戰況日誌"><div class="battlelog-head"><b>戰況日誌</b><span id="battlestats">擊毀 0 · 佔領 0</span><button id="closelog" aria-label="關閉戰報">×</button></div><ul id="battleloglist"></ul></aside>
       <div id="toast" role="status">
         指揮官，基地已就緒。按「組建先遣隊」，選擇城鎮即可協同出擊。
       </div>
@@ -87,7 +89,7 @@
       <footer>
         <span><i class="status-dot"></i> <b id="state">作戰進行中</b></span
         ><span>右鍵拖曳平移 · 中鍵旋轉 · 滾輪縮放 · WASD／方向鍵移動 · 觸控雙指平移與縮放</span
-        ><button id="reset">重新開始</button><span id="clock">00:00</span>
+        ><button id="logtoggle" aria-controls="battlelog" aria-expanded="false">戰報日誌</button><button id="reset">重新開始</button><span id="clock">00:00</span>
       </footer>
       <div id="overlay" role="dialog" aria-modal="true" aria-labelledby="overlaytitle" aria-describedby="overlaytext" hidden>
         <article>
@@ -115,7 +117,7 @@
             </li>
           </ol>
           <p class="note">
-            戰役橫跨 21 塊陸地，共四國 60 座城市。準備好後，可在「基地 / 存檔」勾選「允許敵方攻擊」。敵方攻勢結束後有 90 秒整補期。
+            戰役橫跨 29 塊陸地，共四國 84 座城市。準備好後，可在「基地 / 存檔」勾選「允許敵方攻擊」。敵方攻勢結束後有 90 秒整補期。
           </p>
           <button id="begin" class="primary">開始指揮 →</button>
         </article>

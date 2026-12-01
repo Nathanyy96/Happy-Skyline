@@ -27,8 +27,8 @@ export function installNavigation({
     '<button id="homeview">返回基地</button><button id="overview">全圖</button><button id="zoomin" aria-label="放大戰場">+</button><button id="zoomout" aria-label="縮小戰場">−</button><button id="maptoggle" aria-controls="strategic-map" aria-expanded="false">小地圖</button><button id="gallery">裝備圖鑑</button><a href="/">返回大廳</a>';
   $(".map-label").after(nav);
   const map = document.createElement("canvas");
-  map.width = 260;
-  map.height = 150;
+  map.width = 300;
+  map.height = 200;
   map.className = "minimap";
   map.id = "strategic-map";
   map.tabIndex = 0;
@@ -51,20 +51,42 @@ export function installNavigation({
   const { minX, maxX, minZ, maxZ } = mapBounds;
   const mapWidth = maxX - minX, mapDepth = maxZ - minZ;
   const point = (x, z) => [((x - minX) / mapWidth) * map.width, ((z - minZ) / mapDepth) * map.height];
+  const terrainCache = document.createElement("canvas");
+  terrainCache.width = map.width;
+  terrainCache.height = map.height;
+  const terrainCtx = terrainCache.getContext("2d");
+  const grad = terrainCtx.createLinearGradient(0, 0, map.width, map.height);
+  grad.addColorStop(0, "#16313c");
+  grad.addColorStop(0.5, "#1d3f4d");
+  grad.addColorStop(1, "#142c36");
+  terrainCtx.fillStyle = grad;
+  terrainCtx.fillRect(0, 0, map.width, map.height);
+  terrainCtx.strokeStyle = "rgba(180, 220, 230, 0.08)";
+  terrainCtx.lineWidth = 1;
+  for (let gx = 30; gx < map.width; gx += 30) {
+    terrainCtx.beginPath(); terrainCtx.moveTo(gx, 0); terrainCtx.lineTo(gx, map.height); terrainCtx.stroke();
+  }
+  for (let gy = 25; gy < map.height; gy += 25) {
+    terrainCtx.beginPath(); terrainCtx.moveTo(0, gy); terrainCtx.lineTo(map.width, gy); terrainCtx.stroke();
+  }
+  for (const island of islands) {
+    const [x, y] = point(island.x, island.z);
+    const rx = island.radiusX * map.width / mapWidth;
+    const rz = island.radiusZ * map.height / mapDepth;
+    terrainCtx.fillStyle = "rgba(74, 134, 146, 0.35)";
+    terrainCtx.beginPath();
+    terrainCtx.ellipse(x, y, rx + 2.2, rz + 2.2, 0, 0, Math.PI * 2);
+    terrainCtx.fill();
+    terrainCtx.fillStyle = "#627855";
+    terrainCtx.beginPath();
+    terrainCtx.ellipse(x, y, rx, rz, 0, 0, Math.PI * 2);
+    terrainCtx.fill();
+  }
   function redraw() {
-    ctx.fillStyle = "#233d45";
-    ctx.fillRect(0, 0, 260, 150);
-    ctx.fillStyle = "#5e6c53";
-    for (const island of islands) {
-      const [x, y] = point(island.x, island.z);
-      ctx.beginPath();
-      ctx.ellipse(x, y, island.radiusX * map.width / mapWidth,
-        island.radiusZ * map.height / mapDepth, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    ctx.drawImage(terrainCache, 0, 0);
     for (const c of cities) {
       const [x, y] = point(c.x, c.z);
-      ctx.fillStyle = c.raidTarget ? "#ff8971" : c.owned ? "#d9ee91" : c.scouted ? "#dba280" : "#99a99d";
+      ctx.fillStyle = c.raidTarget ? "#ff8971" : c.autonomous ? "#8ef0d1" : c.owned ? "#d9ee91" : c.scouted ? "#dba280" : "#99a99d";
       ctx.fillRect(x - 2, y - 2, 4, 4);
       if (c.activeFront) {
         ctx.strokeStyle = "#90d9ff";
@@ -78,7 +100,7 @@ export function installNavigation({
       }
     }
     for (const u of units) {
-      if (u.enemy && !u.mesh.visible) continue;
+      if (!u.mesh.visible) continue;
       const [x, y] = point(u.x, u.z);
       ctx.fillStyle = u.enemy ? "#df997b" : "#d9ee91";
       ctx.fillRect(x, y, 2, 2);
@@ -101,10 +123,10 @@ export function installNavigation({
     ctx.strokeRect(Math.round(sx) - 5.5, Math.round(sy) - 5.5, 11, 11);
     ctx.fillStyle = "#e0e7d3";
     ctx.font = "10px sans-serif";
-    ctx.fillText("作戰全圖", 9, 14);
+    ctx.fillText(`作戰全圖 · ${cities.length}城 ${islands.length}陸塊`, 9, 14);
     if (cities.some((city) => city.activeFront)) {
       ctx.fillStyle = "#90d9ff";
-      ctx.fillText("◇ 我方戰線", 185, 14);
+      ctx.fillText("◇ 我方戰線", map.width - 68, 14);
     }
   }
   let last = 0;
@@ -337,7 +359,7 @@ export function installNavigation({
   };
   const style = document.createElement("style");
   style.textContent =
-    ".worldnav{position:absolute;left:50%;top:104px;transform:translateX(-50%);display:flex;gap:6px;white-space:nowrap}.worldnav button,.worldnav a{padding:7px 10px;font-size:11px;background:#15292be8;border:1px solid #ffffff28;color:#d8e5cc;text-decoration:none}.minimap{position:absolute;left:32px;bottom:325px;width:208px;height:120px;border:1px solid #c7d4b54d;cursor:crosshair}.catalogpanel{position:absolute;bottom:40px;left:32px;right:32px;padding:22px 26px;background:#112126f5;border-top:1px solid #adc79566;display:flex;align-items:center;justify-content:space-between;gap:20px}.catalogpanel[hidden]{display:none}.catalogpanel h2{margin:0 0 9px;font-size:27px}.catalogpanel p{font-size:12px;color:#bdcfc5;margin:5px 0}.catalogactions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px;max-width:500px}.catalogactions button,.catalogactions select{font:inherit;font-size:12px;padding:10px;background:#233a36;border:1px solid #ffffff35;color:#e1ead2}.gallerymode .mission,.gallerymode .target,.gallerymode .dock,.gallerymode #citylabels,.gallerymode .minimap,.gallerymode .worldnav,.gallerymode #toast,.gallerymode #unitpanel{display:none!important}@media(max-width:900px){.worldnav{top:80px}.worldnav button,.worldnav a{padding:6px;font-size:11px}.minimap{width:150px;height:87px;left:18px;bottom:324px}.catalogpanel{left:15px;right:15px;padding:18px;flex-direction:column;align-items:flex-start}.catalogactions{justify-content:flex-start}}@media(max-width:560px){.worldnav{top:76px;left:10px;right:10px;transform:none;justify-content:space-between;gap:3px}.worldnav button,.worldnav a{padding:5px 4px;font-size:11px}.map-label{display:none}.mission{top:122px!important}.target{top:122px!important}.minimap{display:none}.catalogpanel{bottom:40px;gap:10px}.catalogpanel h2{font-size:22px}.catalogpanel p{font-size:11px}.catalogactions button,.catalogactions select{padding:8px;font-size:11px}}";
+    ".worldnav{position:absolute;left:50%;top:104px;transform:translateX(-50%);display:flex;gap:6px;white-space:nowrap}.worldnav button,.worldnav a{padding:7px 10px;font-size:11px;background:#15292be8;border:1px solid #ffffff28;color:#d8e5cc;text-decoration:none}.minimap{position:absolute;left:32px;bottom:325px;width:225px;height:150px;border:1px solid #c7d4b54d;cursor:crosshair}.catalogpanel{position:absolute;bottom:40px;left:32px;right:32px;padding:22px 26px;background:#112126f5;border-top:1px solid #adc79566;display:flex;align-items:center;justify-content:space-between;gap:20px}.catalogpanel[hidden]{display:none}.catalogpanel h2{margin:0 0 9px;font-size:27px}.catalogpanel p{font-size:12px;color:#bdcfc5;margin:5px 0}.catalogactions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px;max-width:500px}.catalogactions button,.catalogactions select{font:inherit;font-size:12px;padding:10px;background:#233a36;border:1px solid #ffffff35;color:#e1ead2}.gallerymode .mission,.gallerymode .target,.gallerymode .dock,.gallerymode #citylabels,.gallerymode .minimap,.gallerymode .worldnav,.gallerymode #toast,.gallerymode #unitpanel{display:none!important}@media(max-width:900px){.worldnav{top:80px}.worldnav button,.worldnav a{padding:6px;font-size:11px}.minimap{width:165px;height:110px;left:18px;bottom:324px}.catalogpanel{left:15px;right:15px;padding:18px;flex-direction:column;align-items:flex-start}.catalogactions{justify-content:flex-start}}@media(max-width:560px){.worldnav{top:76px;left:10px;right:10px;transform:none;justify-content:space-between;gap:3px}.worldnav button,.worldnav a{padding:5px 4px;font-size:11px}.map-label{display:none}.mission{top:122px!important}.target{top:122px!important}.minimap{display:none}.catalogpanel{bottom:40px;gap:10px}.catalogpanel h2{font-size:22px}.catalogpanel p{font-size:11px}.catalogactions button,.catalogactions select{padding:8px;font-size:11px}}";
   document.head.append(style);
   return {
     render(now) {

@@ -856,21 +856,21 @@ await test("建設欄顯示現存數量，敵軍可摧毀暴露在敵城旁的�
   step(2);
   assert(!g.buildings.includes(depot) && count() === "已建 0 座", "exposed facilities can be destroyed");
 });
-await test("60 座城市與 21 塊陸地座標及全圖視野正確", () => {
-  assert(g.cities.length === 60, "city count");
-  assert(g.islands.length === 21, "island count");
+await test("84 座城市與 29 塊陸地座標及全圖視野正確", () => {
+  assert(g.cities.length === 84, "city count");
+  assert(g.islands.length === 29, "island count");
   const { minX, maxX, minZ, maxZ } = t.mapBounds;
   for (const city of g.cities) {
     assert(t.landAt(city.x, city.z), `${city.name} lies on land`);
     assert(city.x > minX && city.x < maxX && city.z > minZ && city.z < maxZ,
       `${city.name} lies inside navigable bounds`);
   }
-  assert(document.querySelectorAll("#targetcity option").length === 60, "all cities are selectable");
+  assert(document.querySelectorAll("#targetcity option").length === 84, "all cities are selectable");
   document.querySelector("#overview").click();
   assert(t.citiesFitViewport(), "all cities fit the overview camera");
   document.querySelector("#homeview").click();
 });
-await test("戰役備份保留 36 城舊存檔並接受 60 城新存檔", () => {
+await test("戰役備份保留 36 與 60 城舊存檔並接受 84 城新存檔", () => {
   const city = { hp: 100, fort: 50, owned: false, scouted: false, stock: 500 };
   const state = {
     version: 3, money: 4200, time: 10, supplyStock: 900, upgradeLevel: 0,
@@ -882,32 +882,34 @@ await test("戰役備份保留 36 城舊存檔並接受 60 城新存檔", () => 
   }));
   assert(backup(state).cities.length === 36 && backup(state).cities.every((record) => record.sharedBy === undefined),
     "legacy 36-city save stays valid without new optional fields");
-  const expanded = { ...state, cities: [...state.cities, ...Array.from({ length: 24 }, () => ({ ...city }))] };
-  assert(backup(expanded).cities.length === 60, "new 60-city save is accepted");
+  const legacy60 = { ...state, cities: [...state.cities, ...Array.from({ length: 24 }, () => ({ ...city }))] };
+  assert(backup(legacy60).cities.length === 60, "legacy 60-city save stays valid");
+  const expanded = { ...legacy60, cities: [...legacy60.cities, ...Array.from({ length: 24 }, () => ({ ...city }))] };
+  assert(backup(expanded).cities.length === 84, "new 84-city save is accepted");
   let rejectedIntermediate = false;
-  try { backup({ ...expanded, cities: expanded.cities.slice(0, 59) }); }
+  try { backup({ ...expanded, cities: expanded.cities.slice(0, 83) }); }
   catch { rejectedIntermediate = true; }
   assert(rejectedIntermediate, "unsupported intermediate save size is rejected");
 });
-await test("36 城舊戰役遷移時保留進度並建立未佔領新城市", () => {
-  const cities = Array.from({ length: 60 }, (_, index) => ({
+await test("60 城舊戰役遷移至 84 城時保留進度並建立未佔領新城市", () => {
+  const cities = Array.from({ length: 84 }, (_, index) => ({
     max: 200 + index, maxfort: 80 + index, owned: true, scouted: true, hp: 1,
     fort: 1, stock: 100, stability: 70,
   }));
-  const savedCities = Array.from({ length: 36 }, (_, index) => ({
+  const savedCities = Array.from({ length: 60 }, (_, index) => ({
     hp: 40 + index, fort: 20 + index, owned: index < 4,
     scouted: true, stock: 600 + index,
   }));
   restoreCityRecords(cities, savedCities);
-  assert(cities[0].owned && cities[0].hp === 40 && cities[35].stock === 635 &&
-    cities[0].sharedBy === undefined && cities[35].sharedBy === undefined,
-    "legacy city progress is retained without shared garrisons");
-  assert(cities[36].owned === false && cities[36].scouted === false &&
-    cities[36].hp === cities[36].max && cities[36].fort === cities[36].maxfort &&
-    cities[36].stock === 500 && cities[36].stability === undefined,
-    "new cities get a clean neutral state");
-  assert(cities[59].owned === false && cities[59].hp === cities[59].max,
-    "all 24 additions are initialized");
+  assert(cities[0].owned && cities[0].hp === 40 && cities[59].stock === 659 &&
+    cities[0].sharedBy === undefined && cities[59].sharedBy === undefined,
+    "legacy 60-city progress is retained without shared garrisons");
+  assert(cities[60].owned === false && cities[60].scouted === false &&
+    cities[60].hp === cities[60].max && cities[60].fort === cities[60].maxfort &&
+    cities[60].stock === 500 && cities[60].stability === undefined,
+    "new outer-ring cities get a clean neutral state");
+  assert(cities[83].owned === false && cities[83].hp === cities[83].max,
+    "all 24 new cities are initialized");
 });
 await test("25 型獨立模型均有有效幾何、邊界與材質", () => {
   let count = 0;
@@ -1580,7 +1582,7 @@ await test("後期城市攔截空軍，戰鬥結束後消耗庫存重建工事",
   assert(city.fort > 0 && city.stock < stock && city.defMesh.visible,
     "the city rebuilds the physical defense using its own supply");
 });
-await test("擴張後的 60 座城市皆可在防守減員下交火佔領並觸發戰役勝利", () => {
+await test("擴張後的 84 座城市皆可在防守減員下交火佔領並觸發戰役勝利", () => {
   t.addBuilding("power", t.base.x + 10, t.base.z);
   t.addBuilding("power", t.base.x + 22, t.base.z);
   for (const c of g.cities) {
@@ -1626,7 +1628,7 @@ await test("擴張後的 60 座城市皆可在防守減員下交火佔領並觸�
     `whole campaign (${g.cities.filter((city) => !city.owned).map((city) => city.name).join(", ")})`,
   );
   assert(
-    document.querySelector("#overlaytext").textContent.includes("60 座城鎮"),
+    document.querySelector("#overlaytext").textContent.includes("84 座城鎮"),
     "victory screen describes expanded campaign",
   );
 });
@@ -1651,7 +1653,7 @@ await test("指揮中心被摧毀時有明確失敗與重開操作", () => {
     "restart available",
   );
 });
-await test("六十城保留可通行的主要道路與建築間隔", () => {
+await test("八十四城保留可通行的主要道路與建築間隔", () => {
   const lots = [];
   for (const city of g.cities) {
     assert(city.buildingLots.length > 0, `${city.name} retains buildings`);
@@ -1844,6 +1846,45 @@ await test("偵查保留兵力情報，只有交戰敵軍顯示模型及生命�
   t.updateHealthBars();
   assert(backgrounds.count === 1 && enemyFill.count === 0 && !nearby.mesh.visible,
     "enemy instances disappear once the engagement has ended");
+});
+await test("戰場繁忙時收起閒置模型，省效能模式保留交戰與任務部隊", () => {
+  const button = document.querySelector("#quality");
+  const idleSetting = document.querySelector("#showidleunits");
+  const oldQuality = button.textContent.replace(/（.*）/, "");
+  const oldIdle = idleSetting.checked;
+  const selectQuality = (label) => {
+    for (let i = 0; i < 3 && !button.textContent.startsWith(label); i++) button.click();
+  };
+  try {
+    selectQuality("畫質：自動");
+    idleSetting.checked = true;
+    idleSetting.dispatchEvent(new Event("change"));
+    const idle = Array.from({ length: 12 }, () => g.addUnit("tank"));
+    const active = Array.from({ length: 32 }, () => Object.assign(g.addUnit("tank"),
+      { mode: "attack", target: 0 }));
+    const fighting = Object.assign(g.addUnit("tank"), { lastCombatAt: t.saveState().time });
+    const selected = g.addUnit("tank");
+    const post = g.cities[1];
+    const traveling = Object.assign(g.addUnit("tank", false, post.x - 25, post.z),
+      { mode: "guard", guardCity: 1 });
+    t.inspectUnit(selected);
+    t.updateHealthBars();
+    const [automaticBars] = t.updateHealthBars();
+    assert(idle.filter((unit) => unit.mesh.visible).length === 8 && automaticBars.count === 43,
+      "a crowded auto view displays eight quiet models and all active models");
+    selectQuality("畫質：省效能");
+    const [economyBars] = t.updateHealthBars();
+    assert(idle.every((unit) => !unit.mesh.visible && !unit.dead && g.units.includes(unit)) &&
+      [...active, fighting, selected, traveling].every((unit) => unit.mesh.visible) && economyBars.count === 35,
+      "economy mode hides only quiet models and their bars");
+    selectQuality("畫質：精細");
+    t.updateHealthBars();
+    assert(idle.every((unit) => unit.mesh.visible), "fine quality restores models from the same roster");
+  } finally {
+    selectQuality(oldQuality);
+    idleSetting.checked = oldIdle;
+    idleSetting.dispatchEvent(new Event("change"));
+  }
 });
 await test("庫存不足時補給受實際製造量約束", () => {
   t.resources({ stock: 0 });
@@ -2257,7 +2298,7 @@ await test("兵力、隊形、運輸卸載與彈藥狀態均可序列化", () =>
   u.ammo = 7;
   u.formation = 3;
   const state = t.snapshot();
-  assert(state.version === 3 && state.cities.length === 60, "schema");
+  assert(state.version === 3 && state.cities.length === 84, "schema");
   const round = JSON.parse(JSON.stringify(state));
   assert(
     round.units[0].unloaded &&
@@ -2303,6 +2344,18 @@ await test("升級總部可縮短訓練並增加部隊容量", () => {
   assert(g.units.length === 0, "training still underway");
   step(0.2);
   assert(g.units.length === 1, "first unit trained in 9.6 seconds");
+});
+await test("外環新大陸遠距座標（超過 1600）可正常存檔與讀回，且四國各 21 城", () => {
+  const counts = {};
+  for (const city of g.cities) counts[city.nation] = (counts[city.nation] ?? 0) + 1;
+  assert(Object.values(counts).every((n) => n === 21), `four nations balanced (${JSON.stringify(counts)})`);
+  const farEast = g.cities[74]; // 極東首府 (x=2085)
+  const unit = g.addUnit("tank", false, farEast.x, farEast.z);
+  assert(Math.abs(unit.x) > 1600, "outer-ring unit sits beyond previous 1600 bound");
+  const campaign = JSON.parse(t.serializedCampaign());
+  const restored = readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign }));
+  assert(restored.cities.length === 84 && restored.units.some((u) => Math.abs(u.x) > 1600),
+    "campaign validation and restore accept expanded outer-ring coordinates");
 });
 t.clear();
 const failed = results.filter((r) => !r.ok).length;

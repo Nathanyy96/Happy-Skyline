@@ -26,7 +26,7 @@ try {
   assert.equal(response?.status(), 200);
   const report = page.locator("#testresults[data-result]");
   try {
-    await report.waitFor({ timeout: 90_000 });
+    await report.waitFor({ timeout: 180_000 });
   } catch (error) {
     throw new Error(`Browser suite produced no result. Page errors: ${errors.join("; ")}`, { cause: error });
   }
@@ -232,7 +232,7 @@ try {
   assert.equal(await page.locator("#targetname").textContent(), "橡木驛");
   assert.equal(await cityPicker.inputValue(), "1");
   assert.equal(await cityPicker.locator("optgroup").count(), 4);
-  assert.equal(await cityPicker.locator("option").count(), 60);
+  assert.equal(await cityPicker.locator("option").count(), 84);
   assert.match(await cityPicker.locator('option[value="1"]').textContent(), /橡木驛 · 已佔領/);
   await page.getByRole("button", { name: "全圖", exact: true }).click();
   await page.getByRole("button", { name: "定位選定城鎮" }).click();
@@ -342,7 +342,7 @@ try {
   }, visibleOnly);
   const detailTriangles = await streetDetailTriangles(false);
   assert.ok(detailTriangles > 0, "the expanded cities have street detail meshes");
-  assert.equal(await streetDetailTriangles(true), 0, "overview culls street detail on all 60 cities");
+  assert.equal(await streetDetailTriangles(true), 0, "overview culls street detail on all 84 cities");
   console.log(`PASS 全圖省略 ${detailTriangles.toLocaleString("en-US")} 個城市街道與窗戶三角形`);
   await page.getByRole("button", { name: "返回基地", exact: true }).click();
   await page.waitForFunction(() => window.warClash.cities[0].streetDetails.visible &&
@@ -395,7 +395,7 @@ try {
       for (let x = Math.ceil(cx - rx); x < cx + rx; x++) {
         if (((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 >= 1) continue;
         const i = (y * canvas.width + x) * 4;
-        if (pixels[i] === 94 && pixels[i + 1] === 108 && pixels[i + 2] === 83) return true;
+        if (pixels[i] === 98 && pixels[i + 1] === 120 && pixels[i + 2] === 85) return true;
       }
     }
     return false;
@@ -599,7 +599,7 @@ try {
   assert.equal(await migrationPage.evaluate(() => {
     const { buildings, cities, units } = window.warClash;
     const city = cities[18];
-    return cities.length === 60 && city.owned &&
+    return cities.length === 84 && city.owned &&
       buildings.some((building) => building.type === "supply" && building.x === city.x + 4 && building.z === city.z) &&
       units.some((unit) => !unit.enemy && unit.guardCity === 18 && unit.x === city.x && unit.z === city.z + 4);
   }), true);

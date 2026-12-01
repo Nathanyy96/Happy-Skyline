@@ -8,8 +8,8 @@ import { createBattleAudio } from "./audio.js";
 const $ = (s) => document.querySelector(s),
   clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const scene = new THREE.Scene();
-scene.background = new THREE.Color("#54767a");
-scene.fog = new THREE.Fog("#658586", 400, 1200);
+scene.background = new THREE.Color("#4a7080");
+scene.fog = new THREE.Fog("#5c8391", 460, 1450);
 function createRenderer() {
   try {
     return new THREE.WebGLRenderer({
@@ -29,20 +29,20 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
-renderer.setClearColor("#54767a");
+renderer.setClearColor("#4a7080");
 $("#world").append(renderer.domElement);
 const camera = new THREE.PerspectiveCamera(
   44,
   innerWidth / innerHeight,
   0.5,
-  12000,
+  18000,
 );
 let zoom = 155,
   yaw = 0.26,
   focus = new THREE.Vector3(-150, 0, 50);
 let cityLabelsDirty = true;
-const mapBounds = { minX: -1320, maxX: 1660, minZ: -1040, maxZ: 1030 };
-const overviewZoom = () => Math.max(3500, 3900 / Math.min(1, camera.aspect));
+const mapBounds = { minX: -1960, maxX: 2320, minZ: -1520, maxZ: 1600 };
+const overviewZoom = () => Math.max(5100, 5600 / Math.min(1, camera.aspect));
 const maxCameraZoom = () => Math.max(650, overviewZoom() * 1.15);
 let overviewActive = false;
 function cameraUpdate(keepOverview = false) {
@@ -57,10 +57,21 @@ function cameraUpdate(keepOverview = false) {
   camera.lookAt(focus);
   scene.fog.near = Math.max(400, zoom * 1.15);
   scene.fog.far = Math.max(1200, zoom * 2);
+  if (typeof sun !== "undefined" && renderer.shadowMap.enabled && zoom < 520) {
+    const sx = Math.round(focus.x / 8) * 8;
+    const sz = Math.round(focus.z / 8) * 8;
+    if (sun.target.position.x !== sx || sun.target.position.z !== sz) {
+      sun.target.position.set(sx, 0, sz);
+      sun.position.set(sx - 160, 300, sz + 160);
+      sun.target.updateMatrixWorld();
+    }
+  }
 }
-cameraUpdate();
-scene.add(new THREE.HemisphereLight("#bdc8cc", "#3b4039", 1.5));
-const sun = new THREE.DirectionalLight("#fff1da", 2.1);
+scene.add(new THREE.HemisphereLight("#d3e8f2", "#3a4a3f", 1.65));
+const rimLight = new THREE.DirectionalLight("#8ab8ce", 0.55);
+rimLight.position.set(220, 180, -240);
+scene.add(rimLight);
+const sun = new THREE.DirectionalLight("#fff3db", 2.35);
 sun.position.set(-160, 300, 160);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
@@ -69,10 +80,11 @@ Object.assign(sun.shadow.camera, {
   right: 260,
   top: 200,
   bottom: -200,
-  far: 600,
+  far: 650,
 });
 sun.shadow.bias = -0.002;
-scene.add(sun);
+scene.add(sun, sun.target);
+cameraUpdate();
 const mats = {};
 function mat(c) {
   return (mats[c] ??= new THREE.MeshStandardMaterial({
@@ -96,11 +108,41 @@ function box(g, x, y, z, w, h, d, c, geo = boxgeo) {
 }
 const terrain = new THREE.Group();
 scene.add(terrain);
-const sea = box(terrain, (mapBounds.minX + mapBounds.maxX) / 2, -1.5,
-  (mapBounds.minZ + mapBounds.maxZ) / 2,
-  mapBounds.maxX - mapBounds.minX + 700, 1,
-  mapBounds.maxZ - mapBounds.minZ + 700, "#344f59");
-sea.receiveShadow = true;
+const seaCanvas = document.createElement("canvas");
+seaCanvas.width = seaCanvas.height = 256;
+const sctx = seaCanvas.getContext("2d");
+const seaGrad = sctx.createLinearGradient(0, 0, 256, 256);
+seaGrad.addColorStop(0, "#244756");
+seaGrad.addColorStop(0.5, "#2b5465");
+seaGrad.addColorStop(1, "#224352");
+sctx.fillStyle = seaGrad;
+sctx.fillRect(0, 0, 256, 256);
+for (let i = 0; i < 420; i++) {
+  const sx = (i * 73) % 256;
+  const sy = (i * 139) % 256;
+  const sw = 12 + (i % 26);
+  sctx.fillStyle = i % 3 === 0 ? "rgba(182, 224, 236, 0.08)" : "rgba(18, 44, 56, 0.14)";
+  sctx.fillRect(sx, sy, sw, 2);
+}
+const seaTex = new THREE.CanvasTexture(seaCanvas);
+seaTex.wrapS = seaTex.wrapT = THREE.RepeatWrapping;
+seaTex.repeat.set(36, 28);
+const seaDetailedMat = new THREE.MeshStandardMaterial({
+  color: "#2e5c6d",
+  map: seaTex,
+  roughness: 0.42,
+  metalness: 0.16,
+});
+const seaMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(mapBounds.maxX - mapBounds.minX + 1400, mapBounds.maxZ - mapBounds.minZ + 1400),
+  seaDetailedMat,
+);
+seaMesh.rotation.x = -Math.PI / 2;
+seaMesh.position.set((mapBounds.minX + mapBounds.maxX) / 2, -0.95, (mapBounds.minZ + mapBounds.maxZ) / 2);
+seaMesh.receiveShadow = true;
+seaMesh.castShadow = false;
+scene.add(seaMesh);
+const sea = seaMesh;
 const islands = [
   { x: 0, z: 0, radiusX: 245, radiusZ: 155 },
   { x: 290, z: 30, radiusX: 48, radiusZ: 75 },
@@ -123,36 +165,71 @@ const islands = [
   { x: 1320, z: -170, radiusX: 265, radiusZ: 230 },
   { x: 1330, z: 470, radiusX: 235, radiusZ: 200 },
   { x: 850, z: 880, radiusX: 180, radiusZ: 140 },
+  { x: -1620, z: -480, radiusX: 250, radiusZ: 200 },
+  { x: -1580, z: 980, radiusX: 240, radiusZ: 195 },
+  { x: -640, z: -1240, radiusX: 270, radiusZ: 200 },
+  { x: 1180, z: -1160, radiusX: 255, radiusZ: 195 },
+  { x: 1960, z: -480, radiusX: 265, radiusZ: 215 },
+  { x: 1940, z: 920, radiusX: 255, radiusZ: 205 },
+  { x: 140, z: 1280, radiusX: 280, radiusZ: 205 },
+  { x: 1320, z: 1320, radiusX: 260, radiusZ: 195 },
 ];
+for (const island of islands) {
+  island.minX = island.x - island.radiusX;
+  island.maxX = island.x + island.radiusX;
+  island.minZ = island.z - island.radiusZ;
+  island.maxZ = island.z + island.radiusZ;
+  island.padRX = island.radiusX + 3;
+  island.padRZ = island.radiusZ + 3;
+  island.invRX = 1 / island.radiusX;
+  island.invRZ = 1 / island.radiusZ;
+}
 function land(x, z) {
-  return islands.some((island) =>
-    ((x - island.x) / island.radiusX) ** 2 + ((z - island.z) / island.radiusZ) ** 2 < 1,
-  );
+  for (let i = 0; i < islands.length; i++) {
+    const island = islands[i];
+    if (x <= island.minX || x >= island.maxX || z <= island.minZ || z >= island.maxZ) continue;
+    const nx = (x - island.x) * island.invRX;
+    const nz = (z - island.z) * island.invRZ;
+    if (nx * nx + nz * nz < 1) return true;
+  }
+  return false;
 }
 function landingShore(city) {
-  const island = islands.find((entry) =>
-    ((city.x - entry.x) / entry.radiusX) ** 2 + ((city.z - entry.z) / entry.radiusZ) ** 2 < 1,
+  const island = city._island ?? islands.find((entry) =>
+    city.x > entry.minX && city.x < entry.maxX && city.z > entry.minZ && city.z < entry.maxZ &&
+    ((city.x - entry.x) * entry.invRX) ** 2 + ((city.z - entry.z) * entry.invRZ) ** 2 < 1,
   );
   if (!island) return null;
-  const lateral = (city.x - island.x) / island.radiusX;
-  return island.z + island.radiusZ * Math.sqrt(1 - lateral ** 2);
+  const lateral = (city.x - island.x) * island.invRX;
+  return island.z + island.radiusZ * Math.sqrt(Math.max(0, 1 - lateral * lateral));
 }
 const fleetHarbor = { x: -155, z: landingShore({ x: -155, z: 0 }) + 12 };
 const ferryDock = { x: -160, z: landingShore({ x: -160, z: 0 }) + 8 };
 function waterRouteClear(from, to) {
-  return islands.every((island) => {
-    const rx = island.radiusX + 3, rz = island.radiusZ + 3;
+  const segMinX = from.x < to.x ? from.x : to.x;
+  const segMaxX = from.x > to.x ? from.x : to.x;
+  const segMinZ = from.z < to.z ? from.z : to.z;
+  const segMaxZ = from.z > to.z ? from.z : to.z;
+  for (let i = 0; i < islands.length; i++) {
+    const island = islands[i];
+    if (segMaxX < island.minX - 3 || segMinX > island.maxX + 3 ||
+        segMaxZ < island.minZ - 3 || segMinZ > island.maxZ + 3) continue;
+    const rx = island.padRX, rz = island.padRZ;
     const x = (from.x - island.x) / rx, z = (from.z - island.z) / rz;
     const dx = (to.x - from.x) / rx, dz = (to.z - from.z) / rz;
     const t = clamp(-(x * dx + z * dz) / (dx * dx + dz * dz || 1), 0, 1);
-    return (x + dx * t) ** 2 + (z + dz * t) ** 2 >= 1;
-  });
+    if ((x + dx * t) ** 2 + (z + dz * t) ** 2 < 1) return false;
+  }
+  return true;
 }
-const seaWaypoints = islands.flatMap((island) => Array.from({ length: 24 }, (_, i) => {
-  const angle = i * Math.PI / 12;
-  return { x: island.x + Math.cos(angle) * (island.radiusX + 13),
-    z: island.z + Math.sin(angle) * (island.radiusZ + 13) };
-})).filter((point) => waterRouteClear(point, point));
+const seaWaypoints = islands.flatMap((island) => {
+  const count = Math.max(island.radiusX, island.radiusZ) < 130 ? 16 : 20;
+  return Array.from({ length: count }, (_, i) => {
+    const angle = (i * Math.PI * 2) / count;
+    return { x: island.x + Math.cos(angle) * (island.radiusX + 13),
+      z: island.z + Math.sin(angle) * (island.radiusZ + 13) };
+  });
+}).filter((point) => waterRouteClear(point, point));
 let seaConnections;
 function navalRoute(from, destination) {
   // Legacy saves can contain ships stopped on the wrong side of the shoreline.
@@ -202,13 +279,38 @@ function navalWaypoint(unit, target) {
     point = voyage.route[++voyage.step];
   return point ?? null;
 }
+const islandDiscGeo = new THREE.CylinderGeometry(1, 1.03, 1, 48);
+const islandShallowMat = new THREE.MeshStandardMaterial({ color: "#366c7a", roughness: 0.55, metalness: 0.12 });
+const islandBeachMat = new THREE.MeshStandardMaterial({ color: "#c2b690", roughness: 0.92, flatShading: true });
+const islandHighlandMat = new THREE.MeshStandardMaterial({ color: "#5c6d4d", roughness: 0.94, flatShading: true });
+const islandMeshes = [];
 for (const island of islands) {
   const { x: cx, z: cz, radiusX, radiusZ } = island;
-  for (let x = Math.ceil((cx - radiusX) / 10) * 10; x < cx + radiusX; x += 10) {
-    for (let z = Math.ceil((cz - radiusZ) / 10) * 10; z < cz + radiusZ; z += 10) {
-      if (!land(x, z)) continue;
-      box(terrain, x, -0.45, z, 10.06, 1.1, 10.06, "#717860");
-    }
+  const shallow = new THREE.Mesh(islandDiscGeo, islandShallowMat);
+  shallow.position.set(cx, -0.82, cz);
+  shallow.scale.set(radiusX * 1.06, 0.3, radiusZ * 1.06);
+  shallow.receiveShadow = true;
+  scene.add(shallow);
+
+  const beach = new THREE.Mesh(islandDiscGeo, islandBeachMat);
+  beach.position.set(cx, -0.52, cz);
+  beach.scale.set(radiusX * 1.015, 0.85, radiusZ * 1.015);
+  beach.receiveShadow = true;
+  scene.add(beach);
+
+  const landmass = new THREE.Mesh(islandDiscGeo, mat("#6c7c58"));
+  landmass.position.set(cx, -0.35, cz);
+  landmass.scale.set(radiusX * 0.985, 0.9, radiusZ * 0.985);
+  landmass.receiveShadow = true;
+  scene.add(landmass);
+  islandMeshes.push(landmass);
+
+  if (radiusX >= 90 && radiusZ >= 80) {
+    const ridge = new THREE.Mesh(islandDiscGeo, islandHighlandMat);
+    ridge.position.set(cx, -0.18, cz);
+    ridge.scale.set(radiusX * 0.62, 0.65, radiusZ * 0.62);
+    ridge.receiveShadow = true;
+    scene.add(ridge);
   }
 }
 let seed = 29;
@@ -216,36 +318,24 @@ function rand() {
   seed = (seed * 16807) % 2147483647;
   return (seed - 1) / 2147483646;
 }
-for (let i = 0; i < 2500; i++) {
+for (let i = 0; i < 3400; i++) {
   const x = rand() * (mapBounds.maxX - mapBounds.minX) + mapBounds.minX,
     z = rand() * (mapBounds.maxZ - mapBounds.minZ) + mapBounds.minZ;
   if (!land(x, z) || Math.abs(z) < 8 || (x < -155 && z > 35)) continue;
   const tree = new THREE.Group();
   tree.userData.vegetation = true;
-  box(tree, 0, 0.6, 0, 0.25, 1.4, 0.25, "#5c6350");
-  for (let j = 0; j < 3; j++)
-    box(
-      tree,
-      (j - 1) * 0.35,
-      1.4 + j * 0.5,
-      0,
-      1.2 - j * 0.2,
-      1.3,
-      1.1 - j * 0.15,
-      "#405447",
-      spheregeo,
-    );
+  box(tree, 0, 0.55, 0, 0.24, 1.3, 0.24, "#594e3f");
+  if (i % 2 === 0) {
+    box(tree, 0, 1.6, 0, 1.15, 1.9, 1.15, "#334d3e", conegeo);
+    box(tree, 0, 2.45, 0, 0.85, 1.5, 0.85, "#42634c", conegeo);
+  } else {
+    box(tree, 0, 1.45, 0, 1.25, 1.2, 1.2, "#3f5b43", spheregeo);
+    box(tree, 0.28, 1.95, -0.15, 0.88, 0.95, 0.88, "#51704d", spheregeo);
+  }
   tree.position.set(x, 0, z);
   terrain.add(tree);
 }
-for (const island of islands) {
-  const { x: cx, z: cz, radiusX, radiusZ } = island;
-  for (let x = Math.ceil((cx - radiusX) / 10) * 10; x < cx + radiusX; x += 10) {
-    if (Math.abs(x - cx) > radiusX * 0.8) continue;
-    const z = cz + Math.sqrt(Math.max(0, 1 - ((x - cx) / radiusX) ** 2)) * radiusZ;
-    box(terrain, x, 0.15, z, 10, 0.09, 3.6, "#82877a");
-  }
-}
+// Smooth coastal beaches are rendered via sculpted island shelves above.
 const cities = [
   { name: "灰石鎮", nation: "赤岩聯邦", x: -140, z: 65, hp: 180, reward: 15 },
   { name: "橡木驛", nation: "赤岩聯邦", x: -115, z: 28, hp: 260, reward: 18 },
@@ -314,15 +404,44 @@ const cities = [
   { name: "遠洋前哨", nation: "蒼海共和國", x: 790, z: 860, hp: 1540, reward: 70 },
   { name: "白浪港", nation: "蒼海共和國", x: 850, z: 910, hp: 1780, reward: 80 },
   { name: "蒼穹海港", nation: "蒼海共和國", x: 910, z: 850, hp: 2060, reward: 94 },
+  { name: "熔岩要塞", nation: "赤岩聯邦", x: -1720, z: -530, hp: 1780, reward: 80 },
+  { name: "赤崖港", nation: "赤岩聯邦", x: -1610, z: -420, hp: 1920, reward: 86 },
+  { name: "西極首府", nation: "赤岩聯邦", x: -1500, z: -510, hp: 2180, reward: 98 },
+  { name: "斷崖軍港", nation: "赤岩聯邦", x: -1660, z: 950, hp: 1860, reward: 84 },
+  { name: "南熔首府", nation: "赤岩聯邦", x: -1495, z: 1010, hp: 2140, reward: 96 },
+  { name: "寒星哨城", nation: "北境同盟", x: -760, z: -1275, hp: 1820, reward: 82 },
+  { name: "永冬港", nation: "北境同盟", x: -635, z: -1180, hp: 1960, reward: 88 },
+  { name: "極北首府", nation: "北境同盟", x: -510, z: -1265, hp: 2220, reward: 100 },
+  { name: "霜鋒堡", nation: "北境同盟", x: 1065, z: -1195, hp: 1850, reward: 84 },
+  { name: "冰峽軍港", nation: "北境同盟", x: 1185, z: -1100, hp: 1990, reward: 90 },
+  { name: "雪冠首府", nation: "北境同盟", x: 1305, z: -1185, hp: 2240, reward: 102 },
+  { name: "旭日哨城", nation: "金原公國", x: 1840, z: -525, hp: 1880, reward: 85 },
+  { name: "金港灣", nation: "金原公國", x: 1965, z: -415, hp: 2020, reward: 92 },
+  { name: "極東首府", nation: "金原公國", x: 2085, z: -505, hp: 2280, reward: 104 },
+  { name: "豐收堡", nation: "金原公國", x: 1825, z: 880, hp: 1900, reward: 86 },
+  { name: "琥珀外港", nation: "金原公國", x: 1945, z: 985, hp: 2060, reward: 94 },
+  { name: "南原首府", nation: "金原公國", x: 2060, z: 895, hp: 2320, reward: 106 },
+  { name: "潮音哨城", nation: "蒼海共和國", x: -15, z: 1255, hp: 1840, reward: 84 },
+  { name: "深藍軍港", nation: "蒼海共和國", x: 95, z: 1345, hp: 1980, reward: 90 },
+  { name: "海角要塞", nation: "蒼海共和國", x: 205, z: 1215, hp: 2120, reward: 96 },
+  { name: "遠南首府", nation: "蒼海共和國", x: 305, z: 1305, hp: 2360, reward: 108 },
+  { name: "碧波港", nation: "蒼海共和國", x: 1200, z: 1355, hp: 1960, reward: 88 },
+  { name: "群礁堡", nation: "蒼海共和國", x: 1325, z: 1255, hp: 2140, reward: 96 },
+  { name: "蒼洋新都", nation: "蒼海共和國", x: 1445, z: 1335, hp: 2420, reward: 112 },
 ];
 const legacyCityCount = 18;
 const watchtideIndex = 18;
-for (const city of cities) {
+for (const [index, city] of cities.entries()) {
+  city.index = index;
+  city._island = islands.find((island) =>
+    city.x > island.minX && city.x < island.maxX && city.z > island.minZ && city.z < island.maxZ &&
+    ((city.x - island.x) * island.invRX) ** 2 + ((city.z - island.z) * island.invRZ) ** 2 < 1) ?? null;
   const shore = seaWaypoints.reduce((closest, point) =>
     Math.hypot(point.x - city.x, point.z - city.z) <
     Math.hypot(closest.x - city.x, closest.z - city.z) ? point : closest);
   city.navalPosition = shore;
-  city.landingPosition = { x: city.x, z: landingShore(city) + 14 };
+  const southDock = { x: city.x, z: landingShore(city) + 14 };
+  city.landingPosition = waterRouteClear(southDock, southDock) ? southDock : shore;
 }
 const base = { x: -195, z: 65 };
 let nextAllianceCheck = 45;
@@ -333,10 +452,18 @@ const rivalMissions = new Map();
 const maxRivalFronts = 3;
 let nextGarrisonCheck = 0;
 let autoGarrison = gameStorage.getItem("warclash-auto-garrison") !== "0";
-function cityIsland(city) {
-  return islands.find((island) =>
-    ((city.x - island.x) / island.radiusX) ** 2 +
-    ((city.z - island.z) / island.radiusZ) ** 2 < 1);
+function cityIsland(point) {
+  if (!point) return undefined;
+  if (point._island !== undefined) return point._island ?? undefined;
+  for (let i = 0; i < islands.length; i++) {
+    const island = islands[i];
+    if (point.x <= island.minX || point.x >= island.maxX ||
+        point.z <= island.minZ || point.z >= island.maxZ) continue;
+    const nx = (point.x - island.x) * island.invRX;
+    const nz = (point.z - island.z) * island.invRZ;
+    if (nx * nx + nz * nz < 1) return island;
+  }
+  return undefined;
 }
 function groundCanMove(unit, x, z) {
   const shoreGap = (island, px, pz) =>
@@ -533,10 +660,16 @@ const recoveryDuration = 90;
 let allowRaids = false;
 let autoMuster = gameStorage.getItem("warclash-auto-muster") !== "0";
 const training = [];
-const outpostBonus = () => Math.min(16, 2 * cities.filter((city) => city.owned && city.outpost).length);
+const outpostBonus = () => Math.min(24, 2 * cities.filter((city) => city.owned && city.outpost).length);
 const armyLimit = () => 56 + 4 * upgradeLevel + outpostBonus();
-const friendlyCount = () => units.filter((unit) => !unit.enemy && !unit.dead && !unit.allyTroop &&
-  unit.autonomousHome == null).length;
+function friendlyCount() {
+  let count = 0;
+  for (let i = 0; i < units.length; i++) {
+    const unit = units[i];
+    if (!unit.enemy && !unit.dead && !unit.allyTroop && unit.autonomousHome == null) count++;
+  }
+  return count;
+}
 const reserveLimit = 60;
 const musterMix = { infantry: 8, tank: 5, apc: 3, attackheli: 3,
   interceptor: 2, landing: 1, carrier: 1, destroyer: 1, truck: 2, recovery: 1 };
@@ -948,87 +1081,120 @@ function buildingModel(type) {
   if (buildingTemplates.has(type))
     return buildingTemplates.get(type).clone(true);
   const g = new THREE.Group(),
-    c = "#657e61";
-  box(g, 0, 0.15, 0, 5, 0.25, 5, "#a6ae8b");
+    c = "#5f785c",
+    steel = "#475753",
+    trim = "#98a88d",
+    glass = "#68929b";
+  box(g, 0, 0.14, 0, 5.4, 0.24, 5.4, "#858f7c");
+  box(g, 0, 0.27, 0, 4.9, 0.06, 4.9, "#a4ad96");
   if (type === "hq") {
-    box(g, 0, 1.2, 0, 4, 2, 3, c);
-    box(g, 0, 2.4, 0, 2, 0.5, 2, "#acb99a");
-    box(g, 1.5, 3, 0, 0.1, 3, 0.1, "#c6d0b0");
-    box(g, 2, 3.8, 0, 1, 0.65, 0.08, "#d9ee91");
+    box(g, 0, 0.9, 0, 4.4, 1.3, 3.6, c);
+    box(g, 0, 1.85, 0.15, 3.1, 0.9, 2.5, "#6f8a6b");
+    box(g, 0, 1.9, -1.12, 2.4, 0.38, 0.08, glass);
+    box(g, -1.1, 2.55, 0.2, 0.9, 0.65, 0.9, "#d2dcc0", spheregeo);
+    box(g, 1.55, 3.2, 0.2, 0.12, 3.6, 0.12, "#c8d4b8");
+    box(g, 2.15, 4.4, 0.2, 1.2, 0.72, 0.08, "#d9ee91");
+    box(g, 0, 0.32, -2.1, 2.2, 0.05, 0.6, "#d4c88c");
   } else if (type === "factory") {
-    box(g, 0, 1.1, 0, 4, 2, 3.5, c);
-    box(g, 0, 2.25, 0, 4.3, 0.35, 3.8, "#8c9d7c");
-    box(g, -1, 1, -1.8, 1.4, 1.5, 0.1, "#344a41");
-    box(g, 1.5, 2.8, 1, 0.6, 2, 0.6, "#56665a");
+    box(g, 0, 1.15, 0.2, 4.3, 1.9, 3.6, c);
+    for (const z of [-0.7, 0.3, 1.3]) box(g, 0, 2.32, z, 4.5, 0.42, 0.85, trim);
+    box(g, -0.85, 1.0, -1.65, 1.75, 1.55, 0.14, "#243531");
+    box(g, 1.25, 1.4, -1.65, 1.1, 0.45, 0.1, glass);
+    box(g, 1.65, 3.1, 1.25, 0.55, 2.5, 0.55, steel, cylgeo);
+    box(g, 1.65, 4.35, 1.25, 0.66, 0.18, 0.66, "#c29265", cylgeo);
   } else if (type === "airfield") {
-    box(g, 0, 0.35, 0, 7, 0.3, 5, "#647267");
-    box(g, -1, 1, 1, 3, 1.6, 2.8, c);
-    box(g, 4, 0.18, -1, 5, 0.12, 24, "#525e58");
+    box(g, 0, 0.34, 0, 7.4, 0.28, 5.4, "#5d6b63");
+    box(g, -1.1, 1.1, 1.1, 3.3, 1.65, 3.1, c);
+    box(g, -1.1, 1.98, 1.1, 3.5, 0.55, 3.2, trim, cylgeo).rotation.x = Math.PI / 2;
+    box(g, -1.1, 1.0, -0.48, 2.4, 1.4, 0.12, "#243531");
+    box(g, 4, 0.18, -1, 5.4, 0.12, 24, "#434e4b");
     for (let i = -10; i <= 10; i += 2)
-      box(g, 4, 0.26, i - 1, 0.12, 0.02, 0.7, "#d5d6bb");
-    for (const x of [2, 6])
+      box(g, 4, 0.26, i - 1, 0.14, 0.02, 0.8, "#e6e7ca");
+    for (const x of [1.6, 6.4])
       for (let i = -11; i < 12; i += 3)
-        box(g, x, 0.3, i, 0.12, 0.1, 0.12, "#d6d1a1");
-    box(g, -2, 3, 2, 0.8, 5, 0.8, "#798675");
-    box(g, -2, 5.7, 2, 1.8, 0.8, 1.8, "#859d98");
-    for (let i = -2; i <= 2; i++)
-      box(g, 2, 0.52, i, 0.15, 0.02, 0.5, "#e4dfbd");
+        box(g, x, 0.34, i, 0.14, 0.14, 0.14, "#e6d88b");
+    box(g, -2.3, 3.1, 2.1, 0.9, 5.2, 0.9, "#738274");
+    box(g, -2.3, 5.85, 2.1, 2.0, 0.85, 2.0, glass);
+    box(g, -2.3, 6.42, 2.1, 2.15, 0.18, 2.15, trim);
+    box(g, -2.3, 6.85, 2.1, 0.9, 0.35, 0.22, "#d8e3c5");
   } else if (type === "port") {
-    box(g, 0, 0.2, 0, 5, 0.4, 7, "#8b927e");
-    box(g, -1, 1, -1, 2, 1.5, 2, c);
-    box(g, 1, 2.6, 1, 0.22, 5, 0.22, "#c8bd85");
-    box(g, 0, 5, 1, 3, 0.22, 0.22, "#c8bd85");
+    box(g, 0, 0.22, 0, 5.6, 0.44, 7.6, "#7b8577");
+    box(g, -1.2, 1.15, -1.3, 2.4, 1.65, 2.4, c);
+    box(g, -1.2, 2.05, -1.3, 2.6, 0.22, 2.6, trim);
+    for (const z of [-0.2, 2.0]) {
+      box(g, 1.25, 2.8, z, 0.26, 5.2, 0.26, "#d4c37b");
+      box(g, -0.1, 5.3, z, 3.8, 0.26, 0.26, "#d4c37b");
+    }
+    box(g, -1.5, 0.9, 2.0, 1.1, 1.3, 1.1, "#9ea894", cylgeo);
   } else if (type === "refinery") {
-    for (const x of [-1.1, 1.1])
-      box(g, x, 1.5, 0, 1.2, 2.8, 1.2, "#a3ac94", cylgeo);
-    box(g, 0, 0.5, 1.5, 3, 0.7, 0.5, c);
+    for (const x of [-1.25, 0.1, 1.35]) {
+      const h = x === 0.1 ? 3.5 : 2.7;
+      box(g, x, h / 2 + 0.25, -0.2, 0.95, h, 0.95, "#a3b099", cylgeo);
+      box(g, x, h + 0.32, -0.2, 1.05, 0.14, 1.05, "#d4b572", cylgeo);
+    }
+    box(g, 0, 2.1, -0.2, 3.0, 0.16, 0.16, steel);
+    box(g, 0, 0.75, 1.55, 3.4, 0.95, 1.1, c);
+    box(g, 0, 0.95, 2.12, 2.1, 0.32, 0.06, glass);
   } else if (type === "radar") {
-    box(g, 0, 1, 0, 1.5, 2, 1.5, c);
-    const dish = box(g, 0, 2.6, 0, 2, 0.3, 2, "#cbd6ac", spheregeo);
-    dish.rotation.x = 0.4;
+    box(g, 0, 0.85, 0, 2.1, 1.3, 2.1, c);
+    box(g, 0, 2.1, 0, 0.65, 1.5, 0.65, steel, cylgeo);
+    const dish = box(g, 0, 3.25, 0, 2.5, 1.15, 0.24, "#d3dfc0");
+    dish.rotation.x = -0.35;
+    box(g, 0, 4.05, 0.2, 0.55, 0.45, 0.55, "#e6ecd6", spheregeo);
   } else if (type === "missile") {
-    box(g, 0, 0.7, 0, 2.5, 1, 2.5, c);
-    for (let i = 0; i < 3; i++) {
-      const m = box(g, -0.7 + i * 0.7, 1.6, 0, 0.4, 0.4, 2.4, "#d2d6b0");
-      m.rotation.x = -0.5;
+    box(g, 0, 0.65, 0, 3.2, 0.85, 3.2, steel, cylgeo);
+    box(g, 0, 1.2, 0, 2.2, 0.55, 2.2, c);
+    for (let i = 0; i < 4; i++) {
+      const m = box(g, -0.82 + i * 0.55, 1.85, -0.1, 0.38, 0.38, 2.5, "#d8dec0");
+      m.rotation.x = -0.52;
     }
+    box(g, 0, 2.2, 1.1, 0.6, 0.45, 0.6, "#8fa49a", spheregeo);
   } else if (type === "power") {
-    for (const x of [-1, 1]) {
-      box(g, x, 1, 0, 1.4, 1.5, 3, "#687565");
-      box(g, x, 2.5, 1, 0.5, 2, 0.5, "#a7aaa0", cylgeo);
+    for (const x of [-1.25, 1.25]) {
+      box(g, x, 1.05, -0.3, 1.65, 1.6, 2.9, "#607062");
+      box(g, x, 2.55, 0.95, 0.75, 2.4, 0.75, "#b0b6ac", cylgeo);
+      box(g, x, 3.78, 0.95, 0.82, 0.16, 0.82, "#d89f6b", cylgeo);
     }
-    box(g, 0, 0.6, -2, 4, 0.6, 0.7, "#505d51");
+    box(g, 0, 0.72, -1.9, 4.2, 0.85, 0.9, steel);
+    for (const x of [-1.2, 0, 1.2]) box(g, x, 1.4, -1.9, 0.18, 0.65, 0.18, "#d4e0c8", cylgeo);
   } else if (type === "camp") {
-    for (const x of [-1.2, 1.2]) {
-      box(g, x, 0.65, 0, 1.8, 1, 3, "#68755a");
-      box(g, x, 1.35, 0, 2, 0.5, 3.2, "#7d8663");
+    for (const x of [-1.3, 1.3]) {
+      box(g, x, 0.75, 0.1, 1.9, 1.05, 3.2, "#637457");
+      box(g, x, 1.45, 0.1, 2.1, 0.55, 3.35, "#7e8a64", gabledRoof);
     }
-    box(g, 0, 0.3, -2, 4, 0.1, 0.5, "#aaa890");
+    box(g, 0, 2.1, 1.5, 0.75, 3.2, 0.75, steel);
+    box(g, 0, 3.8, 1.5, 1.25, 0.5, 1.25, trim);
+    box(g, 0, 0.32, -1.9, 4.2, 0.1, 0.7, "#b6b496");
   } else if (type === "arms") {
-    box(g, 0, 1, 0, 4.5, 2, 4, "#75806c");
-    for (const x of [-1.5, 0, 1.5]) box(g, x, 2.2, 0, 1.4, 0.5, 4.2, "#9aa38a");
-    box(g, 1.7, 3, 1.5, 0.6, 2, 0.6, "#515d53");
+    box(g, 0, 1.1, 0, 4.6, 1.9, 4.0, "#667462");
+    for (const x of [-1.5, 0, 1.5]) box(g, x, 2.28, 0, 1.35, 0.52, 4.2, trim);
+    box(g, 1.75, 3.15, 1.45, 0.58, 2.4, 0.58, steel, cylgeo);
+    box(g, -1.4, 0.95, -2.05, 1.5, 1.35, 0.12, "#243531");
   } else if (type === "supply") {
-    box(g, 0, 1, 1, 4, 1.7, 2, "#788263");
-    for (let i = 0; i < 5; i++)
+    box(g, 0, 1.1, 1.05, 4.3, 1.75, 2.1, "#6c7a5c");
+    box(g, 0, 2.1, 1.05, 4.5, 0.45, 2.25, trim, gabledRoof);
+    for (let i = 0; i < 6; i++)
       box(
         g,
-        ((i % 3) - 1) * 1.2,
-        0.5,
-        Math.floor(i / 3) * 1.2 - 1.5,
-        0.9,
-        0.8,
-        0.8,
-        "#aa9f77",
+        ((i % 3) - 1) * 1.25,
+        0.58,
+        Math.floor(i / 3) * 1.15 - 1.55,
+        0.92,
+        0.78,
+        0.82,
+        i % 2 ? "#b8a979" : "#87966e",
       );
   } else if (type === "repair") {
-    box(g, 0, 1.1, 0.5, 4.5, 2, 3.5, "#76816c");
-    box(g, 0, 2.3, 0.5, 5, 0.4, 4, "#a6ac94");
-    box(g, 0, 1.1, -1.3, 3, 1.8, 0.1, "#2a3934");
-    box(g, 2, 2.3, -1, 0.15, 4, 0.15, "#b0a376");
+    box(g, 0, 1.2, 0.55, 4.6, 2.0, 3.6, "#677763");
+    box(g, 0, 2.38, 0.55, 5.0, 0.42, 4.0, trim);
+    box(g, 0, 1.1, -1.32, 3.1, 1.85, 0.14, "#22322d");
+    for (const x of [-1.95, 1.95]) box(g, x, 2.4, -1.65, 0.2, 4.2, 0.2, "#c8b878");
+    box(g, 0, 4.4, -1.65, 4.2, 0.22, 0.24, "#c8b878");
   } else if (type === "mine") {
-    for (let i = -1; i <= 1; i++)
-      box(g, i * 1.5, 0.35, 0, 0.6, 0.35, 0.6, "#685d47", cylgeo);
+    for (let i = -1; i <= 1; i++) {
+      box(g, i * 1.45, 0.42, 0, 0.72, 0.65, 0.72, "#786e56", conegeo);
+      box(g, i * 1.45, 0.28, 1.1, 0.55, 0.25, 0.55, "#5b5241", cylgeo);
+    }
   }
   const out = optimizeStatic(g);
   buildingTemplates.set(type, out);
@@ -1079,12 +1245,19 @@ for (let i = -3; i <= 3; i++) {
   box(terrain, base.x - 14, 0.6, base.z + i * 4, 0.5, 1.2, 2.4, "#b4b59a");
   box(terrain, base.x + 14, 0.6, base.z + i * 4, 0.5, 1.2, 2.4, "#b4b59a");
 }
-const ring = new THREE.Mesh(
-  new THREE.RingGeometry(3.6, 3.75, 48),
-  new THREE.MeshBasicMaterial({ color: "#e2efab", side: THREE.DoubleSide }),
+const ring = new THREE.Group();
+const ringInner = new THREE.Mesh(
+  new THREE.RingGeometry(3.7, 4.15, 48),
+  new THREE.MeshBasicMaterial({ color: "#e4f796", side: THREE.DoubleSide }),
 );
-ring.rotation.x = -Math.PI / 2;
-ring.position.y = 0.25;
+ringInner.rotation.x = -Math.PI / 2;
+const ringOuter = new THREE.Mesh(
+  new THREE.RingGeometry(5.1, 5.35, 48),
+  new THREE.MeshBasicMaterial({ color: "#8fe6ff", transparent: true, opacity: 0.55, side: THREE.DoubleSide }),
+);
+ringOuter.rotation.x = -Math.PI / 2;
+ring.add(ringInner, ringOuter);
+ring.position.y = 0.3;
 scene.add(ring);
 const ghost = new THREE.Group();
 let touchBuildSite = null;
@@ -1131,10 +1304,10 @@ gabledRoof.translate(0, 0, -0.5);
 const streetFacingWindow = new THREE.PlaneGeometry(1, 1).rotateY(Math.PI);
 const sideFacingWindow = new THREE.PlaneGeometry(1, 1).rotateY(Math.PI / 2);
 const cityArchitecture = {
-    赤岩聯邦: { walls: ["#a97660", "#b19076", "#b6a18b"], roof: "#684e43", rooftop: "#9a7c66", height: 0.9 },
-    北境同盟: { walls: ["#a9ada9", "#919ca2", "#b8bdba"], roof: "#49565d", rooftop: "#77868d", height: 1.1 },
-    金原公國: { walls: ["#c7ac81", "#ada087", "#d0bc99"], roof: "#806648", rooftop: "#a89374", height: 0.85 },
-    蒼海共和國: { walls: ["#a0aeb0", "#adb4a8", "#82939a"], roof: "#455f67", rooftop: "#738a8e", height: 1.2 },
+    赤岩聯邦: { walls: ["#b87b60", "#c2997a", "#c9b095"], roof: "#6e4638", rooftop: "#9e775e", height: 0.95 },
+    北境同盟: { walls: ["#b4bcc0", "#96a6b0", "#c4cccf"], roof: "#3f5361", rooftop: "#738794", height: 1.15 },
+    金原公國: { walls: ["#d4b684", "#bda986", "#dcc79f"], roof: "#84643f", rooftop: "#b39770", height: 0.9 },
+    蒼海共和國: { walls: ["#a8bdc2", "#bac6bd", "#859fa8"], roof: "#375c68", rooftop: "#6d8f96", height: 1.25 },
 };
 const cityLotSpacing = { x: 6.4, z: 6.6 };
 const cityAvenueWidth = 6.4;
@@ -1307,10 +1480,11 @@ for (const [i, c] of cities.entries()) {
   }
   c.mesh.add(buildingsMesh, c.streetDetails);
   c.defMesh = new THREE.Group();
-  for (const x of [-4.5, 4.5]) {
-    box(c.defMesh, x, 0.5, 0, 1, 1, 5, "#7c8270");
-    box(c.defMesh, x, 1.2, 0, 0.8, 0.7, 0.8, "#aa6252");
-    box(c.defMesh, x, 1.5, -0.8, 0.16, 0.16, 1.5, "#4f5e57");
+  for (const x of [-5.2, 5.2]) {
+    box(c.defMesh, x, 0.42, 0, 1.5, 0.85, 5.4, "#86856f");
+    box(c.defMesh, x, 1.05, 0, 1.35, 0.72, 1.55, "#677266");
+    box(c.defMesh, x, 1.5, 0, 0.9, 0.42, 0.9, "#b36250", cylgeo);
+    box(c.defMesh, x, 1.55, -0.95, 0.16, 0.16, 1.65, "#3e4b47");
   }
   const mobileSAM = createMilitaryModel(
     i % 2 ? "sam" : "aa",
@@ -1334,8 +1508,17 @@ for (const [i, c] of cities.entries()) {
   c.mesh.add(facilityMesh);
   c.facilities.push({ type: facilityType, cityIndex: i, x: c.x + facilityOffset.x,
     z: c.z + facilityOffset.z, hp: 500, max: 500, ammo: 0, cooldown: 0, mesh: facilityMesh });
-  box(c.mesh, 0, 4.2, 0, 0.12, 5, 0.12, "#bcc6a9");
-  c.flag = box(c.mesh, 0.7, 6, 0, 1.4, 0.8, 0.06, "#b96855");
+  box(c.mesh, 0, 0.22, 0, 5.2, 0.14, 5.2, "#9ca494");
+  if (capital) {
+    box(c.mesh, 0, 1.35, 0, 3.2, 2.1, 3.2, skyline.walls[0]);
+    box(c.mesh, 0, 2.85, 0, 1.75, 1.3, 1.75, skyline.roof, spheregeo);
+    box(c.mesh, 0, 5.2, 0, 0.14, 4.2, 0.14, "#d0d9be");
+    c.flag = box(c.mesh, 0.8, 6.8, 0, 1.6, 0.9, 0.08, "#b96855");
+  } else {
+    box(c.mesh, 0, 0.95, 0, 1.7, 1.4, 1.7, skyline.rooftop);
+    box(c.mesh, 0, 4.3, 0, 0.13, 5.4, 0.13, "#c4ceb2");
+    c.flag = box(c.mesh, 0.75, 6.3, 0, 1.45, 0.85, 0.07, "#b96855");
+  }
   scene.add(c.mesh);
   const btn = document.createElement("button");
   btn.className = "city-label";
@@ -1348,15 +1531,52 @@ for (const [i, c] of cities.entries()) {
   };
   $("#citylabels").append(btn);
   c.label = btn;
+  c.bounds = new THREE.Sphere(
+    new THREE.Vector3(c.x, 4, c.z),
+    Math.hypot(c.districtHalfWidth, c.districtHalfDepth) + 18,
+  );
+}
+const cityGridCellSize = 160;
+const citySpatialGrid = new Map();
+for (let i = 0; i < cities.length; i++) {
+  const city = cities[i];
+  const padX = city.districtHalfWidth + 14;
+  const padZ = city.districtHalfDepth + 14;
+  const gx0 = Math.floor((city.x - padX) / cityGridCellSize);
+  const gx1 = Math.floor((city.x + padX) / cityGridCellSize);
+  const gz0 = Math.floor((city.z - padZ) / cityGridCellSize);
+  const gz1 = Math.floor((city.z + padZ) / cityGridCellSize);
+  for (let gx = gx0; gx <= gx1; gx++) {
+    for (let gz = gz0; gz <= gz1; gz++) {
+      const key = (gx + 512) * 1024 + (gz + 512);
+      let bucket = citySpatialGrid.get(key);
+      if (!bucket) { bucket = []; citySpatialGrid.set(key, bucket); }
+      bucket.push(city);
+    }
+  }
 }
 let operationalFacilityCache = [];
+let operationalBuildingsCount = -1;
+const operationalOwnedState = new Uint8Array(cities.length);
 function operationalBuildings() {
-  const key = cities.map((city) => city.owned ? "1" : city.uprising ? "u" : "0").join("") + ":" + buildings.length;
-  if (key !== operationalFacilityKey) {
-    operationalFacilityKey = key;
-    operationalFacilityCache = buildings.concat(
-      cities.filter((city) => city.owned).flatMap((city) => city.facilities ?? []),
-    );
+  let dirty = operationalFacilityKey === "" || buildings.length !== operationalBuildingsCount;
+  if (!dirty) {
+    for (let i = 0; i < cities.length; i++) {
+      const code = cities[i].owned ? (cities[i].uprising ? 2 : 1) : 0;
+      if (operationalOwnedState[i] !== code) { dirty = true; break; }
+    }
+  }
+  if (dirty) {
+    operationalFacilityKey = "ok";
+    operationalBuildingsCount = buildings.length;
+    operationalFacilityCache = buildings.slice();
+    for (let i = 0; i < cities.length; i++) {
+      const city = cities[i];
+      operationalOwnedState[i] = city.owned ? (city.uprising ? 2 : 1) : 0;
+      if (city.owned && city.facilities) {
+        for (let j = 0; j < city.facilities.length; j++) operationalFacilityCache.push(city.facilities[j]);
+      }
+    }
   }
   return operationalFacilityCache;
 }
@@ -1376,11 +1596,18 @@ function hasRecruitmentCamp() {
   return operationalBuildings().some((building) => building.type === "camp" && building.hp > 0 &&
     !facilityCity(building)?.autonomous && !uprisingFacilityRestricted(null, building));
 }
+const staticCityFacilities = cities.flatMap((city) => city.facilities ?? []);
+let worldFacilityCache = [];
+let worldFacilityBuildingsCount = -1;
 function allCityFacilities() {
-  return cities.flatMap((city) => city.facilities ?? []);
+  return staticCityFacilities;
 }
 function allWorldFacilities() {
-  return buildings.concat(allCityFacilities());
+  if (worldFacilityBuildingsCount !== buildings.length || operationalFacilityKey === "") {
+    worldFacilityBuildingsCount = buildings.length;
+    worldFacilityCache = buildings.concat(staticCityFacilities);
+  }
+  return worldFacilityCache;
 }
 function facilityCity(facility) {
   if (Number.isInteger(facility?.cityIndex)) return cities[facility.cityIndex] ?? null;
@@ -1419,16 +1646,71 @@ targetCity.onchange = () => {
   focusSelectedCity();
 };
 $("#focuscity").onclick = focusSelectedCity;
+function selectNextEnemyCity() {
+  let nearest = -1, bestDist = Infinity;
+  const origin = cities[selected] ?? base;
+  for (let i = 0; i < cities.length; i++) {
+    const idx = (selected + 1 + i) % cities.length;
+    const city = cities[idx];
+    if (city.owned || playerAllied(city)) continue;
+    const d = Math.hypot(city.x - origin.x, city.z - origin.z);
+    if (d < bestDist) { bestDist = d; nearest = idx; }
+  }
+  if (nearest >= 0) {
+    selectCity(nearest);
+    focusSelectedCity();
+  } else {
+    notify("所有敵方城鎮皆已控制或結盟。");
+  }
+}
+if ($("#nextcity")) $("#nextcity").onclick = selectNextEnemyCity;
 function focusSelectedCity() {
   const city = cities[selected];
   focus.set(city.x, 0, city.z);
   zoom = Math.min(zoom, camera.aspect < 0.85 ? 100 : 72);
   cameraUpdate();
 }
+const battleLogEntries = [];
+const battleStats = { defeated: 0, captured: 0 };
+function renderBattleLog() {
+  const statsEl = $("#battlestats");
+  if (statsEl) statsEl.textContent = `擊毀 ${battleStats.defeated} · 佔領 ${battleStats.captured}`;
+  const list = $("#battleloglist");
+  if (!list || $("#battlelog")?.hidden) return;
+  list.innerHTML = "";
+  for (let i = battleLogEntries.length - 1; i >= 0; i--) {
+    const entry = battleLogEntries[i];
+    const li = document.createElement("li");
+    const tm = document.createElement("time");
+    tm.textContent = entry.clock;
+    const span = document.createElement("span");
+    span.textContent = entry.text;
+    li.append(tm, span);
+    list.append(li);
+  }
+}
+const logToggle = $("#logtoggle");
+const battleLogPanel = $("#battlelog");
+if (logToggle && battleLogPanel) {
+  const setLogOpen = (open) => {
+    battleLogPanel.hidden = !open;
+    logToggle.setAttribute("aria-expanded", String(open));
+    if (open) renderBattleLog();
+  };
+  logToggle.onclick = () => setLogOpen(battleLogPanel.hidden);
+  const closeLog = $("#closelog");
+  if (closeLog) closeLog.onclick = () => setLogOpen(false);
+}
 function notify(t) {
   $("#toast").textContent = t;
   $("#toast").style.opacity = 1;
   toastTime = 6;
+  const clockStr = `${Math.floor(time / 60).toString().padStart(2, "0")}:${Math.floor(time % 60).toString().padStart(2, "0")}`;
+  if (battleLogEntries.at(-1)?.text !== t) {
+    battleLogEntries.push({ clock: clockStr, text: t });
+    if (battleLogEntries.length > 24) battleLogEntries.shift();
+    if (!battleLogPanel?.hidden) renderBattleLog();
+  }
 }
 function selectCity(i) {
   selected = i;
@@ -1758,7 +2040,7 @@ function hasBuildingSpace(key, x, z) {
   });
 }
 function placementIssue(key, x, z) {
-  if (buildings.length >= 90) return "已達建築上限 90。";
+  if (buildings.length >= 120) return "已達建築上限 120。";
   if (key !== "port" && (!land(x, z) ||
       ![base, ...cities.filter((city) => city.owned)].some(
         (anchor) => Math.hypot(x - anchor.x, z - anchor.z) < 55))) {
@@ -1802,15 +2084,24 @@ function buildAt(point) {
   updateUI();
 }
 function cityBuildingAt(x, z, clearance = 0) {
-  return cities.some((city) => {
+  const gx = Math.floor(x / cityGridCellSize);
+  const gz = Math.floor(z / cityGridCellSize);
+  const bucket = citySpatialGrid.get((gx + 512) * 1024 + (gz + 512));
+  if (!bucket) return false;
+  for (let i = 0; i < bucket.length; i++) {
+    const city = bucket[i];
     const localX = x - city.x;
     const localZ = z - city.z;
     if (Math.abs(localX) > city.districtHalfWidth + clearance ||
-        Math.abs(localZ) > city.districtHalfDepth + clearance) return false;
-    return city.buildingLots.some((lot) =>
-      Math.abs(localX - lot.x) < lot.halfWidth + clearance &&
-      Math.abs(localZ - lot.z) < lot.halfDepth + clearance);
-  });
+        Math.abs(localZ) > city.districtHalfDepth + clearance) continue;
+    const lots = city.buildingLots;
+    for (let j = 0; j < lots.length; j++) {
+      const lot = lots[j];
+      if (Math.abs(localX - lot.x) < lot.halfWidth + clearance &&
+          Math.abs(localZ - lot.z) < lot.halfDepth + clearance) return true;
+    }
+  }
+  return false;
 }
 
 function portIsland(port) {
@@ -1845,8 +2136,8 @@ function quickBuild(key) {
   if (!p) return notify(key === "port"
     ? "這座島已有港口，或沒有空的泊位。"
     : "此區域沒有足夠空間，請選擇另一座已佔領城市。");
-  if (buildings.length >= 90)
-    return notify("建築上限 90，保留效能空間供實際部隊交戰。");
+  if (buildings.length >= 120)
+    return notify("建築上限 120，保留效能空間供實際部隊交戰。");
   if (money < cost) return notify("資金不足，稍候即可繼續。");
   money -= cost;
   addBuilding(key, p.x, p.z);
@@ -2086,7 +2377,7 @@ function restoreAlliedTroop(unit, home) {
   unit.mesh = createMilitaryModel(unit.type, home.x > 130 ? 2 : home.x > 0 ? 3 : 1);
   unit.mesh.position.set(unit.x, specs[unit.type].domain === "air" ? 10 : 0.25, unit.z);
   scene.add(unit.mesh);
-  Object.assign(unit, { mode: "guard", target: null, guardCity: cities.indexOf(home), formation: null });
+  Object.assign(unit, { mode: "guard", target: null, guardCity: home.index, formation: null });
 }
 const cityActions = {
   autonomous: ["升格自治城市", () => {
@@ -2358,11 +2649,11 @@ function sendToOwnedCity(unit, captured = null) {
   const island = cityIsland(unit) ?? (captured && cityIsland(captured));
   const excluded = unit.excludedGarrisonCity;
   const reachable = cities.filter((city) => city.owned && !city.abandoned && !city.uprising &&
-    cities.indexOf(city) !== excluded && (spec.domain === "air" || cityIsland(city) === island));
+    city.index !== excluded && (spec.domain === "air" || cityIsland(city) === island));
   const postings = new Set(units.filter((other) => !other.enemy && !other.dead && !other.disabled &&
     (other.mode === "guard" || other.mode === "redeploy")).map((other) => other.guardCity));
   const availablePosts = autoGarrison && spec.damage > 0
-    ? reachable.filter((city) => !postings.has(cities.indexOf(city))) : [];
+    ? reachable.filter((city) => !postings.has(city.index)) : [];
   const nearest = (availablePosts.length ? availablePosts : reachable).reduce((closest, city) =>
     !closest || Math.hypot(city.x - unit.x, city.z - unit.z) <
       Math.hypot(closest.x - unit.x, closest.z - unit.z) ? city : closest, null);
@@ -2373,7 +2664,7 @@ function sendToOwnedCity(unit, captured = null) {
     return;
   }
   unit.mode = "redeploy";
-  unit.guardCity = cities.indexOf(nearest);
+  unit.guardCity = nearest.index;
   unit.target = null;
   unit.resumeTarget = null;
   unit.formation = null;
@@ -2442,14 +2733,40 @@ $("#retreat").onclick = () => {
   updateTarget();
   save();
 };
+const effectMeshPool = [];
+const shotMeshPool = [];
+const muzzleOffset = new THREE.Vector3(0, 1, 0);
+const scratchFrom = new THREE.Vector3();
+const scratchTo = new THREE.Vector3();
+const glowMats = {};
+function glowMat(c) {
+  return (glowMats[c] ??= new THREE.MeshBasicMaterial({ color: c }));
+}
+function acquirePooledMesh(pool, color) {
+  const material = glowMat(color);
+  if (pool.length) {
+    const m = pool.pop();
+    m.material = material;
+    m.visible = true;
+    return m;
+  }
+  const m = new THREE.Mesh(spheregeo, material);
+  scene.add(m);
+  return m;
+}
+function releasePooledMesh(pool, m) {
+  m.visible = false;
+  if (pool.length < 128) pool.push(m);
+  else scene.remove(m);
+}
+const explosionPalette = ["#ffe082", "#ff964f", "#f26b44", "#5c6460"];
 function explode(x, y, z, color = "#edb66e", count = 8) {
   if (Math.hypot(x - focus.x, z - focus.z) < 120) battleAudio?.explosion();
   for (let i = 0; i < count && effects.length < 100; i++) {
-    const m = new THREE.Mesh(spheregeo, mat(color));
+    const m = acquirePooledMesh(effectMeshPool, color === "#edb66e" ? explosionPalette[i % explosionPalette.length] : color);
     const s = 0.2 + rand() * 0.45;
     m.scale.setScalar(s);
     m.position.set(x, y, z);
-    scene.add(m);
     effects.push({
       mesh: m,
       vx: (rand() - 0.5) * 8,
@@ -2465,11 +2782,16 @@ function projectile(from, to, color, hit) {
     hit();
     return;
   }
-  const m = new THREE.Mesh(spheregeo, mat(color));
-  m.scale.set(0.12, 0.12, 0.55);
+  const m = acquirePooledMesh(shotMeshPool, color);
+  m.scale.set(0.14, 0.14, 0.68);
   m.position.copy(from);
   m.lookAt(to);
-  scene.add(m);
+  if (effects.length < 96 && Math.hypot(from.x - focus.x, from.z - focus.z) < 150) {
+    const flash = acquirePooledMesh(effectMeshPool, "#fff2b2");
+    flash.scale.setScalar(0.38);
+    flash.position.copy(from);
+    effects.push({ mesh: flash, vx: 0, vy: 0.5, vz: 0, t: 0.08 });
+  }
   shots.push({
     mesh: m,
     start: from.clone(),
@@ -2509,6 +2831,7 @@ function damageUnit(u, n) {
       );
     } else {
       u.dead = true;
+      if (u.enemy) battleStats.defeated++;
       explode(u.x, u.mesh.position.y + 1, u.z);
     }
   }
@@ -2531,6 +2854,7 @@ function capture(c) {
   for (const unit of defenders) unit.dead = true;
   c.formerAllianceId = c.allianceId;
   c.owned = true;
+  battleStats.captured++;
   c.abandoned = false;
   c.autonomous = false;
   c.allianceId = undefined;
@@ -2557,7 +2881,7 @@ function capture(c) {
   for (const unit of occupiers) {
     if (unit.allyTroop) {
       if (unit === jointGarrison) Object.assign(unit, { mode: "guard", target: null,
-        guardCity: cities.indexOf(c), rally: false, formation: null });
+        guardCity: c.index, rally: false, formation: null });
       else returnAlliedTroop(unit);
       continue;
     }
@@ -2572,7 +2896,7 @@ function capture(c) {
       Math.hypot(unit.x - c.x, unit.z - c.z) < 28)
       ?? occupiers.find((unit) => !unit.allyTroop && specs[unit.type].domain === "air" &&
         specs[unit.type].damage > 0 && unit.ammo >= 1);
-    if (guard) postGarrison(guard, cities.indexOf(c));
+    if (guard) postGarrison(guard, c.index);
   }
   for (const unit of occupiers) {
     if (unit.allyTroop || unit.mode === "guard") continue;
@@ -2830,6 +3154,12 @@ addEventListener("keydown", (e) => {
   if (e.code === "Space") {
     e.preventDefault();
     togglePause();
+  } else if (e.code === "KeyH" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    $("#homeview")?.click();
+  } else if (e.code === "KeyM" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    $("#overview")?.click();
+  } else if (e.code === "KeyN" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    selectNextEnemyCity();
   }
 });
 addEventListener("keyup", (e) => keys.delete(e.code));
@@ -2850,6 +3180,23 @@ function togglePause() {
   updateUI();
 }
 $("#pause").onclick = togglePause;
+let simSpeed = gameStorage.getItem("warclash-speed") === "2" ? 2 : 1;
+const speedButton = $("#speedtoggle");
+function applySimSpeed() {
+  if (!speedButton) return;
+  speedButton.textContent = simSpeed + "x";
+  speedButton.classList.toggle("fast", simSpeed > 1);
+  speedButton.setAttribute("aria-pressed", String(simSpeed > 1));
+}
+if (speedButton) {
+  applySimSpeed();
+  speedButton.onclick = () => {
+    simSpeed = simSpeed === 1 ? 2 : 1;
+    gameStorage.setItem("warclash-speed", String(simSpeed));
+    applySimSpeed();
+    notify(simSpeed === 2 ? "已切換為 2x 戰場加速。" : "已恢復 1x 標準速度。");
+  };
+}
 const logistics = document.createElement("div");
 logistics.className = "logistics";
 logistics.id = "base-logistics";
@@ -2915,7 +3262,7 @@ logistics.append(garrisonLabel);
 const garrisonSetting = $("#autogarrison");
 let showIdleUnits = gameStorage.getItem("warclash-show-idle") === "1";
 const idleLabel = document.createElement("label");
-idleLabel.innerHTML = '<input type="checkbox" id="showidleunits"> 顯示待命部隊';
+idleLabel.innerHTML = '<input type="checkbox" id="showidleunits"> 顯示待命部隊（效能吃緊時減量）';
 logistics.append(idleLabel);
 const idleSetting = $("#showidleunits");
 idleSetting.checked = showIdleUnits;
@@ -3069,7 +3416,7 @@ function income() {
     cities.filter((c) => c.owned).reduce((s, c) => {
       const shared = c.sharedBy != null && units.some((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
         unit.allyTroop && unit.jointOccupation && unit.allyHome === c.sharedBy &&
-        unit.mode === "guard" && unit.guardCity === cities.indexOf(c));
+        unit.mode === "guard" && unit.guardCity === c.index);
       return s + c.reward * (shared ? 0.5 : 1);
     }, 0)
   );
@@ -3140,6 +3487,24 @@ function updateUI() {
   const n = cities.filter((c) => c.owned).length;
   $("#progress").textContent = n + " / " + cities.length;
   $("#progressbar").style.width = (n / cities.length) * 100 + "%";
+  const nationEl = $("#nationprogress");
+  if (nationEl) {
+    const shortNames = [["赤岩聯邦", "赤岩"], ["北境同盟", "北境"], ["金原公國", "金原"], ["蒼海共和國", "蒼海"]];
+    const html = shortNames.map(([full, label]) => {
+      let owned = 0, total = 0;
+      for (let i = 0; i < cities.length; i++) {
+        if (cities[i].nation !== full) continue;
+        total++;
+        if (cities[i].owned) owned++;
+      }
+      const done = total > 0 && owned === total;
+      return `<span class="nation-chip${done ? " done" : ""}"><b>${label}</b><span>${owned}/${total}</span></span>`;
+    }).join("");
+    if (nationEl.dataset.snap !== html) {
+      nationEl.dataset.snap = html;
+      nationEl.innerHTML = html;
+    }
+  }
   $("#clock").textContent = `${Math.floor(time / 60)
     .toString()
     .padStart(2, "0")}:${Math.floor(time % 60)
@@ -3297,7 +3662,7 @@ function loadCampaignState(s) {
     s &&
     s.version === 3 &&
     Array.isArray(s.buildings) &&
-    Array.isArray(s.cities) && [legacyCityCount, 20, 28, 32, 36, cities.length].includes(s.cities.length)
+    Array.isArray(s.cities) && [legacyCityCount, 20, 28, 32, 36, 60, cities.length].includes(s.cities.length)
   ) {
     money = s.money;
     supplyStock = s.supplyStock ?? 900;
@@ -3319,7 +3684,7 @@ function loadCampaignState(s) {
       }
     }
     if (Array.isArray(s.training))
-      for (const entry of s.training.slice(0, 84))
+      for (const entry of s.training.slice(0, 96))
         if (Object.hasOwn(specs, entry?.type) && Number.isFinite(entry.remaining))
           training.push({
             type: entry.type,
@@ -3653,7 +4018,7 @@ function updateCityAlliances() {
     const existing = allianceMembers(city);
     if (existing.length && time < (city.allianceChangedAt ?? 0) + 55) continue;
     let best = existing.length
-      ? Math.min(...existing.map((other) => score(city, other, cities.indexOf(other)))) - 18 : Infinity;
+      ? Math.min(...existing.map((other) => score(city, other, other.index))) - 18 : Infinity;
     let partner = -1;
     for (const [j, candidate] of cities.entries()) {
       if (index === j || candidate.owned || citiesAllied(city, candidate) ||
@@ -3686,7 +4051,7 @@ function updateCityAlliances() {
     const attackers = units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
       unit.target === index && (unit.mode === "attack" || unit.mode === "suppress")).length;
     for (const ally of supportingAllies(city)) {
-      const source = cities.indexOf(ally);
+      const source = ally.index;
       if (threatened.has(source)) continue;
       const reserves = rivalGuards(source).filter((guard) => guard.ammo > 0);
       const committed = units.filter((unit) => unit.enemy && !unit.dead && unit.guardCity === source &&
@@ -4121,7 +4486,7 @@ function sendFerry(index, automatic = false, limit = 6) {
 function prepareFacility(type, anchor = base) {
   if (findOperationalFacility(type, anchor)) return "";
   const spot = freeSpot(type, anchor);
-  if (!spot || buildings.length >= 90) return `等待${buildSpecs[type].name}建造空間`;
+  if (!spot || buildings.length >= 120) return `等待${buildSpecs[type].name}建造空間`;
   const cost = buildSpecs[type].cost;
   if (money < cost) return `籌措${buildSpecs[type].name}資金 $${cost}`;
   money -= cost;
@@ -4133,7 +4498,7 @@ function preparePower(anchor = base) {
   const { available, used } = powerBalance();
   if (available >= used) return "";
   const spot = freeSpot("power", anchor);
-  if (!spot || buildings.length >= 90) return "等待發電站建造空間";
+  if (!spot || buildings.length >= 120) return "等待發電站建造空間";
   const cost = buildSpecs.power.cost;
   if (money < cost) return `籌措發電站資金 $${cost}`;
   money -= cost;
@@ -4640,22 +5005,60 @@ function updateEnemyPatrols() {
     (unit.enemy
       ? unit.mode === "rivalScout" || unit.mode === "rivalAttack"
       : unit.mode !== "aboard"));
-  for (const [index, city] of cities.entries()) {
+  for (let index = 0; index < cities.length; index++) {
+    const city = cities[index];
     if (city.owned) continue;
     const hasRadar = city.advancedDefense && city.fort > 0;
-    const radius = hasRadar ? 46 : 30;
-    const contact = contacts.find((unit) => {
-      if (unit.enemy && unit.target !== index) return false;
-      if (Math.hypot(unit.x - city.x, unit.z - city.z) >= radius) return false;
-      if (hasRadar) return true;
-      return patrols.some((guard) => guard.guardCity === index &&
-        Math.hypot(unit.x - guard.x, unit.z - guard.z) < 21);
-    });
+    const radiusSq = hasRadar ? 46 * 46 : 30 * 30;
+    let contact = null;
+    for (let i = 0; i < contacts.length; i++) {
+      const unit = contacts[i];
+      if (unit.enemy && unit.target !== index) continue;
+      const dx = unit.x - city.x, dz = unit.z - city.z;
+      if (dx * dx + dz * dz >= radiusSq) continue;
+      if (hasRadar) { contact = unit; break; }
+      for (let j = 0; j < patrols.length; j++) {
+        const guard = patrols[j];
+        if (guard.guardCity !== index) continue;
+        const gdx = unit.x - guard.x, gdz = unit.z - guard.z;
+        if (gdx * gdx + gdz * gdz < 441) { contact = unit; break; }
+      }
+      if (contact) break;
+    }
     if (contact) {
       city.patrolContact = contact;
       city.alertUntil = time + 8;
     } else {
       city.patrolContact = null;
+    }
+  }
+}
+const enemyGrid = new Map();
+const friendlyGrid = new Map();
+const gridBucketPool = [];
+const raidedCitySet = new Set();
+const formationSquadMap = new Map();
+function resetCombatGrids() {
+  for (const bucket of enemyGrid.values()) { bucket.length = 0; gridBucketPool.push(bucket); }
+  enemyGrid.clear();
+  for (const bucket of friendlyGrid.values()) { bucket.length = 0; gridBucketPool.push(bucket); }
+  friendlyGrid.clear();
+}
+function rebuildTickIndexes() {
+  raidedCitySet.clear();
+  for (const bucket of formationSquadMap.values()) { bucket.length = 0; gridBucketPool.push(bucket); }
+  formationSquadMap.clear();
+  for (let i = 0; i < units.length; i++) {
+    const unit = units[i];
+    if (unit.dead) continue;
+    if (unit.enemy && unit.mode === "raid" && unit.target != null) raidedCitySet.add(unit.target);
+    if (unit.formation != null) {
+      let group = formationSquadMap.get(unit.formation);
+      if (!group) {
+        group = gridBucketPool.length ? gridBucketPool.pop() : [];
+        formationSquadMap.set(unit.formation, group);
+      }
+      group.push(unit);
     }
   }
 }
@@ -4754,10 +5157,11 @@ function simulation(dt) {
       money -= amount * 0.2;
     }
   }
+  rebuildTickIndexes();
   for (let i = formations.length - 1; i >= 0; i--)
     if (
       formations[i].launched &&
-      !units.some((u) => u.formation === formations[i].id)
+      !formationSquadMap.has(formations[i].id)
     )
       formations.splice(i, 1);
   for (const f of formations) {
@@ -4882,8 +5286,7 @@ function simulation(dt) {
           c.defMesh.visible = c.fort > 0;
         }
     }
-    const garrisonThreatened = u.guardCity != null && units.some((enemy) =>
-      enemy.enemy && !enemy.dead && enemy.mode === "raid" && enemy.target === u.guardCity);
+    const garrisonThreatened = u.guardCity != null && raidedCitySet.has(u.guardCity);
     const routineService = !scoutTypes.has(u.type) && !u.tow && u.target == null &&
       (u.mode === "idle" || (u.mode === "guard" && !garrisonThreatened &&
         time - (u.lastCombatAt ?? -Infinity) >= 6)) &&
@@ -5138,27 +5541,27 @@ function simulation(dt) {
           Math.hypot(nearest.x - destination.x, nearest.z - destination.z) ? city : nearest, null);
         if (!c) continue;
         used.add(c);
-        const squad = garrisons[cities.indexOf(c)].filter((unit) =>
+        const squad = garrisons[c.index].filter((unit) =>
           specs[unit.type].domain === "land" && !specs[unit.type].antiAir).slice(0, 2);
         if (squad.length < 2) continue;
         const group = Math.floor(time) * 2 + front;
         if (cityIsland(c) !== cityIsland(destination)) {
           const ship = transports.get(c);
           Object.assign(ship, { mode: "ferry", ferryStage: "boarding",
-            ferryDestination: cities.indexOf(target), raidGroup: group });
+            ferryDestination: target.index, raidGroup: group });
           for (const unit of squad) Object.assign(unit, { mode: "embarking", ferry: ship });
           raidActive = true;
           notify(`${c.name}的登陸艇正前往${target.name}！`);
           continue;
         }
         const ally = reachable.find((city) => !used.has(city) && citiesAllied(c, city) &&
-          garrisons[cities.indexOf(city)].length >= 3);
-        const support = ally && garrisons[cities.indexOf(ally)].find((unit) => !specs[unit.type].antiAir);
+          garrisons[city.index].length >= 3);
+        const support = ally && garrisons[ally.index].find((unit) => !specs[unit.type].antiAir);
         if (support) { squad.push(support); used.add(ally); }
         for (const unit of squad) {
           unit.mode = "raid";
           unit.raidGroup = group;
-          unit.target = target ? cities.indexOf(target) : null;
+          unit.target = target ? target.index : null;
         }
         raidActive = true;
         notify(target ? `${c.name}的駐軍正前往${target.name}！` : `${c.name}的駐軍正前往基地！`);
@@ -5166,9 +5569,22 @@ function simulation(dt) {
     }
   }
   const worldFacilities = allWorldFacilities();
-  const enemyTargets = units.filter((unit) => unit.enemy && !unit.dead);
-  const friendlyTargets = units.filter((unit) => !unit.enemy && !unit.dead);
-  const enemyInfighting = rivalMissions.size > 0 || enemyTargets.some((unit) => unit.mode === "alliedSupport");
+  const cellSize = 90;
+  resetCombatGrids();
+  let enemyInfighting = rivalMissions.size > 0;
+  for (let i = 0; i < units.length; i++) {
+    const unit = units[i];
+    if (unit.dead || unit.disabled || unit.mode === "aboard") continue;
+    if (unit.enemy && unit.mode === "alliedSupport") enemyInfighting = true;
+    const grid = unit.enemy ? enemyGrid : friendlyGrid;
+    const key = (Math.floor(unit.x / cellSize) + 512) * 1024 + (Math.floor(unit.z / cellSize) + 512);
+    let bucket = grid.get(key);
+    if (!bucket) {
+      bucket = gridBucketPool.length ? gridBucketPool.pop() : [];
+      grid.set(key, bucket);
+    }
+    bucket.push(unit);
+  }
   for (const u of units) {
     if (u.dead || u.mode === "aboard" || u.enemy && u.type === "recovery" && u.tow ||
         u.enemy && u.hp < u.max * 0.5 && specs[u.type].domain === "land" && enemyRepairFacility(u)) continue;
@@ -5180,24 +5596,45 @@ function simulation(dt) {
     u.bypass = Math.max(0, (u.bypass ?? 0) - dt);
     u.cooldown -= dt;
     let nearest = null, nearestDistance = s.range ** 2;
-    const targets = u.enemy ? (enemyInfighting ? units : friendlyTargets) : enemyTargets;
     const cannotHitAir = u.type === "tank" || u.type === "heavy" ||
       u.type === "artillery" || u.type === "longmissile";
-    if (s.damage > 0 && u.mode !== "rivalScout") for (const v of targets) {
-      const distance = (v.x - u.x) ** 2 + (v.z - u.z) ** 2;
-      if (distance >= nearestDistance || v.dead || v.disabled || v.mode === "aboard") continue;
-      const domain = specs[v.type].domain;
-      if (s.antiAir && domain !== "air" || cannotHitAir && domain === "air") continue;
-      if (u.enemy !== v.enemy && playerAllied(cities[(u.enemy ? u : v).guardCity])) continue;
-      if ((u.allyTroop && v.enemy && v.guardCity === u.allyHome) ||
-          (v.allyTroop && u.enemy && u.guardCity === v.allyHome)) continue;
-      if (v.enemy === u.enemy && !rivalsInCombat(u, v) &&
-          !alliedAgainstRaid(u, v) && !alliedAgainstRaid(v, u)) continue;
-      if (u.enemy && u.mode === "guard" && u.guardCity === watchtideIndex && s.domain === "sea" &&
-          !v.enemy && domain === "land" &&
-          (v.target !== watchtideIndex || !["attack", "suppress"].includes(v.mode))) continue;
-      nearest = v;
-      nearestDistance = distance;
+    if (s.damage > 0 && u.mode !== "rivalScout") {
+      const span = Math.ceil(s.range / cellSize);
+      const cx = Math.floor(u.x / cellSize);
+      const cz = Math.floor(u.z / cellSize);
+      const checkGrid = (grid) => {
+        for (let gx = cx - span; gx <= cx + span; gx++) {
+          const rowBase = (gx + 512) * 1024;
+          for (let gz = cz - span; gz <= cz + span; gz++) {
+            const bucket = grid.get(rowBase + (gz + 512));
+            if (!bucket) continue;
+            for (let k = 0; k < bucket.length; k++) {
+              const v = bucket[k];
+              if (v === u || v.dead || v.disabled || v.mode === "aboard") continue;
+              const distance = (v.x - u.x) ** 2 + (v.z - u.z) ** 2;
+              if (distance >= nearestDistance) continue;
+              const domain = specs[v.type].domain;
+              if (s.antiAir && domain !== "air" || cannotHitAir && domain === "air") continue;
+              if (u.enemy !== v.enemy && playerAllied(cities[(u.enemy ? u : v).guardCity])) continue;
+              if ((u.allyTroop && v.enemy && v.guardCity === u.allyHome) ||
+                  (v.allyTroop && u.enemy && u.guardCity === v.allyHome)) continue;
+              if (v.enemy === u.enemy && !rivalsInCombat(u, v) &&
+                  !alliedAgainstRaid(u, v) && !alliedAgainstRaid(v, u)) continue;
+              if (u.enemy && u.mode === "guard" && u.guardCity === watchtideIndex && s.domain === "sea" &&
+                  !v.enemy && domain === "land" &&
+                  (v.target !== watchtideIndex || !["attack", "suppress"].includes(v.mode))) continue;
+              nearest = v;
+              nearestDistance = distance;
+            }
+          }
+        }
+      };
+      if (u.enemy) {
+        checkGrid(friendlyGrid);
+        if (enemyInfighting) checkGrid(enemyGrid);
+      } else {
+        checkGrid(enemyGrid);
+      }
     }
     let tx = u.x,
       tz = u.z;
@@ -5234,7 +5671,7 @@ function simulation(dt) {
         if (!refuge || u.guardCity == null) {
           u.dead = true;
         } else {
-          u.guardCity = cities.indexOf(refuge);
+          u.guardCity = refuge.index;
           u.mode = "guard";
           u.raidGroup = undefined;
           u.target = null;
@@ -5519,27 +5956,17 @@ function simulation(dt) {
       s.domain !== "sea" &&
       u.formation
     ) {
-      const squad = units.filter(
-        (v) =>
-          v.formation === u.formation &&
-          !v.dead &&
-          !v.disabled &&
-          v.target === u.target &&
-          ["attack", "suppress"].includes(v.mode) &&
-          specs[v.type].domain !== "sea" &&
-          specs[v.type].damage > 0,
-      );
-      if (
-        squad.length < 2 &&
-        !units.some(
-          (v) =>
-            v !== u &&
-            v.formation === u.formation &&
-            !v.dead &&
-            !v.disabled &&
-            specs[v.type].damage > 0,
-        )
-      ) {
+      const fMembers = formationSquadMap.get(u.formation) ?? [];
+      const squad = [];
+      let hasOtherCombatant = false;
+      for (let fi = 0; fi < fMembers.length; fi++) {
+        const v = fMembers[fi];
+        if (v.dead || v.disabled || specs[v.type].damage <= 0) continue;
+        if (v !== u) hasOtherCombatant = true;
+        if (v.target === u.target && (v.mode === "attack" || v.mode === "suppress") &&
+            specs[v.type].domain !== "sea") squad.push(v);
+      }
+      if (squad.length < 2 && !hasOtherCombatant) {
         u.mode = "retreat";
         u.target = null;
         city = null;
@@ -5678,7 +6105,7 @@ function simulation(dt) {
         const rivalry = rivalsInCombat(u, victim);
         u.ammo--;
         projectile(
-          u.mesh.position.clone().add(new THREE.Vector3(0, 1, 0)),
+          scratchFrom.copy(u.mesh.position).add(muzzleOffset),
           victim.mesh.position.clone(),
           u.enemy ? "#ef9372" : "#eff6ae",
           () => {
@@ -5707,7 +6134,7 @@ function simulation(dt) {
         u.lastCombatAt = time;
         u.ammo--;
         projectile(
-          u.mesh.position.clone().add(new THREE.Vector3(0, 1, 0)),
+          scratchFrom.copy(u.mesh.position).add(muzzleOffset),
           new THREE.Vector3(city.x, 2, city.z),
           "#edf2b0",
           () => {
@@ -5735,11 +6162,11 @@ function simulation(dt) {
         u.lastCombatAt = time;
         const rivalMission = u.mode === "rivalAttack" ? rivalMissions.get(u.guardCity) : null;
         const rivalStrike = rivalMission?.phase === "attack" && rivalMission.target === u.target &&
-          cities.indexOf(target) === u.target;
+          target.index === u.target;
         if (u.mode === "rivalAttack" && !rivalStrike) continue;
         u.ammo--;
         projectile(
-          u.mesh.position.clone().add(new THREE.Vector3(0, 1, 0)),
+          scratchFrom.copy(u.mesh.position).add(muzzleOffset),
           new THREE.Vector3(target.x, 2, target.z),
           "#ef9372",
           () => {
@@ -5759,7 +6186,7 @@ function simulation(dt) {
               return;
             }
             if (rivalStrike && units.some((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
-                specs[unit.type].damage > 0 && unit.guardCity === cities.indexOf(target))) {
+                specs[unit.type].damage > 0 && unit.guardCity === target.index)) {
               target.hp = 1;
               return;
             }
@@ -5767,7 +6194,7 @@ function simulation(dt) {
               target.hp = 1;
               return;
             }
-            occupyForCity(cities.indexOf(target), u);
+            occupyForCity(target.index, u);
             if (rivalStrike) rivalMissions.delete(rivalMission.source);
           },
         );
@@ -5776,7 +6203,7 @@ function simulation(dt) {
           ((u.mode === "raid" && allowRaids && fighting) || u.mode === "guard")) {
         const raid = u.mode === "raid";
         const defendedCity = cities[u.guardCity];
-        const b = allWorldFacilities()
+        const b = worldFacilities
           .filter((b) => b.hp > 0 && (b.cityIndex == null || cities[b.cityIndex]?.owned) &&
             Math.hypot(b.x - u.x, b.z - u.z) < s.range &&
             (raid || (defendedCity && !defendedCity.owned &&
@@ -5926,7 +6353,8 @@ function simulation(dt) {
       }
     }
   }
-  for (const b of allWorldFacilities()) {
+  const hasAnyRadar = worldFacilities.some((x) => x.type === "radar" && x.hp > 0);
+  for (const b of worldFacilities) {
     const cityOwner = cities[b.cityIndex];
     if (cityOwner && !cityOwner.owned && !cityOwner.scouted && !cityOwner.uprising) continue;
     if (cityOwner?.uprising && cityOwner.owned) continue;
@@ -5948,7 +6376,7 @@ function simulation(dt) {
     const range =
       b.type === "mine"
         ? 3
-        : allWorldFacilities().some((x) => x.type === "radar" && x.hp > 0)
+        : hasAnyRadar
           ? 30
           : 20;
     const ownerIsEnemy = !!cityOwner && (!cityOwner.owned || cityOwner.uprising);
@@ -6003,7 +6431,7 @@ function simulation(dt) {
     p.mesh.position.y += Math.sin(r * Math.PI) * 1.4;
     if (r >= 1) {
       p.hit();
-      scene.remove(p.mesh);
+      releasePooledMesh(shotMeshPool, p.mesh);
       shots.splice(i, 1);
     }
   }
@@ -6016,7 +6444,7 @@ function simulation(dt) {
     p.vy -= 10 * dt;
     p.mesh.scale.multiplyScalar(Math.max(0.1, 1 - dt * 1.5));
     if (p.t <= 0) {
-      scene.remove(p.mesh);
+      releasePooledMesh(effectMeshPool, p.mesh);
       effects.splice(i, 1);
     }
   }
@@ -6037,6 +6465,8 @@ let last = performance.now(),
   lastBattleRender = -Infinity;
 const dock = $(".dock");
 const labelProjection = new THREE.Vector3();
+const cityFrustum = new THREE.Frustum();
+const cityViewProjection = new THREE.Matrix4();
 const missionPanel = $(".mission");
 const tacticsPanel = $(".target");
 function updateDockClearance() {
@@ -6054,6 +6484,8 @@ new ResizeObserver(() => {
 function positionCityLabels() {
   cityLabelsDirty = false;
   camera.updateMatrixWorld();
+  cityViewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  cityFrustum.setFromProjectionMatrix(cityViewProjection);
   const fullOverview = overviewActive && $("#app").classList.contains("battlefield-only");
   const bottom = fullOverview ? innerHeight - 48 : dock.offsetTop - 15;
   const width = innerWidth, height = innerHeight;
@@ -6062,16 +6494,22 @@ function positionCityLabels() {
   for (const { mesh, detailed, economical } of terrainSurfaceMaterials) {
     mesh.material = lowDetail ? economical : detailed;
   }
-  for (const c of cities) {
-    c.streetDetails.visible = zoom <= (lowDetail ? 140 : 260) &&
+  const wideOverview = !overviewActive && zoom > 1800;
+  for (let i = 0; i < cities.length; i++) {
+    const c = cities[i];
+    const inView = cityFrustum.intersectsSphere(c.bounds);
+    c.mesh.visible = inView;
+    c.streetDetails.visible = inView && zoom <= (lowDetail ? 140 : 260) &&
       Math.hypot(c.x - focus.x, c.z - focus.z) <= zoom;
     const p = labelProjection.set(c.x, 7, c.z).project(camera);
     const x = (p.x * 0.5 + 0.5) * width;
     const y = (-p.y * 0.5 + 0.5) * height;
+    const priority = i === selected || c.owned || c.activeFront || c.raidTarget ||
+      allianceOffer === i || playerAllied(c) || c.name.includes("首") || c.name.includes("新都");
     c.label.style.left = x + "px";
     c.label.style.top = y + "px";
     c.label.style.display =
-      p.z > 1 || y < 100 || y > bottom ? "none" : "";
+      p.z > 1 || y < 100 || y > bottom || (wideOverview && !priority) ? "none" : "";
   }
 }
 function frame(now) {
@@ -6086,10 +6524,11 @@ function frame(now) {
   const battlePaused = paused || campaignDefeated();
   if (!battlePaused) {
     const tick = 1 / 30;
+    const maxSteps = simSpeed === 2 ? 8 : 6;
     // Preserve the partial tick, while limiting catch-up after slow frames.
-    acc += Math.min(elapsed, 6 * tick);
+    acc += Math.min(elapsed * simSpeed, maxSteps * tick);
     let steps = 0;
-    while (acc >= tick && steps < 6) {
+    while (acc >= tick && steps < maxSteps) {
       simulation(tick);
       acc -= tick;
       steps++;
@@ -6139,6 +6578,15 @@ function frame(now) {
     return;
   }
   if (battlePaused && !viewChanged && now - lastBattleRender < 80) return;
+  if (!battlePaused) {
+    seaTex.offset.x = (seaTex.offset.x + dt * 0.008) % 1;
+    seaTex.offset.y = (seaTex.offset.y + dt * 0.005) % 1;
+    ringOuter.rotation.z += dt * 0.55;
+    for (let i = 0; i < cities.length; i++) {
+      const c = cities[i];
+      if (c.mesh.visible && c.flag) c.flag.rotation.y = Math.sin(time * 2.6 + i) * 0.18;
+    }
+  }
   updateBars();
   renderer.render(scene, camera);
   lastBattleRender = now;
@@ -6187,13 +6635,19 @@ for (let i = 0; i < 12500; i++) {
 }
 const groundTex = new THREE.CanvasTexture(groundCanvas);
 groundTex.wrapS = groundTex.wrapT = THREE.RepeatWrapping;
-groundTex.repeat.set(2, 2);
-mat("#717860").map = groundTex;
-mat("#717860").needsUpdate = true;
+groundTex.repeat.set(8, 8);
+const landMat = mat("#6c7c58");
+landMat.map = groundTex;
+landMat.needsUpdate = true;
+const landEcoMat = new THREE.MeshBasicMaterial({ color: landMat.color, map: landMat.map });
+const seaEcoMat = new THREE.MeshBasicMaterial({ color: seaDetailedMat.color, map: seaDetailedMat.map });
 terrain.updateMatrixWorld(true);
 const batches = new Map();
 const vegetationBatches = [];
-const terrainSurfaceMaterials = [];
+const terrainSurfaceMaterials = [
+  { mesh: seaMesh, detailed: seaDetailedMat, economical: seaEcoMat },
+  ...islandMeshes.map((mesh) => ({ mesh, detailed: landMat, economical: landEcoMat })),
+];
 terrain.traverse((o) => {
   if (!o.isMesh) return;
   const key = o.geometry.uuid + o.material.uuid;
@@ -6217,21 +6671,11 @@ for (const b of batches.values()) {
     b.matrices.length,
   );
   b.matrices.forEach((m, i) => inst.setMatrixAt(i, m));
-  inst.castShadow = true;
+  inst.castShadow = !b.vegetation;
   inst.receiveShadow = true;
   inst.computeBoundingSphere();
   terrain.add(inst);
   if (b.vegetation) vegetationBatches.push(inst);
-  if (b.material === mat("#717860") || b.material === sea.material) {
-    terrainSurfaceMaterials.push({
-      mesh: inst,
-      detailed: b.material,
-      economical: new THREE.MeshBasicMaterial({
-        color: b.material.color,
-        map: b.material.map,
-      }),
-    });
-  }
 }
 if (!upgradedGarrisons || loadedCityCount < cities.length) {
   for (const [index, city] of cities.entries()) {
@@ -6245,7 +6689,7 @@ if (!upgradedGarrisons || loadedCityCount < cities.length) {
     if ([7, 15, 16].includes(index)) roster.push("attackheli");
     if ([12, 14, 16, 17, 18, 19].includes(index)) roster.push(
       index >= 16 && index !== 19 ? "destroyer" : "ship");
-    if (index >= 20 && index < 36) {
+    if ((index >= 20 && index < 36) || index >= 60) {
       roster.push(index % 2 ? "heavy" : "aa", "attackheli");
       if (city.name.includes("港")) roster.push("destroyer");
     }
@@ -6396,17 +6840,34 @@ function serviceStatus(unit) {
   return repair ? "正在維修" : "正在補給";
 }
 const unitModelBatches = new Map();
+let activeModelCount = 0;
 const lowUnitMaterials = new Map();
 const unitFrustum = new THREE.Frustum();
 const unitViewProjection = new THREE.Matrix4();
 const modelBounds = new THREE.Sphere();
 function batchUnitModel(unit, useBatch) {
-  if (useBatch) unit.mesh.updateMatrixWorld(true);
-  for (const part of unit.mesh.children) {
-    if (!part.isMesh) continue;
+  let parts = unit.meshParts;
+  if (!parts) {
+    parts = unit.mesh.children.filter((child) => child.isMesh);
+    for (let i = 0; i < parts.length; i++) {
+      if (!parts[i].geometry.boundingSphere) parts[i].geometry.computeBoundingSphere();
+    }
+    unit.meshParts = parts;
+  }
+  if (useBatch) {
+    const pos = unit.mesh.position;
+    const rot = unit.mesh.rotation;
+    if (unit._matX !== pos.x || unit._matY !== pos.y || unit._matZ !== pos.z ||
+        unit._matRY !== rot.y || unit._matRZ !== rot.z) {
+      unit.mesh.updateMatrixWorld(true);
+      unit._matX = pos.x; unit._matY = pos.y; unit._matZ = pos.z;
+      unit._matRY = rot.y; unit._matRZ = rot.z;
+    }
+  }
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
     part.visible = !useBatch;
     if (!useBatch) continue;
-    if (!part.geometry.boundingSphere) part.geometry.computeBoundingSphere();
     modelBounds.copy(part.geometry.boundingSphere).applyMatrix4(part.matrixWorld);
     if (!unitFrustum.intersectsSphere(modelBounds)) continue;
     let batch = unitModelBatches.get(part.geometry);
@@ -6490,6 +6951,10 @@ function updateBars() {
     }
   }
   const busyBattlefield = healthBackgrounds.count >= 32;
+  const idleBudget = qualityMode === 1 || (qualityMode === 0 && autoLow === 2) ? 0
+    : qualityMode === 0 && (autoLow === 1 || activeModelCount >= 32) ? 8 : Infinity;
+  let idleModels = 0;
+  activeModelCount = 0;
   for (let i = 0; i < healthBatches.length; i++) {
     const batch = healthBatches[i];
     batch.count = 0;
@@ -6505,11 +6970,17 @@ function updateBars() {
   }
   barTransform.quaternion.copy(camera.quaternion);
   for (const u of units) {
-    const resting = !showIdleUnits && !u.enemy && u.mode === "idle" && !u.disabled && u.target == null &&
-      !scoutTypes.has(u.type) && !u.tow && u !== inspected;
+    const inCombat = time - (u.lastCombatAt ?? -Infinity) < 6;
+    const post = u.mode === "guard" ? cities[u.guardCity] : null;
+    const quiet = !u.enemy && (u.mode === "idle" || u.mode === "guard") &&
+      !inCombat && !u.disabled && u.target == null && u.resumeTarget == null &&
+      (!post || (u.x - post.x) ** 2 + (u.z - post.z) ** 2 <= 18 ** 2) &&
+      !scoutTypes.has(u.type) && !u.tow && !u.ferry && !u.ferryStage && !u.recoveryTransport &&
+      !u.recoveryMission && u !== inspected;
+    const resting = quiet && ((!showIdleUnits && u.mode === "idle") || idleModels >= idleBudget);
     const visible = !u.dead && u.mode !== "aboard" && (
       !u.enemy ||
-      time - (u.lastCombatAt ?? -Infinity) < 6 ||
+      inCombat ||
       u.mode === "uprising" ||
       u.mode === "alliedSupport" || u.ferryStage === "aidStandby" ||
       (u.type === "recovery" && !!u.tow) ||
@@ -6518,6 +6989,8 @@ function updateBars() {
          ["boarding", "outbound", "crossing", "arrival"].includes(u.ferryStage)));
     u.mesh.visible = visible && !resting;
     if (!u.mesh.visible) continue;
+    if (quiet) idleModels++;
+    else activeModelCount++;
     batchUnitModel(u, batchModels);
 
     barTransform.position.copy(u.mesh.position);
@@ -6832,9 +7305,9 @@ if (
       units.length = 0;
       for (const b of buildings) scene.remove(b.mesh);
       buildings.length = 0;
-      for (const p of shots) scene.remove(p.mesh);
+      for (const p of shots) releasePooledMesh(shotMeshPool, p.mesh);
       shots.length = 0;
-      for (const p of effects) scene.remove(p.mesh);
+      for (const p of effects) releasePooledMesh(effectMeshPool, p.mesh);
       effects.length = 0;
       formations.length = 0;
       scoutTimers.length = 0;

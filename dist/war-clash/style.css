@@ -1224,3 +1224,520 @@ footer button, footer a { pointer-events: auto; }
   max-height: var(--tactics-room, calc(100dvh - 440px)) !important;
   overflow-y: auto;
 }
+
+
+/* ==========================================================================
+   War Clash v0.2.5 — Modern Tactical Command Center Visual Overhaul
+   ========================================================================== */
+:root {
+  --bg: #0c171c;
+  --panel: rgba(13, 27, 33, 0.82);
+  --panel-strong: rgba(11, 23, 29, 0.90);
+  --text: #f0f5e6;
+  --muted: #9eb7b4;
+  --accent: #d8f285;
+  --accent-glow: rgba(216, 242, 133, 0.28);
+  --line: rgba(196, 224, 214, 0.16);
+  --line-bright: rgba(216, 242, 133, 0.45);
+  --shadow-panel: 0 12px 32px rgba(4, 12, 16, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+#vignette {
+  background: radial-gradient(
+    ellipse at 50% 48%,
+    transparent 56%,
+    rgba(6, 16, 22, 0.48) 100%
+  );
+}
+
+header {
+  background: linear-gradient(180deg, rgba(10, 22, 28, 0.94), rgba(12, 26, 32, 0.82));
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 6px 24px rgba(3, 10, 14, 0.35);
+}
+
+.resources > div {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+  padding: 6px 12px;
+}
+
+.square,
+header button {
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.mission {
+  background: var(--panel);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px 18px;
+  box-shadow: var(--shadow-panel);
+}
+
+.mission h1 {
+  font-size: 32px;
+  letter-spacing: 1.5px;
+  margin: 8px 0 4px;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+.mission p {
+  margin: 0 0 16px;
+}
+
+.target {
+  background: var(--panel);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-panel);
+}
+
+.track {
+  height: 5px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.track i {
+  border-radius: 999px;
+  box-shadow: 0 0 10px var(--accent-glow);
+}
+
+.red i {
+  background: linear-gradient(90deg, #e87f68, #f4ad8e);
+  box-shadow: 0 0 10px rgba(232, 127, 104, 0.35);
+}
+
+.dock {
+  background: var(--panel-strong);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-panel);
+}
+
+.card {
+  border-radius: 8px;
+  margin: 2px 4px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.015));
+  transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.card:hover {
+  transform: translateY(-2px);
+  background: linear-gradient(180deg, rgba(216, 242, 133, 0.11), rgba(255, 255, 255, 0.03));
+  border-color: var(--line-bright);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+}
+
+.card.active {
+  background: linear-gradient(180deg, rgba(216, 242, 133, 0.18), rgba(216, 242, 133, 0.06));
+  border-color: var(--accent);
+}
+
+.card .price {
+  background: rgba(216, 242, 133, 0.12);
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+button {
+  border-radius: 6px;
+}
+
+.primary {
+  background: linear-gradient(180deg, #dff693, #c4e36b);
+  color: #13221c;
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(200, 232, 110, 0.28);
+}
+
+.primary:hover {
+  background: linear-gradient(180deg, #ecffac, #d4f07d);
+}
+
+.worldnav button,
+.worldnav a {
+  border-radius: 8px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 4px 12px rgba(4, 12, 16, 0.32);
+}
+
+.minimap {
+  border-radius: 10px;
+  border: 1px solid rgba(208, 228, 214, 0.32);
+  box-shadow: 0 10px 26px rgba(4, 12, 16, 0.48);
+}
+
+.city-label {
+  border-radius: 999px;
+  padding: 5px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(11, 25, 31, 0.86);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.city-label.selected {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(216, 242, 133, 0.25), 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+#toast,
+#unitpanel,
+article,
+#demolish-dialog {
+  border-radius: 12px;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--shadow-panel);
+}
+
+#toast {
+  border: 1px solid var(--line-bright);
+  background: rgba(11, 25, 31, 0.92);
+}
+
+.map-label {
+  background: rgba(11, 25, 31, 0.72);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 5px 14px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+@media (max-width: 900px) {
+  .resources > div {
+    padding: 4px 8px;
+  }
+}
+
+@media (max-width: 560px) {
+  .mission {
+    padding: 10px 12px;
+  }
+  .resources > div {
+    padding: 3px 6px;
+  }
+}
+
+
+/* ==========================================================================
+   War Clash v0.2.6 — City Operations Panel (.target) & Tactical Action Polish
+   ========================================================================== */
+.target {
+  width: 266px;
+  padding: 18px 18px 16px;
+  border-top: 2px solid var(--accent);
+}
+
+.target-title {
+  align-items: center;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.target-title span {
+  background: rgba(242, 159, 133, 0.16);
+  border: 1px solid rgba(242, 159, 133, 0.35);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-weight: 600;
+}
+
+.target h2 {
+  font-size: 24px;
+  margin: 12px 0 8px;
+  letter-spacing: 0.5px;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+.target p {
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+  padding: 8px 10px;
+  line-height: 1.55;
+  margin: 10px 0 14px;
+  color: #c5dad4;
+}
+
+.target-stat {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 7px;
+  padding: 6px 9px;
+}
+
+.target .target-stat ~ .target-stat {
+  margin-top: 10px;
+}
+
+#targetcity {
+  border-radius: 7px;
+  background: rgba(15, 34, 41, 0.92);
+  border: 1px solid rgba(196, 224, 214, 0.24);
+}
+
+#focuscity {
+  border-radius: 7px;
+  background: rgba(216, 242, 133, 0.12);
+  border-color: rgba(216, 242, 133, 0.35);
+  color: var(--accent);
+}
+
+.target .tactics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.target .tactics select {
+  grid-column: 1 / -1;
+  border-radius: 7px;
+  padding: 5px 8px;
+}
+
+.target .tactics button {
+  padding: 7px 6px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(200, 224, 216, 0.2);
+  font-weight: 500;
+}
+
+.target .tactics #scout,
+.target .tactics #suppress,
+.target .tactics #ferryarmy,
+.target .tactics #extractarmy {
+  border-color: rgba(140, 212, 232, 0.35);
+  color: #c7ecf5;
+}
+
+.target .tactics #outpost,
+.target .tactics #autonomous,
+.target .tactics #stabilizecity,
+.target .tactics #localrecruits,
+.target .tactics #inviteally,
+.target .tactics #invitewar,
+.target .tactics #allianceoffer {
+  border-color: rgba(154, 230, 178, 0.35);
+  color: #ccf2d4;
+}
+
+.target .tactics #retreat,
+.target .tactics #retreatfront,
+.target .tactics #abandoncity,
+.target .tactics #leavealliance,
+.target .tactics #rejectalliance {
+  border-color: rgba(242, 140, 120, 0.38);
+  color: #f7c2b6;
+}
+
+
+/* ==========================================================================
+   War Clash v0.2.8 — Nation Progress Chips, Speed Toggle & Next-Target Button
+   ========================================================================== */
+#speedtoggle {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  border-color: rgba(216, 242, 133, 0.35);
+}
+#speedtoggle.fast {
+  background: rgba(216, 242, 133, 0.2);
+  border-color: var(--accent);
+  box-shadow: 0 0 12px var(--accent-glow);
+}
+.nation-progress {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 8px;
+}
+.nation-chip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 3px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #c2d4ce;
+}
+.nation-chip.done {
+  border-color: rgba(216, 242, 133, 0.48);
+  background: rgba(216, 242, 133, 0.12);
+  color: var(--accent);
+}
+#nextcity {
+  flex: none;
+  padding-inline: 8px;
+  white-space: nowrap;
+  border-radius: 7px;
+  background: rgba(140, 212, 232, 0.12);
+  border-color: rgba(140, 212, 232, 0.35);
+  color: #bfeaf5;
+}
+@media (max-width: 560px) {
+  .nation-progress {
+    display: none;
+  }
+}
+
+
+/* ==========================================================================
+   War Clash v0.2.9 — Collapsible Tactical Battle Feed & Telemetry Drawer
+   ========================================================================== */
+.battlelog {
+  position: absolute;
+  left: 32px;
+  bottom: calc(var(--dock-clearance, 250px) + 56px);
+  width: min(340px, calc(100vw - 24px));
+  max-height: 210px;
+  display: flex;
+  flex-direction: column;
+  background: rgba(10, 22, 28, 0.90);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--line-bright);
+  border-radius: 12px;
+  box-shadow: var(--shadow-panel);
+  z-index: 9;
+  overflow: hidden;
+}
+.battlelog[hidden] {
+  display: none;
+}
+.battlelog-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 11px;
+}
+.battlelog-head b {
+  color: var(--accent);
+}
+.battlelog-head span {
+  margin-left: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.battlelog-head button {
+  border: 0;
+  padding: 2px 6px;
+  font-size: 15px;
+}
+#battleloglist {
+  list-style: none;
+  margin: 0;
+  padding: 8px 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #d6e4de;
+  scrollbar-width: thin;
+}
+#battleloglist li {
+  display: flex;
+  gap: 8px;
+}
+#battleloglist time {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+#logtoggle[aria-expanded="true"] {
+  color: var(--accent);
+}
+@media (max-width: 560px) {
+  .battlelog {
+    left: 12px;
+    max-height: 165px;
+  }
+}
+
+@media (max-width: 560px) {
+  .target {
+    width: min(160px, 45vw);
+    padding: 8px;
+  }
+  .target h2 {
+    font-size: 18px;
+    margin: 8px 0;
+  }
+  .target .tactics {
+    gap: 4px;
+    margin-top: 6px;
+  }
+  .target .tactics button {
+    padding: 4px 2px;
+  }
+  #nextcity {
+    padding-inline: 4px;
+  }
+}
+
+.logistics .cloudtools {
+  position: static !important;
+  transform: none !important;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0;
+  background: none;
+}
+
+.logistics .cloudtools button {
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  header {
+    gap: 3px;
+    padding-inline: 5px;
+  }
+  .brand {
+    font-size: 18px;
+    white-space: nowrap;
+  }
+  .brand small {
+    display: none;
+  }
+  .resources {
+    gap: 3px;
+  }
+  .resources > div {
+    gap: 0;
+    padding-inline: 2px;
+    white-space: nowrap;
+  }
+  .resources strong {
+    font-size: 12px;
+  }
+  .mission h1 {
+    font-size: 22px;
+  }
+}

@@ -2,20 +2,21 @@ import * as THREE from "./vendor/three.module.js";
 const cache = new Map(),
   materials = new Map();
 const schemes = [
-  { armor: "#626c54", shade: "#394537", metal: "#515c51", mark: "#c3d898" },
-  { armor: "#998263", shade: "#655a46", metal: "#5f6257", mark: "#dba47c" },
-  { armor: "#687d87", shade: "#435960", metal: "#516268", mark: "#a8cfde" },
-  { armor: "#7d745c", shade: "#514c3d", metal: "#575b51", mark: "#d8c88a" },
+  { armor: "#5e6e50", shade: "#334033", metal: "#4c5952", mark: "#d4ee92" },
+  { armor: "#a37b5a", shade: "#634636", metal: "#5c5b53", mark: "#f2a97e" },
+  { armor: "#5f7c8a", shade: "#38505c", metal: "#4c5f68", mark: "#9edcf2" },
+  { armor: "#8d7d57", shade: "#574d36", metal: "#5a5c4e", mark: "#edd482" },
 ];
 const cube = new THREE.BoxGeometry(1, 1, 1),
   cylinder = new THREE.CylinderGeometry(1, 1, 1, 16),
   ball = new THREE.SphereGeometry(1, 12, 8);
 function material(color) {
   if (!materials.has(color)) {
+    const isGlass = color === "#4c707b" || color === "#4e707a" || color === "#65858b" || color === "#65858d" || color === "#759095";
     const m = new THREE.MeshStandardMaterial({
       color,
-      roughness: 0.78,
-      metalness: 0.22,
+      roughness: isGlass ? 0.22 : 0.72,
+      metalness: isGlass ? 0.65 : 0.28,
     });
     if (
       schemes.some((p) => p.armor === color) &&
@@ -175,47 +176,68 @@ function wheeled(g, p, length = 3.7, w = 1.9, axles = 3) {
     part(g, x, 0.82, -length / 2 - 0.03, 0.22, 0.13, 0.04, "#c6c6a9");
 }
 function tank(g, p, heavy = false) {
-  tracked(g, p, heavy ? 4.3 : 3.5, heavy ? 2.35 : 2);
+  const len = heavy ? 4.4 : 3.65, wid = heavy ? 2.45 : 2.1;
+  tracked(g, p, len, wid);
+  // Sloped front glacis armor & lower mudguards
+  const glacis = part(g, 0, 1.05, -len * 0.44, wid * 0.88, 0.24, 0.72, p.armor);
+  glacis.rotation.x = 0.38;
+  for (const x of [-wid * 0.52, wid * 0.52]) {
+    part(g, x, 0.86, 0, 0.14, 0.44, len * 0.94, p.shade);
+    for (let i = 0; i < (heavy ? 6 : 4); i++) {
+      part(g, x + Math.sign(x) * 0.08, 0.94, (i - (heavy ? 2.5 : 1.5)) * 0.62, 0.12, 0.34, 0.52, p.armor);
+    }
+  }
+  // Rear engine deck louvers & twin auxiliary fuel drums
+  for (let i = 0; i < 6; i++) {
+    part(g, (i % 2 ? 1 : -1) * 0.52, 1.18, Math.floor(i / 2) * 0.3 + 0.82, 0.42, 0.045, 0.06, "#2c332f");
+  }
+  for (const x of [-0.62, 0.62]) {
+    const drum = part(g, x, 1.14, len * 0.48, 0.24, 0.62, 0.24, p.shade, cylinder);
+    drum.rotation.z = Math.PI / 2;
+  }
+  // Low-profile composite wedge turret
   shape(
     g,
     [
-      [-0.8, -0.9],
-      [0.8, -0.9],
-      [1, 0.1],
-      [0.65, 1],
-      [-0.65, 1],
-      [-1, 0.1],
+      [-0.55, -1.25],
+      [0.55, -1.25],
+      [1.12, -0.35],
+      [1.06, 0.62],
+      [0.72, 1.18],
+      [-0.72, 1.18],
+      [-1.06, 0.62],
+      [-1.12, -0.35],
     ],
-    0.48,
+    heavy ? 0.58 : 0.5,
     p.armor,
-    1.56,
+    heavy ? 1.66 : 1.58,
   );
-  part(g, 0, 1.44, -2.2, 0.095, 3, 0.095, p.metal, cylinder).rotation.x =
-    Math.PI / 2;
-  part(g, 0, 1.45, -3.7, 0.24, 0.24, 0.3, p.shade);
-  part(g, -0.45, 1.68, 0.35, 0.31, 0.1, 0.31, p.metal, cylinder);
-  beam(g, [0.5, 1.7, 0.5], [0.5, 3, 0.55], 0.017, p.metal);
-  part(g, -0.4, 1.95, 0.2, 0.08, 0.08, 0.8, p.shade);
-  if (heavy)
-    for (const x of [-1.16, 1.16])
-      for (let i = 0; i < 5; i++)
-        part(g, x, 1.04, (i - 2) * 0.7, 0.2, 0.45, 0.62, p.shade);
-  for (let i = 0; i < 6; i++)
-    part(
-      g,
-      (i % 2 ? 1 : -1) * 0.55,
-      1.18,
-      Math.floor(i / 2) * 0.3 + 0.7,
-      0.34,
-      0.035,
-      0.035,
-      p.shade,
-    );
-  for (const x of [-0.75, 0.75]) {
-    part(g, x, 1.64, -0.4, 0.25, 0.14, 0.25, p.shade);
-    part(g, x, 0.87, -1.76, 0.2, 0.12, 0.05, "#c4c1a3");
+  // Turret bustle rack & ERA cheek plates
+  part(g, 0, 1.48, 1.24, 1.28, 0.34, 0.26, p.metal);
+  for (const x of [-0.88, 0.88]) {
+    const cheek = part(g, x, 1.46, -0.78, 0.18, 0.38, 0.68, p.shade);
+    cheek.rotation.y = x < 0 ? 0.48 : -0.48;
   }
-  part(g, 0.82, 1.52, 0.3, 0.04, 0.22, 0.4, p.mark);
+  // Main cannon with mantlet, thermal sleeve, bore evacuator & muzzle reference sensor
+  part(g, 0, 1.46, -1.25, 0.56, 0.36, 0.45, p.shade);
+  const barrelLen = heavy ? 3.55 : 3.1;
+  part(g, 0, 1.46, -1.35 - barrelLen / 2, 0.1, barrelLen, 0.1, p.metal, cylinder).rotation.x = Math.PI / 2;
+  part(g, 0, 1.46, -2.55, 0.16, 0.55, 0.16, p.shade, cylinder).rotation.x = Math.PI / 2;
+  part(g, 0, 1.46, -1.35 - barrelLen, 0.2, 0.2, 0.26, p.shade);
+  // Commander CITV optic, hatch, remote weapon station & twin whip antennas
+  part(g, 0.42, 1.82, -0.15, 0.26, 0.26, 0.26, "#4c707b", cylinder);
+  part(g, -0.45, 1.72, 0.32, 0.32, 0.12, 0.32, p.metal, cylinder);
+  part(g, -0.42, 1.98, 0.1, 0.1, 0.12, 0.88, "#2d3531");
+  beam(g, [0.58, 1.72, 0.65], [0.62, 3.15, 0.72], 0.018, p.metal);
+  beam(g, [-0.58, 1.72, 0.65], [-0.62, 2.85, 0.72], 0.016, p.metal);
+  // Smoke grenade dischargers & headlights & faction stripe
+  for (const x of [-0.94, 0.94]) {
+    const smoke = part(g, x, 1.62, -0.32, 0.24, 0.14, 0.32, p.metal);
+    smoke.rotation.x = -0.35;
+    part(g, x * 0.85, 0.88, -len * 0.5, 0.22, 0.12, 0.05, "#e6e3be");
+  }
+  part(g, 0.96, 1.52, 0.25, 0.06, 0.22, 0.55, p.mark);
+  part(g, -0.96, 1.52, 0.25, 0.06, 0.22, 0.55, p.mark);
 }
 function soldier(g, p, x = 0, z = 0, aa = false) {
   const h = new THREE.Group();
@@ -281,15 +303,20 @@ function helicopter(g, p, type) {
     beam(g, [x * 0.7, 0.65, 0.7], [x, 0.13, 0.7], 0.07, p.metal);
     part(g, x, 0.13, 0, 0.08, 0.08, 2.5, p.shade);
   }
+  // Nose FLIR electro-optical turret & twin engine exhaust pods
+  part(g, 0, 0.62, -1.55, 0.28, 0.26, 0.28, "#283333", ball);
+  for (const x of [-0.52, 0.52]) part(g, x, 1.25, 0.55, 0.24, 0.22, 0.95, p.metal);
+  part(g, 0.12, 1.72, 3.7, 0.05, 0.68, 0.12, "#2a3532");
   if (type === "attackheli") {
-    part(g, 0, 0.75, 0.2, 3.6, 0.12, 0.65, p.armor);
-    for (const x of [-1.4, 1.4]) {
-      part(g, x, 0.55, 0, 0.32, 0.32, 1.1, p.shade, cylinder).rotation.x =
+    part(g, 0, 0.78, 0.15, 3.85, 0.13, 0.7, p.armor);
+    for (const x of [-1.45, 1.45]) {
+      part(g, x, 0.55, 0, 0.34, 0.34, 1.18, p.shade, cylinder).rotation.x =
         Math.PI / 2;
+      part(g, x * 0.68, 0.52, -0.1, 0.12, 0.12, 1.05, p.mark);
       for (let j = 0; j < 3; j++)
-        part(g, x + (j - 1) * 0.15, 0.48, -0.6, 0.08, 0.08, 0.05, p.metal);
+        part(g, x + (j - 1) * 0.15, 0.48, -0.62, 0.08, 0.08, 0.05, p.metal);
     }
-    part(g, 0, 0.43, -1.1, 0.14, 0.16, 1.2, p.metal);
+    part(g, 0, 0.4, -1.15, 0.14, 0.16, 1.35, p.metal);
   }
   if (heavy) {
     part(g, 0, 1, 0, 1.2, 0.9, 2.2, p.armor);
@@ -364,11 +391,17 @@ function aircraft(g, p, type) {
     p.armor,
     0.6,
   );
-  if (!drone)
-    for (const x of [-1.5, 1.5]) {
-      part(g, x, 0.3, 0.5, 0.12, 0.12, 1.3, p.metal);
-      part(g, x, 0.3, -0.25, 0.15, 0.15, 0.3, p.mark);
+  if (!drone) {
+    for (const x of [-0.48, 0.48]) {
+      part(g, x, 0.52, -0.65, 0.22, 0.24, 1.4, p.shade);
+      part(g, x * 0.73, 0.55, 2.68, 0.18, 0.18, 0.14, "#f4a65a", cylinder).rotation.x = Math.PI / 2;
     }
+    for (const x of [-1.55, 1.55]) {
+      part(g, x, 0.32, 0.45, 0.12, 0.12, 1.45, p.metal);
+      part(g, x, 0.32, -0.32, 0.16, 0.16, 0.32, p.mark);
+    }
+    for (const x of [-0.36, 0.36]) part(g, x, 1.25, 2.05, 0.09, 0.16, 0.72, p.mark);
+  }
   if (bomber) g.scale.set(1.3, 1.15, 1.3);
   if (inter) g.scale.set(0.85, 1, 1.15);
   if (drone) {
@@ -399,12 +432,17 @@ function vessel(g, p, type) {
   );
   part(g, 0, 0.65, 0, w * 0.85, 0.2, l * 0.85, p.armor);
   if (carrier) {
-    part(g, 0, 0.83, 0, w, 0.15, l, "#69726b");
-    part(g, 1.75, 1.7, 2, 1.5, 1.8, 4, p.armor);
-    part(g, 1.75, 2.9, 2, 1.7, 0.5, 3, "#759095");
-    beam(g, [1.75, 3.2, 2], [1.75, 5, 2], 0.08, p.metal);
-    for (let i = -8; i < 9; i += 2)
-      part(g, -0.9, 0.93, i, 0.1, 0.02, 0.7, "#d1d3bc");
+    part(g, 0, 0.83, 0, w * 1.06, 0.16, l, "#56605c");
+    part(g, 1.9, 1.75, 2.2, 1.55, 1.9, 4.2, p.armor);
+    part(g, 1.9, 2.95, 2.2, 1.75, 0.52, 3.1, "#759095");
+    part(g, 1.9, 3.55, 2.6, 1.1, 0.65, 1.3, p.shade);
+    part(g, 1.12, 2.4, 2.2, 0.08, 0.55, 1.1, p.mark);
+    beam(g, [1.9, 3.85, 2.6], [1.9, 5.4, 2.6], 0.09, p.metal);
+    part(g, 1.9, 4.9, 2.6, 1.5, 0.14, 0.28, p.metal);
+    for (let i = -8; i < 9; i += 2) {
+      part(g, -0.9, 0.93, i, 0.12, 0.02, 0.8, "#e6e8c8");
+      part(g, 0.55, 0.93, i, 0.08, 0.02, 0.65, "#c9b879");
+    }
     for (const z of [-4, 0, 4]) {
       const jet = new THREE.Group();
       aircraft(jet, p, "jet");
@@ -425,23 +463,23 @@ function vessel(g, p, type) {
     vehicle.position.y = 1;
     g.add(vehicle);
   } else {
-    part(g, 0, 1.4, 0.7, 1.6, 1.3, 3, p.armor);
-    part(g, 0, 2.1, 0.3, 1.7, 0.4, 1, "#65858d");
-    beam(g, [0, 2, 1], [0, 4.7, 1], 0.08, p.metal);
-    part(g, 0, 4, 1, 2, 0.1, 0.4, p.shade);
-    part(g, 0, 1.1, -2, 0.8, 0.5, 0.8, p.metal);
-    part(g, 0, 1.4, -2.7, 0.13, 0.13, 1.4, p.metal);
-    for (let i = 0; i < (destroyer ? 6 : 3); i++)
-      part(
-        g,
-        ((i % 2) - 0.5) * 0.6,
-        1.1,
-        2 + Math.floor(i / 2) * 0.5,
-        0.4,
-        0.3,
-        0.4,
-        p.shade,
-      );
+    // Stealth superstructure, bridge glazing, phased-array mast, VLS deck & stern helipad
+    part(g, 0, 1.42, 0.5, 1.72, 1.35, 3.2, p.armor);
+    part(g, 0, 2.18, 0.15, 1.76, 0.42, 1.15, "#65858d");
+    part(g, 0, 2.58, 0.65, 1.15, 0.55, 1.35, p.shade);
+    for (const x of [-0.6, 0.6]) part(g, x, 2.6, 0.65, 0.06, 0.32, 0.45, p.mark);
+    beam(g, [0, 2.8, 0.8], [0, 5.0, 0.8], 0.09, p.metal);
+    part(g, 0, 4.2, 0.8, 2.1, 0.12, 0.38, p.shade);
+    part(g, 0, 1.15, -2.1, 0.92, 0.55, 0.95, p.armor);
+    part(g, 0, 1.45, -2.9, 0.13, 0.13, 1.55, p.metal);
+    // VLS missile cells forward of bridge
+    for (let i = 0; i < (destroyer ? 8 : 4); i++) {
+      part(g, ((i % 2) - 0.5) * 0.55, 0.88, -1.1 + Math.floor(i / 2) * 0.42, 0.4, 0.18, 0.34, p.metal);
+    }
+    // Stern helipad with H marking
+    part(g, 0, 0.8, l * 0.34, w * 0.72, 0.1, l * 0.24, "#4b5652");
+    part(g, 0, 0.86, l * 0.34, 0.75, 0.02, 0.12, "#e2e6c8");
+    for (const x of [-0.34, 0.34]) part(g, x, 0.86, l * 0.34, 0.12, 0.02, 0.75, "#e2e6c8");
   }
 }
 const vertexMaterial = new THREE.MeshStandardMaterial({
@@ -608,18 +646,24 @@ export function createMilitaryModel(type, faction = 0) {
       }
     }
     if (type === "artillery") {
-      part(g, 0, 1.6, 0.8, 1.7, 1.1, 2, p.armor);
-      beam(g, [0, 1.9, 0.2], [0, 3.2, -3.8], 0.18, p.metal);
+      part(g, 0, 1.65, 0.85, 1.85, 1.18, 2.15, p.armor);
+      part(g, 0, 1.72, 1.95, 1.6, 0.42, 0.22, p.shade);
+      part(g, 0, 1.25, -1.6, 0.5, 0.45, 0.35, p.metal);
+      beam(g, [0, 1.95, 0.2], [0, 3.25, -3.9], 0.18, p.metal);
+      part(g, 0, 2.55, -1.65, 0.28, 0.28, 0.8, p.shade);
     }
     if (type === "truck") {
-      part(g, 0, 1.6, 0.6, 1.7, 1.1, 2.5, p.shade);
-      for (let i = 0; i < 4; i++)
-        part(g, 0, 2.19, i * 0.6 - 0.3, 1.8, 0.07, 0.06, p.armor);
+      part(g, 0, 1.62, 0.65, 1.76, 1.14, 2.6, p.shade);
+      for (let i = 0; i < 5; i++)
+        part(g, 0, 2.21, i * 0.55 - 0.45, 1.84, 0.08, 0.07, p.armor);
+      part(g, 0, 1.72, -1.1, 0.65, 0.14, 0.18, p.mark);
     }
     if (type === "recovery") {
-      part(g, 0, 1.5, 0.5, 1.5, 0.6, 2, p.armor);
-      beam(g, [0, 1.8, 0.6], [0, 3.2, 1.7], 0.18, p.mark);
-      beam(g, [0, 3.2, 1.7], [0, 1.3, 2.8], 0.04, p.metal);
+      part(g, 0, 1.52, 0.55, 1.62, 0.68, 2.15, p.armor);
+      part(g, 0, 1.92, -0.95, 0.95, 0.14, 0.2, "#f5be5b");
+      beam(g, [0, 1.82, 0.6], [0, 3.35, 1.8], 0.2, p.mark);
+      beam(g, [0, 3.35, 1.8], [0, 1.35, 2.9], 0.05, p.metal);
+      for (const x of [-0.88, 0.88]) part(g, x, 0.65, 1.65, 0.22, 0.72, 0.26, p.metal);
     }
   } else if (["infantry", "aainfantry"].includes(type)) {
     for (let i = 0; i < 3; i++)

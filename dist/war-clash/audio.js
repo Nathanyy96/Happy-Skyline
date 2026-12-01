@@ -100,6 +100,7 @@ export function createBattleAudio() {
     const source = ctx.createBufferSource();
     const gain = ctx.createGain();
     source.buffer = buffer;
+    source.playbackRate.setValueAtTime(0.88 + Math.random() * 0.24, now);
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.exponentialRampToValueAtTime(volume, now + 0.008);
     gain.gain.setValueAtTime(volume, now + Math.min(buffer.duration * 0.12, 0.04));

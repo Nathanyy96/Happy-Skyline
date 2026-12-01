@@ -45,13 +45,13 @@ function validate(state) {
     !state ||
     state.version !== 3 ||
     !Array.isArray(state.cities) ||
-    ![18, 20, 28, 32, 36, 60].includes(state.cities.length) ||
+    ![18, 20, 28, 32, 36, 60, 84].includes(state.cities.length) ||
     !Array.isArray(state.units) ||
     !Array.isArray(state.buildings) ||
-    state.buildings.length > 90
+    state.buildings.length > 120
   )
     throw Error("存檔格式或數量無效");
-  if (state.units.filter((unit) => !unit.enemy && unit.allyTroop !== true).length > 84) throw Error("我方部隊超過八十四支上限");
+  if (state.units.filter((unit) => !unit.enemy && unit.allyTroop !== true && unit.autonomousHome == null).length > 96) throw Error("我方部隊超過九十六支上限");
   const walk = (o, depth = 0) => {
     if (depth > 8) throw Error("存檔層級無效");
     if (typeof o === "number" && !Number.isFinite(o))
@@ -103,7 +103,7 @@ function validate(state) {
   if ([state.playerAlliance, state.allianceOffer].some((index) => index != null &&
       (!Number.isInteger(index) || index < 0 || index >= state.cities.length)) ||
       (state.nextPlayerOffer != null && !Number.isFinite(state.nextPlayerOffer))) throw Error("玩家聯盟資料無效");
-  const limit = 84;
+  const limit = 96;
   // Older saves lack recruitment fields and keep the original defaults.
   if (
     (state.recruits !== undefined && (!Number.isInteger(state.recruits) || state.recruits < 0 || state.recruits > 60)) ||
@@ -145,14 +145,14 @@ function validate(state) {
       (u.rescueTruckIndex != null && (!Number.isInteger(u.rescueTruckIndex) || u.rescueTruckIndex < 0 || u.rescueTruckIndex >= state.units.length)) ||
       (u.rescueVictimIndex != null && (!Number.isInteger(u.rescueVictimIndex) || u.rescueVictimIndex < 0 || u.rescueVictimIndex >= state.units.length)) ||
       (u.rescuePickup != null && (!Number.isFinite(u.rescuePickup.x) || !Number.isFinite(u.rescuePickup.z) ||
-        Math.abs(u.rescuePickup.x) >= 1600 || Math.abs(u.rescuePickup.z) >= 1600)) ||
+        Math.abs(u.rescuePickup.x) >= 3200 || Math.abs(u.rescuePickup.z) >= 3200)) ||
       !Number.isFinite(u.hp) ||
       u.hp < 0 ||
       u.hp > 2000 ||
       !Number.isFinite(u.ammo) ||
       u.ammo < 0 ||
       u.ammo > 200 ||
-      ![u.x, u.z].every((v) => Number.isFinite(v) && Math.abs(v) < 1600) ||
+      ![u.x, u.z].every((v) => Number.isFinite(v) && Math.abs(v) < 3200) ||
       !(
         u.target === null ||
         (Number.isInteger(u.target) && u.target >= 0 && u.target < state.cities.length)
@@ -267,7 +267,7 @@ export function readCampaignFile(json) {
       formations: state.formations.filter(Boolean)
         .map((formation) => fields(formation, ["id", "t"])),
     }),
-    ...(Array.isArray(state.training) && { training: state.training.filter(Boolean).slice(0, 84).map((entry) =>
+    ...(Array.isArray(state.training) && { training: state.training.filter(Boolean).slice(0, 96).map((entry) =>
       fields(entry, ["type", "remaining", "facility", "facilityCity"])) }),
     cities: state.cities.map((city) => ({
       ...fields(city, ["hp", "fort", "owned", "scouted", "stock", "stability", "uprising", "allyIndex",
