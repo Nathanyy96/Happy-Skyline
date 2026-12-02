@@ -1,4 +1,0 @@
-PASS 200 complete plans match prior candidate selection, tags, closures and fallback limits
-PASS candidate reuse separates traversal direction and invalidates on city and world updates
-PASS candidate cache is bounded and also remembers unreachable anchors
-PASS a cached connector pool does not cache or ignore changing road closures

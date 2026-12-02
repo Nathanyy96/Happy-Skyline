@@ -24,12 +24,28 @@ const TYPES = new Set([
   "longmissile",
   "drone",
   "aainfantry",
+  "cruiser",
+  "submarine",
+  "supplyship",
+  "troopship",
+  "ifv",
+  "mlrs",
+  "humvee",
+  "tanker",
+  "dieselsub",
+  "ssbn",
+  "midgetsub",
+  "flametank",
+  "railguntank",
+  "stealthjet",
+  "gunship",
 ]);
 const BUILDINGS = new Set([
   "hq",
   "factory",
   "airfield",
   "port",
+  "subpen",
   "refinery",
   "radar",
   "missile",
@@ -75,6 +91,8 @@ function validate(state) {
     !Number.isFinite(state.supplyStock) ||
     state.supplyStock < 0 ||
     state.supplyStock > 3000 ||
+    (state.fuelStock !== undefined && (!Number.isFinite(state.fuelStock) ||
+      state.fuelStock < 0 || state.fuelStock > 2000)) ||
     !Number.isInteger(state.upgradeLevel) ||
     state.upgradeLevel < 0 ||
     state.upgradeLevel > 3
@@ -148,7 +166,7 @@ function validate(state) {
         Math.abs(u.rescuePickup.x) >= 3200 || Math.abs(u.rescuePickup.z) >= 3200)) ||
       !Number.isFinite(u.hp) ||
       u.hp < 0 ||
-      u.hp > 2000 ||
+      u.hp > 5000 ||
       !Number.isFinite(u.ammo) ||
       u.ammo < 0 ||
       u.ammo > 200 ||
@@ -167,7 +185,7 @@ function validate(state) {
   const validReserve = (entry) => {
     if (typeof entry === "string") return TYPES.has(entry);
     return Array.isArray(entry) && entry.length === 3 && TYPES.has(entry[0]) &&
-      Number.isFinite(entry[1]) && entry[1] > 0 && entry[1] <= 2000 &&
+      Number.isFinite(entry[1]) && entry[1] > 0 && entry[1] <= 5000 &&
       Number.isFinite(entry[2]) && entry[2] >= 0 && entry[2] <= 200;
   };
   for (const c of state.cities)
@@ -244,7 +262,17 @@ export function readCampaignFile(json) {
     throw Error("這不是支援的 War Clash 備份檔。");
   const state = validate(file.campaign);
   return {
-    ...fields(state, ["version", "money", "time", "supplyStock", "upgradeLevel", "lastEnemy", "recruits", "recruitTimer", "recoveryUntil", "raidActive", "allowRaids", "garrisonRoster", "nextRivalCheck", "playerAlliance", "allianceOffer", "nextPlayerOffer"]),
+    ...fields(state, ["version", "money", "time", "supplyStock", "fuelStock", "upgradeLevel", "lastEnemy", "recruits", "recruitTimer", "recoveryUntil", "raidActive", "allowRaids", "garrisonRoster", "nextRivalCheck", "playerAlliance", "allianceOffer", "nextPlayerOffer", "playerNukeSubUnlocked", "playerDieselSubAutoDeployed", "pirateBribedByPlayer", "playerWarDuration", "emergentCount", "dynastyCount"]),
+    ...(state.basePos && typeof state.basePos === "object" && Number.isFinite(state.basePos.x) && Number.isFinite(state.basePos.z) && {
+      basePos: { x: state.basePos.x, z: state.basePos.z },
+    }),
+    ...(Array.isArray(state.extinctNations) && {
+      extinctNations: state.extinctNations.filter((n) => typeof n === "string").slice(0, 32),
+    }),
+    ...(Array.isArray(state.resourceIslandsState) && {
+      resourceIslandsState: state.resourceIslandsState.slice(0, 12).map((isl) =>
+        isl && typeof isl === "object" ? fields(isl, ["name", "inhabitant", "controller", "loyalty", "bribed"]) : null),
+    }),
     ...(state.view && typeof state.view === "object" && {
       view: fields(state.view, ["x", "z", "yaw", "zoom", "selected", "overview"]),
     }),
@@ -253,7 +281,7 @@ export function readCampaignFile(json) {
     }),
     ...(Array.isArray(state.rivalMissions) && {
       rivalMissions: state.rivalMissions.map((mission) =>
-        fields(mission, ["source", "target", "phase", "deadline", "lastExchange", "playerTarget"])),
+        fields(mission, ["source", "target", "phase", "deadline", "startedAt", "attritionSpent", "lastExchange", "playerTarget", "alliedJoint"])),
     }),
     ...(Array.isArray(state.attackOrders) && {
       attackOrders: state.attackOrders.map((order) => fields(order, ["target", "limit", "expedite"])),
@@ -272,7 +300,7 @@ export function readCampaignFile(json) {
     cities: state.cities.map((city) => ({
       ...fields(city, ["hp", "fort", "owned", "scouted", "stock", "stability", "uprising", "allyIndex",
         "allianceId", "rebuildDelay", "reserveRoster", "requiresRescout", "outpost", "outpostRecruitAt",
-        "formerAllianceId", "sharedBy", "abandoned", "autonomous"]),
+        "formerAllianceId", "sharedBy", "abandoned", "autonomous", "nation", "aiOutpost", "isRelocatedCapital", "nukeSubUnlocked", "fortressTier", "dynastyName", "maritimePower"]),
       ...(Array.isArray(city.facilities) && { facilities: city.facilities.map((facility) =>
         fields(facility, ["type", "hp", "ammo"])) }),
     })),
@@ -281,7 +309,8 @@ export function readCampaignFile(json) {
       const result = fields(unit, ["type", "enemy", "x", "z", "hp", "ammo", "target", "mode",
         "disabled", "reserve", "unloaded", "formation", "resumeTarget", "raidGroup", "guardCity",
         "allyTroop", "allyHome", "jointOccupation", "recoveryTransport", "recoveryMission", "rescueTruckIndex", "rescueVictimIndex", "rescuePickup", "rally", "rallyX", "rallyZ", "towIndex", "towAttached", "ferryIndex", "ferryStage",
-        "ferryDestination", "reserveCity", "originCity", "autonomousHome"]);
+        "ferryDestination", "ferryOriginCity", "reserveCity", "originCity", "autonomousHome",
+        "sharedAlliedNukeSub", "originNation", "kills", "vetLevel"]);
       if (result.resumeTarget != null && (!Number.isInteger(result.resumeTarget) || result.resumeTarget < 0 || result.resumeTarget >= state.cities.length))
         throw Error("部隊的返回目標無效。");
       return result;

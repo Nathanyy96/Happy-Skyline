@@ -110,7 +110,7 @@ header {
 }
 .resources {
   display: flex;
-  gap: 38px;
+  gap: 20px;
   margin-left: auto;
 }
 .resources > div {
@@ -1776,64 +1776,411 @@ body.eco-ui :is(.mission, .target, .dock, .battlelog) {
   background: rgba(12, 25, 31, 0.94);
 }
 
-@media (max-width: 560px) {
-  .target {
-    width: min(160px, 45vw);
-    padding: 8px;
-  }
-  .target h2 {
-    font-size: 18px;
-    margin: 8px 0;
-  }
-  .target .tactics {
-    gap: 4px;
-    margin-top: 6px;
-  }
-  .target .tactics button {
-    padding: 4px 2px;
-  }
-  #nextcity {
-    padding-inline: 4px;
-  }
+/* v0.3.6 Allied Joint Offensive Invite & Resource Island Labels */
+.allyinvite {
+  position: fixed;
+  top: 74px;
+  right: 16px;
+  z-index: 42;
+  width: min(310px, calc(100vw - 32px));
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(12, 22, 30, 0.92);
+  border: 1px solid rgba(110, 231, 183, 0.48);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  color: #e6f4f1;
+  backdrop-filter: blur(10px);
+}
+.allyinvite strong {
+  display: block;
+  font-size: 13px;
+  color: #6ee7b7;
+  margin-bottom: 4px;
+}
+.allyinvite p {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #cbd5e1;
+}
+.allyinvite-actions {
+  display: flex;
+  gap: 8px;
+}
+.allyinvite-actions button {
+  flex: 1;
+  min-height: 36px;
+  border-radius: 8px;
+  border: 1px solid rgba(110, 231, 183, 0.45);
+  background: rgba(16, 185, 129, 0.25);
+  color: #ecfdf5;
+  font-weight: 600;
+  cursor: pointer;
+}
+.allyinvite-actions button.secondary {
+  border-color: rgba(148, 163, 184, 0.35);
+  background: rgba(51, 65, 85, 0.45);
+  color: #cbd5e1;
+}
+.resource-label {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 12;
 }
 
+/* v0.3.8 Persistent Sidebar Event Log, Filters & Unread Badge */
+.eventtab {
+  position: fixed;
+  left: 14px;
+  top: 76px;
+  z-index: 34;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  min-height: 34px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(11, 20, 28, 0.86);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+}
+.eventtab:hover {
+  border-color: rgba(125, 211, 252, 0.65);
+  background: rgba(15, 28, 40, 0.94);
+}
+.eventbadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #0b131a;
+  font-size: 11px;
+  font-weight: 700;
+}
+.battlelog-filters {
+  display: flex;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+.battlelog-filters button {
+  flex: 1;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(30, 41, 59, 0.5);
+  color: #cbd5e1;
+  font-size: 11px;
+  cursor: pointer;
+}
+.battlelog-filters button.active {
+  background: rgba(56, 189, 248, 0.25);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #f0f9ff;
+  font-weight: 600;
+}
+#battleloglist li {
+  border-left: 3px solid rgba(56, 189, 248, 0.65);
+  padding-left: 7px;
+  border-radius: 4px;
+}
+#battleloglist li.lv-warn { border-left-color: #f97316; background: rgba(249, 115, 22, 0.08); }
+#battleloglist li.lv-ally { border-left-color: #34d399; background: rgba(52, 211, 153, 0.08); }
+#battleloglist li.lv-resource { border-left-color: #fbbf24; background: rgba(251, 191, 36, 0.08); }
+#battleloglist li.has-loc { cursor: pointer; }
+#battleloglist li.has-loc:hover { background: rgba(56, 189, 248, 0.16); }
+
+/* 0.6.8 Control Panel & HUD Polish */
+.dot.cyan { background: #38bdf8; box-shadow: 0 0 8px #38bdf899; }
+#hud-supply.supply-low strong { color: #fb923c; }
+.global-ops { display: flex; gap: 6px; margin: 6px 0 8px; }
+.global-ops[hidden] { display: none; }
+.global-ops button { flex: 1; padding: 6px 8px; font-size: 11px; background: #1c3a3e; color: #c7f0e2; border: 1px solid #5eead448; border-radius: 6px; cursor: pointer; }
+.global-ops button:hover { background: #244b50; }
+.global-ops button[hidden] { display: none; }
+.tactics { display: grid !important; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 10px; }
+.tactics button { width: 100%; padding: 6px 4px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tactics button[hidden] { display: none; }
+.card.locked { opacity: 0.54; border-color: #ffffff1c; }
+.card.locked small { color: #fbbf24; }
+
+/* 0.6.9 Desktop RTS War-Front Status Pill */
+.war-status { width: 100%; margin-top: 8px; padding: 6px 10px; font-size: 11px; text-align: left; background: #3b1d1c; color: #fecaca; border: 1px solid #f8717166; border-radius: 6px; cursor: pointer; }
+.war-status:hover { background: #4c2322; }
+.war-status[hidden] { display: none; }
+
+/* 0.7.0 Modern Military Tactical Command-Center UI Overhaul (Desktop PC) */
+header {
+  background: linear-gradient(180deg, #0d1c22f5 0%, #11242bed 100%);
+  border-bottom: 1px solid #d9ee9130;
+  box-shadow: 0 6px 24px #040c0f88;
+}
+.resources > div {
+  background: #172d34cc;
+  border: 1px solid #ffffff1a;
+  border-radius: 8px;
+  padding: 6px 12px;
+  gap: 8px;
+  transition: border-color 0.2s, background 0.2s;
+}
+.resources > div:hover {
+  border-color: #d9ee9155;
+  background: #1c363ee0;
+}
+.mission, .target, .battlelog, .allyinvite {
+  background: linear-gradient(180deg, #12242af2 0%, #0d1a1ff5 100%) !important;
+  border: 1px solid #d9ee912b !important;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px #050d1099, inset 0 1px 0 #ffffff14;
+}
+.mission h1 {
+  letter-spacing: 1px;
+  text-shadow: 0 2px 10px #00000066;
+}
+.target h2 {
+  color: #f4f8e8;
+  letter-spacing: 0.5px;
+}
+.target .primary {
+  border-radius: 8px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  box-shadow: 0 4px 14px #d9ee9138;
+  transition: transform 0.14s ease, box-shadow 0.18s ease, background 0.18s;
+}
+.target .primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px #d9ee9155;
+}
+.city-picker select {
+  border-radius: 6px;
+  background: #182f35;
+  border: 1px solid #d9ee9133;
+}
+.city-picker button, .tactics button, .quicktools button {
+  border-radius: 6px;
+  background: #182e34;
+  border: 1px solid #ffffff20;
+  transition: transform 0.12s ease, background 0.16s, border-color 0.16s;
+}
+.city-picker button:hover, .tactics button:hover, .quicktools button:hover {
+  background: #23424a;
+  border-color: #d9ee9177;
+  transform: translateY(-1px);
+}
+.dock {
+  background: linear-gradient(180deg, #102026f2 0%, #0b161af7 100%) !important;
+  border-top: 1px solid #d9ee9138 !important;
+  box-shadow: 0 -10px 30px #040b0e99;
+}
+.dock .tab {
+  border-radius: 7px 7px 0 0;
+  font-weight: 600;
+}
+.dock .tab.active {
+  background: #1c363e;
+  border-color: #d9ee9166;
+  color: #e6f6a6;
+}
+#cards {
+  scrollbar-width: thin;
+  scrollbar-color: #6b8878 #0e1c21;
+}
+.card {
+  background: linear-gradient(180deg, #162b32e8 0%, #102127f0 100%);
+  border: 1px solid #ffffff1f;
+  border-radius: 10px;
+  transition: transform 0.14s ease, border-color 0.16s, box-shadow 0.16s, background 0.16s;
+}
+.card:hover:not(.locked) {
+  transform: translateY(-2px);
+  border-color: #d9ee9199;
+  box-shadow: 0 6px 18px #040b0e88;
+  background: linear-gradient(180deg, #1c3740f2 0%, #142930f5 100%);
+}
+.card.active {
+  border-color: #d9ee91 !important;
+  box-shadow: 0 0 0 1px #d9ee9188, 0 6px 18px #d9ee9133;
+}
+.card .price {
+  background: #0d1c21cc;
+  border: 1px solid #d9ee9144;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-weight: 700;
+}
+.eventtab {
+  border-radius: 8px 0 0 8px;
+  background: linear-gradient(180deg, #152b31f2, #102227f5);
+  border: 1px solid #d9ee9140;
+  box-shadow: -4px 4px 16px #040b0e77;
+}
+footer {
+  background: #0b161af2 !important;
+  border-top: 1px solid #ffffff1a;
+}
+.minimap {
+  border-radius: 10px;
+  border: 1px solid #d9ee9144 !important;
+  box-shadow: 0 8px 24px #040b0e99;
+}
+.dock.collapsed #cards, .dock.collapsed .quicktools { display: none !important; }
+
+/* v0.7.2 sidebar & fuel HUD */
+.resources .dot.amber {
+  background: #f59e0b;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.75);
+}
+#hud-fuel.fuel-low strong {
+  color: #f97316;
+  animation: pulseWarn 1.2s ease-in-out infinite;
+}
+#hud-power.power-shortage strong {
+  color: #fbbf24;
+}
+/* Fix left sidebar (.mission > .logistics > .cloudtools) overlap caused by backdrop-filter containing block */
+.mission .cloudtools,
 .logistics .cloudtools {
   position: static !important;
+  left: auto !important;
+  right: auto !important;
+  bottom: auto !important;
   transform: none !important;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 0;
-  background: none;
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px 0 2px !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  display: grid !important;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  background: transparent !important;
+  z-index: 1;
 }
-
+.mission .cloudtools span,
+.logistics .cloudtools span {
+  grid-column: 1 / -1;
+  display: block !important;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #9fb7a6;
+  white-space: normal;
+  word-break: break-word;
+  margin-bottom: 2px;
+}
+.mission .cloudtools button,
 .logistics .cloudtools button {
+  width: 100% !important;
+  min-width: 0;
+  padding: 6px 8px !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #dce8cf;
+  font-size: 11px;
+  line-height: 1.3;
   white-space: nowrap;
+  text-align: center;
+}
+.mission .cloudtools button:hover,
+.logistics .cloudtools button:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.34) !important;
 }
 
-@media (max-width: 560px) {
-  header {
-    gap: 3px;
-    padding-inline: 5px;
-  }
-  .brand {
-    font-size: 18px;
-    white-space: nowrap;
-  }
-  .brand small {
-    display: none;
-  }
-  .resources {
-    gap: 3px;
-  }
-  .resources > div {
-    gap: 0;
-    padding-inline: 2px;
-    white-space: nowrap;
-  }
-  .resources strong {
-    font-size: 12px;
-  }
-  .mission h1 {
-    font-size: 22px;
-  }
+/* v0.7.3 building action panel */
+.building-panel {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--dock-clearance, 185px) + 56px);
+  transform: translateX(-50%);
+  width: min(320px, calc(100vw - 24px));
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 197, 173, 0.35);
+  background: linear-gradient(160deg, rgba(16, 33, 38, 0.94), rgba(11, 22, 27, 0.96));
+  backdrop-filter: blur(12px);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.48);
+  color: #e2eed8;
+  z-index: 25;
+}
+.building-panel .bp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.building-panel .bp-head strong {
+  font-size: 14px;
+  color: #f0f7e6;
+}
+.building-panel #bp-close {
+  border: 0;
+  background: rgba(255, 255, 255, 0.08);
+  color: #cfe0c8;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.building-panel .bp-meta {
+  font-size: 11px;
+  color: #93c5a6;
+  margin-bottom: 6px;
+}
+.building-panel .bp-desc {
+  font-size: 11px;
+  color: #bfd0be;
+  line-height: 1.45;
+  margin: 0 0 10px;
+}
+.building-panel .bp-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.building-panel .bp-btn {
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+.building-panel .bp-btn.move {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.48);
+  color: #bae6fd;
+}
+.building-panel .bp-btn.move:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.3);
+}
+.building-panel .bp-btn.demolish {
+  background: rgba(248, 113, 113, 0.18);
+  border-color: rgba(248, 113, 113, 0.48);
+  color: #fecaca;
+}
+.building-panel .bp-btn.demolish:hover:not(:disabled) {
+  background: rgba(248, 113, 113, 0.3);
+}
+.building-panel .bp-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }

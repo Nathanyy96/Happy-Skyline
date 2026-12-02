@@ -211,6 +211,7 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
     assert.deepEqual(readCampaignFile(pack(current)), current);
     for (const invalid of [
       { cities: current.cities.slice(0, 83) },
+      { fuelStock: 2001 },
       { buildings: [...current.buildings, current.buildings[1]] },
       { units: [...current.units, current.units[0]] },
       { units: [{ ...current.units[0], x: 3200 }] },

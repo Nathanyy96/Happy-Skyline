@@ -1,4 +1,0 @@
-PASS 1200 routes preserve exact edges and tie choices, including repeated origins, mutable closures and congestion penalties
-PASS route search memory stays bounded by source and node limits
-PASS search caches are transient and never enter city save state
-PASS symmetric ties, paused-frontier expansion, closure removal and same-size edge edits preserve exact path choices

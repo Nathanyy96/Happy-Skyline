@@ -3,3 +3,13 @@ data/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+
+node_modules/
+*.zip
+.DS_Store
+/dist/
+/tmp/
+*.log
+/downloads/
+/.perf-profile/before/
+/.perf-profile/after/

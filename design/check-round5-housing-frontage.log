@@ -1,7 +1,0 @@
-PASS large residential zones only develop curb-facing homes, not disconnected interior rows
-PASS empty private housing can shift to the curb without creating residents or charging again
-PASS occupied houses remain in place even if their facade is not aligned
-PASS interior-only zoning never spends developer money on unreachable speculative homes
-PASS busy coaches produce a waiting status rather than falsely declaring home roads broken
-PASS curb alignment and vacant repairs continue identically after saving
-6 curb frontage and vacant housing checks passed

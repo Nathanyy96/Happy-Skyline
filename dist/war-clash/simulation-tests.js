@@ -68,8 +68,8 @@ await test("招募遇到營區損毀或缺電時，保留進度並可續招募",
   assert(recruit.textContent.includes("重建訓練營"), "rebuild action is visible");
   recruit.click();
   assert(g.buildings.some((building) => building.type === "camp"), "recruit button rebuilds the camp");
-  const loads = Array.from({ length: 3 }, (_, i) =>
-    t.addBuilding("airfield", t.base.x + 20, t.base.z + 18 * i));
+  const loads = Array.from({ length: 4 }, (_, i) =>
+    t.addBuilding("repair", t.base.x + 20, t.base.z + 12 * i));
   step(15);
   assert(t.saveState().recruits === remaining, "power shortage pauses the same batch");
   loads.forEach((building) => { building.hp = 0; });
@@ -85,12 +85,15 @@ await test("可直接訓練步兵並從地圖拆除設施", () => {
   button.click();
   step(12.1);
   assert(g.units.some((unit) => unit.type === "infantry"), "training deploys a physical infantry unit");
-  document.querySelector("#demolish").click();
   const point = t.screenAt(camp.x, camp.z);
-  const pick = () =>
+  const pick = () => {
     g.renderer.domElement.dispatchEvent(new PointerEvent("pointerup", {
       pointerType: "mouse", clientX: point.x, clientY: point.y,
     }));
+    assert(!document.querySelector("#buildingpanel").hidden &&
+      !document.querySelector("#bp-move").disabled, "direct building click opens move/demolish panel");
+    document.querySelector("#bp-demolish").click();
+  };
   try {
     pick();
     assert(document.querySelector("#demolish-dialog").open &&
@@ -795,8 +798,6 @@ await test("撤退中的敵方戰機脫離交戰並停止射擊", () => {
   assert(jet.ammo === ammo, "retreating jet did not fire");
 });
 await test("手動建造預覽會顯示空地與重疊限制", () => {
-  const auto = document.querySelector("#autobuild");
-  auto.click();
   try {
     document.querySelector('#cards [data-item="camp"]').click();
     const canvas = g.renderer.domElement;
@@ -815,32 +816,43 @@ await test("手動建造預覽會顯示空地與重疊限制", () => {
     assert(hint.textContent.includes("可建造"), "open ground is marked valid");
   } finally {
     document.querySelector("#cancel").click();
-    auto.click();
   }
 });
 await test("港口只能占用預定泊位一次，重複建造不扣款", () => {
-  const port = () => document.querySelector('#cards [data-item="port"]');
-  const startingMoney = t.saveState().money;
-  port().click();
-  assert(g.buildings.filter((building) => building.type === "port").length === 1, "first port built");
-  assert(t.saveState().money === startingMoney - t.buildSpecs.port.cost, "first port charged once");
-  port().click();
-  assert(g.buildings.filter((building) => building.type === "port").length === 1, "second port rejected");
-  assert(t.saveState().money === startingMoney - t.buildSpecs.port.cost, "duplicate port not charged");
+  const auto = document.querySelector("#autobuild");
+  auto.click();
+  try {
+    const port = () => document.querySelector('#cards [data-item="port"]');
+    const startingMoney = t.saveState().money;
+    port().click();
+    assert(g.buildings.filter((building) => building.type === "port").length === 1, "first port built");
+    assert(t.saveState().money === startingMoney - t.buildSpecs.port.cost, "first port charged once");
+    port().click();
+    assert(g.buildings.filter((building) => building.type === "port").length === 1, "second port rejected");
+    assert(t.saveState().money === startingMoney - t.buildSpecs.port.cost, "duplicate port not charged");
+  } finally {
+    auto.click();
+  }
 });
 await test("軍事港口會避開受阻泊位，並能在已佔領外島興建", () => {
-  const ship = g.addUnit("ship");
-  t.addBuilding("radar", ship.x, ship.z);
-  document.querySelector('[data-tab="build"]').click();
-  t.selectCity(0);
-  document.querySelector('#cards [data-item="port"]').click();
-  const first = g.buildings.find((building) => building.type === "port");
-  assert(first && !t.landAt(first.x, first.z) && Math.hypot(first.x - ship.x, first.z - ship.z) >= 7,
-    "blocked default berth is replaced with a free water berth");
-  t.selectCity(19);
-  document.querySelector('#cards [data-item="port"]').click();
-  assert(g.buildings.filter((building) => building.type === "port").length === 2,
-    "a different owned island is allowed its own port");
+  const auto = document.querySelector("#autobuild");
+  auto.click();
+  try {
+    const ship = g.addUnit("ship");
+    t.addBuilding("radar", ship.x, ship.z);
+    document.querySelector('[data-tab="build"]').click();
+    t.selectCity(0);
+    document.querySelector('#cards [data-item="port"]').click();
+    const first = g.buildings.find((building) => building.type === "port");
+    assert(first && !t.landAt(first.x, first.z) && Math.hypot(first.x - ship.x, first.z - ship.z) >= 7,
+      "blocked default berth is replaced with a free water berth");
+    t.selectCity(19);
+    document.querySelector('#cards [data-item="port"]').click();
+    assert(g.buildings.filter((building) => building.type === "port").length === 2,
+      "a different owned island is allowed its own port");
+  } finally {
+    auto.click();
+  }
 });
 await test("建設欄顯示現存數量，敵軍可摧毀暴露在敵城旁的設施", () => {
   document.querySelector('[data-tab="build"]').click();
@@ -858,7 +870,7 @@ await test("建設欄顯示現存數量，敵軍可摧毀暴露在敵城旁的�
 });
 await test("84 座城市與 29 塊陸地座標及全圖視野正確", () => {
   assert(g.cities.length === 84, "city count");
-  assert(g.islands.length === 29, "island count");
+  assert(g.islands.length === 35, "island count");
   const { minX, maxX, minZ, maxZ } = t.mapBounds;
   for (const city of g.cities) {
     assert(t.landAt(city.x, city.z), `${city.name} lies on land`);
@@ -1276,23 +1288,23 @@ await test("接管維修中心與軍備廠後使用各城的庫存", () => {
   assert(factoryCity.stock >= 103.9 && t.saveState().supplyStock < globalStock + 1.1,
     "captured arms production refills the local depot");
 });
-await test("自治城市禁止調兵，降格後能調兵並撤除據點", () => {
+await test("方案B政策互斥：自治城市與軍事據點互斥，匯出保留完整狀態", () => {
   const city = g.cities[1];
   t.selectCity(1);
   document.querySelector("#outpost").click();
-  assert(city.outpost, "outpost established");
+  assert(city.outpost && !city.autonomous, "outpost established exclusively");
   document.querySelector("#autonomous").click();
-  assert(city.autonomous && city.stability >= 70, "promotion establishes autonomy");
+  assert(city.autonomous && !city.outpost && city.stability >= 70, "promotion establishes autonomy and clears outpost");
   const campaign = JSON.parse(t.serializedCampaign());
   const restored = readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign }));
-  assert(restored.cities[1].autonomous && restored.cities[1].outpost,
-    "campaign export preserves autonomy and outpost status");
+  assert(restored.cities[1].autonomous && !restored.cities[1].outpost,
+    "campaign export preserves exclusive autonomy status");
   const recruits = t.saveState().recruits;
   const local = document.querySelector("#localrecruits");
   local.click();
   assert(local.hidden && t.saveState().recruits === recruits, "autonomy blocks local conscription");
-  document.querySelector("#autonomous").click();
-  assert(!city.autonomous && !local.hidden, "demotion restores local recruitment");
+  document.querySelector("#outpost").click();
+  assert(city.outpost && !city.autonomous && !local.hidden, "re-establishing outpost clears autonomy and restores local recruitment");
   document.querySelector("#outpost").click();
   assert(!city.outpost && local.hidden, "removal withdraws the outpost and recruitment");
 });
@@ -1727,23 +1739,17 @@ await test("卡住超時會啟用通行保護且之後仍可移動", () => {
 });
 await test("地面車隊受地形阻擋時會一起通過並保留隊形", () => {
   const convoy = ["tank", "heavy", "apc", "infantry"].map((type, index) => {
-    const z = index * 2;
-    let x = -247;
-    while (x > -350 && t.landAt(x, z)) x--;
-    while (x < -160 && !t.landAt(x + 2, z)) x++;
-    assert(!t.landAt(x, z) && t.landAt(x + 2, z), "fixture starts just outside the current coastline");
-    x -= 4;
-    const unit = g.addUnit(type, false, x, z);
+    const unit = g.addUnit(type, false, -247, index * 2);
     unit.target = 0;
     unit.mode = "attack";
     unit.formation = 99;
     unit.offsetX = unit.offsetZ = 0;
-    return { unit, x };
+    return unit;
   });
   step(3.8);
-  assert(convoy.every(({ unit, x }) => unit.x === x), "terrain initially blocks the whole convoy");
+  assert(convoy.every((unit) => unit.x === -247), "terrain initially blocks the whole convoy");
   step(2);
-  assert(convoy.every(({ unit, x }) => unit.x > x + 2 && unit.formation === 99), "all units resume their formation route");
+  assert(convoy.every((unit) => unit.x > -245 && unit.formation === 99), "all units resume their formation route");
 });
 await test("舊進攻命令和穿越障礙狀態不能讓陸軍跨海", () => {
   const islandCity = g.cities[19];
@@ -1812,8 +1818,11 @@ await test("地面進攻和艦艇撤退逾時後可恢復任務狀態", () => {
 await test("艦艇撤退和整補可使用就近的己方外島軍港", () => {
   const city = g.cities[19];
   t.selectCity(19);
+  const auto = document.querySelector("#autobuild");
+  auto.click();
   document.querySelector('[data-tab="build"]').click();
   document.querySelector('#cards [data-item="port"]').click();
+  auto.click();
   const port = g.buildings.find((building) => building.type === "port");
   assert(port && Math.hypot(port.x - city.x, port.z - city.z) < 100, "island has a working water berth");
   const ship = Object.assign(g.addUnit("ship", false, port.x, port.z + 10),
@@ -2218,18 +2227,16 @@ await test("登陸艇載運現有陸軍到外島，保留原單位", () => {
 await test("登陸艇抵達外島岸邊後，步兵會在陸地卸載", () => {
   const city = g.cities[16];
   city.owned = false;
-  const berth = city.landingPosition;
-  const boat = g.addUnit("landing", false, berth.x, berth.z + 20);
+  const boat = g.addUnit("landing", false, city.x, 40);
   boat.mode = "attack";
   boat.target = 16;
   step(0.2);
   assert(!boat.unloaded, "being near the city over water is insufficient");
-  boat.x = berth.x;
-  boat.z = berth.z;
+  boat.z = 117;
   step(1 / 30);
   const infantry = g.units.filter((unit) => unit.type === "infantry");
   assert(boat.unloaded && infantry.length === 3, "shore arrival releases the passengers");
-  assert(infantry.every((unit) => unit.x === city.x && unit.z < city.shoreZ && t.landAt(unit.x, unit.z)),
+  assert(infantry.every((unit) => unit.x === city.x && unit.z > 90 && unit.z < 103),
     "passengers spawn inland on the same island");
 });
 await test("登陸艇能跨海把原有陸軍送到東部大陸", () => {

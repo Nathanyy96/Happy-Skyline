@@ -25,12 +25,28 @@ const TYPES = new Set([
   "longmissile",
   "drone",
   "aainfantry",
+  "cruiser",
+  "submarine",
+  "supplyship",
+  "troopship",
+  "ifv",
+  "mlrs",
+  "humvee",
+  "tanker",
+  "dieselsub",
+  "ssbn",
+  "midgetsub",
+  "flametank",
+  "railguntank",
+  "stealthjet",
+  "gunship",
 ]);
 const BUILDINGS = new Set([
   "hq",
   "factory",
   "airfield",
   "port",
+  "subpen",
   "refinery",
   "radar",
   "missile",
@@ -76,6 +92,8 @@ function validate(state) {
     !Number.isFinite(state.supplyStock) ||
     state.supplyStock < 0 ||
     state.supplyStock > 3000 ||
+    (state.fuelStock !== undefined && (!Number.isFinite(state.fuelStock) ||
+      state.fuelStock < 0 || state.fuelStock > 2000)) ||
     !Number.isInteger(state.upgradeLevel) ||
     state.upgradeLevel < 0 ||
     state.upgradeLevel > 3

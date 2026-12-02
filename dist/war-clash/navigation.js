@@ -7,6 +7,9 @@ export function installNavigation({
   cities,
   islands,
   base,
+  salvageDrops = [],
+  activePipelines = [],
+  activePontoons = [],
   specs,
   createMilitaryModel,
   getView,
@@ -97,13 +100,89 @@ export function installNavigation({
       : "#627c55";
     traceIsland(terrainCtx, island, x, y, rx, rz, 0);
     terrainCtx.fill();
+    if (island.resourceIsland) {
+      terrainCtx.fillStyle = "#fbbf24";
+      terrainCtx.beginPath();
+      terrainCtx.moveTo(x, y - 3.5);
+      terrainCtx.lineTo(x + 3.5, y);
+      terrainCtx.lineTo(x, y + 3.5);
+      terrainCtx.lineTo(x - 3.5, y);
+      terrainCtx.closePath();
+      terrainCtx.fill();
+    }
   }
   function redraw() {
     ctx.drawImage(terrainCache, 0, 0);
+    // Draw cross-island undersea pipelines
+    if (activePipelines.length) {
+      ctx.save();
+      ctx.setLineDash([3, 2]);
+      ctx.lineWidth = 1.25;
+      for (const p of activePipelines) {
+        const [x1, y1] = point(p.x1, p.z1);
+        const [x2, y2] = point(p.x2, p.z2);
+        ctx.strokeStyle = p.sabotaged ? "#ef4444" : "#38bdf8";
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // Draw cross-island tactical pontoon bridges
+    if (activePontoons.length) {
+      ctx.save();
+      ctx.lineWidth = 2.0;
+      for (const b of activePontoons) {
+        const [x1, y1] = point(b.x1, b.z1);
+        const [x2, y2] = point(b.x2, b.z2);
+        ctx.strokeStyle = b.sabotaged ? "#ef4444" : "#facc15";
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // Dynamic small-island controller / inhabitant badges
+    for (const island of islands) {
+      if (!island.resourceIsland) continue;
+      const [ix, iy] = point(island.x, island.z);
+      ctx.fillStyle = island.controller === "player" ? "#a3e635"
+        : island.controller === "ally" ? "#60a5fa"
+        : island.controller === "pirate" ? "#ef4444"
+        : island.inhabitant === "indigenous" ? "#2dd4bf" : "#fbbf24";
+      ctx.beginPath();
+      ctx.moveTo(ix, iy - 4);
+      ctx.lineTo(ix + 4, iy);
+      ctx.lineTo(ix, iy + 4);
+      ctx.lineTo(ix - 4, iy);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Battlefield salvage drop gold markers
+    for (const drop of salvageDrops) {
+      const [dx, dy] = point(drop.x, drop.z);
+      ctx.fillStyle = "#fde047";
+      ctx.fillRect(dx - 1.5, dy - 1.5, 3, 3);
+    }
     for (const c of cities) {
       const [x, y] = point(c.x, c.z);
       ctx.fillStyle = c.raidTarget ? "#ff8971" : c.autonomous ? "#8ef0d1" : c.owned ? "#d9ee91" : c.scouted ? "#dba280" : "#99a99d";
       ctx.fillRect(x - 2, y - 2, 4, 4);
+      if (c.owned && (c.fortressTier ?? 1) >= 2) {
+        ctx.strokeStyle = c.fortressTier === 3 ? "#38bdf8" : "#fde047";
+        ctx.strokeRect(x - 4, y - 4, 8, 8);
+      } else if (c.owned && c.outpost) {
+        ctx.strokeStyle = "#fde047";
+        ctx.strokeRect(x - 3.5, y - 3.5, 7, 7);
+      } else if (!c.owned && c.dynastyName) {
+        ctx.strokeStyle = "#c084fc";
+        ctx.strokeRect(x - 4, y - 4, 8, 8);
+      } else if (!c.owned && c.isRelocatedCapital) {
+        ctx.strokeStyle = "#f97316";
+        ctx.strokeRect(x - 3.5, y - 3.5, 7, 7);
+      }
       if (c.activeFront) {
         ctx.strokeStyle = "#90d9ff";
         ctx.beginPath();

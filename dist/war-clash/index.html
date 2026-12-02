@@ -19,17 +19,26 @@
             <i class="dot gold"></i>資金 <strong id="money">4,200</strong>
           </div>
           <div>
-            <i class="dot blue"></i>每秒收入 <strong id="income">+24</strong>
+            <i class="dot blue"></i>收入 <strong id="income">+24</strong>
+          </div>
+          <div id="hud-supply" title="前線作戰、修補與持久戰消耗的後勤補給存量">
+            <i class="dot cyan"></i>補給 <strong id="hudsupply">900</strong>
+          </div>
+          <div id="hud-fuel" title="機械化部隊、艦艇與空軍作戰消耗的戰備燃油（煉油廠 +6/秒、海底輸油管 +4/秒）">
+            <i class="dot amber"></i>燃油 <strong id="hudfuel">600</strong>
+          </div>
+          <div id="hud-recruits" title="可用於訓練部隊的預備役人數">
+            預備役 <strong id="hudrecruits">12</strong>
           </div>
           <div>
             <i class="dot green"></i>部隊 <strong id="army">0 / 56</strong>
           </div>
           <div id="hud-power">電力 <strong id="powerlevel">0 / 60</strong></div>
         </div>
-        <button id="speedtoggle" class="square" aria-label="切換戰場倍速" title="切換 1x / 2x 倍速">1x</button><button id="pause" class="square" aria-label="暫停遊戲">Ⅱ</button>
+        <button id="speedtoggle" class="square" aria-label="切換戰場倍速" title="切換 1x / 2x / 3x 倍速（快捷鍵 1/2/3）">1x</button><button id="pause" class="square" aria-label="暫停遊戲">Ⅱ</button>
       </header>
       <aside class="mission">
-        <div class="live"><span></span> 單人戰役 · 測試版 0.3.3</div>
+        <div class="live"><span></span> 單人戰役 · 測試版 0.7.4</div>
         <h1>群島爭霸</h1>
         <p>建造你的基地。擴張你的版圖。</p>
         <div class="progress-label">
@@ -38,6 +47,7 @@
         <div class="track"><i id="progressbar"></i></div>
         <div id="nationprogress" class="nation-progress" aria-label="四國佔領進度"></div>
         <div id="objective">首要目標：佔領鄰近的「灰石鎮」</div>
+        <button id="warstatus" class="war-status" type="button" hidden title="點選跳轉至目前活躍戰線"></button>
         <button id="help">操作指南 ↗</button>
       </aside>
       <div class="map-label">北境群島 <span>作戰沙盤 / 3D</span></div>
@@ -49,7 +59,11 @@
         <h2 id="targetname">灰石鎮</h2>
         <div class="city-picker">
           <select id="targetcity" aria-label="選擇目標城鎮"></select>
-          <button id="focuscity" type="button" aria-label="定位選定城鎮">定位</button><button id="nextcity" type="button" aria-label="定位下一座未佔領城鎮" title="快捷鍵 N">下城</button>
+          <button id="focuscity" type="button" aria-label="定位選定城鎮">定位</button><button id="nextcity" type="button" aria-label="定位下一座未佔領城鎮" title="快捷鍵 N">下城</button><button id="nextresource" type="button" aria-label="巡檢戰略小島" title="快捷鍵 G">小島</button>
+        </div>
+        <div id="globalops" class="global-ops" aria-label="全域戰略行動">
+          <button id="nukesubdev" type="button" aria-label="聯盟聯合開發核潛艦" title="需 3 城以上聯盟，花 $900 合體開發核潛艦">核潛開發 $900</button>
+          <button id="piratebribe" type="button" aria-label="收買海盜據點" title="花 $450 收買海盜轉襲擾敵軍航線">收買海盜 $450</button>
         </div>
         <p id="targetdesc">赤岩聯邦 · 城鎮</p>
         <div class="target-stat">
@@ -62,7 +76,20 @@
         <button id="attack" class="primary">開戰 · 派遣部隊 <span>→</span></button
         ><small id="attackhint">點選地圖城鎮以切換目標</small>
       </aside>
-      <aside id="battlelog" class="battlelog" hidden aria-label="戰況日誌"><div class="battlelog-head"><b>戰況日誌</b><span id="battlestats">擊毀 0 · 佔領 0</span><button id="closelog" aria-label="關閉戰報">×</button></div><ul id="battleloglist"></ul></aside>
+      <button id="eventtab" class="eventtab" type="button" aria-controls="battlelog" aria-expanded="false" title="快捷鍵 L">事件紀錄 <span id="eventbadge" class="eventbadge" hidden>0</span></button>
+      <aside id="battlelog" class="battlelog" hidden aria-label="事件與戰況紀錄"><div class="battlelog-head"><b>事件紀錄</b><span id="battlestats">擊毀 0 · 佔領 0</span><button id="clearlog" type="button" title="清空事件列表">清空</button><button id="closelog" type="button" aria-label="關閉事件紀錄">×</button></div><div class="battlelog-filters" role="tablist" aria-label="事件分類"><button type="button" data-logfilter="all" class="active">全部</button><button type="button" data-logfilter="warn">戰況</button><button type="button" data-logfilter="ally">外交</button><button type="button" data-logfilter="resource">資源</button></div><ul id="battleloglist"></ul></aside>
+            <aside id="buildingpanel" class="building-panel" hidden aria-label="建築管理面板">
+        <div class="bp-head">
+          <strong id="bp-name">設施名稱</strong>
+          <button id="bp-close" type="button" aria-label="關閉建築面板">×</button>
+        </div>
+        <div id="bp-meta" class="bp-meta">耐久 100 / 100 · 供電運作中</div>
+        <p id="bp-desc" class="bp-desc"></p>
+        <div class="bp-actions">
+          <button id="bp-move" type="button" class="bp-btn move">移動建築</button>
+          <button id="bp-demolish" type="button" class="bp-btn demolish">拆除設施</button>
+        </div>
+      </aside>
       <div id="toast" role="status">
         指揮官，基地已就緒。按「組建先遣隊」，選擇城鎮即可協同出擊。
       </div>
@@ -88,8 +115,8 @@
       </section>
       <footer>
         <span><i class="status-dot"></i> <b id="state">作戰進行中</b></span
-        ><span>右鍵拖曳平移 · 中鍵旋轉 · 滾輪縮放 · WASD／方向鍵移動 · 觸控雙指平移與縮放</span
-        ><button id="logtoggle" aria-controls="battlelog" aria-expanded="false">戰報日誌</button><button id="reset">重新開始</button><span id="clock">00:00</span>
+        ><span>右鍵平移 · 中鍵旋轉 · 滾輪縮放 · WASD 移動 · 空白鍵暫停 · 1/2 倍速 · B/U 切換分頁 · L 事件紀錄</span
+        ><button id="reset">重新開始</button><span id="clock">00:00</span>
       </footer>
       <div id="overlay" role="dialog" aria-modal="true" aria-labelledby="overlaytitle" aria-describedby="overlaytext" hidden>
         <article>
@@ -117,11 +144,22 @@
             </li>
           </ol>
           <p class="note">
-            戰役橫跨 29 塊陸地，共四國 84 座城市。準備好後，可在「基地 / 存檔」勾選「允許敵方攻擊」。敵方攻勢結束後有 90 秒整補期。
+            戰役橫跨 35 塊陸地（含 6 座獨立地貌戰略小島），共四國 84 座城市、39 兵種與 14 種基地設施。準備好後，可在「基地 / 存檔」勾選「允許敵方攻擊」。敵方攻勢結束後有 90 秒整補期。
+          </p>
+          <p class="note">
+            <b>電腦版快捷鍵：</b>WASD／方向鍵移動（Shift 加速）· Q/E 旋轉 · 雙擊城鎮聚焦 · 按住 Shift 連續建造（右鍵／Esc 取消）· Enter 開戰／駐軍 · R 偵查 · N 下城 · Tab 我方重鎮 · G 小島 · F 戰線 · 1/2/3 倍速 · 空白鍵暫停 · B/U 建造與部隊 · C 收合底列 · V 全螢幕 · L 事件 · / 開關指南
           </p>
           <button id="begin" class="primary">開始指揮 →</button>
         </article>
       </div>
+        <aside id="allyinvite" class="allyinvite" hidden aria-live="polite">
+      <strong id="allyinvitetitle">盟軍聯合作戰邀請</strong>
+      <p id="allyinvitedesc"></p>
+      <div class="allyinvite-actions">
+        <button id="allyjoin" type="button">派兵支援</button>
+        <button id="allydecline" type="button" class="secondary">婉拒</button>
+      </div>
+    </aside>
     </main>
     <script type="module" src="game.js"></script>
   </body>

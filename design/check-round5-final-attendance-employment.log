@@ -1,7 +1,0 @@
-PASS 120 residents have an exhaustive attendance breakdown including military, students and commuters
-PASS home with a stale duty ID, medical recovery and shopping do not inflate attendance; freight is work
-PASS employment access cache avoids repeated route searches and invalidates after construction
-PASS an optional long service or park trip cannot consume the next work departure
-  measured 80 distinct actual workers, peak 80
-PASS 120 residents with enough real jobs do not stall at twenty workers
-5 attendance, employment and scheduling checks passed

@@ -1,4 +1,0 @@
-PASS interrupted return preserves destination and retries from actual position
-PASS unstaffed service times out without granting education and starts actual return
-PASS full parking redirects after deadline without teleporting or starting work
-PASS junction checks the chosen exit and holds outside until it has room

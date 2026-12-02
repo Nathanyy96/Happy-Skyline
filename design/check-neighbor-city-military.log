@@ -1,7 +1,0 @@
-PASS the 250-second grace period blocks both sides and no army can be fabricated
-PASS the AI town immigrates real citizens, builds facilities with real workers and graduates soldiers
-PASS AI raids reserve already-existing units instead of inventing attackers
-PASS AI construction, troop identities and city cash continue exactly after loading
-PASS player forces physically attack and bring the same loot back to their base
-PASS a configurable cooldown is saved and cannot remove the existing buffer
-6 autonomous neighbor city and offensive checks passed

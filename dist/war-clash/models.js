@@ -353,6 +353,50 @@ function helicopter(g, p, type) {
   }
 }
 function aircraft(g, p, type) {
+  if (type === "stealthjet") {
+    // 5th-Gen Stealth Air-Superiority Fighter (angular chine fuselage, diamond delta wings, canted twin V-tails)
+    part(g, 0, 0.42, 0, 1.25, 0.42, 5.8, "#334155");
+    part(g, 0, 0.42, -3.2, 0.72, 0.34, 1.4, "#334155");
+    part(g, 0, 0.68, -1.35, 0.56, 0.32, 1.45, "#93c5fd");
+    part(g, 0, 0.4, 0.35, 5.6, 0.09, 2.25, p.shade);
+    part(g, -0.78, 0.92, 2.25, 0.1, 1.15, 1.05, p.armor, undefined, [0, 0, 0.38]);
+    part(g, 0.78, 0.92, 2.25, 0.1, 1.15, 1.05, p.armor, undefined, [0, 0, -0.38]);
+    part(g, -0.36, 0.42, 2.95, 0.32, 0.24, 0.45, "#f59e0b");
+    part(g, 0.36, 0.42, 2.95, 0.32, 0.24, 0.45, "#f59e0b");
+    return;
+  }
+  if (type === "gunship") {
+    // Heavy AC-130 Close Air Support Gunship (high-wing 4-turboprop fuselage + portside 105mm/40mm cannons)
+    part(g, 0, 0.65, 0, 1.38, 1.25, 6.8, p.shade, cylinder, [Math.PI / 2, 0, 0]);
+    part(g, 0, 0.65, -3.65, 1.1, 1.0, 1.25, p.armor, ball);
+    part(g, 0, 0.85, -2.95, 0.85, 0.3, 0.95, "#759095");
+    part(g, 0, 1.18, -0.25, 8.6, 0.16, 1.65, p.armor);
+    for (const x of [-3.1, -1.65, 1.65, 3.1]) {
+      part(g, x, 1.02, -0.95, 0.38, 0.38, 1.15, p.metal, cylinder, [Math.PI / 2, 0, 0]);
+    }
+    part(g, 0, 1.75, 2.95, 0.16, 1.9, 1.15, p.shade);
+    part(g, 0, 1.15, 3.1, 3.4, 0.12, 0.85, p.armor);
+    // Side-firing 105mm howitzer & 40mm Bofors barrels protruding port side
+    beam(g, [-0.6, 0.48, -0.3], [-1.95, 0.22, -0.3], 0.1, "#f5be5b");
+    beam(g, [-0.6, 0.52, 0.85], [-1.8, 0.28, 0.85], 0.08, p.metal);
+    return;
+  }
+  if (type === "tanker") {
+    part(g, 0, 0.55, 0, 1.05, 0.95, 7.2, p.armor, cylinder, [Math.PI / 2, 0, 0]);
+    part(g, 0, 0.55, -3.9, 0.88, 0.78, 1.4, p.armor, ball);
+    part(g, 0, 0.72, -3.2, 0.65, 0.25, 0.9, "#759095");
+    part(g, 0, 0.52, -0.2, 8.2, 0.14, 1.75, p.shade);
+    for (const x of [-2.1, 2.1]) {
+      part(g, x, 0.26, -0.7, 0.52, 0.52, 1.55, p.metal, cylinder, [Math.PI / 2, 0, 0]);
+    }
+    for (const x of [-3.95, 3.95]) {
+      part(g, x, 0.42, 0.15, 0.26, 0.26, 1.35, p.mark, cylinder, [Math.PI / 2, 0, 0]);
+    }
+    part(g, 0, 1.65, 3.1, 0.16, 1.85, 1.15, p.shade);
+    part(g, 0, 2.48, 3.25, 3.2, 0.12, 0.85, p.armor);
+    beam(g, [0, 0.32, 3.3], [0, -0.95, 5.4], 0.09, "#f5be5b");
+    return;
+  }
   const bomber = type === "bomber",
     drone = type === "drone",
     inter = type === "interceptor";
@@ -438,10 +482,89 @@ function aircraft(g, p, type) {
 }
 function vessel(g, p, type) {
   const carrier = type === "carrier",
+    cruiser = type === "cruiser",
+    submarine = type === "submarine",
+    dieselsub = type === "dieselsub",
+    ssbn = type === "ssbn",
+    midgetsub = type === "midgetsub",
+    supplyship = type === "supplyship",
     landing = type === "landing",
+    troopship = type === "troopship",
     destroyer = type === "destroyer";
-  const l = carrier ? 20 : landing ? 6.5 : destroyer ? 11 : 8,
-    w = carrier ? 5.8 : landing ? 3 : 2.5;
+  if (ssbn) {
+    // Ballistic Missile Nuclear Submarine (SSBN): massive elongated hull + dorsal 16-tube VLS turtleback missile hump
+    part(g, 0, 0.42, 0, 1.85, 1.38, 12.6, "#242e36", cylinder, [Math.PI / 2, 0, 0]);
+    part(g, 0, 0.42, -6.9, 1.65, 1.25, 2.2, "#242e36", ball);
+    part(g, 0, 0.42, 7.0, 1.35, 1.05, 2.6, "#1a2228", ball);
+    // Raised dorsal ballistic missile deck hump
+    part(g, 0, 1.18, 0.9, 1.38, 0.62, 6.4, p.shade);
+    for (let mz = -1.6; mz <= 3.4; mz += 1.25) {
+      part(g, -0.34, 1.52, mz, 0.34, 0.14, 0.34, p.mark, cylinder);
+      part(g, 0.34, 1.52, mz, 0.34, 0.14, 0.34, p.mark, cylinder);
+    }
+    part(g, 0, 1.78, -3.2, 0.78, 1.55, 2.3, p.armor);
+    part(g, 0, 1.82, -3.45, 2.45, 0.14, 0.56, p.metal);
+    part(g, 0, 2.95, -3.3, 0.08, 1.2, 0.08, p.mark, cylinder);
+    part(g, 0, 0.45, 7.2, 2.55, 0.14, 0.78, p.metal);
+    part(g, 0, 0.55, 7.2, 0.16, 1.8, 0.78, p.metal);
+    return;
+  }
+  if (midgetsub) {
+    // Fast Special-Ops Midget Submarine (compact stealth teardrop hull + twin external torpedo tubes)
+    part(g, 0, 0.24, 0, 0.92, 0.74, 5.2, "#2c3a42", cylinder, [Math.PI / 2, 0, 0]);
+    part(g, 0, 0.24, -2.9, 0.82, 0.66, 1.1, "#2c3a42", ball);
+    part(g, 0, 0.24, 3.0, 0.68, 0.54, 1.25, "#1d272e", ball);
+    part(g, 0, 0.88, -0.45, 0.42, 0.76, 1.25, p.shade);
+    part(g, -0.58, 0.22, -0.4, 0.22, 0.22, 2.6, p.mark, cylinder, [Math.PI / 2, 0, 0]);
+    part(g, 0.58, 0.22, -0.4, 0.22, 0.22, 2.6, p.mark, cylinder, [Math.PI / 2, 0, 0]);
+    return;
+  }
+  if (dieselsub) {
+    // Conventional diesel-electric combat submarine (sleek compact hull, snorkel mast & forward torpedo bow)
+    part(g, 0, 0.3, 0, 1.15, 0.92, 7.2, "#32404a", cylinder, [Math.PI / 2, 0, 0]);
+    part(g, 0, 0.3, -4.0, 1.02, 0.82, 1.35, "#32404a", ball);
+    part(g, 0, 0.3, 4.1, 0.85, 0.68, 1.6, "#232d35", ball);
+    part(g, 0, 1.18, -0.8, 0.52, 1.05, 1.65, p.shade);
+    part(g, 0, 1.98, -0.95, 0.06, 0.85, 0.06, p.mark, cylinder);
+    part(g, 0, 0.32, 4.2, 1.65, 0.1, 0.5, p.metal);
+    part(g, 0, 0.38, 4.2, 0.12, 1.1, 0.5, p.metal);
+    return;
+  }
+  if (submarine) {
+    // Nuclear attack submarine (stealth hull, conning sail, diving planes, mast & cruciform stern)
+    part(g, 0, 0.36, 0, 1.48, 1.15, 9.8, "#2c363e", cylinder, [Math.PI / 2, 0, 0]);
+    part(g, 0, 0.36, -5.4, 1.35, 1.05, 1.8, "#2c363e", ball);
+    part(g, 0, 0.36, 5.5, 1.1, 0.85, 2.2, "#1f272d", ball);
+    part(g, 0, 0.88, -0.2, 0.88, 0.25, 6.2, "#3a4650");
+    part(g, 0, 1.48, -1.2, 0.66, 1.35, 2.1, p.shade);
+    part(g, 0, 1.54, -1.45, 2.15, 0.12, 0.52, p.metal);
+    part(g, 0, 2.52, -1.35, 0.08, 1.1, 0.08, p.mark, cylinder);
+    part(g, 0.16, 2.35, -0.95, 0.06, 0.8, 0.06, p.metal, cylinder);
+    part(g, 0, 0.38, 5.7, 2.1, 0.12, 0.65, p.metal);
+    part(g, 0, 0.45, 5.7, 0.14, 1.45, 0.65, p.metal);
+    return;
+  }
+  if (supplyship) {
+    // Fast combat support replenishment ship (UNREP gantries, fuel tanks, cargo containers & helipad)
+    shape(g, [[-1.6, -5.6], [0, -7.2], [1.6, -5.6], [1.75, 5.4], [1.25, 6.6], [-1.25, 6.6], [-1.75, 5.4]], 1.0, p.shade, 0.55);
+    part(g, 0, 0.72, 0, 3.1, 0.2, 11.4, "#4b5962");
+    part(g, 0, 1.85, 3.2, 2.45, 1.85, 2.9, p.armor);
+    part(g, 0, 2.85, 2.65, 2.65, 0.48, 1.15, "#759095");
+    part(g, -0.65, 3.15, 3.9, 0.42, 1.15, 0.42, p.metal, cylinder);
+    part(g, 0.65, 3.15, 3.9, 0.42, 1.15, 0.42, p.metal, cylinder);
+    for (const zPos of [-1.2, -4.0]) {
+      part(g, -1.22, 2.25, zPos, 0.2, 2.55, 0.2, "#d8aa4c");
+      part(g, 1.22, 2.25, zPos, 0.2, 2.55, 0.2, "#d8aa4c");
+      part(g, 0, 3.45, zPos, 2.68, 0.22, 0.26, "#d8aa4c");
+    }
+    part(g, -0.68, 1.42, -2.55, 1.12, 1.12, 2.2, "#6c7c6e", cylinder, [Math.PI / 2, 0, 0]);
+    part(g, 0.68, 1.42, -2.55, 1.12, 1.12, 2.2, "#8f5c3e", cylinder, [Math.PI / 2, 0, 0]);
+    part(g, 0, 0.9, 5.4, 2.35, 0.08, 2.1, "#3b464e");
+    part(g, 0, 0.94, 5.4, 1.15, 0.06, 0.14, "#f0c85a");
+    return;
+  }
+  const l = carrier ? 20 : cruiser ? 14 : troopship ? 12.2 : landing ? 6.5 : destroyer ? 11 : 8,
+    w = carrier ? 5.8 : cruiser ? 3.1 : troopship ? 3.6 : landing ? 3 : 2.5;
   shape(
     g,
     [
@@ -478,6 +601,44 @@ function vessel(g, p, type) {
       jet.rotation.y = -0.3;
       g.add(jet);
     }
+  } else if (cruiser) {
+    // Aegis Guided-Missile Cruiser: dual 127mm turrets, forward & aft VLS decks, SPY-1 radar tower
+    part(g, 0, 1.52, 0.3, w * 0.72, 1.45, l * 0.42, p.armor);
+    part(g, 0, 2.75, -0.45, w * 0.56, 1.25, l * 0.22, p.shade);
+    part(g, 0, 2.85, -1.95, w * 0.6, 0.52, 0.14, "#b8cbd6");
+    part(g, -w * 0.29, 2.85, -0.55, 0.14, 0.52, 1.1, "#b8cbd6");
+    part(g, w * 0.29, 2.85, -0.55, 0.14, 0.52, 1.1, "#b8cbd6");
+    beam(g, [0, 3.35, -0.2], [0, 5.35, -0.2], 0.14, p.metal);
+    part(g, 0, 4.7, -0.2, 1.45, 0.14, 0.24, p.metal);
+    part(g, 0, 3.6, 0.95, 0.58, 0.58, 0.58, "#dce5ec", ball);
+    for (const [zGun, dir] of [[-l * 0.34, -1], [l * 0.35, 1]]) {
+      part(g, 0, 1.25, zGun, 0.95, 0.56, 1.15, p.armor);
+      beam(g, [0, 1.38, zGun], [0, 1.46, zGun + dir * 1.9], 0.09, p.metal);
+    }
+    part(g, 0, 1.05, -l * 0.21, 1.55, 0.24, 1.75, p.metal);
+    part(g, 0, 1.05, l * 0.23, 1.55, 0.24, 1.55, p.metal);
+  } else if (troopship) {
+    // Dedicated Naval Troop Transport (軍隊運輸艦): high-capacity troop superstructure, twin davit landing craft, cargo cranes & stern helipad
+    part(g, 0, 1.48, 0.8, w * 0.78, 1.38, l * 0.48, p.armor);
+    part(g, 0, 2.38, 1.6, w * 0.68, 0.95, l * 0.24, p.shade);
+    part(g, 0, 2.65, 0.42, w * 0.64, 0.36, 0.14, "#8fb2ba");
+    beam(g, [0, 2.85, 1.5], [0, 4.75, 1.5], 0.1, p.metal);
+    part(g, 0, 4.25, 1.5, 1.35, 0.12, 0.22, p.metal);
+    // Twin port & starboard davit landing boats
+    for (const sx of [-w * 0.44, w * 0.44]) {
+      for (const sz of [-1.8, 0.2]) {
+        part(g, sx, 1.58, sz, 0.52, 0.42, 1.45, p.mark);
+      }
+    }
+    // Forward troop/vehicle deck & twin cranes
+    part(g, 0, 0.96, -l * 0.24, w * 0.76, 0.16, l * 0.32, "#6a746c");
+    beam(g, [-0.85, 1.05, -2.3], [-0.45, 2.45, -3.5], 0.08, p.metal);
+    beam(g, [0.85, 1.05, -2.3], [0.45, 2.45, -3.5], 0.08, p.metal);
+    // Stern helipad with H marking
+    part(g, 0, 0.94, l * 0.36, w * 0.78, 0.12, 2.35, "#465156");
+    part(g, 0, 1.01, l * 0.36, 1.15, 0.03, 0.12, "#f0d46b");
+    part(g, -0.5, 1.01, l * 0.36, 0.12, 0.03, 1.1, "#f0d46b");
+    part(g, 0.5, 1.01, l * 0.36, 0.12, 0.03, 1.1, "#f0d46b");
   } else if (landing) {
     part(g, 0, 0.95, 0, 2.6, 0.2, 4.5, "#747f73");
     for (const x of [-1.3, 1.3]) part(g, x, 1.2, 0, 0.2, 0.7, 5, p.armor);
@@ -596,6 +757,19 @@ export function createMilitaryModel(type, faction = 0) {
   const p = schemes[faction % schemes.length],
     g = new THREE.Group();
   if (["tank", "heavy"].includes(type)) tank(g, p, type === "heavy");
+  else if (type === "flametank") {
+    tank(g, p, false);
+    // Armored siege dozer blade + twin pressurized napalm fuel tanks on rear deck
+    part(g, 0, 0.52, -2.55, 2.55, 0.72, 0.25, p.metal);
+    part(g, -0.58, 1.18, 1.55, 0.56, 0.56, 1.45, "#dc2626", cylinder, [Math.PI / 2, 0, 0]);
+    part(g, 0.58, 1.18, 1.55, 0.56, 0.56, 1.45, "#dc2626", cylinder, [Math.PI / 2, 0, 0]);
+  } else if (type === "railguntank") {
+    tank(g, p, true);
+    // Twin glowing electromagnetic rail barrels + rear high-voltage capacitor bank
+    beam(g, [-0.24, 1.62, -1.1], [-0.24, 1.66, -4.45], 0.11, "#38bdf8");
+    beam(g, [0.24, 1.62, -1.1], [0.24, 1.66, -4.45], 0.11, "#38bdf8");
+    part(g, 0, 1.55, 1.65, 1.45, 0.52, 0.95, "#0ea5e9");
+  }
   else if (
     [
       "apc",
@@ -608,9 +782,12 @@ export function createMilitaryModel(type, faction = 0) {
       "artillery",
       "truck",
       "recovery",
+      "ifv",
+      "mlrs",
+      "humvee",
     ].includes(type)
   ) {
-    if (type === "artillery") tracked(g, p, 4.3, 2.2);
+    if (type === "artillery" || type === "ifv") tracked(g, p, type === "ifv" ? 4.1 : 4.3, 2.2);
     else
       wheeled(
         g,
@@ -692,12 +869,31 @@ export function createMilitaryModel(type, faction = 0) {
       beam(g, [0, 3.35, 1.8], [0, 1.35, 2.9], 0.05, p.metal);
       for (const x of [-0.88, 0.88]) part(g, x, 0.65, 1.65, 0.22, 0.72, 0.26, p.metal);
     }
+    if (type === "ifv") {
+      part(g, 0, 1.32, -0.15, 1.42, 0.62, 1.65, p.armor);
+      beam(g, [0, 1.42, -0.75], [0, 1.48, -2.95], 0.08, p.metal);
+      part(g, 0.88, 1.46, -0.1, 0.36, 0.38, 1.15, p.mark);
+      part(g, -0.45, 1.72, -0.4, 0.26, 0.22, 0.26, "#7fd0e8");
+    }
+    if (type === "mlrs") {
+      part(g, 0, 1.42, -1.25, 1.85, 0.96, 1.35, p.armor);
+      part(g, 0, 1.56, -1.94, 1.55, 0.38, 0.1, "#759095");
+      part(g, 0, 2.02, 0.75, 1.68, 1.02, 2.55, p.mark, undefined, [0.52, 0, 0]);
+      for (const rx of [-0.46, 0, 0.46])
+        part(g, rx, 2.15, 0.78, 0.26, 0.26, 2.65, p.metal, cylinder, [Math.PI / 2 + 0.52, 0, 0]);
+    }
+    if (type === "humvee") {
+      part(g, 0, 1.24, 0.1, 1.58, 0.76, 1.85, p.armor);
+      part(g, 0, 1.32, -0.84, 1.42, 0.34, 0.09, "#759095");
+      part(g, 0, 1.74, 0.08, 0.76, 0.26, 0.76, p.mark, cylinder);
+      beam(g, [0, 1.88, 0.05], [0, 1.92, -1.28], 0.06, p.metal);
+    }
   } else if (["infantry", "aainfantry"].includes(type)) {
     for (let i = 0; i < 3; i++)
       soldier(g, p, (i - 1) * 0.9, (i % 2) * 0.8, type === "aainfantry");
   } else if (["heli", "attackheli", "transportheli"].includes(type))
     helicopter(g, p, type);
-  else if (["jet", "interceptor", "bomber", "drone"].includes(type))
+  else if (["jet", "interceptor", "bomber", "drone", "tanker", "stealthjet", "gunship"].includes(type))
     aircraft(g, p, type);
   else vessel(g, p, type);
   const result = optimize(g);

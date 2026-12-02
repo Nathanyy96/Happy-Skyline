@@ -1,5 +1,0 @@
-PASS 2400 spatial combat queries match full scans across movement and cell boundaries
-PASS one congestion batch serves at most four requests and prioritizes emergency vehicles
-PASS queue tickets survive saves and aged ordinary requests cannot be starved by new emergencies
-PASS 1600 building-access queries match complete scans across all rotations and geometry updates
-PASS 1000 nearby-node queries retain exact candidates and distance tie order

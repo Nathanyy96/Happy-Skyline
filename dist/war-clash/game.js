@@ -93,8 +93,10 @@ function mat(c) {
     flatShading: true,
   }));
 }
+const rockGeo = new THREE.DodecahedronGeometry(1, 0);
 const boxgeo = new THREE.BoxGeometry(1, 1, 1),
   cylgeo = new THREE.CylinderGeometry(1, 1, 1, 8),
+  roundPadGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 24),
   conegeo = new THREE.ConeGeometry(1, 1, 5),
   spheregeo = new THREE.IcosahedronGeometry(1, 0);
 function box(g, x, y, z, w, h, d, c, geo = boxgeo) {
@@ -173,6 +175,12 @@ const islands = [
   { x: 1940, z: 920, radiusX: 255, radiusZ: 205 },
   { x: 140, z: 1280, radiusX: 280, radiusZ: 205 },
   { x: 1320, z: 1320, radiusX: 260, radiusZ: 195 },
+  { x: -450, z: -700, radiusX: 56, radiusZ: 44, resourceIsland: true, landmark: "twinSpire", name: "蒼石雙峰礁", bonusIncome: 22 },
+  { x: 150, z: 620, radiusX: 66, radiusZ: 50, resourceIsland: true, landmark: "basaltMesa", name: "黑金玄武台", bonusIncome: 26 },
+  { x: -160, z: 520, radiusX: 52, radiusZ: 40, resourceIsland: true, landmark: "lagoonReef", name: "翡翠環礁島", bonusIncome: 18 },
+  { x: -1060, z: -760, radiusX: 74, radiusZ: 56, resourceIsland: true, landmark: "crystalGlacier", name: "北霜冰晶岩", bonusIncome: 28 },
+  { x: 1060, z: -640, radiusX: 82, radiusZ: 62, resourceIsland: true, landmark: "seaArch", name: "東曜海拱岬", bonusIncome: 30 },
+  { x: -780, z: 190, radiusX: 62, radiusZ: 48, resourceIsland: true, landmark: "coralTerrace", name: "南珊瑚疊岩島", bonusIncome: 24 },
 ];
 function islandRadiusFactor(island, angle) {
   const sh = island.shape;
@@ -209,18 +217,27 @@ for (let idx = 0; idx < islands.length; idx++) {
   }
   island.maxFactor = maxF;
   island.contour = contour;
-  island.waterBoundary = contour.map(([x, z]) => ({
-    x: island.x + x * (island.radiusX + 3),
-    z: island.z + z * (island.radiusZ + 3),
-  }));
   island.minX = island.x - island.radiusX * maxF;
   island.maxX = island.x + island.radiusX * maxF;
   island.minZ = island.z - island.radiusZ * maxF;
   island.maxZ = island.z + island.radiusZ * maxF;
-  island.padRX = (island.radiusX + 3) * maxF;
-  island.padRZ = (island.radiusZ + 3) * maxF;
+  island.padRX = island.radiusX * maxF + 3;
+  island.padRZ = island.radiusZ * maxF + 3;
   island.invRX = 1 / island.radiusX;
   island.invRZ = 1 / island.radiusZ;
+}
+const activePontoons = [];
+function onPontoonBridge(x, z) {
+  for (let i = 0; i < activePontoons.length; i++) {
+    const b = activePontoons[i];
+    if (b.sabotaged) continue;
+    const dx = b.x2 - b.x1, dz = b.z2 - b.z1;
+    const lenSq = dx * dx + dz * dz || 1;
+    const t = clamp(((x - b.x1) * dx + (z - b.z1) * dz) / lenSq, 0, 1);
+    const px = b.x1 + dx * t, pz = b.z1 + dz * t;
+    if ((x - px) * (x - px) + (z - pz) * (z - pz) <= 64) return true;
+  }
+  return false;
 }
 function land(x, z) {
   for (let i = 0; i < islands.length; i++) {
@@ -231,6 +248,7 @@ function land(x, z) {
     const rf = islandRadiusFactor(island, Math.atan2(nz, nx));
     if (nx * nx + nz * nz < rf * rf) return true;
   }
+  if (activePontoons.length && onPontoonBridge(x, z)) return true;
   return false;
 }
 function landingShore(city) {
@@ -241,19 +259,13 @@ function landingShore(city) {
     return nx * nx + nz * nz < rf * rf;
   });
   if (!island) return null;
-  if (city.shoreZ != null) return city.shoreZ;
-  let inland = city.z;
-  let offshore = island.maxZ + 1;
-  for (let i = 0; i < 16; i++) {
-    const z = (inland + offshore) / 2;
-    if (land(city.x, z)) inland = z;
-    else offshore = z;
-  }
-  return inland;
+  const lateral = clamp((city.x - island.x) * island.invRX, -0.96, 0.96);
+  const baseZ = Math.sqrt(Math.max(0, 1 - lateral * lateral));
+  const rf = islandRadiusFactor(island, Math.atan2(baseZ, lateral));
+  return island.z + island.radiusZ * baseZ * rf;
 }
 const fleetHarbor = { x: -155, z: landingShore({ x: -155, z: 0 }) + 14 };
-const ferryShore = landingShore({ x: -160, z: 0 });
-const ferryDock = { x: -160, z: ferryShore + 10 };
+const ferryDock = { x: -160, z: landingShore({ x: -160, z: 0 }) + 10 };
 function waterRouteClear(from, to) {
   const segMinX = from.x < to.x ? from.x : to.x;
   const segMaxX = from.x > to.x ? from.x : to.x;
@@ -261,31 +273,13 @@ function waterRouteClear(from, to) {
   const segMaxZ = from.z > to.z ? from.z : to.z;
   for (let i = 0; i < islands.length; i++) {
     const island = islands[i];
+    if (segMaxX < island.minX - 3 || segMinX > island.maxX + 3 ||
+        segMaxZ < island.minZ - 3 || segMinZ > island.maxZ + 3) continue;
     const rx = island.padRX, rz = island.padRZ;
-    if (segMaxX < island.x - rx || segMinX > island.x + rx ||
-        segMaxZ < island.z - rz || segMinZ > island.z + rz) continue;
     const x = (from.x - island.x) / rx, z = (from.z - island.z) / rz;
     const dx = (to.x - from.x) / rx, dz = (to.z - from.z) / rz;
     const t = clamp(-(x * dx + z * dz) / (dx * dx + dz * dz || 1), 0, 1);
-    if ((x + dx * t) ** 2 + (z + dz * t) ** 2 >= 1) continue;
-    const boundary = island.waterBoundary;
-    const routeX = to.x - from.x, routeZ = to.z - from.z;
-    let fromInside = false, toInside = false;
-    for (let edge = 0, previous = boundary.length - 1; edge < boundary.length; previous = edge++) {
-      const a = boundary[previous], b = boundary[edge];
-      const edgeX = b.x - a.x, edgeZ = b.z - a.z;
-      if ((a.z > from.z) !== (b.z > from.z) &&
-          from.x < a.x + (from.z - a.z) * edgeX / edgeZ) fromInside = !fromInside;
-      if ((a.z > to.z) !== (b.z > to.z) &&
-          to.x < a.x + (to.z - a.z) * edgeX / edgeZ) toInside = !toInside;
-      const determinant = routeX * edgeZ - routeZ * edgeX;
-      if (determinant === 0) continue;
-      const offsetX = a.x - from.x, offsetZ = a.z - from.z;
-      const routeFraction = (offsetX * edgeZ - offsetZ * edgeX) / determinant;
-      const edgeFraction = (offsetX * routeZ - offsetZ * routeX) / determinant;
-      if (routeFraction >= 0 && routeFraction <= 1 && edgeFraction >= 0 && edgeFraction <= 1) return false;
-    }
-    if (fromInside || toInside) return false;
+    if ((x + dx * t) ** 2 + (z + dz * t) ** 2 < 1) return false;
   }
   return true;
 }
@@ -452,18 +446,77 @@ for (let idx = 0; idx < islands.length; idx++) {
     ridge.receiveShadow = true;
     group.add(ridge);
   }
+  if (island.resourceIsland) {
+    // Pure unique natural 3D geological silhouette per small island (no pre-built facilities)
+    const lm = island.landmark;
+    if (lm === "twinSpire") {
+      box(group, -12, 3.6, -8, 4.4, 7.2, 4.4, "#5c6b73", conegeo);
+      box(group, -6, 2.4, -12, 3.6, 4.8, 3.6, "#708087", conegeo);
+      box(group, 14, 1.4, 9, 4.8, 2.6, 4.2, "#637275", rockGeo);
+    } else if (lm === "basaltMesa") {
+      box(group, -11, 1.5, -10, 11, 3.0, 9, "#3d4449");
+      box(group, -11, 3.4, -10, 7.5, 1.4, 6.2, "#4f595e");
+      box(group, 12, 0.9, 8, 5.2, 1.8, 5.2, "#475257", cylgeo);
+    } else if (lm === "lagoonReef") {
+      box(group, 0, 0.14, 0, 14, 0.12, 11, "#2c8294", cylgeo);
+      for (const [rx, rz] of [[-12, -4], [-8, 10], [10, 8], [13, -5]]) {
+        box(group, rx, 1.3, rz, 3.8, 2.6, 3.6, "#5c7a62", rockGeo);
+      }
+    } else if (lm === "crystalGlacier") {
+      for (const [cx2, cz2, ch] of [[-13, -9, 6.4], [-9, -13, 4.2], [-15, -4, 3.8], [12, 10, 4.8]]) {
+        box(group, cx2, ch * 0.5, cz2, 2.6, ch, 2.6, "#bae6fd", conegeo);
+      }
+    } else if (lm === "seaArch") {
+      box(group, -15, 2.8, -6, 3.8, 5.6, 4.2, "#786958");
+      box(group, -5, 2.8, -6, 3.8, 5.6, 4.2, "#786958");
+      box(group, -10, 5.4, -6, 14.2, 1.6, 4.0, "#8c7a66");
+    } else {
+      box(group, -12, 1.1, -8, 10.5, 2.1, 8.5, "#8f785c", cylgeo);
+      box(group, -12, 2.5, -8, 6.4, 1.4, 5.4, "#a68b6a", cylgeo);
+      box(group, 11, 1.0, 9, 4.2, 1.8, 4.2, "#d97706", rockGeo);
+    }
+    const rTag = document.createElement("div");
+    rTag.className = "resource-label";
+    $("#citylabels").append(rTag);
+    island.label = rTag;
+  }
   scene.add(group);
   islandEntries.push({
     group,
     bounds: new THREE.Sphere(new THREE.Vector3(cx, 0, cz), Math.max(radiusX, radiusZ) * (island.maxFactor + 0.14)),
   });
 }
+const resourceIslands = islands.filter((isl) => isl.resourceIsland);
+function updateSmallIslandLabel(isl) {
+  if (!isl?.label) return;
+  const roleTxt = isl.inhabitant === "pirate" ? "海盜據點"
+    : isl.inhabitant === "indigenous" ? `原住民聚落(民心${Math.round(isl.loyalty ?? 68)})`
+    : "空資源島";
+  const ctrlTxt = isl.controller === "player" ? "我軍控制"
+    : isl.controller === "ally" ? "盟軍共享"
+    : isl.controller === "pirate" ? "海盜盤據"
+    : isl.controller === "enemy" ? "敵軍控制"
+    : "中立可佔領";
+  isl.label.textContent = `${isl.name} · ${roleTxt} · ${ctrlTxt} +$${isl.bonusIncome}`;
+}
+function rollSmallIslandInhabitants() {
+  const pool = ["empty", "pirate", "indigenous"];
+  for (let i = 0; i < resourceIslands.length; i++) {
+    const isl = resourceIslands[i];
+    const kind = pool[Math.floor(Math.random() * pool.length)];
+    isl.inhabitant = kind;
+    isl.controller = kind === "pirate" ? "pirate" : "neutral";
+    isl.loyalty = kind === "indigenous" ? 68 : undefined;
+    updateSmallIslandLabel(isl);
+  }
+}
+rollSmallIslandInhabitants();
+
 let seed = 29;
 function rand() {
   seed = (seed * 16807) % 2147483647;
   return (seed - 1) / 2147483646;
 }
-const rockGeo = new THREE.DodecahedronGeometry(1, 0);
 for (let i = 0; i < 3400; i++) {
   const x = rand() * (mapBounds.maxX - mapBounds.minX) + mapBounds.minX,
     z = rand() * (mapBounds.maxZ - mapBounds.minZ) + mapBounds.minZ;
@@ -502,6 +555,32 @@ for (let i = 0; i < 620; i++) {
   terrain.add(rock);
 }
 // Sculpted multi-biome islands, surf rings & instanced natural outcrops above.
+const scenicGroup = new THREE.Group();
+for (let ii = 0; ii < islands.length; ii++) {
+  const isl = islands[ii];
+  if (isl.resourceIsland) continue;
+  const ang = (ii * 2.17) % (Math.PI * 2);
+  const rf = islandRadiusFactor(isl, ang);
+  const lx = isl.x + Math.cos(ang) * isl.radiusX * rf * 0.88;
+  const lz = isl.z + Math.sin(ang) * isl.radiusZ * rf * 0.88;
+  if (land(lx, lz)) {
+    box(scenicGroup, lx, 1.4, lz, 1.35, 2.8, 1.35, "#f1f5f9", cylgeo);
+    box(scenicGroup, lx, 2.9, lz, 1.15, 0.95, 1.15, "#dc2626", cylgeo);
+    box(scenicGroup, lx, 3.9, lz, 1.0, 1.0, 1.0, "#f8fafc", cylgeo);
+    box(scenicGroup, lx, 4.75, lz, 1.1, 0.7, 1.1, "#fef08a", spheregeo);
+    box(scenicGroup, lx, 5.25, lz, 1.25, 0.45, 1.25, "#b91c1c", conegeo);
+  }
+  const sx = isl.x + Math.cos(ang + 0.6) * isl.radiusX * (rf + 0.14);
+  const sz = isl.z + Math.sin(ang + 0.6) * isl.radiusZ * (rf + 0.14);
+  if (!land(sx, sz)) {
+    box(scenicGroup, sx, 0.55, sz, 3.2, 2.2, 2.8, "#57656b", rockGeo);
+    box(scenicGroup, sx + 2.1, 0.15, sz - 1.4, 2.0, 1.1, 1.8, "#6c7a7e", rockGeo);
+  }
+}
+const optimizedScenic = optimizeStatic(scenicGroup);
+optimizedScenic.traverse((o) => { o.castShadow = false; });
+scene.add(optimizedScenic);
+
 const cities = [
   { name: "灰石鎮", nation: "赤岩聯邦", x: -140, z: 65, hp: 180, reward: 15 },
   { name: "橡木驛", nation: "赤岩聯邦", x: -115, z: 28, hp: 260, reward: 18 },
@@ -605,7 +684,6 @@ for (const [index, city] of cities.entries()) {
     const rf = islandRadiusFactor(island, Math.atan2(nz, nx));
     return nx * nx + nz * nz < rf * rf;
   }) ?? null;
-  city.shoreZ = landingShore(city);
   const shore = seaWaypoints.reduce((closest, point) =>
     Math.hypot(point.x - city.x, point.z - city.z) <
     Math.hypot(closest.x - city.x, closest.z - city.z) ? point : closest);
@@ -615,11 +693,11 @@ for (const [index, city] of cities.entries()) {
 }
 const base = { x: -195, z: 65 };
 let nextAllianceCheck = 45;
-let nextRivalCheck = 55;
+let nextRivalCheck = 20;
 const cityEconomyInterval = 12;
 let nextCityEconomy = cityEconomyInterval;
 const rivalMissions = new Map();
-const maxRivalFronts = 3;
+const maxRivalFronts = 4;
 let nextGarrisonCheck = 0;
 let autoGarrison = gameStorage.getItem("warclash-auto-garrison") !== "0";
 function cityIsland(point) {
@@ -631,22 +709,19 @@ function cityIsland(point) {
         point.z <= island.minZ || point.z >= island.maxZ) continue;
     const nx = (point.x - island.x) * island.invRX;
     const nz = (point.z - island.z) * island.invRZ;
-    const radius = islandRadiusFactor(island, Math.atan2(nz, nx));
-    if (nx * nx + nz * nz < radius * radius) return island;
+    if (nx * nx + nz * nz < 1) return island;
   }
   return undefined;
 }
 function groundCanMove(unit, x, z) {
-  const shoreGap = (island, px, pz) => {
-    const nx = (px - island.x) * island.invRX, nz = (pz - island.z) * island.invRZ;
-    return Math.hypot(nx, nz) - islandRadiusFactor(island, Math.atan2(nz, nx));
-  };
+  const shoreGap = (island, px, pz) =>
+    Math.hypot((px - island.x) / island.radiusX, (pz - island.z) / island.radiusZ);
   const island = cityIsland(unit);
-  if (island) return shoreGap(island, x, z) < 0;
+  if (island) return shoreGap(island, x, z) < 1;
   // A legacy save or a landing can leave a unit just outside the coast.
   return islands.some((coast) => {
     const start = shoreGap(coast, unit.x, unit.z);
-    return start * Math.max(coast.radiusX, coast.radiusZ) < 12 &&
+    return (start - 1) * Math.max(coast.radiusX, coast.radiusZ) < 12 &&
       shoreGap(coast, x, z) < start;
   });
 }
@@ -663,6 +738,19 @@ function observeProgress(unit, goal, distance, seconds = 8) {
 function retreatDestination(unit) {
   const domain = specs[unit.type].domain;
   if (domain === "sea") return navalServiceBerth(unit);
+  if (unit.returnHub) {
+    const hub = unit.returnHub;
+    const stillValid = hub === base ||
+      (hub.cityIndex != null && cities[hub.cityIndex]?.owned && !cities[hub.cityIndex]?.uprising && !cities[hub.cityIndex]?.abandoned) ||
+      (hub.smallIsland && (hub.smallIsland.controller === "player" || hub.smallIsland.controller === "ally"));
+    if (stillValid) return hub;
+    unit.returnHub = null;
+  }
+  const chosen = chooseReturnOutpost(unit);
+  if (chosen) {
+    unit.returnHub = chosen;
+    return chosen;
+  }
   const island = cityIsland(unit);
   const choices = cities.filter((city) => city.owned && !city.uprising && !city.abandoned &&
     (domain === "air" || (island && cityIsland(city) === island)));
@@ -692,9 +780,135 @@ function finishRetreat(unit) {
   Object.assign(unit, { mode: "idle", target: null, resumeTarget: null, formation: null,
     rally: false, unloaded: false, progressWatch: null, serviceBerth: null });
 }
+function shipHullRadius(type) {
+  if (type === "carrier") return 6.2;
+  if (type === "cruiser" || type === "ssbn") return 4.6;
+  if (type === "troopship") return 4.2;
+  if (type === "destroyer" || type === "supplyship" || type === "transport" || type === "submarine") return 3.4;
+  return 2.2;
+}
+function isShipNearAssignedStation(unit) {
+  if (unit.ferryStage) return true;
+  if (unit.mode === "retreat" || unit.mode === "repair" || unit.mode === "resupply") return true;
+  const targetCity = Number.isInteger(unit.target) ? cities[unit.target] : null;
+  if (targetCity?.navalPosition && Math.hypot(unit.x - targetCity.navalPosition.x, unit.z - targetCity.navalPosition.z) < 16) return true;
+  return false;
+}
+function isSolidIslandLand(x, z) {
+  for (let i = 0; i < islands.length; i++) {
+    const island = islands[i];
+    if (x <= island.minX || x >= island.maxX || z <= island.minZ || z >= island.maxZ) continue;
+    const nx = (x - island.x) * island.invRX;
+    const nz = (z - island.z) * island.invRZ;
+    const rf = islandRadiusFactor(island, Math.atan2(nz, nx));
+    if (nx * nx + nz * nz < rf * rf) return true;
+  }
+  return false;
+}
+function seaHullClear(x, z, radius = 4.2) {
+  if (isSolidIslandLand(x, z)) return false;
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2;
+    if (isSolidIslandLand(x + Math.cos(a) * radius, z + Math.sin(a) * radius)) return false;
+  }
+  return true;
+}
+function findOpenSeaSpot(x, z, radius = 4.5, ignoreUnit = null) {
+  const occupied = (px, pz) => units.some((other) => other !== ignoreUnit && !other.dead &&
+    specs[other.type]?.domain === "sea" &&
+    Math.hypot(other.x - px, other.z - pz) < (radius + shipHullRadius(other.type) + 1.0));
+  if (seaHullClear(x, z, radius) && !occupied(x, z)) return { x, z };
+  for (let ring = 4; ring <= 44; ring += 4) {
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      const cx = x + Math.cos(a) * ring, cz = z + Math.sin(a) * ring;
+      if (seaHullClear(cx, cz, radius) && !occupied(cx, cz)) return { x: cx, z: cz };
+    }
+  }
+  return { x, z };
+}
+function pushShipOffLand(unit, dt = 0.05) {
+  if (isShipNearAssignedStation(unit)) return;
+  const r = shipHullRadius(unit.type);
+  if (seaHullClear(unit.x, unit.z, r)) return;
+  let pushX = 0, pushZ = 0;
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2;
+    const cx = Math.cos(a), cz = Math.sin(a);
+    if (isSolidIslandLand(unit.x + cx * r, unit.z + cz * r)) {
+      pushX -= cx;
+      pushZ -= cz;
+    }
+  }
+  const len = Math.hypot(pushX, pushZ);
+  if (len > 0.001) {
+    const step = Math.min(3.5, Math.max(0.8, 14 * dt));
+    unit.x += (pushX / len) * step;
+    unit.z += (pushZ / len) * step;
+  } else {
+    const open = findOpenSeaSpot(unit.x, unit.z, r, unit);
+    unit.x = open.x;
+    unit.z = open.z;
+  }
+}
+const _seaUnitsBuf = [];
+let _navalSepAccum = 0;
+function resolveNavalSeparation(dt) {
+  _navalSepAccum += dt;
+  if (_navalSepAccum < 0.08) return;
+  const stepDt = _navalSepAccum;
+  _navalSepAccum = 0;
+  _seaUnitsBuf.length = 0;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (!u.dead && !u.disabled && specs[u.type]?.domain === "sea") _seaUnitsBuf.push(u);
+  }
+  const len = _seaUnitsBuf.length;
+  for (let i = 0; i < len; i++) {
+    const a = _seaUnitsBuf[i];
+    const rA = isShipNearAssignedStation(a) ? 1.35 : shipHullRadius(a.type);
+    pushShipOffLand(a, stepDt);
+    for (let j = i + 1; j < len; j++) {
+      const b = _seaUnitsBuf[j];
+      const rB = isShipNearAssignedStation(b) ? 1.35 : shipHullRadius(b.type);
+      const minDist = rA + rB + 1.4;
+      let dx = b.x - a.x, dz = b.z - a.z;
+      const distSq = dx * dx + dz * dz;
+      if (distSq >= minDist * minDist) continue;
+      let dist = Math.sqrt(distSq);
+      if (dist < 0.01) {
+        const ang = (i * 1.7 + j * 2.3) % (Math.PI * 2);
+        dx = Math.cos(ang); dz = Math.sin(ang); dist = 1;
+      }
+      const overlap = minDist - dist;
+      const push = Math.min(overlap * 0.52, Math.max(0.45, 10 * stepDt));
+      const invD = 1 / dist;
+      const nx = dx * invD, nz = dz * invD;
+      const ax = a.x - nx * push, az = a.z - nz * push;
+      const bx = b.x + nx * push, bz = b.z + nz * push;
+      if (seaHullClear(ax, az, rA)) { a.x = ax; a.z = az; }
+      if (seaHullClear(bx, bz, rB)) { b.x = bx; b.z = bz; }
+    }
+  }
+}
 function advanceUnit(unit, dx, dz) {
+  const ff = fuelSpeedFactor(unit);
+  if (ff < 1) { dx *= ff; dz *= ff; }
   const x = unit.x + dx, z = unit.z + dz;
-  if (specs[unit.type].domain === "land" && !groundCanMove(unit, x, z)) return;
+  const domain = specs[unit.type].domain;
+  if (domain === "land" && !groundCanMove(unit, x, z)) return;
+  if (domain === "sea") {
+    const r = isShipNearAssignedStation(unit) ? 1.35 : shipHullRadius(unit.type);
+    if (!seaHullClear(x, z, r)) {
+      // Slide tangentially along coastline instead of clipping hull into land
+      const tx1 = unit.x - dz, tz1 = unit.z + dx;
+      const tx2 = unit.x + dz, tz2 = unit.z - dx;
+      if (seaHullClear(tx1, tz1, r)) { unit.x = tx1; unit.z = tz1; return; }
+      if (seaHullClear(tx2, tz2, r)) { unit.x = tx2; unit.z = tz2; return; }
+      pushShipOffLand(unit, 0.05);
+      return;
+    }
+  }
   unit.x = x;
   unit.z = z;
 }
@@ -834,7 +1048,9 @@ let allowRaids = false;
 let autoMuster = gameStorage.getItem("warclash-auto-muster") !== "0";
 const training = [];
 const outpostBonus = () => Math.min(24, 2 * cities.filter((city) => city.owned && city.outpost).length);
-const armyLimit = () => 56 + 4 * upgradeLevel + outpostBonus();
+const fortressBonus = () => Math.min(36, cities.reduce((sum, city) =>
+  sum + (city.owned && (city.fortressTier ?? 1) >= 2 ? ((city.fortressTier ?? 1) === 3 ? 6 : 3) : 0), 0));
+const armyLimit = () => 56 + 4 * upgradeLevel + outpostBonus() + fortressBonus();
 function friendlyCount() {
   let count = 0;
   for (let i = 0; i < units.length; i++) {
@@ -845,7 +1061,7 @@ function friendlyCount() {
 }
 const reserveLimit = 60;
 const musterMix = { infantry: 8, tank: 5, apc: 3, attackheli: 3,
-  interceptor: 2, landing: 1, carrier: 1, destroyer: 1, truck: 2, recovery: 1 };
+  interceptor: 2, troopship: 2, landing: 1, carrier: 1, destroyer: 1, truck: 2, recovery: 1 };
 function queueTraining(types, cost, facility = null) {
   const anchor = cities[selected]?.owned ? cities[selected] : base;
   const productionFacility = facility ? findOperationalFacility(facility, anchor, true) : null;
@@ -872,7 +1088,12 @@ function canTrain(entry) {
     building.type === entry.facility && building.hp > 0);
 }
 function trainingRate(entry) {
-  return 1 + upgradeLevel * 0.25 + (Number.isInteger(entry.facilityCity) ? 0.5 : 0);
+  let techLabs = 0;
+  for (let i = 0; i < cities.length; i++) {
+    const c = cities[i];
+    if (c.owned && !c.uprising && c.civicBuildings?.includes("techlab")) techLabs++;
+  }
+  return 1 + upgradeLevel * 0.25 + (Number.isInteger(entry.facilityCity) ? 0.5 : 0) + Math.min(0.4, techLabs * 0.08);
 }
 function trainingFacility(entry) {
   if (Number.isInteger(entry.facilityCity)) {
@@ -1106,6 +1327,21 @@ Object.assign(specs, {
     need: "port",
     domain: "sea",
   },
+  troopship: {
+    name: "軍隊運輸艦",
+    cost: 340,
+    hp: 360,
+    damage: 14,
+    reload: 1.5,
+    armorClass: "naval",
+    speed: 6.2,
+    range: 26,
+    need: "port",
+    domain: "sea",
+    antiAir: true,
+    cap: 8,
+    desc: "專職跨海陸軍載運艦，一次可運載 8 支陸軍，並配備近防防空火力",
+  },
   landing: {
     name: "機械化登陸艇",
     cost: 260,
@@ -1207,11 +1443,219 @@ Object.assign(specs, {
     domain: "land",
     antiAir: true,
   },
+  ifv: {
+    name: "履帶步兵戰車",
+    cost: 210,
+    hp: 215,
+    damage: 30,
+    reload: 0.85,
+    armorClass: "light",
+    speed: 7.5,
+    range: 21,
+    need: "factory",
+    domain: "land",
+    desc: "30mm 機砲與反戰車飛彈，擅長反步兵與輕甲支援",
+  },
+  mlrs: {
+    name: "多管火箭砲車",
+    cost: 360,
+    hp: 155,
+    damage: 66,
+    reload: 2.35,
+    armorClass: "light",
+    speed: 6.4,
+    range: 46,
+    need: "factory",
+    domain: "land",
+    desc: "遠程 12 聯裝飽和火箭打擊，重創城防與集群裝甲",
+  },
+  humvee: {
+    name: "輕型武裝突擊車",
+    cost: 130,
+    hp: 125,
+    damage: 19,
+    reload: 0.58,
+    armorClass: "light",
+    speed: 10.8,
+    range: 18,
+    need: "factory",
+    domain: "land",
+    desc: "高速 4×4 突擊偵察車，擅長側翼穿插與壓制步兵",
+  },
+  cruiser: {
+    name: "神盾飛彈巡洋艦",
+    cost: 520,
+    hp: 480,
+    damage: 58,
+    reload: 1.45,
+    armorClass: "naval",
+    speed: 5.5,
+    range: 48,
+    need: "port",
+    domain: "sea",
+    antiAir: true,
+    desc: "航母編隊核心防空與巡弋飛彈護衛主力艦",
+  },
+  flametank: {
+    name: "重裝噴火攻堅坦克",
+    cost: 290,
+    hp: 340,
+    damage: 44,
+    reload: 0.95,
+    armorClass: "heavy",
+    speed: 6.4,
+    range: 15,
+    need: "factory",
+    domain: "land",
+    desc: "前掛裝甲推土鏟與雙聯高壓噴火器，近距毀滅步兵與城防工事",
+  },
+  railguntank: {
+    name: "電磁軌道主戰坦克",
+    cost: 460,
+    hp: 410,
+    damage: 78,
+    reload: 2.05,
+    armorClass: "heavy",
+    speed: 6.8,
+    range: 34,
+    need: "factory",
+    domain: "land",
+    desc: "雙軌超高速電磁砲，遠距穿透敵方重型裝甲與堡壘（對重甲 1.55×）",
+  },
+  stealthjet: {
+    name: "五代匿蹤制空戰機",
+    cost: 430,
+    hp: 195,
+    damage: 54,
+    reload: 1.05,
+    armorClass: "air",
+    speed: 25,
+    range: 32,
+    need: "airfield",
+    domain: "air",
+    antiAir: true,
+    fuelMax: 135,
+    flares: 6,
+    desc: "低可偵測度五代隱身戰機，配備 6 枚熱焰干擾彈與頂級制空火力",
+  },
+  gunship: {
+    name: "重型砲艇對地支援機",
+    cost: 410,
+    hp: 260,
+    damage: 64,
+    reload: 1.25,
+    armorClass: "air",
+    speed: 14,
+    range: 30,
+    need: "airfield",
+    domain: "air",
+    fuelMax: 150,
+    flares: 5,
+    desc: "AC-130 級側射 105mm 重砲空中砲艇，盤旋壓制地面集群與城防",
+  },
+  midgetsub: {
+    name: "特種微型突擊潛艦",
+    cost: 220,
+    hp: 145,
+    damage: 38,
+    reload: 1.35,
+    armorClass: "naval",
+    speed: 7.4,
+    range: 24,
+    need: "port",
+    domain: "sea",
+    desc: "解鎖條件：擁有 3 支海軍單位；高速隱匿近海魚雷突擊潛艦",
+  },
+  ssbn: {
+    name: "戰略彈道飛彈核潛艦",
+    cost: 620,
+    hp: 380,
+    damage: 115,
+    reload: 2.8,
+    armorClass: "naval",
+    speed: 5.2,
+    range: 62,
+    need: "port",
+    domain: "sea",
+    desc: "解鎖條件：3 城以上聯盟核潛聯合開發；超遠程戰略飛彈核潛艦",
+  },
+  dieselsub: {
+    name: "常規戰鬥潛艦",
+    cost: 290,
+    hp: 210,
+    damage: 48,
+    reload: 1.8,
+    armorClass: "naval",
+    speed: 5.8,
+    range: 30,
+    need: "port",
+    domain: "sea",
+    desc: "解鎖條件：擁有 3 支海軍單位；具備水下視野優勢與高穿甲魚雷",
+  },
+  submarine: {
+    name: "攻擊型核潛艦",
+    cost: 440,
+    hp: 300,
+    damage: 74,
+    reload: 2.05,
+    armorClass: "naval",
+    speed: 6.1,
+    range: 36,
+    need: "port",
+    domain: "sea",
+    desc: "水下隱匿獵殺主力，對敵方大型艦艇與航母具備高穿甲魚雷",
+  },
+  tanker: {
+    name: "空中加油補給機",
+    cost: 340,
+    hp: 165,
+    damage: 0,
+    armorClass: "air",
+    speed: 15,
+    range: 0,
+    need: "airfield",
+    domain: "air",
+    supplyMax: 220,
+    supplyRadius: 28,
+    supplyRate: 16,
+    fuelMax: 190,
+    flares: 6,
+    desc: "空中加油、彈藥與干擾彈補給機，支援戰機與轟炸機遠程續航",
+  },
+  supplyship: {
+    name: "艦隊快速補給艦",
+    cost: 340,
+    hp: 380,
+    damage: 10,
+    reload: 1.5,
+    armorClass: "naval",
+    speed: 5.6,
+    range: 15,
+    need: "port",
+    domain: "sea",
+    supplyMax: 320,
+    supplyRadius: 26,
+    supplyRate: 14,
+    supplyRepair: 10,
+    desc: "航母戰鬥群海上油彈補給與艦體野戰搶修（+10 HP/秒）",
+  },
 });
 function combatMultiplier(attackerType, victimType) {
   const atk = specs[attackerType], def = specs[victimType];
   if (!atk || !def) return 1;
   const cls = def.armorClass ?? "light";
+  if (attackerType === "ssbn") return cls === "naval" ? 1.5 : 1.35;
+  if (attackerType === "midgetsub") return cls === "naval" ? 1.45 : 0.75;
+  if (attackerType === "railguntank") return cls === "heavy" ? 1.55 : 1.15;
+  if (attackerType === "flametank") return cls === "soft" ? 1.65 : cls === "light" ? 1.25 : 0.85;
+  if (attackerType === "stealthjet") return cls === "air" ? 1.55 : 1.1;
+  if (attackerType === "gunship") return cls === "soft" ? 1.5 : cls === "light" ? 1.35 : 1.1;
+  if (attackerType === "dieselsub") return cls === "naval" ? 1.4 : 0.8;
+  if (attackerType === "submarine") return cls === "naval" ? 1.55 : 0.85;
+  if (attackerType === "cruiser") return cls === "air" ? 1.45 : cls === "naval" ? 1.3 : 1.05;
+  if (attackerType === "mlrs") return cls === "heavy" ? 1.25 : cls === "soft" ? 1.45 : 1.15;
+  if (attackerType === "ifv") return cls === "soft" ? 1.4 : cls === "light" ? 1.25 : 0.95;
+  if (attackerType === "humvee") return cls === "soft" ? 1.45 : cls === "heavy" ? 0.5 : 0.95;
   if (attackerType === "infantry") {
     if (cls === "soft") return 1.45;
     if (cls === "armor" || cls === "heavy" || cls === "naval") return 0.35;
@@ -1258,7 +1702,8 @@ const buildSpecs = {
   factory: { name: "兵工廠", cost: 350, desc: "生產坦克與裝甲戰車" },
   airfield: { name: "空軍基地", cost: 600, desc: "生產戰機與武裝直升機" },
   port: { name: "軍事港口", cost: 500, desc: "生產飛彈巡防艦" },
-  refinery: { name: "資源精煉廠", cost: 280, desc: "每秒額外取得 14 資金" },
+  subpen: { name: "岩洞潛艦基地", cost: 550, desc: "建造於海岸的防空潛艦岩洞船塢，停泊潛艦免疫空襲並自動搶修補彈" },
+  refinery: { name: "資源精煉廠", cost: 280, desc: "每秒額外取得 14 資金；每秒產出 +6 戰備燃油" },
   radar: { name: "防空雷達", cost: 300, desc: "基地偵查與防空射程 +50%" },
   missile: { name: "飛彈陣地", cost: 320, desc: "自動攻擊接近的敵方部隊" },
   mine: { name: "地雷防線", cost: 120, desc: "敵軍接近時引爆・範圍傷害" },
@@ -1276,10 +1721,12 @@ Object.assign(buildSpecs, {
 });
 let battleAudio = null;
 let supplyStock = 900,
+  fuelStock = 600,
+  lastLowFuelAlert = -999,
   formationId = 0,
   upgradeLevel = 0,
   unitFilter = "all",
-  autoBuild = true;
+  autoBuild = false;
 const formations = [];
 const attackOrders = new Map();
 let nextAttackCheck = 0;
@@ -1303,6 +1750,10 @@ function powerBalance(excludedBuilding = null) {
     if (city?.uprising) continue;
     if (building.type === "power") available += 80;
     used += powerCosts[building.type] ?? 0;
+  }
+  for (let i = 0; i < cities.length; i++) {
+    const city = cities[i];
+    if (city.owned && !city.uprising && city.civicBuildings?.includes("powergrid")) available += 12;
   }
   return { available, used };
 }
@@ -1339,6 +1790,106 @@ function nearestServiceFacility(unit, facility, domain) {
   if (local && (!hq || Math.hypot(unit.x - local.x, unit.z - local.z) <
       Math.hypot(unit.x - hq.x, unit.z - hq.z))) return local;
   return hq ?? null;
+}
+const POWER_PRIORITY = {
+  hq: 0,
+  power: 0,
+  refinery: 1,
+  supply: 1,
+  repair: 1,
+  radar: 2,
+  missile: 2,
+  sam: 2,
+  turret: 2,
+  mine: 2,
+  camp: 3,
+  factory: 3,
+  arms: 4,
+  port: 4,
+  airfield: 4,
+  subpen: 4,
+};
+function computePowerAllocation(excludedBuilding = null) {
+  const { available, used } = powerBalance(excludedBuilding);
+  const poweredSet = new Set();
+  const candidates = [];
+  const ops = operationalBuildings();
+  for (let i = 0; i < ops.length; i++) {
+    const b = ops[i];
+    if (b === excludedBuilding || b.hp <= 0) continue;
+    const city = cities[b.cityIndex];
+    if (city?.uprising) continue;
+    const cost = powerCosts[b.type] ?? 0;
+    if (cost <= 0) {
+      poweredSet.add(b);
+    } else {
+      candidates.push({ b, cost, prio: POWER_PRIORITY[b.type] ?? 5, idx: i });
+    }
+  }
+  candidates.sort((a, b) => a.prio - b.prio || a.idx - b.idx);
+  let allocated = 0, onlineCount = 0, offlineCount = 0;
+  for (let i = 0; i < candidates.length; i++) {
+    const item = candidates[i];
+    if (allocated + item.cost <= available) {
+      allocated += item.cost;
+      poweredSet.add(item.b);
+      onlineCount++;
+    } else {
+      offlineCount++;
+    }
+  }
+  return { available, used, allocated, onlineCount, offlineCount, poweredSet, ratio: used > 0 ? Math.min(1, available / used) : 1 };
+}
+function isBuildingPowered(building) {
+  if (!building || building.hp <= 0) return false;
+  if ((powerCosts[building.type] ?? 0) <= 0) return true;
+  return computePowerAllocation().poweredSet.has(building);
+}
+function hasPoweredFacility(type) {
+  if (!type) return true;
+  const alloc = computePowerAllocation();
+  const ops = operationalBuildings();
+  for (let i = 0; i < ops.length; i++) {
+    const b = ops[i];
+    if (b.type === type && b.hp > 0 && alloc.poweredSet.has(b)) return true;
+  }
+  return false;
+}
+function updateFuelEconomy(dt) {
+  const alloc = computePowerAllocation();
+  let refineries = 0;
+  const ops = operationalBuildings();
+  for (let i = 0; i < ops.length; i++) {
+    const b = ops[i];
+    if (b.type === "refinery" && b.hp > 0 && alloc.poweredSet.has(b)) refineries++;
+  }
+  let pipelines = 0;
+  for (let i = 0; i < activePipelines.length; i++) {
+    if (!activePipelines[i].sabotaged) pipelines++;
+  }
+  const prod = (2.0 + refineries * 6.0 + pipelines * 4.0) * dt;
+  let drain = 0;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (u.enemy || u.dead || u.disabled || u.allyTroop) continue;
+    const s = specs[u.type];
+    if (!s || u.type === "infantry" || u.type === "sniper" || u.type === "medic" || u.type === "atgm" || u.type === "engineer" || u.type === "mortar") continue;
+    const active = u.mode !== "idle" && u.mode !== "guard" && u.mode !== "aboard";
+    if (!active) continue;
+    drain += (s.domain === "air" ? 0.28 : s.domain === "sea" ? 0.16 : 0.08) * dt;
+  }
+  fuelStock = Math.max(0, Math.min(2000, fuelStock + prod - drain));
+  if (fuelStock < 40 && time - lastLowFuelAlert >= 45) {
+    lastLowFuelAlert = time;
+    notify("戰備燃油不足（<40），機械化與海空單位航速下降 25%，請增建煉油廠或保護海底輸油管！");
+  }
+}
+function fuelSpeedFactor(unit) {
+  if (unit.enemy || unit.allyTroop) return 1;
+  const s = specs[unit.type];
+  if (!s) return 1;
+  if (unit.type === "infantry" || unit.type === "sniper" || unit.type === "medic" || unit.type === "atgm" || unit.type === "engineer" || unit.type === "mortar") return 1;
+  return fuelStock < 40 ? 0.75 : 1;
 }
 function powered() {
   const p = powerBalance();
@@ -1400,6 +1951,15 @@ function buildingModel(type) {
     box(g, -2.3, 5.85, 2.1, 2.0, 0.85, 2.0, glass);
     box(g, -2.3, 6.42, 2.1, 2.15, 0.18, 2.15, trim);
     box(g, -2.3, 6.85, 2.1, 0.9, 0.35, 0.22, "#d8e3c5");
+  } else if (type === "subpen") {
+    // Buildable Coastal Rock-Vaulted Submarine Pen (reinforced concrete arch carved into coastal rock + blast doors)
+    box(g, 0, 1.85, 0, 7.6, 3.6, 8.8, "#525b56");
+    box(g, 0, 3.85, 0, 6.4, 1.35, 8.2, "#677066");
+    box(g, 0, 1.25, -4.45, 5.2, 2.35, 0.25, "#1e293b");
+    box(g, -2.9, 1.4, -4.55, 1.1, 2.7, 0.55, "#7c857d");
+    box(g, 2.9, 1.4, -4.55, 1.1, 2.7, 0.55, "#7c857d");
+    box(g, 0, 4.7, 1.2, 0.22, 1.6, 0.22, "#cbd5e1", cylgeo);
+    box(g, 0, 5.3, 1.2, 1.2, 0.3, 0.14, "#38bdf8");
   } else if (type === "port") {
     box(g, 0, 0.22, 0, 5.6, 0.44, 7.6, "#7b8577");
     box(g, -1.2, 1.15, -1.3, 2.4, 1.65, 2.4, c);
@@ -1599,17 +2159,222 @@ const cityArchitecture = {
 };
 const cityLotSpacing = { x: 6.4, z: 6.6 };
 const cityAvenueWidth = 6.4;
+function maxCityHalfExtent(city, index) {
+  // 1. Pairwise Chebyshev clearance against every other city (guarantee 0 AABB overlaps + >= 6u green gap)
+  let pairCap = Infinity;
+  for (let j = 0; j < cities.length; j++) {
+    if (j === index) continue;
+    const other = cities[j];
+    const cheb = Math.max(Math.abs(city.x - other.x), Math.abs(city.z - other.z));
+    if (cheb < pairCap) pairCap = cheb;
+  }
+  const safePairHalf = Math.max(9.5, pairCap * 0.46 - 2.5);
+  // 2. Island shoreline clearance across 12 directions (guarantee 0 ocean overhang)
+  let shoreCap = 60;
+  for (let k = 0; k < 12; k++) {
+    const ang = (k / 12) * Math.PI * 2;
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    let r = 8;
+    while (r < shoreCap && land(city.x + ca * (r + 3), city.z + sa * (r + 3))) r += 2;
+    if (r < shoreCap) shoreCap = r;
+  }
+  // Keep diagonal corners strictly inside island shoreline (div by sqrt(2) * 0.92)
+  const safeShoreHalf = Math.max(9.5, (shoreCap - 2) * 0.68);
+  return Math.min(safePairHalf, safeShoreHalf);
+}
 const urbanDistricts = cities.map((city, index) => {
   const capital = city.name.includes("首");
-  const rows = index >= 32 ? (capital ? 16 : 12) : index >= 20 ? (capital ? 14 : 10) : capital ? 8 : 6;
-  const columns = index >= 32 ? (capital ? 18 : 14) : index >= 20 ? (capital ? 16 : 12) : 8;
+  const targetRows = index >= 32 ? (capital ? 14 : 10) : index >= 20 ? (capital ? 12 : 9) : capital ? 8 : 6;
+  const targetCols = index >= 32 ? (capital ? 16 : 12) : index >= 20 ? (capital ? 14 : 10) : 8;
+  const maxHalf = maxCityHalfExtent(city, index);
+  const maxCols = Math.max(3, Math.floor((maxHalf * 2 - 3.6) / cityLotSpacing.x));
+  const maxRows = Math.max(3, Math.floor((maxHalf * 2 - 3.6) / cityLotSpacing.z));
+  const columns = Math.min(targetCols, maxCols);
+  const rows = Math.min(targetRows, maxRows);
   return {
     x: city.x, z: city.z, rows, columns,
-    halfWidth: (columns * cityLotSpacing.x + 3.6) / 2,
-    halfDepth: (rows * cityLotSpacing.z + 3.6) / 2,
+    halfWidth: Math.min(maxHalf, (columns * cityLotSpacing.x + 3.6) / 2),
+    halfDepth: Math.min(maxHalf, (rows * cityLotSpacing.z + 3.6) / 2),
   };
 });
 const cityFacilityTypes = ["camp", "factory", "arms", "supply", "repair", "power", "refinery", "airfield", "radar", "missile", "mine"];
+const civicBuildingSpecs = {
+  hospital: { name: "軍民聯合醫院", effect: "周邊我軍自動回血 +8/s、穩定 +0.08/s" },
+  techlab: { name: "科技研發中心", effect: "全軍訓練加速 +8%、研發分紅" },
+  tradehub: { name: "商業金融中心", effect: "持續商業稅收分紅 +$4.5/s" },
+  powergrid: { name: "民生電網變電站", effect: "全國電網供電 +12" },
+  depot: { name: "戰備糧倉物流站", effect: "穩定補給產出 +2.5/s、穩定 +0.06/s" },
+};
+const civicBuildingKeys = Object.keys(civicBuildingSpecs);
+function buildCivicArchitecture(houses, details, x, z, type, skyline) {
+  if (type === "hospital") {
+    box(houses, x, 1.45, z, 3.0, 2.9, 2.6, "#e8edf0");
+    box(houses, x, 3.0, z, 3.15, 0.22, 2.75, "#cfd9df");
+    box(details, x, 3.16, z, 1.35, 0.08, 0.36, "#e11d48");
+    box(details, x, 3.16, z, 0.36, 0.08, 1.35, "#e11d48");
+    box(details, x, 1.2, z - 1.32, 2.2, 0.45, 0.06, "#38bdf8");
+  } else if (type === "techlab") {
+    box(houses, x, 1.8, z, 2.6, 3.6, 2.6, "#94a3b8");
+    box(houses, x, 3.85, z, 1.75, 1.35, 1.75, "#38bdf8", spheregeo);
+    box(details, x + 0.9, 4.4, z + 0.8, 0.1, 1.9, 0.1, "#e2e8f0");
+    box(details, x - 0.9, 4.1, z - 0.8, 0.1, 1.4, 0.1, "#e2e8f0");
+    box(details, x, 1.8, z - 1.32, 2.1, 2.2, 0.06, "#0ea5e9");
+  } else if (type === "tradehub") {
+    box(houses, x - 0.55, 2.7, z, 1.45, 5.4, 1.7, "#cbd5e1");
+    box(houses, x + 0.65, 3.5, z + 0.1, 1.35, 7.0, 1.6, "#94a3b8");
+    box(houses, x + 0.65, 7.25, z + 0.1, 0.9, 0.55, 1.1, "#f59e0b");
+    box(details, x + 0.65, 8.1, z + 0.1, 0.1, 1.3, 0.1, "#fde047");
+    box(details, x + 0.65, 3.6, z - 0.72, 1.0, 5.2, 0.06, "#38bdf8");
+  } else if (type === "powergrid") {
+    box(houses, x - 0.8, 1.65, z, 1.15, 3.3, 1.15, "#a8b2b8", cylgeo);
+    box(houses, x + 0.8, 1.65, z, 1.15, 3.3, 1.15, "#a8b2b8", cylgeo);
+    box(houses, x, 0.7, z + 0.9, 2.6, 1.4, 1.0, "#64748b");
+    box(details, x, 1.55, z + 0.9, 0.85, 0.5, 0.6, "#22d3ee");
+    box(details, x, 2.8, z - 0.9, 0.16, 3.4, 0.16, "#94a3b8");
+  } else {
+    box(houses, x - 0.75, 1.2, z, 1.25, 2.4, 2.6, "#b8a88a", cylgeo);
+    box(houses, x + 0.75, 1.2, z, 1.25, 2.4, 2.6, "#b8a88a", cylgeo);
+    box(details, x - 0.6, 0.48, z - 1.55, 1.1, 0.62, 0.55, "#d97706");
+    box(details, x + 0.7, 0.48, z - 1.55, 1.1, 0.62, 0.55, "#2563eb");
+  }
+}
+function pickCityArchetype(city, idx, capital) {
+  if (city.name.includes("港") || city.name.includes("灣") || city.name.includes("潮")) return "crescent";
+  if (city.name.includes("堡") || city.name.includes("塞") || city.name.includes("嶺")) return "citadel";
+  if (capital) return "radial";
+  return ["radial", "terraced", "avenue", "citadel", "crescent"][idx % 5];
+}
+function cityOrganicRadius(cityIdx, angle, maxR) {
+  const s = (cityIdx + 1) * 1.6180339;
+  const wave =
+    0.76
+    + 0.15 * Math.sin(angle * 2 + s * 3.1)
+    + 0.09 * Math.cos(angle * 3 - s * 5.7)
+    + 0.05 * Math.sin(angle * 5 + s * 2.3);
+  return maxR * Math.max(0.54, Math.min(0.96, wave));
+}
+function citySectorDensity(cityIdx, angle) {
+  const s = (cityIdx + 1) * 2.173;
+  const v = 0.5 + 0.32 * Math.sin(angle * 2 + s * 1.9) + 0.18 * Math.cos(angle * 3 - s * 3.7);
+  return Math.max(0.18, Math.min(1.0, v));
+}
+function buildOrganicCityBase(houses, details, city, cityIdx, maxR, skyline) {
+  const segs = 22;
+  const outerPts = [];
+  const innerPts = [];
+  for (let k = 0; k < segs; k++) {
+    const ang = (k / segs) * Math.PI * 2;
+    let r = cityOrganicRadius(cityIdx, ang, maxR);
+    // Clamp vertex strictly inside island land so no edge ever overhangs the sea
+    while (r > 7 && !land(city.x + Math.cos(ang) * (r + 2.2), city.z + Math.sin(ang) * (r + 2.2))) {
+      r -= 1.8;
+    }
+    outerPts.push([Math.cos(ang) * r, Math.sin(ang) * r, r, ang]);
+    innerPts.push([Math.cos(ang) * (r * 0.58), Math.sin(ang) * (r * 0.58)]);
+  }
+  const makePolyPad = (pts, y, col, targetGroup) => {
+    const shape = new THREE.Shape();
+    shape.moveTo(pts[0][0], -pts[0][1]);
+    for (let k = 1; k < pts.length; k++) shape.lineTo(pts[k][0], -pts[k][1]);
+    shape.closePath();
+    const geo = new THREE.ShapeGeometry(shape);
+    geo.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(geo, mat(col));
+    mesh.position.y = y;
+    mesh.receiveShadow = true;
+    targetGroup.add(mesh);
+  };
+  makePolyPad(outerPts, 0.11, "#696f64", houses);
+  makePolyPad(innerPts, 0.145, "#777e72", details);
+  // Organic asymmetric radial arterial avenues (3 to 5 roads at irregular angles)
+  const roadCount = 3 + (cityIdx % 3);
+  const baseAng = ((cityIdx + 1) * 1.37) % (Math.PI * 2);
+  const roadAngles = [];
+  for (let k = 0; k < roadCount; k++) {
+    const ang = baseAng + (k / roadCount) * Math.PI * 2 + Math.sin(cityIdx * 4.1 + k * 2.7) * 0.36;
+    const len = cityOrganicRadius(cityIdx, ang, maxR) * 0.9;
+    roadAngles.push(ang);
+    const roadGroup = new THREE.Group();
+    roadGroup.rotation.y = -ang;
+    box(roadGroup, len * 0.5, 0.172, 0, len, 0.024, 2.2, "#474d4a");
+    for (let d = 3.2; d < len - 2; d += 3.2) {
+      box(roadGroup, d, 0.19, 0, 1.0, 0.012, 0.06, "#c2b593");
+    }
+    details.add(roadGroup);
+  }
+  // Central circular stone plaza
+  box(details, 0, 0.18, 0, 6.2, 0.05, 6.2, "#878e82", roundPadGeo);
+  return { outerPts, roadAngles };
+}
+function buildRealisticUrbanBuilding(houses, details, x, z, width, depth, h, j, row, broad, skyline, nation) {
+  const wallCol = skyline.walls[j % 3];
+  const trimCol = skyline.walls[(j + 1) % 3];
+  // 1. Ground-floor commercial podium + entrance awning + dark glass lobby
+  const podH = Math.min(1.15, h * 0.35);
+  box(houses, x, podH / 2, z, width + 0.22, podH, depth + 0.22, "#7e847c");
+  box(details, x, podH + 0.04, z - depth / 2 - 0.18, width * 0.7, 0.08, 0.32, skyline.roof);
+  box(details, x, podH * 0.45, z - depth / 2 - 0.13, width * 0.44, podH * 0.78, 0.06, "#2c3d42");
+
+  // 2. Main shaft (cylindrical glass tower for modern corner towers, or detailed pilastered block)
+  if (h >= 6.5 && j % 5 === 0) {
+    const rad = Math.min(width, depth) * 0.96;
+    box(houses, x, h / 2, z, rad, h, rad, wallCol, cylgeo);
+    box(houses, x, h + 0.18, z, rad * 0.82, 0.36, rad * 0.82, skyline.roof, cylgeo);
+    box(details, x, h + 0.95, z, 0.1, 1.4, 0.1, "#cbd5e1");
+    for (let fl = 1.4; fl < h - 0.4; fl += 1.25) {
+      box(details, x, fl, z, rad + 0.08, 0.12, rad + 0.08, "#94a3b8", cylgeo);
+    }
+    return;
+  }
+  box(houses, x, h / 2, z, width, h, depth, wallCol);
+  // Architectural cornice & vertical corner pilasters for realistic depth
+  box(details, x, h * 0.52, z, width + 0.12, 0.14, depth + 0.12, trimCol);
+  for (const sx of [-1, 1]) {
+    box(details, x + sx * (width * 0.48), h / 2, z - depth / 2 - 0.01, 0.18, h * 0.94, 0.12, trimCol);
+  }
+
+  // 3. Varied realistic roofs: pitched residential w/ chimney, Art-Deco stepped penthouse, or rooftop terrace/helipad/solar
+  if (h < 5 && (j + row) % 3 !== 0) {
+    const pitch = nation === "北境同盟" ? 1.15 : 0.78;
+    box(houses, x, h, z, width + 0.28, pitch, depth + 0.28, skyline.roof, gabledRoof);
+    if (j % 2 === 0) box(details, x + width * 0.26, h + pitch * 0.55, z + depth * 0.18, 0.28, 0.65, 0.28, "#7b6c63");
+  } else {
+    // Parapet roof rim
+    box(houses, x, h + 0.12, z, width + 0.2, 0.24, depth + 0.2, skyline.roof);
+    if (h >= 5.8 && (j + row) % 3 !== 1) {
+      const upper = broad ? 1.85 : 1.25;
+      const uw = width * 0.68, ud = depth * 0.7;
+      box(houses, x, h + 0.24 + upper / 2, z, uw, upper, ud, trimCol);
+      box(houses, x, h + 0.3 + upper, z, uw + 0.14, 0.16, ud + 0.14, skyline.roof);
+      // Rooftop terrace greenery + comms mast
+      box(details, x - width * 0.36, h + 0.38, z - depth * 0.32, 0.42, 0.36, 0.42, "#4a7c4d", spheregeo);
+      box(details, x + uw * 0.25, h + 0.35 + upper + 0.6, z, 0.08, 1.2, 0.08, "#cbd5e1");
+      box(details, x, h + 0.75, z - ud / 2 - 0.02, uw * 0.74, 0.32, 1, "#d9bd78", streetFacingWindow);
+    } else if (broad && j % 4 === 0) {
+      if (j % 8 === 0) {
+        // Rooftop helipad ring or blue solar panel array
+        box(details, x, h + 0.28, z, 1.45, 0.06, 1.45, "#e2e8f0", cylgeo);
+        box(details, x, h + 0.31, z, 0.85, 0.06, 0.2, "#facc15");
+      } else {
+        box(details, x - 0.45, h + 0.3, z, 0.72, 0.08, 1.4, "#1e3a8a");
+        box(details, x + 0.45, h + 0.3, z, 0.72, 0.08, 1.4, "#1d4ed8");
+      }
+    } else if (j % 3 === 0) {
+      const loft = broad ? 0.85 : 0.48;
+      box(houses, x + width * 0.12, h + 0.24 + loft / 2, z, width * 0.54, loft, depth * 0.52, skyline.rooftop);
+      // HVAC unit detail
+      box(details, x - width * 0.25, h + 0.36, z + depth * 0.18, 0.44, 0.26, 0.44, "#94a3b8");
+    }
+  }
+
+  // 4. Layered realistic windows (cool glass + warm lit interior accents)
+  for (let floor = 1.25; floor < h - 0.2; floor += 1.18) {
+    const litFront = ((j + Math.floor(floor)) % 4 === 0) ? "#d9bd78" : "#557178";
+    const litSide = ((j + Math.floor(floor)) % 5 === 1) ? "#d4b472" : "#557178";
+    box(details, x, floor, z - depth / 2 - 0.02, width * 0.72, 0.34, 1, litFront, streetFacingWindow);
+    box(details, x + width / 2 + 0.02, floor, z, 1, 0.34, depth * 0.72, litSide, sideFacingWindow);
+  }
+}
 const builtCityLots = [];
 function placeCityLot(city, x, z, width, depth) {
   const wx = city.x + x, wz = city.z + z;
@@ -1628,44 +2393,106 @@ function placeCityLot(city, x, z, width, depth) {
   city.buildingLots.push({ x, z, halfWidth, halfDepth });
   return true;
 }
+for (const c of cities) {
+  const isCap = c.name.includes("首");
+  const coreHalf = isCap ? 14 : 11;
+  urbanDistricts.push({ x: c.x, z: c.z, halfWidth: coreHalf, halfDepth: coreHalf, ownerCity: c });
+}
+function clearOfOtherCities(city, worldX, worldZ, minDist = 35) {
+  const minSq = minDist * minDist;
+  for (let i = 0; i < cities.length; i++) {
+    const other = cities[i];
+    if (other === city) continue;
+    const dx = worldX - other.x, dz = worldZ - other.z;
+    if (dx * dx + dz * dz < minSq) return false;
+  }
+  return true;
+}
 function addOuterDistricts(city, houses, skyline, capital) {
-  const offsets = [
-    [38, 0], [-38, 0], [0, 39], [0, -39],
-    [39, 36], [-39, 36], [39, -36], [-39, -36],
-    [62, 0], [-62, 0], [0, 63], [0, -63],
-  ];
+  const seedBase = (city.index + 1) * 1.6180339;
+  const baseAngle = (seedBase * Math.PI * 2) % (Math.PI * 2);
+  const candidates = [];
+  const lobeCount = capital ? 12 : 9;
+  for (let k = 0; k < lobeCount; k++) {
+    const jitter = Math.sin(seedBase * 7 + k * 2.3) * 0.34;
+    const ang = baseAngle + (k / lobeCount) * Math.PI * 2 + jitter;
+    const ring = k < 5 ? (28 + (k % 3) * 7) : k < 9 ? (48 + (k % 3) * 10) : (72 + (k % 2) * 14);
+    const hw = 7 + ((city.index + k * 3) % 5);
+    const hd = 7 + ((city.index * 2 + k * 5) % 5);
+    candidates.push([Math.round(Math.cos(ang) * ring), Math.round(Math.sin(ang) * ring), hw, hd]);
+  }
+  const isl = city._island;
+  if (isl) {
+    const outAng = Math.atan2(city.z - isl.z, city.x - isl.x);
+    for (const step of [36, 56, 78, 96]) {
+      candidates.push([Math.round(Math.cos(outAng) * step), Math.round(Math.sin(outAng) * step), 9, 8]);
+    }
+  }
+  const maxLobes = capital ? (5 + (city.index % 3)) : (2 + (city.index % 4));
   let count = 0;
-  for (const [x, z] of offsets) {
+  for (const [x, z, hw, hd] of candidates) {
     const worldX = city.x + x, worldZ = city.z + z;
-    if (Math.hypot(worldX - base.x, worldZ - base.z) < 26 ||
-        ![-12, 12].every((dx) => [-12, 12].every((dz) => land(worldX + dx, worldZ + dz))) ||
+    if (Math.hypot(worldX - base.x, worldZ - base.z) < 32 ||
+        !clearOfOtherCities(city, worldX, worldZ, 44) ||
+        ![-hw - 3, hw + 3].every((dx) => [-hd - 3, hd + 3].every((dz) => land(worldX + dx, worldZ + dz))) ||
         urbanDistricts.some((area) =>
-          Math.abs(area.x - worldX) < area.halfWidth + 14 &&
-          Math.abs(area.z - worldZ) < area.halfDepth + 14)) continue;
-    urbanDistricts.push({ x: worldX, z: worldZ, halfWidth: 12, halfDepth: 12 });
-    city.districtHalfWidth = Math.max(city.districtHalfWidth, Math.abs(x) + 12);
-    city.districtHalfDepth = Math.max(city.districtHalfDepth, Math.abs(z) + 12);
-    box(houses, x, 0.11, z, 24, 0.12, 24, "#777c70");
-    box(houses, x, 0.178, z, 24, 0.022, cityAvenueWidth, "#474d49");
-    box(houses, x, 0.181, z, cityAvenueWidth, 0.022, 24, "#474d49");
+          area.ownerCity !== city &&
+          Math.abs(area.x - worldX) < area.halfWidth + hw + 6 &&
+          Math.abs(area.z - worldZ) < area.halfDepth + hd + 6) ||
+        urbanDistricts.some((area) =>
+          area.ownerCity === city &&
+          Math.abs(area.x - worldX) < area.halfWidth + hw + 2 &&
+          Math.abs(area.z - worldZ) < area.halfDepth + hd + 2)) continue;
+    const w = hw * 2, d = hd * 2;
     const industrial = city.nation === "金原公國" ? count % 2 === 1
       : city.nation === "蒼海共和國" ? count % 2 === 0 : count % 3 === 2;
-    for (let row = 0; row < 4; row++) {
-      for (let col = 0; col < (industrial ? 2 : 4); col++) {
-        const px = x + (industrial ? (col ? 6.7 : -6.7) : [-10.7, -4.65, 4.65, 10.7][col]);
-        const pz = z + [-10.2, -4.4, 4.4, 10.2][row];
-        const width = industrial ? 5.3 : 2.55;
-        const depth = industrial ? 2.2 : 2;
-        const h = industrial ? (city.nation === "蒼海共和國" ? 2.3 : 1.6)
-          : (1.7 + (row + col + count) % 3 * 0.62) * skyline.height;
-        if (!placeCityLot(city, px, pz, width, depth)) continue;
-        box(houses, px, h / 2, pz, width, h, depth, skyline.walls[(row + col) % 3]);
-        box(houses, px, h, pz, width + 0.16, industrial ? 0.24 : 0.65, depth + 0.15,
-          skyline.roof, industrial ? boxgeo : gabledRoof);
+    const cols = industrial ? 2 : Math.max(2, Math.floor(w / 5.5));
+    const rows = Math.max(2, Math.floor(d / 5.5));
+    // Pre-verify at least 4 buildings fit before placing any concrete pad (no empty cross-road squares!)
+    const plannedLots = [];
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const px = x + ((col + 0.5) / cols - 0.5) * (w - 3.2);
+        const pz = z + ((row + 0.5) / rows - 0.5) * (d - 3.2);
+        const width = industrial ? Math.min(4.8, (w - 4) / cols) : 2.35;
+        const depth = industrial ? 2.1 : 1.95;
+        const h = industrial ? (city.nation === "蒼海共和國" ? 2.3 : 1.65)
+          : (1.55 + ((row * 3 + col + count + city.index) % 4) * 0.58) * skyline.height;
+        plannedLots.push({ px, pz, width, depth, h, row, col });
       }
     }
+    if (plannedLots.length < 4) continue;
+    const placedLots = [];
+    for (const lot of plannedLots) {
+      if (placeCityLot(city, lot.px, lot.pz, lot.width, lot.depth)) placedLots.push(lot);
+    }
+    if (placedLots.length < 3) continue;
+    urbanDistricts.push({ x: worldX, z: worldZ, halfWidth: hw, halfDepth: hd, ownerCity: city });
+    city.districtHalfWidth = Math.max(city.districtHalfWidth, Math.abs(x) + hw);
+    city.districtHalfDepth = Math.max(city.districtHalfDepth, Math.abs(z) + hd);
+    box(houses, x, 0.11, z, w, 0.12, d, "#777c70");
+    box(houses, x, 0.178, z, w, 0.022, Math.min(cityAvenueWidth, d * 0.25), "#474d49");
+    box(houses, x, 0.181, z, Math.min(cityAvenueWidth, w * 0.25), 0.022, d, "#474d49");
+    for (const lot of placedLots) {
+      box(houses, lot.px, lot.h / 2, lot.pz, lot.width, lot.h, lot.depth, skyline.walls[(lot.row + lot.col + count) % 3]);
+      box(houses, lot.px, lot.h, lot.pz, lot.width + 0.16, industrial ? 0.24 : 0.62, lot.depth + 0.15,
+        skyline.roof, industrial ? boxgeo : gabledRoof);
+    }
     count++;
-    if (count >= (capital ? 6 : 4)) break;
+    if (count >= maxLobes) break;
+  }
+  if (isl && (capital || city.name.includes("港") || city.index % 3 === 0)) {
+    const outAng = Math.atan2(city.z - isl.z, city.x - isl.x);
+    const rf = islandRadiusFactor(isl, outAng);
+    const edgeX = isl.x + Math.cos(outAng) * (isl.radiusX * rf * 0.94);
+    const edgeZ = isl.z + Math.sin(outAng) * (isl.radiusZ * rf * 0.94);
+    const relX = edgeX - city.x, relZ = edgeZ - city.z;
+    if (Math.hypot(relX, relZ) < 130 && clearOfOtherCities(city, edgeX, edgeZ, 30) && land(edgeX, edgeZ)) {
+      box(houses, relX, 0.18, relZ, 4.2, 0.24, 4.2, "#737a6f");
+      box(houses, relX, 1.2, relZ, 1.35, 1.9, 1.35, skyline.walls[0]);
+      box(houses, relX, 2.35, relZ, 1.6, 0.35, 1.6, skyline.roof);
+      city.frontierBeacon = { x: edgeX, z: edgeZ };
+    }
   }
 }
 for (const [i, c] of cities.entries()) {
@@ -1688,73 +2515,90 @@ for (const [i, c] of cities.entries()) {
   const avenueEdge = cityAvenueWidth / 2;
   c.buildingLots = [];
   c.facilities = [];
+  c.civicBuildings = [];
   c.districtHalfWidth = districtWidth / 2;
   c.districtHalfDepth = districtDepth / 2;
-  box(houses, 0, 0.11, 0, districtWidth, 0.12, districtDepth, "#676c62");
-  box(houses, 0, 0.172, 0, cityAvenueWidth, 0.02, districtDepth, "#4a504d");
-  box(houses, 0, 0.173, 0, districtWidth, 0.023, cityAvenueWidth, "#4a504d");
-  for (const side of [-1, 1]) {
-    const curbDepth = districtDepth / 2 - avenueEdge;
-    for (const segment of [-1, 1]) {
-      box(details, side * avenueEdge, 0.205, segment * (avenueEdge + curbDepth / 2),
-        0.14, 0.085, curbDepth, "#a3a99b");
-      const crossStreetHalf = districtWidth / 2 - avenueEdge;
-      box(details, segment * (avenueEdge + crossStreetHalf / 2), 0.205, side * avenueEdge,
-        crossStreetHalf, 0.085, 0.14, "#a3a99b");
-    }
-  }
-  for (let x = -districtWidth / 2 + 1; x < districtWidth / 2; x += 2.2) {
-    if (Math.abs(x) > avenueEdge) box(details, x, 0.19, 0, 0.92, 0.012, 0.045, "#c2b593");
-  }
-  for (let z = -districtDepth / 2 + 1; z < districtDepth / 2; z += 2.2) {
-    if (Math.abs(z) > avenueEdge) box(details, 0, 0.19, z, 0.045, 0.012, 0.92, "#c2b593");
-  }
+  c.archetype = pickCityArchetype(c, i, capital);
+  const maxR = Math.min(halfWidth, halfDepth);
+  const { roadAngles } = buildOrganicCityBase(houses, details, c, i, maxR, skyline);
   let facilityOffset;
-  for (let j = 0; j < rows * columns; j++) {
-    const column = j % columns;
-    const x = (column - (columns - 1) / 2) * cityLotSpacing.x + (column < columns / 2 ? -1.6 : 1.6),
-      row = Math.floor(j / columns);
-    const z = (row - (rows - 1) / 2) * cityLotSpacing.z + (row < rows / 2 ? -1.6 : 1.6);
-    const h = (2 + rand() * (capital ? 9 : 4)) * skyline.height;
-    const broad = j % 4 === 0;
-    const width = broad ? 2.65 : 2.1;
-    const depth = j % 5 === 0 ? 2.8 : 2.4;
-    if (!placeCityLot(c, x, z, width, depth)) continue;
-    box(details, x, 0.17, z, 3.2, 0.15, 3.5, "#8d9182");
+  // Truly irregular organic city layout with varied architectural density (core dense -> mid varied -> fringe sparse)
+  const goldenAngle = 2.399963229728653;
+  const totalSlots = Math.max(22, Math.min(capital ? 96 : 64, Math.floor((maxR * maxR) / 7.5)));
+  const targetCivic = capital ? 3 : 2;
+  let placedCount = 0;
+  for (let j = 0; j < totalSlots; j++) {
+    const t = (j + 0.6) / totalSlots;
+    const ang = j * goldenAngle + (i * 1.13) + Math.sin(j * 0.7 + i) * 0.16;
+    const localMax = cityOrganicRadius(i, ang, maxR) - 2.2;
+    const r = 4.6 + Math.sqrt(t) * Math.max(4, localMax - 4.6);
+    const rNorm = r / Math.max(1, localMax);
+    const sectorDens = citySectorDensity(i, ang);
+    // Keep arterial roads clear
+    let onRoad = false;
+    for (let rk = 0; rk < roadAngles.length; rk++) {
+      const da = Math.abs(Math.atan2(Math.sin(ang - roadAngles[rk]), Math.cos(ang - roadAngles[rk])));
+      if (r * Math.sin(Math.min(da, Math.PI / 2)) < 2.25) { onRoad = true; break; }
+    }
+    if (onRoad) continue;
+    // Varied density thinning: dense core, irregular sector density in mid-ring, sparse organic fringe
+    const keepChance = rNorm < 0.42 ? 0.96 : rNorm < 0.75 ? (0.42 + sectorDens * 0.56) : (0.22 + sectorDens * 0.44);
+    const hash = Math.abs(Math.sin((i + 1) * 19.31 + j * 7.13));
+    if (hash > keepChance && j > 5) {
+      // Sparse fringe/low-density pocket -> occasional natural park or tree cluster
+      if (hash < keepChance + 0.14 && land(c.x + Math.cos(ang) * r, c.z + Math.sin(ang) * r)) {
+        const px = Math.cos(ang) * r, pz = Math.sin(ang) * r;
+        box(details, px, 0.65, pz, 0.85, 0.95, 0.85, "#427347", spheregeo);
+        box(details, px + 0.9, 0.52, pz - 0.6, 0.68, 0.72, 0.68, "#528252", spheregeo);
+      }
+      continue;
+    }
+    const x = Math.cos(ang) * r + (hash - 0.5) * 1.4;
+    const z = Math.sin(ang) * r + (Math.cos(j * 3.1 + i) * 0.7);
+    if (!land(c.x + x, c.z + z)) continue;
+    // Height & footprint vary by density zone (tall downtown core -> medium mid-ring -> low-rise fringe)
+    const densityBoost = rNorm < 0.42 ? 1.32 : rNorm < 0.72 ? (0.72 + sectorDens * 0.48) : 0.52;
+    const h = (1.6 + rand() * (capital ? 8.2 : 4.2)) * densityBoost * skyline.height;
+    const broad = rNorm < 0.48 ? j % 3 === 0 : j % 5 === 0;
+    const width = broad ? 2.65 : (1.75 + (j % 3) * 0.28);
+    const depth = (j % 4 === 0 ? 2.6 : 1.9) + (rNorm < 0.45 ? 0.3 : 0);
+    if (!placeCityLot(c, x, z, width + 0.35, depth + 0.35)) continue;
+    placedCount++;
     if (!facilityOffset) {
       facilityOffset = { x, z };
       continue;
     }
-    box(houses, x, h / 2, z, width, h, depth, skyline.walls[j % 3]);
-    if (h < 5 && (j + row) % 3 !== 0) {
-      const pitch = c.nation === "北境同盟" ? 1.15 : 0.75;
-      box(houses, x, h, z, width + 0.24, pitch, depth + 0.24, skyline.roof, gabledRoof);
-    } else {
-      box(houses, x, h + 0.12, z, width + 0.18, 0.25, depth + 0.18, skyline.roof);
-      if (h >= 6 && (j + row) % 3 !== 1) {
-        const upper = broad ? 1.7 : 1.15;
-        const upperWidth = width * 0.68;
-        const upperDepth = depth * 0.7;
-        box(houses, x, h + 0.25 + upper / 2, z,
-          upperWidth, upper, upperDepth, skyline.walls[(j + 1) % 3]);
-        box(houses, x, h + 0.31 + upper, z,
-          upperWidth + 0.12, 0.14, upperDepth + 0.12, skyline.roof);
-        box(details, x, h + 0.75, z - upperDepth / 2 - 0.02,
-          upperWidth * 0.72, 0.3, 1, "#62797b", streetFacingWindow);
-      } else if (j % 3 === 0) {
-        const loft = broad ? 0.85 : 0.45;
-        box(houses, x + width * 0.12, h + 0.25 + loft / 2, z,
-          width * 0.55, loft, depth * 0.54, skyline.rooftop);
+    if (c.civicBuildings.length < targetCivic && placedCount >= 2 && placedCount <= 8) {
+      const cType = civicBuildingKeys[(i + c.civicBuildings.length * 2) % civicBuildingKeys.length];
+      if (!c.civicBuildings.includes(cType)) {
+        c.civicBuildings.push(cType);
+        buildCivicArchitecture(houses, details, x, z, cType, skyline);
+        continue;
       }
     }
-    for (let floor = 1; floor < h; floor += 1.2) {
-      box(details, x, floor, z - depth / 2 - 0.02,
-        width * 0.76, 0.32, 1, "#62797b", streetFacingWindow);
-      box(details, x + width / 2 + 0.02, floor, z,
-        1, 0.32, depth * 0.78, "#62797b", sideFacingWindow);
+    if (j % 11 === 3 && rNorm > 0.35) {
+      box(details, x, 0.22, z, 2.7, 0.1, 2.7, "#4d7c4f", roundPadGeo);
+      box(details, x - 0.65, 0.82, z - 0.55, 0.85, 0.95, 0.85, "#3f6e44", spheregeo);
+      box(details, x + 0.7, 0.72, z + 0.6, 0.75, 0.82, 0.75, "#528252", spheregeo);
+      continue;
     }
+    if (j % 13 === 5 && rNorm < 0.65) {
+      box(houses, x, 0.85, z, 2.6, 1.7, 2.6, skyline.walls[1], roundPadGeo);
+      box(houses, x, 1.95, z, 2.35, 1.15, 2.35, skyline.roof, spheregeo);
+      continue;
+    }
+    // Slight organic rotation aligned to local radial sector so buildings never look like a rigid square grid
+    const lotGroup = new THREE.Group();
+    const detGroup = new THREE.Group();
+    const rotY = -ang + ((j % 3) - 1) * 0.22;
+    lotGroup.position.set(x, 0, z);
+    lotGroup.rotation.y = rotY;
+    detGroup.position.set(x, 0, z);
+    detGroup.rotation.y = rotY;
+    buildRealisticUrbanBuilding(lotGroup, detGroup, 0, 0, width, depth, h, j, Math.floor(rNorm * 5), broad, skyline, c.nation);
+    houses.add(lotGroup);
+    details.add(detGroup);
   }
-  addOuterDistricts(c, houses, skyline, capital);
   c.streetDetails = optimizeStatic(details);
   c.streetDetails.traverse((object) => { object.castShadow = false; });
   const buildingsMesh = optimizeStatic(houses);
@@ -1804,12 +2648,26 @@ for (const [i, c] of cities.entries()) {
     if (assignedTypes.length >= targetFacCount) break;
     if (!assignedTypes.includes(cand)) assignedTypes.push(cand);
   }
-  const facOffsets = [
+  const baseFacRing = Math.min(22, Math.max(13, Math.min(c.districtHalfWidth, c.districtHalfDepth) + 2.8));
+  const candidateFacOffsets = [
     facilityOffset,
-    { x: c.districtHalfWidth + 4.4, z: -3.6 },
-    { x: -(c.districtHalfWidth + 4.4), z: 3.6 },
-    { x: 0, z: c.districtHalfDepth + 4.6 },
+    { x: baseFacRing, z: -3.6 },
+    { x: -baseFacRing, z: 3.6 },
+    { x: 0, z: baseFacRing },
+    { x: 0, z: -baseFacRing },
+    { x: baseFacRing * 0.78, z: baseFacRing * 0.78 },
+    { x: -baseFacRing * 0.78, z: -baseFacRing * 0.78 },
   ];
+  const facOffsets = [facilityOffset];
+  for (let oi = 1; oi < candidateFacOffsets.length && facOffsets.length < assignedTypes.length; oi++) {
+    const cand = candidateFacOffsets[oi];
+    const wx = c.x + cand.x, wz = c.z + cand.z;
+    if (land(wx, wz) && clearOfOtherCities(c, wx, wz, 28)) facOffsets.push(cand);
+  }
+  while (facOffsets.length < assignedTypes.length) {
+    const a = (facOffsets.length * 1.9) + i * 0.7;
+    facOffsets.push({ x: Math.cos(a) * 11, z: Math.sin(a) * 11 });
+  }
   for (let slotIdx = 0; slotIdx < assignedTypes.length; slotIdx++) {
     const fType = assignedTypes[slotIdx];
     const off = facOffsets[slotIdx];
@@ -1830,7 +2688,8 @@ for (const [i, c] of cities.entries()) {
       mesh: fMesh,
     });
   }
-  box(c.mesh, 0, 0.22, 0, 5.2, 0.14, 5.2, "#9ca494");
+  box(c.mesh, 0, 0.22, 0, 5.6, 0.16, 5.6, "#9ca494", cylgeo);
+  box(c.mesh, 0, 0.32, 0, 3.8, 0.08, 3.8, "#60a5fa", cylgeo);
   if (capital) {
     box(c.mesh, 0, 1.35, 0, 3.2, 2.1, 3.2, skyline.walls[0]);
     box(c.mesh, 0, 2.85, 0, 1.75, 1.3, 1.75, skyline.roof, spheregeo);
@@ -1850,6 +2709,10 @@ for (const [i, c] of cities.entries()) {
     if (event.detail && dragged) return;
     selectCity(i);
     if (overviewActive) focusSelectedCity();
+  };
+  btn.ondblclick = () => {
+    selectCity(i);
+    focusSelectedCity();
   };
   $("#citylabels").append(btn);
   c.label = btn;
@@ -1962,6 +2825,41 @@ const targetOptions = cities.map((city, index) => {
   targetNations.get(city.nation).append(option);
   return option;
 });
+// Same-island Inter-City Paved Highway Network (static-batched for 60 FPS)
+const highwayGroup = new THREE.Group();
+const linkedPairs = new Set();
+for (let i = 0; i < cities.length; i++) {
+  const a = cities[i];
+  const islA = cityIsland(a);
+  if (!islA) continue;
+  const neighbors = cities
+    .filter((b, j) => j !== i && cityIsland(b) === islA)
+    .map((b) => ({ b, d: Math.hypot(b.x - a.x, b.z - a.z) }))
+    .filter((n) => n.d > 26 && n.d < 245)
+    .sort((u, v) => u.d - v.d)
+    .slice(0, 2);
+  for (const { b, d } of neighbors) {
+    const key = a.index < b.index ? `${a.index}-${b.index}` : `${b.index}-${a.index}`;
+    if (linkedPairs.has(key)) continue;
+    linkedPairs.add(key);
+    const steps = Math.max(4, Math.floor(d / 14));
+    let allOnLand = true;
+    for (let s = 1; s < steps; s++) {
+      const f = s / steps;
+      if (!land(a.x + (b.x - a.x) * f, a.z + (b.z - a.z) * f)) { allOnLand = false; break; }
+    }
+    if (!allOnLand) continue;
+    const seg = new THREE.Group();
+    box(seg, 0, 0.14, 0, 2.3, 0.06, d, "#49514e");
+    box(seg, 0, 0.175, 0, 0.18, 0.02, d * 0.92, "#d6c89c");
+    seg.position.set((a.x + b.x) * 0.5, 0, (a.z + b.z) * 0.5);
+    seg.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
+    highwayGroup.add(seg);
+  }
+}
+const optimizedHighways = optimizeStatic(highwayGroup);
+optimizedHighways.traverse((o) => { o.castShadow = false; });
+scene.add(optimizedHighways);
 targetCity.onchange = () => {
   const index = Number(targetCity.value);
   selectCity(index);
@@ -1985,7 +2883,39 @@ function selectNextEnemyCity() {
     notify("所有敵方城鎮皆已控制或結盟。");
   }
 }
+let resourceFocusIdx = -1;
+function focusNextResourceIsland() {
+  if (!resourceIslands.length) return;
+  resourceFocusIdx = (resourceFocusIdx + 1) % resourceIslands.length;
+  const isl = resourceIslands[resourceFocusIdx];
+  overviewActive = false;
+  focus.set(isl.x, 0, isl.z);
+  zoom = Math.min(zoom, 150);
+  cameraUpdate();
+  const statusTxt = isl.controller === "player" ? "我軍中轉站"
+    : isl.controller === "ally" ? "盟軍共享駐防"
+    : isl.controller === "enemy" ? "敵軍佔領中"
+    : "中立可佔領";
+  notify(`資源島：${isl.name}（${statusTxt} · +$${isl.bonusIncome}，可部署前線基地）`);
+}
+function focusActiveFront() {
+  let hot = null, latest = -1;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (!u.dead && (u.lastCombatAt ?? -1) > latest) {
+      latest = u.lastCombatAt;
+      hot = u;
+    }
+  }
+  if (!hot) return notify("目前戰場暫無交火熱點。");
+  overviewActive = false;
+  focus.set(hot.x, 0, hot.z);
+  zoom = Math.min(zoom, 130);
+  cameraUpdate();
+  notify("已切換至最新交火前線。");
+}
 if ($("#nextcity")) $("#nextcity").onclick = selectNextEnemyCity;
+if ($("#nextresource")) $("#nextresource").onclick = focusNextResourceIsland;
 function focusSelectedCity() {
   const city = cities[selected];
   focus.set(city.x, 0, city.z);
@@ -1994,45 +2924,124 @@ function focusSelectedCity() {
 }
 const battleLogEntries = [];
 const battleStats = { defeated: 0, captured: 0 };
+let battleLogFilter = "all";
+let unreadEventCount = 0;
+
+function inferEventCategory(text, level) {
+  if (level === "warn" || /警告|突襲|討伐|警戒|奪取|陣亡|受損|入侵/.test(text)) return "warn";
+  if (level === "ally" || /盟軍|盟友|同盟|邀請|婉拒|聯合進攻/.test(text)) return "ally";
+  if (level === "resource" || /資源島|礦|油|資金|中轉站|收入|補給/.test(text)) return "resource";
+  return "info";
+}
+function updateEventBadge() {
+  const badge = $("#eventbadge");
+  if (!badge) return;
+  badge.hidden = unreadEventCount <= 0;
+  badge.textContent = unreadEventCount > 99 ? "99+" : String(unreadEventCount);
+}
 function renderBattleLog() {
   const statsEl = $("#battlestats");
   if (statsEl) statsEl.textContent = `擊毀 ${battleStats.defeated} · 佔領 ${battleStats.captured}`;
   const list = $("#battleloglist");
   if (!list || $("#battlelog")?.hidden) return;
   list.innerHTML = "";
+  let shown = 0;
   for (let i = battleLogEntries.length - 1; i >= 0; i--) {
     const entry = battleLogEntries[i];
+    if (battleLogFilter !== "all" && entry.category !== battleLogFilter) continue;
     const li = document.createElement("li");
+    li.className = `lv-${entry.category}${entry.loc ? " has-loc" : ""}`;
+    if (entry.loc) {
+      li.title = "點擊定位事件地點";
+      li.onclick = () => {
+        overviewActive = false;
+        focus.set(entry.loc.x, 0, entry.loc.z);
+        zoom = Math.min(zoom, 135);
+        cameraUpdate();
+      };
+    }
     const tm = document.createElement("time");
     tm.textContent = entry.clock;
     const span = document.createElement("span");
     span.textContent = entry.text;
     li.append(tm, span);
     list.append(li);
+    shown++;
+  }
+  if (!shown) {
+    const empty = document.createElement("li");
+    empty.textContent = "目前此分類尚無事件紀錄";
+    list.append(empty);
   }
 }
 const logToggle = $("#logtoggle");
+const eventTabBtn = $("#eventtab");
 const battleLogPanel = $("#battlelog");
-if (logToggle && battleLogPanel) {
-  const setLogOpen = (open) => {
+let setEventLogOpen = () => {};
+if (battleLogPanel) {
+  setEventLogOpen = (open) => {
     battleLogPanel.hidden = !open;
-    logToggle.setAttribute("aria-expanded", String(open));
-    if (open) renderBattleLog();
+    if (logToggle) logToggle.setAttribute("aria-expanded", String(open));
+    if (eventTabBtn) eventTabBtn.setAttribute("aria-expanded", String(open));
+    if (open) {
+      unreadEventCount = 0;
+      updateEventBadge();
+      renderBattleLog();
+    }
   };
-  logToggle.onclick = () => setLogOpen(battleLogPanel.hidden);
+  if (logToggle) logToggle.onclick = () => setEventLogOpen(battleLogPanel.hidden);
+  if (eventTabBtn) eventTabBtn.onclick = () => setEventLogOpen(battleLogPanel.hidden);
   const closeLog = $("#closelog");
-  if (closeLog) closeLog.onclick = () => setLogOpen(false);
+  if (closeLog) closeLog.onclick = () => setEventLogOpen(false);
+  const clearLog = $("#clearlog");
+  if (clearLog) {
+    clearLog.onclick = () => {
+      battleLogEntries.length = 0;
+      unreadEventCount = 0;
+      updateEventBadge();
+      renderBattleLog();
+    };
+  }
+  battleLogPanel.querySelectorAll("[data-logfilter]").forEach((btn) => {
+    btn.onclick = () => {
+      battleLogFilter = btn.dataset.logfilter || "all";
+      battleLogPanel.querySelectorAll("[data-logfilter]").forEach((b) =>
+        b.classList.toggle("active", b === btn));
+      renderBattleLog();
+    };
+  });
 }
-function notify(t) {
+function recordEvent(text, level = "info", loc = null) {
+  const clockStr = `${Math.floor(time / 60).toString().padStart(2, "0")}:${Math.floor(time % 60).toString().padStart(2, "0")}`;
+  if (battleLogEntries.at(-1)?.text === text) return;
+  battleLogEntries.push({
+    clock: clockStr,
+    text,
+    category: inferEventCategory(text, level),
+    loc: loc && Number.isFinite(loc.x) && Number.isFinite(loc.z) ? { x: loc.x, z: loc.z } : null,
+  });
+  if (battleLogEntries.length > 80) battleLogEntries.shift();
+  if (battleLogPanel && !battleLogPanel.hidden) {
+    renderBattleLog();
+  } else {
+    unreadEventCount++;
+    updateEventBadge();
+  }
+}
+function logBattle(text, level = "info", loc = null) {
+  recordEvent(text, level, loc);
+  const toastEl = $("#toast");
+  if (toastEl && (!toastTime || level === "warn")) {
+    toastEl.textContent = text;
+    toastEl.style.opacity = 1;
+    toastTime = 5;
+  }
+}
+function notify(t, level = "info", loc = null) {
   $("#toast").textContent = t;
   $("#toast").style.opacity = 1;
   toastTime = 6;
-  const clockStr = `${Math.floor(time / 60).toString().padStart(2, "0")}:${Math.floor(time % 60).toString().padStart(2, "0")}`;
-  if (battleLogEntries.at(-1)?.text !== t) {
-    battleLogEntries.push({ clock: clockStr, text: t });
-    if (battleLogEntries.length > 24) battleLogEntries.shift();
-    if (!battleLogPanel?.hidden) renderBattleLog();
-  }
+  recordEvent(t, level, loc);
 }
 function selectCity(i) {
   selected = i;
@@ -2056,12 +3065,24 @@ function updateTarget() {
   if (c.owned && Number.isFinite(c.stability)) {
     $("#targetdesc").textContent += ` · 穩定 ${Math.ceil(c.stability)}%`;
   }
-  if (c.owned && c.autonomous) $("#targetdesc").textContent += " · 自治城市（民兵支援、不徵調居民）";
+  if (c.owned && c.autonomous) $("#targetdesc").textContent += " · 自治城市（高穩定、自動民兵協防、稅收 80%）";
+  if (c.owned && c.outpost) $("#targetdesc").textContent += " · 軍事據點（前線回防、跨海跳板、本地徵兵）";
+  if ((c.fortressTier ?? 1) >= 2) {
+    $("#targetdesc").textContent += c.fortressTier === 3
+      ? " · 要塞都城 Lv.3（多基地強城、稅收 +75%、人口 +6）"
+      : " · 區域重鎮 Lv.2（強城防禦、稅收 +35%、人口 +3）";
+  }
+  if (!c.owned && c.dynastyName) $("#targetdesc").textContent += ` · 強權王朝【${c.dynastyName}】`;
+  if (!c.owned && c.maritimePower) $("#targetdesc").textContent += " · 海島海軍強權（重裝艦隊反登陸，建議聯軍合攻）";
   if (c.owned && c.abandoned) $("#targetdesc").textContent += " · 已撤出駐軍，仍屬我方（穩定度持續變化）";
   if (c.owned) {
     const facilities = (c.facilities ?? []).filter((facility) => facility.hp > 0)
       .map((facility) => buildSpecs[facility.type]?.name).filter(Boolean);
-    if (facilities.length) $("#targetdesc").textContent += ` · 接管設施：${facilities.join("、")}`;
+    if (facilities.length) $("#targetdesc").textContent += ` · 接管軍事基地：${facilities.join("、")}`;
+  }
+  if ((c.owned || c.scouted) && c.civicBuildings?.length) {
+    const civicNames = c.civicBuildings.map((k) => civicBuildingSpecs[k]?.name).filter(Boolean);
+    if (civicNames.length) $("#targetdesc").textContent += ` · 功能建築：${civicNames.join("、")}`;
   }
   for (const facility of c.facilities ?? []) facility.mesh.visible = facility.hp > 0 && (c.owned || c.scouted);
   const allies = allianceMembers(c);
@@ -2085,6 +3106,13 @@ function updateTarget() {
   }
   $("#stabilizecity").hidden = !c.owned || !Number.isFinite(c.stability) || c.uprising;
   $("#abandoncity").hidden = !c.owned;
+  if ($("#upgradecity")) {
+    const tier = c.fortressTier ?? 1;
+    $("#upgradecity").hidden = !c.owned;
+    $("#upgradecity").disabled = c.uprising || c.abandoned || tier >= 3;
+    $("#upgradecity").textContent = tier >= 3 ? "要塞都城 Lv.3（已滿級）"
+      : tier === 2 ? "升級要塞都城 Lv.3 $1400" : "擴建強城 Lv.2 $700";
+  }
   $("#outpost").hidden = !c.owned;
   $("#autonomous").hidden = !c.owned;
   $("#autonomous").disabled = c.uprising || c.abandoned;
@@ -2184,6 +3212,11 @@ function updateTarget() {
   });
 }
 function addUnit(type, enemy = false, x = null, z = null, restoring = false) {
+  if (!restoring && specs[type]?.domain === "sea") {
+    const spot = findOpenSeaSpot(x, z, shipHullRadius(type));
+    x = spot.x;
+    z = spot.z;
+  }
   if (!restoring && !enemy && friendlyCount() >= armyLimit()) return null;
   const s = specs[type],
     mesh = createMilitaryModel(type, enemy ? (x > 130 ? 2 : x > 0 ? 3 : 1) : 0);
@@ -2231,23 +3264,60 @@ addUnit("tank");
 addUnit("apc");
 addUnit("infantry");
 const icons = {
-  factory:
-    '<path d="M8 30V15l13 6v-6l13 6V10h10v20Z M14 30v-6h6v6m5-6h5m5 0h5M36 10V5h6v5"/>',
-  airfield:
-    '<path d="M7 29h46M12 27V15l10-8 10 8v12m-15 0v-9h10v9M41 4v22m-8-13 8-3 8 3m-13 8h10"/>',
-  port: '<path d="M8 29h44M15 28V7h5v21M20 8h24v5H20m18 0v9m-4 0h8M7 32l5-2 5 2 5-2 5 2 5-2 5 2 5-2 5 2"/>',
-  refinery:
-    '<path d="M10 29V10q6-7 12 0v19Zm20 0V10q6-7 12 0v19ZM10 14h12m8 0h12M22 25h8"/>',
-  radar:
-    '<path d="M25 30V17M16 30h18M13 8q12 22 25 0ZM25 15l10-12m5 0q10 8 0 15"/>',
-  missile:
-    '<path d="M12 30h36M17 29v-8h25v8M20 21 28 5l4 2-8 16m6-2L38 5l4 2-8 16"/>',
-  mine: '<path d="M8 27h13v-5H8Zm21 0h13v-5H29ZM14 22v-7m21 7v-7M9 13l-3-3m13 3 3-3m8 3-3-3m13 3 3-3"/>',
-  tank: '<path d="M8 27h42l-4 5H12Zm5 0V17h25l7 10M22 17v-7h16v7m-8-5H7"/>',
-  apc: '<path d="M9 26V14h30l10 12Zm5 0v5m10-5v5m12-5v5m9-5v5M20 14V8h15v6"/>',
-  jet: '<path d="m30 3-4 14-19 8v3l19-3v7l4-2 4 2v-7l19 3v-3l-19-8Z"/>',
-  heli: '<path d="M8 6h42M29 6v7m-12 9q0-10 15-10l8 9h13v4H36q-16 10-19-3ZM15 31h25m-18-5v5m11-5v5"/>',
-  ship: '<path d="m7 23 7 8h33l7-8ZM18 23v-8h20v8m-15-8V9h12v6m-6-6V3m0 3h13m-2 17v-5h6v5"/>',
+  hq: '<g fill="currentColor" opacity="0.24"><rect x="11" y="14" width="38" height="16" rx="1.5"/><rect x="20" y="8" width="20" height="7"/></g><path d="M9 30h42M11 30V14h38v16M20 14V8h20v6M30 8V3m-5 2h10M24 30v-8h12v8M15 19h4m22 0h4"/>',
+  power: '<g fill="currentColor" opacity="0.24"><rect x="10" y="16" width="22" height="14"/><path d="M36 30l4-18h10l4 18z"/></g><path d="M8 30h44M10 30V16h22v14M36 30l4-18h10l4 18M21 18l-4 6h5l-3 5"/>',
+  camp: '<g fill="currentColor" opacity="0.24"><path d="M9 30l12-13 12 13zM28 30l11-11 11 11z"/></g><path d="M7 30h46M9 30l12-13 12 13M28 30l11-11 11 11M21 17V9m0 0h7l-2 3 2 3h-7"/>',
+  factory: '<g fill="currentColor" opacity="0.24"><path d="M8 30V16l12 5v-5l12 5V11h14v19z"/></g><path d="M7 30h46M8 30V16l12 5v-5l12 5V11h14v19M36 11V5h6v6M14 30v-6h6v6m8-5h6m6 0h4"/>',
+  arms: '<g fill="currentColor" opacity="0.24"><rect x="10" y="14" width="40" height="16" rx="2"/></g><path d="M8 30h44M10 30V14h40v16M16 14l4-6h20l4 6M19 22h22M24 18v8m12-8v8"/>',
+  supply: '<g fill="currentColor" opacity="0.24"><rect x="9" y="17" width="18" height="13"/><rect x="30" y="13" width="20" height="17"/></g><path d="M7 30h46M9 30V17h18v13M30 30V13h20v17M13 22h10M35 19h10m-10 5h10"/>',
+  repair: '<g fill="currentColor" opacity="0.24"><path d="M10 30V14l14-6 14 6v16z"/></g><path d="M8 30h44M10 30V14l14-6 14 6v16M42 29V15h9v15M20 20l8 8m0-8l-8 8"/>',
+  airfield: '<g fill="currentColor" opacity="0.22"><path d="M8 29h44v3H8zM11 27V17l9-6 9 6v10z"/></g><path d="M7 29h46M11 27V17l9-6 9 6v10M41 5v22m-7-13 7-3 7 3M15 29h6m8 0h6m8 0h6"/>',
+  subpen: '<g fill="currentColor" opacity="0.28"><path d="M8 29V15q22-11 44 0v14z"/><path d="M16 29v-9h28v9z" opacity="0.5"/></g><path d="M7 29h46M8 29V15q22-11 44 0v14M16 29v-9h28v9M20 26h20M26 23v-2h8v2"/>',
+  port: '<g fill="currentColor" opacity="0.24"><rect x="14" y="18" width="16" height="10"/><rect x="33" y="21" width="14" height="7"/></g><path d="M8 28h44M15 28V7h5v21M20 8h24v4H20m18 0v8m-4 0h8M7 32q4-2 8 0t8 0 8 0 8 0 8 0 8 0"/>',
+  refinery: '<g fill="currentColor" opacity="0.24"><rect x="10" y="11" width="12" height="19" rx="4"/><rect x="30" y="11" width="12" height="19" rx="4"/></g><path d="M8 30h44M10 30V11q6-6 12 0v19M30 30V11q6-6 12 0v19M10 16h12m8 0h12M22 24h8M45 30V8l4 3v19"/>',
+  radar: '<g fill="currentColor" opacity="0.24"><path d="M14 9q12 18 24 0z"/></g><path d="M26 30V17M16 30h20M14 9q12 18 24 0ZM26 15l11-11m5 1q9 7 0 14"/>',
+  missile: '<g fill="currentColor" opacity="0.24"><rect x="14" y="21" width="30" height="9"/></g><path d="M10 30h40M14 30v-9h30v9M20 21l9-15 4 2-9 13M32 21l9-15 4 2-9 13"/>',
+  mine: '<g fill="currentColor" opacity="0.26"><circle cx="20" cy="24" r="6"/><circle cx="40" cy="24" r="6"/></g><path d="M10 30h40M20 18v-5m-6 8-3-3m15 3 3-3M40 18v-5m-6 8-3-3m15 3 3-3"/>',
+  tank: '<g fill="currentColor" opacity="0.28"><rect x="10" y="23" width="38" height="8" rx="4"/><path d="M14 23l4-7h22l5 7zM22 16v-6h15l2 6z"/></g><path d="M10 27a4 4 0 0 1 4-4h30a4 4 0 0 1 0 8H14a4 4 0 0 1-4-4ZM16 27h2m7 0h2m7 0h2m7 0h2M14 23l4-7h22l5 7M22 16v-6h15l2 6M39 12h15"/>',
+  heavy: '<g fill="currentColor" opacity="0.32"><rect x="7" y="23" width="44" height="9" rx="4"/><path d="M10 23l5-8h26l6 8zM18 15V8h20l3 7z"/></g><path d="M7 27.5a4.5 4.5 0 0 1 4.5-4.5h35a4.5 4.5 0 0 1 0 9h-35A4.5 4.5 0 0 1 7 27.5ZM13 27.5h3m6 0h3m6 0h3m6 0h3M10 23l5-8h26l6 8M18 15V8h20l3 7M41 10h16M41 13h14"/>',
+  ifv: '<g fill="currentColor" opacity="0.28"><rect x="10" y="24" width="38" height="7" rx="3.5"/><path d="M12 24v-9h27l8 9zM21 15v-5h11v5z"/></g><path d="M10 27.5a3.5 3.5 0 0 1 3.5-3.5h31a3.5 3.5 0 0 1 0 7h-31a3.5 3.5 0 0 1-3.5-3.5ZM12 24v-9h27l8 9M21 15v-5h11v5M32 12h16M18 10h6v3h-6"/>',
+  apc: '<g fill="currentColor" opacity="0.28"><path d="M9 24V13h30l10 11z"/></g><path d="M9 24V13h30l10 11ZM14 27a3 3 0 1 0 6 0 3 3 0 1 0-6 0Zm13 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0Zm14 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0ZM22 13V8h11v5M33 10h9"/>',
+  recon: '<g fill="currentColor" opacity="0.26"><path d="M12 23l4-9h21l11 9z"/></g><path d="M12 23l4-9h21l11 9ZM15 26.5a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0Zm22 0a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0ZM23 14l4-5h7l2 5M36 11h11M20 11l-4-6"/>',
+  humvee: '<g fill="currentColor" opacity="0.28"><path d="M11 24v-7h7l4-6h17l4 6h6v7z"/></g><path d="M11 24v-7h7l4-6h17l4 6h6v7ZM15 27a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0Zm24 0a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0ZM29 11V7h6v4M35 8h11"/>',
+  artillery: '<g fill="currentColor" opacity="0.28"><rect x="9" y="24" width="38" height="7" rx="3.5"/><path d="M12 24v-8h26l6 8zM15 16v-6h14v6z"/></g><path d="M9 27.5a3.5 3.5 0 0 1 3.5-3.5h31a3.5 3.5 0 0 1 0 7h-31A3.5 3.5 0 0 1 9 27.5ZM12 24v-8h26l6 8M15 16v-6h14v6M29 12l24-8"/>',
+  mlrs: '<g fill="currentColor" opacity="0.3"><path d="M10 24v-6h26v6zM38 24V13h10l3 5v6zM11 17l17-10 4 6-17 10z"/></g><path d="M10 24v-6h41v6M38 18v-5h10l3 5M11 17l17-10 4 6-17 10ZM15 14l14-8M14 27.5a3 3 0 1 0 6 0 3 3 0 1 0-6 0Zm13 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0Zm14 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0Z"/>',
+  infantry: '<g fill="currentColor" opacity="0.3"><circle cx="22" cy="8" r="3.2"/><path d="M17 13h10l1 10h-12z"/><circle cx="37" cy="10" r="2.8"/><path d="M33 14h8l1 9h-10z"/></g><path d="M22 11v12m-4 8 4-8 4 8M18 16h12l8-2m-11 2v3M37 13v10m-3 8 3-8 3 8M34 17h12l6-2"/>',
+  aainfantry: '<g fill="currentColor" opacity="0.3"><circle cx="24" cy="9" r="3.2"/><path d="M19 14h10l1 9h-12z"/></g><path d="M24 12v11m-4 8 4-8 4 8M13 15l28-8 2 4-28 8ZM41 7l5-2m-2-2 4 4"/>',
+  transport: '<g fill="currentColor" opacity="0.26"><rect x="8" y="13" width="38" height="12" rx="2"/></g><path d="M8 25V13h36l7 7v5ZM14 28a3 3 0 1 0 6 0 3 3 0 1 0-6 0Zm13 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0Zm14 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0ZM14 17h6m5 0h6m5 0h5"/>',
+  truck: '<g fill="currentColor" opacity="0.26"><rect x="8" y="12" width="26" height="13" rx="1.5"/><path d="M36 25V15h11l4 5v5z"/></g><path d="M8 25V12h26v13M36 25V15h11l4 5v5H8M14 28a3 3 0 1 0 6 0 3 3 0 1 0-6 0Zm26 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0ZM15 16v5m6-5v5m6-5v5"/>',
+  recovery: '<g fill="currentColor" opacity="0.28"><rect x="9" y="18" width="24" height="7"/><path d="M35 25V15h12l4 5v5z"/></g><path d="M9 25v-7h24v7M35 25V15h12l4 5v5H9M24 18L11 7v11M11 7h-4v7M14 28a3 3 0 1 0 6 0 3 3 0 1 0-6 0Zm26 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0Z"/>',
+  aa: '<g fill="currentColor" opacity="0.28"><rect x="10" y="23" width="38" height="7" rx="3"/><path d="M13 23v-7h30l5 7zM21 16v-5h14v5z"/></g><path d="M10 26.5a3.5 3.5 0 0 1 3.5-3.5h31a3.5 3.5 0 0 1 0 7h-31A3.5 3.5 0 0 1 10 26.5ZM13 23v-7h30l5 7M21 16v-5h14v5M32 11l14-7M35 13l14-7"/>',
+  sam: '<g fill="currentColor" opacity="0.28"><rect x="9" y="18" width="40" height="7"/><path d="M12 17l13-11 4 4-13 11z"/></g><path d="M9 25v-7h40v7M37 18v-5h9l3 5M12 17l13-11 4 4-13 11M20 17l13-11 4 4-13 11M14 28a3 3 0 1 0 6 0 3 3 0 1 0-6 0Zm13 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0Zm14 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0Z"/>',
+  radartruck: '<g fill="currentColor" opacity="0.28"><rect x="10" y="19" width="38" height="6"/><rect x="16" y="7" width="14" height="9" rx="1"/></g><path d="M10 25v-6h38v6M38 19v-5h8l2 5M23 19v-3M16 7h14v9H16ZM33 8q6 4 0 8M15 28a3 3 0 1 0 6 0 3 3 0 1 0-6 0Zm24 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0Z"/>',
+  longmissile: '<g fill="currentColor" opacity="0.3"><rect x="6" y="20" width="46" height="6"/><path d="M10 19l28-11 3 5-28 11z"/></g><path d="M6 26v-6h46v6M42 20v-5h8l2 5M10 19l28-11 3 5-28 11ZM11 29a2.8 2.8 0 1 0 5.6 0 2.8 2.8 0 1 0-5.6 0Zm12 0a2.8 2.8 0 1 0 5.6 0 2.8 2.8 0 1 0-5.6 0Zm12 0a2.8 2.8 0 1 0 5.6 0 2.8 2.8 0 1 0-5.6 0Zm11 0a2.8 2.8 0 1 0 5.6 0 2.8 2.8 0 1 0-5.6 0Z"/>',
+  jet: '<g fill="currentColor" opacity="0.3"><path d="M30 3l4 13 18 7v3l-18-3v7l5 2v2l-9-2-9 2v-2l5-2v-7L8 26v-3l18-7z"/></g><path d="M30 3l4 13 18 7v3l-18-3v7l5 2v2l-9-2-9 2v-2l5-2v-7L8 26v-3l18-7ZM30 9v14"/>',
+  interceptor: '<g fill="currentColor" opacity="0.3"><path d="M30 2l3 14 21 9v2l-21-5v8l6 3v1l-9-2-9 2v-1l6-3v-8L6 27v-2l21-9z"/></g><path d="M30 2l3 14 21 9v2l-21-5v8l6 3v1l-9-2-9 2v-1l6-3v-8L6 27v-2l21-9ZM25 18l-8 5m18-5 8 5"/>',
+  bomber: '<g fill="currentColor" opacity="0.32"><path d="M30 4l6 10 21 8v4l-16-2-6 5-5-3-5 3-6-5-16 2v-4l21-8z"/></g><path d="M30 4l6 10 21 8v4l-16-2-6 5-5-3-5 3-6-5-16 2v-4l21-8ZM22 19h16"/>',
+  tanker: '<g fill="currentColor" opacity="0.3"><path d="M30 4l3 10 23 7v4l-23-3v8l8 3v2l-11-2-11 2v-2l8-3v-8L4 25v-4l23-7z"/></g><path d="M30 4l3 10 23 7v4l-23-3v8l8 3v2l-11-2-11 2v-2l8-3v-8L4 25v-4l23-7ZM18 20v5m24-5v5M30 28v7"/>',
+  drone: '<g fill="currentColor" opacity="0.28"><path d="M30 5l3 11 23 3v3l-23 1v7l6 3-9-1-9 1 6-3v-7L4 22v-3l23-3z"/></g><path d="M30 5l3 11 23 3v3l-23 1v7l6 3-9-1-9 1 6-3v-7L4 22v-3l23-3Z"/>',
+  heli: '<g fill="currentColor" opacity="0.28"><path d="M16 21q2-8 14-8l8 7h14v4H34q-13 6-18-3z"/></g><path d="M9 6h42M28 6v7M16 21q2-8 14-8l8 7h14v4H34q-13 6-18-3ZM16 30h23m-16-5v5m10-5v5M51 16v9"/>',
+  attackheli: '<g fill="currentColor" opacity="0.32"><path d="M11 22l9-8h14l7 5h12v3H37l-7 5H15z"/></g><path d="M8 6h44M27 6v8M11 22l9-8h14l7 5h12v3H37l-7 5H15ZM18 25h14M13 24l-5 2M52 15v9M23 24v5m8-5v5"/>',
+  transportheli: '<g fill="currentColor" opacity="0.28"><rect x="12" y="14" width="36" height="11" rx="4"/></g><path d="M6 7h20M34 7h20M16 7v7M44 7v7M12 20a5 5 0 0 1 5-6h26a5 5 0 0 1 0 11H17a5 5 0 0 1-5-5ZM16 29h28m-22-4v4m16-4v4"/>',
+  ship: '<g fill="currentColor" opacity="0.28"><path d="M7 23h46l-6 8H13zM18 23v-7h18v7z"/></g><path d="M7 23h46l-6 8H13ZM18 23v-7h18v7M23 16v-5h9v5M27 11V5m0 3h9M41 23v-4h5v4"/>',
+  destroyer: '<g fill="currentColor" opacity="0.3"><path d="M5 23h50l-6 8H11zM16 23v-8h22v8zM22 15v-5h11v5z"/></g><path d="M5 23h50l-6 8H11ZM16 23v-8h22v8M22 15v-5h11v5M27 10V4m-4 3h8M42 23v-4h6v4m2-2h5"/>',
+  cruiser: '<g fill="currentColor" opacity="0.32"><path d="M4 23h52l-6 8H10zM14 23v-9h26v9zM20 14V8h14v6z"/></g><path d="M4 23h52l-6 8H10ZM14 23v-9h26v9M20 14V8h14v6M27 8V2m-5 3h10M9 23v-4h5v4M43 23v-4h6v4m2-2h5"/>',
+  carrier: '<g fill="currentColor" opacity="0.32"><path d="M3 21h54l-5 10H8zM36 21v-9h10v9z"/></g><path d="M3 21h54l-5 10H8ZM3 21h54M36 21v-9h10v9M41 12V5m-3 3h6M10 19l6-3 3 3M21 19l6-3 3 3"/>',
+  flametank: '<g fill="currentColor" opacity="0.3"><rect x="9" y="23" width="38" height="8" rx="4"/><path d="M12 23l4-7h22l5 7zM20 16v-6h14l2 6z"/></g><path d="M9 27a4 4 0 0 1 4-4h30a4 4 0 0 1 0 8H13a4 4 0 0 1-4-4ZM12 23l4-7h22l5 7M20 16v-6h14l2 6M36 12h11m0-3 8 3-8 3M9 23l-4 7h4"/>',
+  railguntank: '<g fill="currentColor" opacity="0.32"><rect x="8" y="23" width="40" height="8" rx="4"/><path d="M11 23l5-8h24l6 8zM19 15V8h18l2 7z"/></g><path d="M8 27a4 4 0 0 1 4-4h32a4 4 0 0 1 0 8H12a4 4 0 0 1-4-4ZM11 23l5-8h24l6 8M19 15V8h18l2 7M39 10h18M39 13h18M14 11h4v3h-4"/>',
+  stealthjet: '<g fill="currentColor" opacity="0.34"><path d="M30 2l5 12 20 8-5 4-15-4v7l6 4-11-3-11 3 6-4v-7l-15 4-5-4 20-8z"/></g><path d="M30 2l5 12 20 8-5 4-15-4v7l6 4-11-3-11 3 6-4v-7l-15 4-5-4 20-8ZM30 8v15"/>',
+  gunship: '<g fill="currentColor" opacity="0.32"><path d="M30 5l4 10 22 6v4l-22-2v8l7 2v2l-11-2-11 2v-2l7-2v-8L4 25v-4l22-6z"/></g><path d="M30 5l4 10 22 6v4l-22-2v8l7 2v2l-11-2-11 2v-2l7-2v-8L4 25v-4l22-6ZM13 18v5m8-6v5m18-5v5m8-4v5M26 20l-9 3"/>',
+  midgetsub: '<g fill="currentColor" opacity="0.28"><path d="M15 24q4-4 12-4h10q6 0 8 4-2 4-8 4H27q-8 0-12-4zM26 20v-5h5v5z"/></g><path d="M15 24q4-4 12-4h10q6 0 8 4-2 4-8 4H27q-8 0-12-4ZM26 20v-5h5v5M28 15v-4h3M18 27h16"/>',
+  ssbn: '<g fill="currentColor" opacity="0.34"><path d="M4 24q5-7 20-7h20q10 0 12 7-2 7-12 7H24q-15 0-20-7zM16 17v-4h18v4zM36 17v-7h8v7z"/></g><path d="M4 24q5-7 20-7h20q10 0 12 7-2 7-12 7H24q-15 0-20-7ZM16 17v-4h18v4M36 17v-7h8v7M40 10V5h3M20 13v4m5-4v4m5-4v4"/>',
+  dieselsub: '<g fill="currentColor" opacity="0.28"><path d="M11 24q4-5 15-5h14q7 0 9 5-2 5-9 5H26q-11 0-15-5zM24 19v-6h6v6z"/></g><path d="M11 24q4-5 15-5h14q7 0 9 5-2 5-9 5H26q-11 0-15-5ZM24 19v-6h6v6M27 13V8h2M14 24H9"/>',
+  submarine: '<g fill="currentColor" opacity="0.32"><path d="M7 24q4-6 18-6h18q9 0 11 6-2 6-11 6H25q-14 0-18-6zM23 18v-7h8v7z"/></g><path d="M7 24q4-6 18-6h18q9 0 11 6-2 6-11 6H25q-14 0-18-6ZM23 18v-7h8v7M27 11V6h3M11 24H6m3-4v8"/>',
+  supplyship: '<g fill="currentColor" opacity="0.28"><path d="M6 23h48l-5 8H11zM37 23v-9h10v9zM14 23v-6h18v6z"/></g><path d="M6 23h48l-5 8H11ZM37 23v-9h10v9M16 23V11m11 12V11M14 12h15M14 23v-5h18v5"/>',
+  troopship: '<g fill="currentColor" opacity="0.28"><path d="M5 23h50l-5 8H10zM32 23v-10h14v10zM13 23v-5h16v5z"/></g><path d="M5 23h50l-5 8H10ZM32 23v-10h14v10M39 13V8M16 23v-5h12v5M20 18v-5m4 5v-5"/>',
+  landing: '<g fill="currentColor" opacity="0.28"><path d="M8 22h40l-4 9H12zM35 22v-7h9v7z"/></g><path d="M8 22h40l-4 9H12ZM8 22l-5 6M35 22v-7h9v7M15 22v-4h15v4"/>',
 };
 function renderCards() {
   const entries =
@@ -2264,7 +3334,19 @@ function renderCards() {
   $("#cards").innerHTML = Object.entries(entries)
     .map(
       ([key, s]) =>
-        `<button class="card ${placement === key ? "active" : ""}" data-item="${key}" aria-label="${s.name}，${s.cost} 資金"><div class="icon"><svg viewBox="0 0 60 36">${icons[key] ?? icons[{ heavy: "tank", recon: "apc", artillery: "tank", infantry: "apc", attackheli: "heli", transportheli: "heli", interceptor: "jet", bomber: "jet", truck: "apc", recovery: "apc", destroyer: "ship", power: "refinery", camp: "factory", arms: "factory", supply: "refinery", repair: "factory" }[key]] ?? icons.ship}</svg></div><span class="price">${s.cost}</span><h3>${s.name}</h3><p>${s.desc ?? `${s.domain === "land" ? "陸軍" : s.domain === "air" ? "空軍" : "海軍"} · 火力 ${s.damage} / 裝甲 ${s.hp}${s.domain === "sea" ? ` · 射程 ${s.range}${s.aircraftRange ? ` · 艦載機 ${s.aircraftRange}` : ""}` : ""}`}</p><small>${tab === "build" ? `<strong data-building-count="${key}"></strong>` : hasOperationalFacility(s.need) ? "設施生產 · 城市設施加速" : `需要${buildSpecs[s.need].name}`}</small></button>`,
+        (() => {
+          const needDiesel = tab !== "build" && (key === "dieselsub" || key === "midgetsub") && countFriendlyNavalUnits() < 3;
+          const needNuke = tab !== "build" && (key === "submarine" || key === "ssbn") && !playerNukeSubUnlocked;
+          const needFac = tab !== "build" && !hasOperationalFacility(s.need);
+          const locked = needDiesel || needNuke || needFac;
+          const statusLabel = tab === "build"
+            ? `<strong data-building-count="${key}"></strong>`
+            : needDiesel ? "🔒 需 3 艘海軍解鎖"
+            : needNuke ? "🔒 需 3 城聯盟核潛開發"
+            : needFac ? `🔒 需要${buildSpecs[s.need].name}`
+            : "設施生產 · 城市設施加速";
+          return `<button class="card ${placement === key ? "active" : ""} ${locked ? "locked" : ""}" data-item="${key}" aria-label="${s.name}，${s.cost} 資金"><div class="icon"><svg viewBox="0 0 60 36">${icons[key] ?? icons[{ heavy: "tank", recon: "apc", artillery: "tank", infantry: "apc", attackheli: "heli", transportheli: "heli", interceptor: "jet", bomber: "jet", truck: "apc", recovery: "apc", destroyer: "ship", power: "refinery", camp: "factory", arms: "factory", supply: "refinery", repair: "factory" }[key]] ?? icons.ship}</svg></div><span class="price">${s.cost}</span><h3>${s.name}</h3><p>${s.desc ?? `${s.domain === "land" ? "陸軍" : s.domain === "air" ? "空軍" : "海軍"} · 火力 ${s.damage} / 裝甲 ${s.hp}${s.domain === "sea" ? ` · 射程 ${s.range}${s.aircraftRange ? ` · 艦載機 ${s.aircraftRange}` : ""}` : ""}`}</p><small>${statusLabel}</small></button>`;
+        })(),
     )
     .join("");
   updateBuildingCounts();
@@ -2276,10 +3358,14 @@ function renderCards() {
           if (campaignDefeated()) return showDefeat();
           const key = b.dataset.item,
             s = entries[key];
+          if (tab !== "build" && (key === "dieselsub" || key === "midgetsub") && countFriendlyNavalUnits() < 3)
+            return notify("解鎖常規／微型戰鬥潛艦需先擁有至少 3 支海軍單位。");
+          if (tab !== "build" && (key === "submarine" || key === "ssbn") && !playerNukeSubUnlocked)
+            return notify("核潛艦系列需在至少 3 城聯盟中點選上方「核潛開發」合體解鎖。");
           if (money < s.cost)
             return notify("資金不足，請等待收入或佔領更多城鎮。");
-          if (tab !== "build" && !powered())
-            return notify("電力不足，請先建造燃氣發電站。");
+          if (tab !== "build" && !hasPoweredFacility(s.need))
+            return notify(`${buildSpecs[s.need]?.name ?? "生產設施"}因電力不足暫時停機，請建造燃氣發電站（優先度較高設施仍維持運作）。`);
           if (tab === "build" && autoBuild) {
             quickBuild(key);
             return;
@@ -2301,9 +3387,9 @@ function renderCards() {
             $("#dockhint").textContent = "點選基地周圍空地放置 · Esc 取消";
             renderCards();
             notify(
-              key === "port"
-                ? "港口會建在目前選取的己方島嶼海岸。點選地圖確認。"
-                : "點選主基地 55 格範圍內的陸地放置建築。",
+              (key === "port" || key === "subpen")
+                ? "海岸設施會建在目前選取的己方島嶼海岸。點選地圖確認。"
+                : "點選基地、已佔領城市或受控小島 62 格範圍內的陸地放置建築。",
             );
           } else {
             if (!hasOperationalFacility(s.need))
@@ -2326,8 +3412,88 @@ function updateBuildingCounts() {
     badge.closest("button").setAttribute("aria-label", `${buildSpecs[type].name}，${buildSpecs[type].cost} 資金，${label}`);
   }
 }
+function closeBuildingPanel() {
+  selectedBuilding = null;
+  const panel = $("#buildingpanel");
+  if (panel) panel.hidden = true;
+}
+function openBuildingPanel(building) {
+  if (!building || building.hp <= 0) return closeBuildingPanel();
+  selectedBuilding = building;
+  const panel = $("#buildingpanel");
+  if (!panel) return;
+  const spec = buildSpecs[building.type];
+  const isPowered = isBuildingPowered(building);
+  $("#bp-name").textContent = spec?.name ?? building.type;
+  $("#bp-meta").textContent = `耐久 ${Math.round(building.hp)} / ${Math.round(building.max)} · ${isPowered ? "供電運作中" : "電力不足停機"}`;
+  $("#bp-desc").textContent = spec?.desc ?? "";
+  const isHQ = building.type === "hq";
+  $("#bp-move").disabled = isHQ;
+  $("#bp-move").title = isHQ ? "指揮總部無法移動" : "點選後在地圖上選擇新地點移動此建築";
+  $("#bp-demolish").disabled = isHQ;
+  $("#bp-demolish").title = isHQ ? "指揮總部無法拆除" : "拆除此建築設施";
+  panel.hidden = false;
+}
+function startMoveBuilding(building) {
+  if (!building || building.type === "hq") return notify("指揮總部無法移動。");
+  cancel();
+  movingBuilding = building;
+  ghost.clear();
+  const preview = buildingModel(building.type);
+  preview.traverse((part) => { if (part.isMesh) part.material = ghostMaterial; });
+  ghost.add(preview);
+  ghost.visible = true;
+  ghost.position.set(building.x, 0.02, building.z);
+  $("#cancel").hidden = false;
+  $("#dockhint").textContent = `移動${buildSpecs[building.type].name}：點選新地點放置（右鍵或 Esc 取消）`;
+  notify(`已進入移動模式，點選新空地即可移動${buildSpecs[building.type].name}。`);
+}
+function finishMoveBuilding(point) {
+  const b = movingBuilding;
+  if (!b) return;
+  let targetPt = point.clone();
+  if (b.type === "port") {
+    const berth = freeSpot("port", resolvePortAnchor(targetPt));
+    if (!berth) return notify("此處附近沒有可用的海岸港口泊位。");
+    targetPt.set(berth.x, 0, berth.z);
+  }
+  const issue = placementIssue(b.type, targetPt.x, targetPt.z, b);
+  if (issue) return notify(issue);
+  b.x = targetPt.x;
+  b.z = targetPt.z;
+  b.mesh.position.set(b.x, 0, b.z);
+  const ownedCity = cities.findIndex((c) => c.owned && Math.hypot(c.x - b.x, c.z - b.z) < 62);
+  b.cityIndex = ownedCity >= 0 ? ownedCity : undefined;
+  operationalFacilityKey = "";
+  const name = buildSpecs[b.type].name;
+  cancel();
+  updateUI();
+  save();
+  notify(`已將${name}移動至新位置。`);
+}
+function openDemolishForBuilding(building) {
+  if (!building) return;
+  if (building.type === "hq") return notify("指揮總部無法拆除。");
+  demolitionTarget = building;
+  $("#demolish-title").textContent = `拆除${buildSpecs[building.type].name}？`;
+  const before = powerBalance();
+  const after = powerBalance(building);
+  const effects = [];
+  if (before.used !== after.used || before.available !== after.available) {
+    effects.push(`電力 ${before.used} / ${before.available} → ${after.used} / ${after.available}`);
+    if (after.used > after.available) effects.push("拆除後將部分缺電。");
+  }
+  if (building.type === "camp" && !buildings.some((item) =>
+    item !== building && item.type === "camp" && item.hp > 0)) {
+    effects.push("招募與需要訓練營的訓練將暫停。");
+  }
+  $("#demolish-effects").textContent = effects.join(" ");
+  $("#demolish-dialog").showModal();
+}
 function cancel() {
   demolishing = false;
+  movingBuilding = null;
+  closeBuildingPanel();
   $("#demolish")?.setAttribute("aria-pressed", "false");
   placement = null;
   touchBuildSite = null;
@@ -2354,26 +3520,47 @@ $(".dock nav")
         renderCards();
       }),
   );
-function hasBuildingSpace(key, x, z) {
+let selectedBuilding = null;
+let movingBuilding = null;
+function hasBuildingSpace(key, x, z, ignoreBuilding = null) {
   if (cityBuildingAt(x, z, key === "airfield" ? 9 : 3)) return false;
   return buildings.every((building) => {
+    if (building === ignoreBuilding) return true;
     const clearance = key === "airfield" || building.type === "airfield" ? 17 : 7;
     return Math.hypot(building.x - x, building.z - z) >= clearance;
   });
 }
-function placementIssue(key, x, z) {
+function placementIssue(key, x, z, ignoreBuilding = null) {
   if (buildings.length >= 120) return "已達建築上限 120。";
-  if (key !== "port" && (!land(x, z) ||
-      ![base, ...cities.filter((city) => city.owned)].some(
-        (anchor) => Math.hypot(x - anchor.x, z - anchor.z) < 55))) {
-    return "請選擇基地或已佔領城市周圍 55 格內的陸地。";
+  const controlledAnchors = [base, ...cities.filter((city) => city.owned && !city.uprising),
+    ...resourceIslands.filter((isl) => isl.controller === "player" || isl.controller === "ally")];
+  if (key === "subpen") {
+    if (!controlledAnchors.some((anchor) => Math.hypot(x - anchor.x, z - anchor.z) < 68)) {
+      return "岩洞潛艦基地必須建於基地、已佔領城市或受控小島周圍 68 格內的近岸位置。";
+    }
+  } else if (key !== "port" && (!land(x, z) ||
+      !controlledAnchors.some((anchor) => Math.hypot(x - anchor.x, z - anchor.z) < 62))) {
+    return "請選擇基地、已佔領城市或受控小島周圍 62 格內的陸地。";
   }
-  if (!hasBuildingSpace(key, x, z)) return "此處已有建築，請選擇其他空地。";
-  return money < buildSpecs[key].cost ? "資金不足。" : "";
+  if (!hasBuildingSpace(key, x, z, ignoreBuilding)) return "此處已有建築，請選擇其他空地。";
+  return !ignoreBuilding && money < buildSpecs[key].cost ? "資金不足。" : "";
+}
+function resolvePortAnchor(point) {
+  const anchors = [
+    ...resourceIslands.filter((isl) => isl.controller === "player" || isl.controller === "ally"),
+    ...cities.filter((c) => c.owned && !c.uprising),
+    base,
+  ];
+  let best = null, bestD = 72;
+  for (const a of anchors) {
+    const d = Math.hypot(point.x - a.x, point.z - a.z);
+    if (d < bestD) { bestD = d; best = a; }
+  }
+  return best ?? (cities[selected]?.owned ? cities[selected] : base);
 }
 function previewBuild(point) {
   if (placement === "port") {
-    const berth = freeSpot("port");
+    const berth = freeSpot("port", resolvePortAnchor(point));
     if (!berth) {
       ghost.visible = false;
       $("#dockhint").textContent = "這座島已有港口，或沒有空的泊位。";
@@ -2391,7 +3578,7 @@ function previewBuild(point) {
 function buildAt(point) {
   if (campaignDefeated()) return showDefeat();
   if (placement === "port") {
-    const berth = freeSpot("port");
+    const berth = freeSpot("port", resolvePortAnchor(point));
     if (!berth) return notify("這座島已有港口，或沒有空的泊位。");
     point.set(berth.x, 0, berth.z);
   }
@@ -2401,8 +3588,13 @@ function buildAt(point) {
   const spec = buildSpecs[placement];
   money -= spec.cost;
   addBuilding(placement, x, z);
-  notify(`${spec.name}建造完成。`);
-  cancel();
+  const chainBuild = (keys.has("ShiftLeft") || keys.has("ShiftRight")) && money >= spec.cost && placement !== "port";
+  if (chainBuild) {
+    notify(`${spec.name}建造完成（按住 Shift 可連續放置，右鍵或 Esc 結束）。`);
+  } else {
+    notify(`${spec.name}建造完成。`);
+    cancel();
+  }
   updateUI();
 }
 function cityBuildingAt(x, z, clearance = 0) {
@@ -2435,8 +3627,9 @@ function portIsland(port) {
 function freeSpot(key, anchor = cities[selected].owned ? cities[selected] : base) {
   if (key === "port") {
     const island = cityIsland(anchor);
-    if (!island || buildings.some((building) => building.hp > 0 && building.type === "port" &&
-        portIsland(building) === island)) return null;
+    const maxPortsOnIsland = cities.some((c) => c.owned && (c.fortressTier ?? 1) >= 2 && cityIsland(c) === island) ? 2 : 1;
+    if (!island || buildings.filter((building) => building.hp > 0 && building.type === "port" &&
+        portIsland(building) === island).length >= maxPortsOnIsland) return null;
     if (island === cityIsland(base) && hasBuildingSpace(key, fleetHarbor.x, fleetHarbor.z)) return fleetHarbor;
     return seaWaypoints.filter((point) => portIsland(point) === island &&
       hasBuildingSpace(key, point.x, point.z)).reduce((nearest, point) =>
@@ -2470,7 +3663,7 @@ function quickBuild(key) {
 const toolsbar = document.createElement("div");
 toolsbar.className = "quicktools";
 toolsbar.innerHTML =
-  '<button id="quickarmy">組建先遣隊 $650</button><button id="upgrade">總部升級 $250</button><button id="autobuild">自動配置：開</button><select id="unitfilter" aria-label="兵種分類"><option value="all">全部兵種</option><option value="land">陸軍</option><option value="air">空軍</option><option value="sea">海軍</option><option value="support">後勤與偵查</option></select>';
+  '<button id="quickarmy">組建先遣隊 $650</button><button id="upgrade">總部升級 $250</button><button id="autobuild">自動配置：關</button><select id="unitfilter" aria-label="兵種分類"><option value="all">全部兵種</option><option value="land">陸軍</option><option value="air">空軍</option><option value="sea">海軍</option><option value="support">後勤與偵查</option></select>';
 $(".dock-top").after(toolsbar);
 $("#unitfilter").onchange = (e) => {
   unitFilter = e.target.value;
@@ -2540,7 +3733,7 @@ trainInfantry.onclick = () => {
   if (campaignDefeated()) return showDefeat();
   if (!hasOperationalFacility("camp"))
     return notify("請先建造或佔領訓練營，或按「建營並招募」。");
-  if (!powered()) return notify("供電不足，請先建造或佔領燃氣發電站。");
+  if (!hasPoweredFacility("camp")) return notify("訓練營因供電不足暫時停機，請先建造或佔領燃氣發電站。");
   queueTraining(["infantry"], specs.infantry.cost, "camp");
 };
 recruitButton.onclick = () => {
@@ -2552,7 +3745,7 @@ recruitButton.onclick = () => {
       save();
       return;
     }
-    if (!powered()) return notify("招募進度已保留，恢復供電後會自動繼續。");
+    if (!hasPoweredFacility("camp")) return notify("招募進度已保留，訓練營恢復供電後會自動繼續。");
     return notify(paused ? "招募進度已保留，繼續遊戲後恢復倒數。" : "招募仍在進行。");
   }
   if (recruits > 54) return notify("預備役已接近上限。");
@@ -2701,7 +3894,61 @@ function restoreAlliedTroop(unit, home) {
   scene.add(unit.mesh);
   Object.assign(unit, { mode: "guard", target: null, guardCity: home.index, formation: null });
 }
+function addCityFacility(city, fType) {
+  if (!city || !buildSpecs[fType] || (city.facilities?.length ?? 0) >= 8) return false;
+  if (city.facilities.some((f) => f.type === fType && f.hp > 0)) return false;
+  const slotIdx = city.facilities.length;
+  const angle = (slotIdx / 8) * Math.PI * 2 + 0.4;
+  const radius = 11 + (slotIdx >= 4 ? 5 : 0);
+  const off = { x: Math.cos(angle) * radius, z: Math.sin(angle) * radius };
+  const fMesh = buildingModel(fType);
+  fMesh.scale.setScalar(fType === "airfield" ? 0.44 : 0.68);
+  fMesh.position.set(off.x, 0.2, off.z);
+  fMesh.visible = !!(city.owned || city.scouted);
+  city.mesh.add(fMesh);
+  city.facilities.push({
+    type: fType,
+    cityIndex: city.index,
+    x: city.x + off.x,
+    z: city.z + off.z,
+    hp: 500,
+    max: 500,
+    ammo: 40,
+    cooldown: 0,
+    mesh: fMesh,
+  });
+  operationalFacilityKey = "";
+  return true;
+}
 const cityActions = {
+  upgradecity: ["擴建強城 Lv.2 $700", () => {
+    const city = cities[selected];
+    if (!city.owned || city.uprising || city.abandoned) return;
+    const tier = city.fortressTier ?? 1;
+    if (tier >= 3) return notify(`${city.name} 已達最高等級「島嶼要塞都城 Lv.3」。`);
+    const cost = tier === 1 ? 700 : 1400;
+    if (money < cost) return notify(`擴建 ${city.name} 至 Lv.${tier + 1} 需要 $${cost}。`);
+    money -= cost;
+    city.fortressTier = tier + 1;
+    const baseMax = city.baseMax ?? (city.baseMax = city.max);
+    city.max = Math.round(baseMax * (city.fortressTier === 3 ? 1.8 : 1.4));
+    city.hp = city.max;
+    city.fort = Math.min(200, (city.fort ?? 0) + (city.fortressTier === 3 ? 80 : 40));
+    city.defMesh.visible = true;
+    city.stability = Math.min(100, (city.stability ?? 70) + (city.fortressTier === 3 ? 30 : 15));
+    const desired = city.fortressTier === 2
+      ? ["factory", "airfield", "port", "arms"]
+      : ["airfield", "port", "missile", "repair", "factory"];
+    let builtCount = 0;
+    const limit = city.fortressTier === 3 ? 2 : 1;
+    for (const fType of desired) {
+      if (builtCount >= limit) break;
+      if (addCityFacility(city, fType)) builtCount++;
+    }
+    const title = city.fortressTier === 3 ? "島嶼要塞都城 Lv.3" : "區域軍事重鎮 Lv.2";
+    logBattle(`強城擴建：${city.name} 升級為「${title}」（稅收與人口上限提升，並新增 ${builtCount} 座海陸空基地設施）！`, "resource", city);
+    notify(`${city.name} 已升級為 ${title}！`);
+  }],
   autonomous: ["升格自治城市", () => {
     const city = cities[selected];
     if (!city.owned || city.abandoned || city.uprising) return;
@@ -2709,6 +3956,7 @@ const cityActions = {
     city.stability = city.autonomous ? Math.max(70, city.stability ?? 70) : city.stability;
     if (city.autonomous) {
       city.abandoned = false;
+      if (city.outpost) city.outpost = false; // Option B: mutually exclusive with military outpost
       replenishAutonomousGarrison(selected);
       for (const unit of units) if (!unit.enemy && unit.target === selected &&
           ["attack", "suppress"].includes(unit.mode)) recallUnit(unit);
@@ -2717,21 +3965,26 @@ const cityActions = {
     }
     updateUI();
     save();
-    notify(`${city.name}已${city.autonomous ? "升格為自治城市" : "降格為一般佔領城市"}。`);
+    notify(`${city.name}已${city.autonomous ? "轉為自治城市（高穩定、自動民兵協防、稅收 80%）" : "降格為一般佔領城市"}。`);
   }],
-  outpost: ["設立據點 $300", () => {
+  outpost: ["設立軍事據點 $300", () => {
     const city = cities[selected];
     if (!city.owned || city.uprising) return;
     if (city.outpost) {
       city.outpost = false;
-      notify(`${city.name}據點已撤除。`);
+      notify(`${city.name}軍事據點已撤除。`);
       return;
     }
-    if (money < 300) return notify("設立據點需要 $300。");
+    if (money < 300) return notify("設立軍事據點需要 $300。");
     money -= 300;
+    if (city.autonomous) {
+      demobilizeAutonomousGarrison(selected);
+      city.autonomous = false; // Option B: mutually exclusive with autonomous city
+    }
+    city.abandoned = false;
     city.outpost = true;
     city.stability = Math.min(100, (city.stability ?? 70) + 20);
-    notify(`${city.name}據點已建立。`);
+    notify(`${city.name}已設為軍事據點（可前線回防、跨海跳板與本地徵兵，維持全額稅收）。`);
   }],
   localrecruits: ["調用本地兵員", () => {
     const city = cities[selected];
@@ -2754,8 +4007,10 @@ const cityActions = {
   }],
   invitewar: ["邀請聯盟參戰", () => openAlliedWarInvite(selected)],
   leavealliance: ["退出聯盟", () => {
-    for (const unit of units) if (unit.allyTroop) returnAlliedTroop(unit);
+    triggerSafePassageExtrication("退出聯盟");
+    for (const unit of units) if (unit.allyTroop && !unit.ferry && !isProtectedBySafePassage(unit)) returnAlliedTroop(unit);
     for (const city of cities) if (city.sharedBy != null) city.sharedBy = undefined;
+    scrapSharedAlliedNuclearSubs("退出聯盟");
     playerAlliance = null;
     allianceOffer = null;
     nextPlayerOffer = time + 90;
@@ -3030,6 +4285,7 @@ function recallUnit(unit) {
     return;
   }
   unit.mode = "retreat";
+  unit.returnHub = null;
   unit.serviceBerth = null;
   unit.target = null;
   unit.guardCity = undefined;
@@ -3098,33 +4354,225 @@ function explode(x, y, z, color = "#edb66e", count = 8) {
     });
   }
 }
-function projectile(from, to, color, hit) {
-  if (Math.hypot(from.x - focus.x, from.z - focus.z) < 120) battleAudio?.shot();
+const _projA = new THREE.Vector3();
+const _projB = new THREE.Vector3();
+function projectile(from, to, color, hit, weaponType = null) {
+  const fdx = from.x - focus.x, fdz = from.z - focus.z;
+  const focusD2 = fdx * fdx + fdz * fdz;
+  if (focusD2 < 14400) battleAudio?.shot();
   if (shots.length >= 100) {
     hit();
     return;
   }
-  const m = acquirePooledMesh(shotMeshPool, color);
-  m.scale.set(0.14, 0.14, 0.68);
+  const isRail = weaponType === "railguntank";
+  const isFlame = weaponType === "flametank";
+  const isTorpedo = weaponType === "dieselsub" || weaponType === "midgetsub" || weaponType === "submarine";
+  const isBallistic = weaponType === "artillery" || weaponType === "mlrs" || weaponType === "longmissile" || weaponType === "ssbn";
+  const isHeavyGun = weaponType === "tank" || weaponType === "heavy" || weaponType === "cruiser" || weaponType === "destroyer";
+  const projColor = isRail ? "#38bdf8" : isFlame ? "#fb923c" : isTorpedo ? "#e0f2fe" : isBallistic ? "#f97316" : color;
+  const m = acquirePooledMesh(shotMeshPool, projColor);
+  if (isRail) m.scale.set(0.18, 0.18, 3.6);
+  else if (isFlame) m.scale.set(0.55, 0.45, 1.35);
+  else if (isTorpedo) m.scale.set(0.18, 0.14, 1.25);
+  else if (isBallistic) m.scale.set(0.26, 0.26, 1.35);
+  else if (isHeavyGun) m.scale.set(0.22, 0.22, 1.15);
+  else m.scale.set(0.14, 0.14, 0.68);
   m.position.copy(from);
   m.lookAt(to);
-  if (effects.length < 96 && Math.hypot(from.x - focus.x, from.z - focus.z) < 150) {
-    const flash = acquirePooledMesh(effectMeshPool, "#fff2b2");
-    flash.scale.setScalar(0.38);
+  if (effects.length < 96 && focusD2 < 22500) {
+    const flashCol = isRail ? "#7dd3fc" : isFlame ? "#f97316" : isTorpedo ? "#bae6fd" : "#fff2b2";
+    const flash = acquirePooledMesh(effectMeshPool, flashCol);
+    flash.scale.setScalar(isHeavyGun || isBallistic ? 0.56 : isFlame ? 0.65 : 0.38);
     flash.position.copy(from);
-    effects.push({ mesh: flash, vx: 0, vy: 0.5, vz: 0, t: 0.08 });
+    effects.push({ mesh: flash, vx: 0, vy: isFlame ? 1.2 : 0.5, vz: 0, t: isFlame ? 0.18 : 0.08 });
   }
+  const speed = isRail ? 115 : isTorpedo ? 28 : isBallistic ? 32 : isFlame ? 36 : 46;
+  const arcHeight = isTorpedo ? 0 : isRail ? 0.05 : isFlame ? 0.25 : isBallistic ? (weaponType === "ssbn" || weaponType === "longmissile" ? 11.5 : 6.8) : isHeavyGun ? 1.6 : 1.1;
   shots.push({
     mesh: m,
     start: from.clone(),
     end: to.clone(),
     t: 0,
-    duration: Math.max(0.12, from.distanceTo(to) / 42),
+    duration: Math.max(0.09, from.distanceTo(to) / speed),
+    arcHeight,
+    seaSkim: isTorpedo,
+    trailColor: isTorpedo ? "#e0f2fe" : isBallistic ? "#fdba74" : isFlame ? "#fb923c" : null,
     hit,
   });
 }
-function damageUnit(u, n) {
+function awardKillExperience(attacker) {
+  if (!attacker || attacker.dead || attacker.disabled) return;
+  attacker.kills = (attacker.kills ?? 0) + 1;
+  const prevVet = attacker.vet ?? 0;
+  const nextVet = attacker.kills >= 5 ? 2 : attacker.kills >= 2 ? 1 : 0;
+  if (nextVet > prevVet) {
+    attacker.vet = nextVet;
+    attacker.vetLevel = nextVet;
+    const hpBoost = nextVet === 2 ? 1.3 : 1.15;
+    const baseMax = specs[attacker.type]?.hp ?? attacker.max;
+    attacker.max = Math.round(baseMax * hpBoost);
+    attacker.hp = Math.min(attacker.max, attacker.hp + attacker.max * (nextVet === 2 ? 0.3 : 0.2));
+    if (effects.length < 96) {
+      for (let k = 0; k < 4; k++) {
+        const spark = acquirePooledMesh(effectMeshPool, nextVet === 2 ? "#fde047" : "#bae6fd");
+        spark.scale.setScalar(0.45);
+        spark.position.set(attacker.x, (attacker.mesh?.position.y ?? 1) + 1.8, attacker.z);
+        const a = (k / 4) * Math.PI * 2;
+        effects.push({ mesh: spark, vx: Math.cos(a) * 3.5, vy: 4.5, vz: Math.sin(a) * 3.5, t: 0.48 });
+      }
+    }
+    if (!attacker.enemy) {
+      const rank = nextVet === 2 ? "★★ 王牌" : "★ 精銳";
+      logBattle(`${rank}單位誕生：${specs[attacker.type]?.name ?? attacker.type}（擊殺 ${attacker.kills}）`, "info");
+    }
+  }
+}
+function emitSupplyPulse(x, z, color) {
+  if (effects.length >= 92) return;
+  const dx = x - focus.x, dz = z - focus.z;
+  if (dx * dx + dz * dz > 280 * 280) return;
+  const m = acquirePooledMesh(effectMeshPool, color);
+  m.scale.set(0.32, 0.32, 0.32);
+  m.position.set(x, 1.35, z);
+  effects.push({ mesh: m, vx: 0, vy: 2.2, vz: 0, t: 0.42 });
+}
+function emitMotionTrail(u, s) {
+  const lowDetail = qualityMode === 1 || (qualityMode === 0 && autoLow);
+  if (lowDetail || effects.length >= 90) return;
+  const dx = u.x - focus.x, dz = u.z - focus.z;
+  if (dx * dx + dz * dz > 260 * 260) return;
+  if (s.domain === "sea" && !["submarine", "dieselsub", "ssbn", "midgetsub"].includes(u.type)) {
+    if ((u._wakeAt ?? 0) > time) return;
+    u._wakeAt = time + 0.36;
+    const m = acquirePooledMesh(effectMeshPool, "#d8f3f8");
+    m.scale.set(0.55, 0.08, 0.55);
+    m.position.set(u.x, 0.08, u.z);
+    effects.push({ mesh: m, vx: 0, vy: 0.02, vz: 0, t: 0.55 });
+  } else if (u.type === "jet" || u.type === "interceptor" || u.type === "bomber" || u.type === "stealthjet" || u.type === "gunship") {
+    if ((u._wakeAt ?? 0) > time) return;
+    u._wakeAt = time + 0.28;
+    const m = acquirePooledMesh(effectMeshPool, "#e2e8f0");
+    m.scale.set(0.24, 0.14, 0.24);
+    m.position.set(u.x, u.mesh.position.y - 0.1, u.z);
+    effects.push({ mesh: m, vx: 0, vy: 0, vz: 0, t: 0.45 });
+  }
+}
+function emitCountermeasureFlares(u) {
+  if (effects.length >= 90) return;
+  for (let i = 0; i < 3; i++) {
+    const m = acquirePooledMesh(effectMeshPool, i === 0 ? "#fef08a" : "#fb923c");
+    m.scale.set(0.28, 0.28, 0.28);
+    m.position.set(u.x + (i - 1) * 0.7, Math.max(1, u.mesh.position.y - 0.3), u.z + (i - 1) * 0.5);
+    effects.push({ mesh: m, vx: (i - 1) * 2.4, vy: -3.2 - i * 0.6, vz: (i - 1) * 1.8, t: 0.72 });
+  }
+}
+function isProtectedBySafePassage(u) {
+  return !!(u && (u.safePassageUntil ?? 0) > time);
+}
+function sameSideOrAlliedCarrier(u, ship) {
+  if (!ship || ship.dead || ship.disabled || ship.type !== "carrier") return false;
+  if (ship.enemy === u.enemy) return true;
+  // Symmetric mutual carrier sharing between player and allied cities (and during safe-passage refuel completion)
+  if (!u.enemy && ship.enemy && playerAllied(cities[ship.guardCity])) return true;
+  if (u.enemy && !ship.enemy && (u.allyTroop || playerAllied(cities[u.guardCity]))) return true;
+  if (isProtectedBySafePassage(u) && u.safePassageCarrier === ship) return true;
+  return false;
+}
+function triggerSafePassageExtrication(reasonLabel = "陣營變動") {
+  let airCount = 0;
+  let groundCount = 0;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (u.dead || u.disabled) continue;
+    const s = specs[u.type];
+    // 1. Aircraft (player on allied carrier/airfield OR ally on player carrier/airfield): finish refuel then return home under ceasefire
+    if (s.domain === "air") {
+      const hostCarrier = units.find((ship) =>
+        ship.type === "carrier" && !ship.dead && !ship.disabled && ship.enemy !== u.enemy &&
+        ((ship.x - u.x) ** 2 + (ship.z - u.z) ** 2) < 30 * 30);
+      const onForeignDeck = hostCarrier || u.flightState === "refuel" || u.flightState === "landing";
+      if (hostCarrier || (u.allyTroop && onForeignDeck)) {
+        u.safePassageUntil = Math.max(u.safePassageUntil ?? 0, time + 48);
+        u.safePassageCarrier = hostCarrier ?? null;
+        u.safePassagePhase = "airReturn";
+        u.rtb = true;
+        if (hostCarrier) hostCarrier.safePassageUntil = Math.max(hostCarrier.safePassageUntil ?? 0, time + 24);
+        airCount++;
+      }
+    }
+    // 2. Ground troops aboard or embarking on a former ally's carrier/ferry: safely escort back to home base/city under ceasefire
+    if (s.domain === "land" && u.ferry && !u.ferry.dead && u.ferry.enemy !== u.enemy) {
+      const ship = u.ferry;
+      u.safePassageUntil = Math.max(u.safePassageUntil ?? 0, time + 75);
+      ship.safePassageUntil = Math.max(ship.safePassageUntil ?? 0, time + 75);
+      ship.safePassageEscort = true;
+      const homeIdx = Number.isInteger(u.allyHome) ? u.allyHome
+        : Number.isInteger(u.guardCity) ? u.guardCity : null;
+      ship.ferryStage = "return";
+      ship.ferryDestination = homeIdx;
+      groundCount++;
+    }
+  }
+  if (airCount > 0 || groundCount > 0) {
+    logBattle(`停火護送協議（${reasonLabel}）：${airCount} 架戰機將完成補給後安全返航，${groundCount} 支搭載陸軍將由艦艇護送回原據點（期間雙方互不開火）。`, "ally");
+  }
+}
+function nearestAirBase(u) {
+  let best = null, bestD2 = Infinity;
+  const canUsePlayerBases = !u.enemy || u.allyTroop || playerAllied(cities[u.guardCity]);
+  if (canUsePlayerBases) {
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (b.hp > 0 && b.type === "airfield") {
+        const d2 = (b.x - u.x) ** 2 + (b.z - u.z) ** 2;
+        if (d2 < bestD2) { bestD2 = d2; best = { x: b.x, z: b.z, deckY: 0.65, isCarrier: false, ref: b }; }
+      }
+    }
+    for (let i = 0; i < cities.length; i++) {
+      const c = cities[i];
+      if (!c.owned || !c.facilities) continue;
+      for (let j = 0; j < c.facilities.length; j++) {
+        const f = c.facilities[j];
+        if (f.hp > 0 && f.type === "airfield") {
+          const d2 = (f.x - u.x) ** 2 + (f.z - u.z) ** 2;
+          if (d2 < bestD2) { bestD2 = d2; best = { x: f.x, z: f.z, deckY: 0.65, isCarrier: false, ref: f }; }
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < units.length; i++) {
+    const ship = units[i];
+    if (sameSideOrAlliedCarrier(u, ship)) {
+      const d2 = (ship.x - u.x) ** 2 + (ship.z - u.z) ** 2;
+      if (d2 < bestD2) { bestD2 = d2; best = { x: ship.x, z: ship.z, deckY: 1.45, isCarrier: true, ref: ship }; }
+    }
+  }
+  return best;
+}
+function damageUnit(u, n, attacker = null) {
   if (u.dead || u.disabled) return;
+  if (isProtectedBySafePassage(u) || isProtectedBySafePassage(attacker)) return;
+  // Submarines docked inside a buildable coastal Sub Pen (`subpen`) are immune to air strikes,
+  // and enjoy -45% underwater stealth damage reduction against non-ASW units!
+  const isSub = ["submarine", "dieselsub", "ssbn", "midgetsub"].includes(u.type);
+  if (isSub && attacker && specs[attacker.type]?.domain === "air" &&
+      buildings.some((b) => b.type === "subpen" && b.hp > 0 && ((b.x - u.x) ** 2 + (b.z - u.z) ** 2) < 16 * 16)) {
+    return;
+  }
+  if (isSub && attacker && !["destroyer", "cruiser", "submarine", "dieselsub", "ssbn", "midgetsub", "heli", "attackheli"].includes(attacker.type)) {
+    n *= 0.55;
+  }
+  if (u.enemy && Number.isInteger(u.guardCity) && cities[u.guardCity]) provokeCity(cities[u.guardCity], 35);
+  if (specs[u.type]?.domain === "air") {
+    if (u.flares == null) u.flares = specs[u.type].flares ?? 4;
+    if (u.flares > 0 && (u._flareCd ?? 0) <= time && n >= 12) {
+      u.flares--;
+      u._flareCd = time + 4.5;
+      emitCountermeasureFlares(u);
+      n *= 0.3;
+    }
+  }
   u.lastCombatAt = time;
   const post = cities[u.guardCity];
   const inDefensiveTerrain = u.mode === "guard" && specs[u.type].domain === "land" &&
@@ -3132,6 +4580,7 @@ function damageUnit(u, n) {
   const recoveryArmor = !u.enemy && u.type === "recovery" ? (u.tow ? 0.10 : 0.25) : 1;
   u.hp -= n * recoveryArmor * (inDefensiveTerrain ? 0.75 : 1);
   if (u.hp <= 0) {
+    if (attacker) awardKillExperience(attacker);
     if (
       specs[u.type].domain === "land" &&
       u.type !== "infantry" &&
@@ -3153,6 +4602,9 @@ function damageUnit(u, n) {
       );
     } else {
       u.dead = true;
+      if (["truck", "supplyship", "tanker", "carrier", "transport", "cruiser", "heavy"].includes(u.type)) {
+        spawnSalvageDrop(u.x, u.z, specs[u.type].domain === "sea" ? "海上漂流補給物資" : "戰場報廢補給車隊", u.enemy);
+      }
       if (u.enemy) battleStats.defeated++;
       explode(u.x, u.mesh.position.y + 1, u.z);
     }
@@ -3174,8 +4626,10 @@ function capture(c) {
   // Incapacitated defenders cannot contest occupation. Retire these stale map
   // objects as part of capture so they cannot keep a conquered city obstructed.
   for (const unit of defenders) unit.dead = true;
+  const prevNation = c.nation;
   c.formerAllianceId = c.allianceId;
   c.owned = true;
+  if (prevNation) handleAICapitalShiftAndExile(c, prevNation);
   battleStats.captured++;
   c.abandoned = false;
   c.autonomous = false;
@@ -3295,10 +4749,20 @@ function beginMapPointer(e) {
   e.currentTarget.setPointerCapture(e.pointerId);
 }
 function moveMapPointer(e) {
-  if (placement && e.pointerType !== "touch") {
+  if ((placement || movingBuilding) && e.pointerType !== "touch") {
     const point = worldPoint(e);
     ghost.visible = !!point;
-    if (point) previewBuild(point);
+    if (point) {
+      if (movingBuilding) {
+        const key = movingBuilding.type;
+        const issue = placementIssue(key, point.x, point.z, movingBuilding);
+        ghost.position.set(point.x, 0.02, point.z);
+        ghostMaterial.color.set(issue ? "#ff806f" : "#6ee7b7");
+        $("#dockhint").textContent = issue || `移動${buildSpecs[key].name} · 點選確認新位置`;
+      } else {
+        previewBuild(point);
+      }
+    }
   }
   if (e.pointerType === "touch") {
     const previous = touchPoints.get(e.pointerId);
@@ -3363,33 +4827,8 @@ function endMapPointer(e) {
   if (dragged || (e.pointerType !== "touch" && e.button !== 0)) return;
   const p = worldPoint(e);
   if (!p) return;
-  if (demolishing) {
-    let building = null;
-    let nearest = Infinity;
-    for (const item of buildings) {
-      const distance = Math.hypot(item.x - p.x, item.z - p.z);
-      if (distance < nearest && distance < (item.type === "airfield" ? 10 : 4)) {
-        building = item;
-        nearest = distance;
-      }
-    }
-    if (!building) return notify("請點選要拆除的設施。");
-    if (building.type === "hq") return notify("指揮總部無法拆除。");
-    demolitionTarget = building;
-    $("#demolish-title").textContent = `拆除${buildSpecs[building.type].name}？`;
-    const before = powerBalance();
-    const after = powerBalance(building);
-    const effects = [];
-    if (before.used !== after.used || before.available !== after.available) {
-      effects.push(`電力 ${before.used} / ${before.available} → ${after.used} / ${after.available}`);
-      if (after.used > after.available) effects.push("拆除後將缺電。");
-    }
-    if (building.type === "camp" && !buildings.some((item) =>
-      item !== building && item.type === "camp" && item.hp > 0)) {
-      effects.push("招募與需要訓練營的訓練將暫停。");
-    }
-    $("#demolish-effects").textContent = effects.join(" ");
-    $("#demolish-dialog").showModal();
+  if (movingBuilding) {
+    finishMoveBuilding(p);
   } else if (placement) {
     if (e.pointerType === "touch") {
       const issue = previewBuild(p);
@@ -3402,6 +4841,22 @@ function endMapPointer(e) {
       buildAt(p);
     }
   } else {
+    // Direct click on any player building -> open Move / Demolish action panel
+    let clickedBuilding = null, bDist = Infinity;
+    for (const item of buildings) {
+      if (item.hp <= 0) continue;
+      const d = Math.hypot(item.x - p.x, item.z - p.z);
+      const hitR = item.type === "airfield" ? 10 : item.type === "hq" ? 5.5 : 4.5;
+      if (d < bDist && d < hitR) {
+        clickedBuilding = item;
+        bDist = d;
+      }
+    }
+    if (clickedBuilding) {
+      openBuildingPanel(clickedBuilding);
+      return;
+    }
+    closeBuildingPanel();
     let nearest = -1,
       dist = 9;
     cities.forEach((c, i) => {
@@ -3426,7 +4881,16 @@ for (const surface of [renderer.domElement, ...cities.map((city) => city.label)]
     });
   }
 }
-renderer.domElement.addEventListener("contextmenu", (event) => event.preventDefault());
+renderer.domElement.addEventListener("contextmenu", (event) => {
+  event.preventDefault();
+  if (placement && !dragged) {
+    cancel();
+    notify("已取消建造模式。");
+  } else if (movingBuilding && !dragged) {
+    cancel();
+    notify("已取消移動建築。");
+  }
+});
 renderer.domElement.addEventListener("webglcontextlost", (e) => {
   e.preventDefault();
   paused = true;
@@ -3468,6 +4932,8 @@ addEventListener("keydown", (e) => {
       "ArrowDown",
       "ArrowLeft",
       "ArrowRight",
+      "KeyQ",
+      "KeyE",
     ].includes(e.code)
   ) {
     keys.add(e.code);
@@ -3482,6 +4948,43 @@ addEventListener("keydown", (e) => {
     $("#overview")?.click();
   } else if (e.code === "KeyN" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     selectNextEnemyCity();
+  } else if (e.code === "KeyG" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    focusNextResourceIsland();
+  } else if (e.code === "KeyF" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    focusActiveFront();
+  } else if (e.code === "KeyL" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    setEventLogOpen(battleLogPanel ? battleLogPanel.hidden : false);
+  } else if (e.code === "Digit1" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    simSpeed = 1; applySimSpeed();
+  } else if (e.code === "Digit2" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    simSpeed = 2; applySimSpeed();
+  } else if (e.code === "KeyB" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    document.querySelector('.tab[data-tab="build"]')?.click();
+  } else if (e.code === "KeyU" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    document.querySelector('.tab[data-tab="units"]')?.click();
+  } else if (e.code === "Digit3" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    simSpeed = 3; gameStorage.setItem("warclash-speed", "3"); applySimSpeed();
+  } else if (e.code === "KeyV" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    $("#viewporttoggle")?.click();
+  } else if (e.code === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    focusNextOwnedStronghold();
+  } else if (e.code === "KeyC" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const dockEl = document.querySelector(".dock");
+    if (dockEl) {
+      dockEl.classList.toggle("collapsed");
+      notify(dockEl.classList.contains("collapsed") ? "已收合底部指揮列（按 C 展開）。" : "已展開底部指揮列。");
+    }
+  } else if (e.code === "Enter" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    $("#attack")?.click();
+  } else if (e.code === "KeyR" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    $("#scout")?.click();
+  } else if (e.code === "KeyT" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    focusSelectedCity();
+  } else if (e.code === "Slash" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if ($("#overlay")?.hidden) showHelp();
+    else closeHelp();
   }
 });
 addEventListener("keyup", (e) => keys.delete(e.code));
@@ -3492,6 +4995,15 @@ function resetCameraInput() {
   dragged = true;
 }
 addEventListener("blur", resetCameraInput);
+const cardsStrip = $("#cards");
+if (cardsStrip) {
+  cardsStrip.addEventListener("wheel", (e) => {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      cardsStrip.scrollLeft += e.deltaY * 1.15;
+      e.preventDefault();
+    }
+  }, { passive: false });
+}
 function togglePause() {
   if (campaignDefeated()) return showDefeat();
   if (navigation?.isActive()) return;
@@ -3502,7 +5014,8 @@ function togglePause() {
   updateUI();
 }
 $("#pause").onclick = togglePause;
-let simSpeed = gameStorage.getItem("warclash-speed") === "2" ? 2 : 1;
+const savedSpeed = Number(gameStorage.getItem("warclash-speed"));
+let simSpeed = [1, 2, 3].includes(savedSpeed) ? savedSpeed : 1;
 const speedButton = $("#speedtoggle");
 function applySimSpeed() {
   if (!speedButton) return;
@@ -3513,12 +5026,28 @@ function applySimSpeed() {
 if (speedButton) {
   applySimSpeed();
   speedButton.onclick = () => {
-    simSpeed = simSpeed === 1 ? 2 : 1;
+    simSpeed = simSpeed === 1 ? 2 : simSpeed === 2 ? 3 : 1;
     gameStorage.setItem("warclash-speed", String(simSpeed));
     applySimSpeed();
-    notify(simSpeed === 2 ? "已切換為 2x 戰場加速。" : "已恢復 1x 標準速度。");
+    notify(simSpeed === 1 ? "已恢復 1x 標準速度。" : `已切換為 ${simSpeed}x 戰場加速。`);
   };
 }
+let ownedStrongholdCursor = 0;
+function focusNextOwnedStronghold() {
+  const owned = cities.filter((c) => c.owned && !c.uprising);
+  if (!owned.length) {
+    focus.set(base.x, 0, base.z);
+    cameraUpdate();
+    return;
+  }
+  owned.sort((a, b) => ((b.fortressTier ?? 1) - (a.fortressTier ?? 1)) || (Number(!!b.outpost) - Number(!!a.outpost)));
+  const pick = owned[ownedStrongholdCursor % owned.length];
+  ownedStrongholdCursor++;
+  selectCity(pick.index);
+  focusSelectedCity();
+  notify(`已切換至我方重鎮：${pick.name}${pick.fortressTier >= 2 ? `（Lv.${pick.fortressTier}）` : pick.outpost ? "（軍事據點）" : ""}`);
+}
+if ($("#warstatus")) $("#warstatus").onclick = () => focusActiveFront();
 const logistics = document.createElement("div");
 logistics.className = "logistics";
 logistics.id = "base-logistics";
@@ -3556,9 +5085,10 @@ $("#confirm-demolish").onclick = () => {
   notify(`已拆除${buildSpecs[building.type].name}。`);
 };
 demolishButton.id = "demolish";
-demolishButton.textContent = "拆除設施";
-demolishButton.setAttribute("aria-pressed", "false");
-logistics.append(demolishButton);
+demolishButton.hidden = true;
+$("#bp-move")?.addEventListener("click", () => { if (selectedBuilding) startMoveBuilding(selectedBuilding); });
+$("#bp-demolish")?.addEventListener("click", () => { if (selectedBuilding) openDemolishForBuilding(selectedBuilding); });
+$("#bp-close")?.addEventListener("click", closeBuildingPanel);
 demolishButton.onclick = () => {
   const wasActive = demolishing;
   cancel();
@@ -3656,8 +5186,37 @@ $("#quality").onclick = () => {
 applyQuality();
 let helpWasPaused = false;
 let helpReturnFocus = null;
+function relocatePlayerCapitalIfNeeded() {
+  const deadHq = buildings.find((b) => b.type === "hq" && b.hp <= 0);
+  if (!deadHq) return false;
+  // Can relocate capital to any remaining owned city (excluding uprising cities, prioritizing non-abandoned outposts)
+  const fallback = cities
+    .filter((c) => c.owned && c.hp > 0 && !c.uprising)
+    .sort((a, b) => (Number(!b.abandoned) - Number(!a.abandoned)) || (Number(!!b.outpost) - Number(!!a.outpost)) || (b.hp - a.hp))[0];
+  if (!fallback) return false;
+  if (fallback.abandoned) {
+    fallback.abandoned = false;
+    fallback.stability = Math.max(70, fallback.stability ?? 70);
+  }
+  const idx = buildings.indexOf(deadHq);
+  if (idx >= 0) {
+    scene.remove(deadHq.mesh);
+    buildings.splice(idx, 1);
+  }
+  base.x = fallback.x;
+  base.z = fallback.z;
+  addBuilding("hq", fallback.x, fallback.z);
+  logBattle(`首都轉移：原指揮部失守，已將新首都遷往 ${fallback.name}（${fallback.autonomous ? "自治城" : fallback.outpost ? "前線據點" : "佔領城"}）繼續作戰！`, "warn", fallback);
+  notify(`新首都已轉移至 ${fallback.name}，戰役繼續！`);
+  return true;
+}
 function campaignDefeated() {
-  return !won && buildings.some((building) => building.type === "hq" && building.hp <= 0);
+  if (won) return false;
+  if (buildings.some((building) => building.type === "hq" && building.hp <= 0)) {
+    if (relocatePlayerCapitalIfNeeded()) return false;
+    return true;
+  }
+  return false;
 }
 
 function restartCampaign() {
@@ -3730,8 +5289,26 @@ $("#reset").onclick = () => {
   $("#begin").textContent = "確認重新開始";
   $("#begin").onclick = restartCampaign;
 };
+function resourceIslandIncome() {
+  let sum = 0;
+  for (let i = 0; i < resourceIslands.length; i++) {
+    const isl = resourceIslands[i];
+    if (isl.controller === "player") sum += isl.bonusIncome;
+    else if (isl.controller === "ally") sum += Math.round(isl.bonusIncome * 0.6);
+  }
+  return sum;
+}
+function alliedSharedIncome() {
+  let sum = 0;
+  for (let i = 0; i < cities.length; i++) {
+    if (!cities[i].owned && playerAllied(cities[i])) sum += 8;
+  }
+  return sum;
+}
 function income() {
   return (
+    resourceIslandIncome() +
+    alliedSharedIncome() +
     24 +
     operationalBuildings().filter((b) => b.type === "refinery" && b.hp > 0).length * 14 +
     cities.filter((city) => city.owned && city.facilities.some((facility) =>
@@ -3740,7 +5317,8 @@ function income() {
       const shared = c.sharedBy != null && units.some((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
         unit.allyTroop && unit.jointOccupation && unit.allyHome === c.sharedBy &&
         unit.mode === "guard" && unit.guardCity === c.index);
-      return s + c.reward * (shared ? 0.5 : 1);
+      const tierMul = (c.fortressTier ?? 1) === 3 ? 1.75 : (c.fortressTier ?? 1) === 2 ? 1.35 : 1;
+      return s + c.reward * (shared ? 0.5 : 1) * (c.autonomous ? 0.8 : 1) * tierMul;
     }, 0)
   );
 }
@@ -3750,14 +5328,43 @@ function setText(el, val) {
 function updateUI() {
   updateBuildingCounts();
   locateInfantry.hidden = !latestDeployedInfantry || latestDeployedInfantry.dead;
-  const p = powerBalance();
+  const p = computePowerAllocation();
   const hasPower = p.available >= p.used;
   const hasCamp = hasRecruitmentCamp();
   musterStatus.textContent = !autoMuster ? "自動補兵已關閉"
     : paused ? "自動補兵暫停 · 請繼續遊戲"
     : `${musterProgress || "準備補充陸海空兵力"} · 預備役 ${recruits}/${reserveLimit}`;
-  $("#powerlevel").textContent = `${p.used} / ${p.available}${hasPower ? "" : " · 缺電"}`;
+  setText($("#powerlevel"), `${p.used} / ${p.available}${hasPower ? "" : ` · ${p.offlineCount}設施停機`}`);
   $("#hud-power").classList.toggle("power-shortage", !hasPower);
+  $("#hud-power").title = hasPower
+    ? `供電正常：所有 ${p.onlineCount} 座耗電設施運作中`
+    : `電力不足：採分級供電，${p.onlineCount} 座高優先設施繼續運作，${p.offlineCount} 座低優先設施暫時停機`;
+  setText($("#hudsupply"), String(Math.floor(supplyStock)));
+  $("#hud-supply")?.classList.toggle("supply-low", supplyStock < 200);
+  setText($("#hudfuel"), String(Math.floor(fuelStock)));
+  $("#hud-fuel")?.classList.toggle("fuel-low", fuelStock < 40);
+  setText($("#hudrecruits"), `${recruits}/${reserveLimit}`);
+  const nukeBtn = $("#nukesubdev");
+  const bribeBtn = $("#piratebribe");
+  if (nukeBtn) nukeBtn.hidden = playerNukeSubUnlocked;
+  if (bribeBtn) {
+    const hasPirate = resourceIslands.some((isl) => isl.inhabitant === "pirate" && isl.controller === "pirate" && !isl.bribed);
+    bribeBtn.hidden = !hasPirate;
+  }
+  const gOps = $("#globalops");
+  if (gOps) gOps.hidden = (!nukeBtn || nukeBtn.hidden) && (!bribeBtn || bribeBtn.hidden);
+  const warEl = $("#warstatus");
+  if (warEl) {
+    const activeFronts = attackOrders.size + [...rivalMissions.values()].filter((m) => m.phase === "attack").length;
+    if (activeFronts > 0 || playerWarDuration > 30) {
+      const warScale = 1 + Math.min(2.0, Math.max(0, playerWarDuration - 180) / 240);
+      const durTxt = playerWarDuration > 30 ? ` · 持久戰 ${Math.floor(playerWarDuration)}s（${warScale.toFixed(1)}x）` : "";
+      setText(warEl, `活躍戰線 ${activeFronts} 條${durTxt}`);
+      warEl.hidden = false;
+    } else {
+      warEl.hidden = true;
+    }
+  }
   $("#powerinfo").textContent =
     "電力 " +
     p.used +
@@ -3856,8 +5463,8 @@ function save() {
       JSON.stringify({
         version: 3,
         garrisonRoster: 3,
-        rivalMissions: [...rivalMissions.values()].map(({ source, target, phase, deadline, lastExchange, playerTarget }) =>
-          ({ source, target, phase, deadline, lastExchange, playerTarget })), nextRivalCheck,
+        rivalMissions: [...rivalMissions.values()].map(({ source, target, phase, deadline, startedAt, attritionSpent, lastExchange, playerTarget, alliedJoint }) =>
+          ({ source, target, phase, deadline, startedAt, attritionSpent, lastExchange, playerTarget, alliedJoint })), nextRivalCheck,
         playerAlliance, allianceOffer, nextPlayerOffer,
         view: { x: focus.x, z: focus.z, yaw, zoom, selected, overview: overviewActive },
         scoutTimers,
@@ -3870,8 +5477,19 @@ function save() {
           .map(({ id, t }) => ({ id, t })),
         upgradeLevel,
         supplyStock,
+        fuelStock,
         money,
         time,
+        basePos: { x: base.x, z: base.z },
+        playerNukeSubUnlocked,
+        playerDieselSubAutoDeployed,
+        pirateBribedByPlayer,
+        playerWarDuration,
+        extinctNations: [...extinctNations],
+        emergentCount,
+        dynastyCount,
+        resourceIslandsState: resourceIslands.map(({ name, inhabitant, controller, loyalty, bribed }) =>
+          ({ name, inhabitant, controller, loyalty, bribed: !!bribed })),
         buildings: buildings.map(({ type, x, z, hp, ammo }) => ({
           type,
           x,
@@ -3879,7 +5497,7 @@ function save() {
           hp,
           ammo,
         })),
-        cities: cities.map(({ hp, fort, owned, scouted, stock, stability, uprising, allianceId, rebuildDelay, reserveRoster, requiresRescout, outpost, outpostRecruitAt, formerAllianceId, sharedBy, abandoned, autonomous, facilities }) => ({
+        cities: cities.map(({ hp, fort, owned, scouted, stock, stability, uprising, allianceId, rebuildDelay, reserveRoster, requiresRescout, outpost, outpostRecruitAt, formerAllianceId, sharedBy, abandoned, autonomous, nation, aiOutpost, isRelocatedCapital, nukeSubUnlocked, fortressTier, dynastyName, maritimePower, facilities }) => ({
           hp,
           fort,
           owned,
@@ -3892,6 +5510,8 @@ function save() {
           reserveRoster,
           requiresRescout,
           outpost, outpostRecruitAt, autonomous,
+          nation, aiOutpost: !!aiOutpost, isRelocatedCapital: !!isRelocatedCapital, nukeSubUnlocked: !!nukeSubUnlocked,
+          fortressTier: fortressTier ?? 1, dynastyName: dynastyName || undefined, maritimePower: !!maritimePower,
           facilities: facilities.map(({ type, hp, ammo }) => ({ type, hp, ammo })),
           formerAllianceId,
           sharedBy,
@@ -3933,6 +5553,11 @@ function save() {
               ferry,
               ferryStage,
               ferryDestination,
+              ferryOriginCity,
+              sharedAlliedNukeSub,
+              originNation,
+              kills,
+              vetLevel,
             }) => ({
               type,
               enemy,
@@ -3954,6 +5579,10 @@ function save() {
               raidGroup: raidGroup ?? null,
               reserveCity,
               originCity,
+              sharedAlliedNukeSub: sharedAlliedNukeSub || undefined,
+              originNation: originNation || undefined,
+              kills: kills || 0,
+              vetLevel: vetLevel || 0,
               recoveryTransport: recoveryTransport || undefined,
               recoveryMission: recoveryMission || undefined,
               rescueTruckIndex: savedUnitIndex.get(rescueTruck),
@@ -3968,6 +5597,7 @@ function save() {
               ferryIndex: savedUnitIndex.get(ferry),
               ferryStage,
               ferryDestination,
+              ferryOriginCity: Number.isInteger(ferryOriginCity) ? ferryOriginCity : undefined,
             }),
           ),
       }),
@@ -3989,6 +5619,30 @@ function loadCampaignState(s) {
   ) {
     money = s.money;
     supplyStock = s.supplyStock ?? 900;
+    fuelStock = Number.isFinite(s.fuelStock) ? s.fuelStock : 600;
+    if (s.basePos && Number.isFinite(s.basePos.x) && Number.isFinite(s.basePos.z)) {
+      base.x = s.basePos.x;
+      base.z = s.basePos.z;
+    }
+    playerNukeSubUnlocked = s.playerNukeSubUnlocked === true;
+    playerDieselSubAutoDeployed = s.playerDieselSubAutoDeployed === true;
+    pirateBribedByPlayer = s.pirateBribedByPlayer === true;
+    playerWarDuration = Number.isFinite(s.playerWarDuration) ? Math.max(0, s.playerWarDuration) : 0;
+    extinctNations.clear();
+    if (Array.isArray(s.extinctNations)) s.extinctNations.forEach((n) => typeof n === "string" && extinctNations.add(n));
+    emergentCount = Number.isInteger(s.emergentCount) ? s.emergentCount : 0;
+    dynastyCount = Number.isInteger(s.dynastyCount) ? s.dynastyCount : 0;
+    if (Array.isArray(s.resourceIslandsState)) {
+      s.resourceIslandsState.forEach((savedIsl, idx) => {
+        const isl = resourceIslands[idx];
+        if (!isl || !savedIsl) return;
+        if (["empty", "pirate", "indigenous"].includes(savedIsl.inhabitant)) isl.inhabitant = savedIsl.inhabitant;
+        if (["neutral", "player", "ally", "enemy", "pirate"].includes(savedIsl.controller)) isl.controller = savedIsl.controller;
+        if (Number.isFinite(savedIsl.loyalty)) isl.loyalty = clamp(savedIsl.loyalty, 0, 100);
+        isl.bribed = savedIsl.bribed === true;
+        updateSmallIslandLabel(isl);
+      });
+    }
     for (let j = 0; j < (s.upgradeLevel ?? 0); j++) applyUpgrade(false);
     time = s.time;
     nextCityEconomy = (Math.floor(time / cityEconomyInterval) + 1) * cityEconomyInterval;
@@ -4051,7 +5705,15 @@ function loadCampaignState(s) {
       c.rebuildDelay = Number.isFinite(c.rebuildDelay) ? clamp(c.rebuildDelay, 0, 12) : 0;
       c.stability = c.owned ? (Number.isFinite(c.stability) ? clamp(c.stability, 0, 100) : 70) : undefined;
       c.autonomous = c.owned && c.autonomous === true;
+      if (c.autonomous && c.outpost) c.outpost = false;
       c.uprising = c.owned && c.uprising === true;
+      if (typeof s.cities[i]?.nation === "string" && s.cities[i].nation) c.nation = s.cities[i].nation;
+      c.aiOutpost = s.cities[i]?.aiOutpost === true;
+      c.isRelocatedCapital = s.cities[i]?.isRelocatedCapital === true;
+      c.nukeSubUnlocked = s.cities[i]?.nukeSubUnlocked === true;
+      c.fortressTier = Number.isInteger(s.cities[i]?.fortressTier) ? clamp(s.cities[i].fortressTier, 1, 3) : 1;
+      c.dynastyName = typeof s.cities[i]?.dynastyName === "string" ? s.cities[i].dynastyName : undefined;
+      c.maritimePower = s.cities[i]?.maritimePower === true;
       c.sharedBy = c.owned && Number.isInteger(c.sharedBy) && cities[c.sharedBy] ? c.sharedBy : undefined;
       c.abandoned = c.owned && c.abandoned === true;
       const formerAlly = c.allyIndex;
@@ -4098,6 +5760,10 @@ function loadCampaignState(s) {
           ? u.reserveCity : undefined,
         recoveryTransport: u.recoveryTransport === true,
         originCity: Number.isInteger(u.originCity) && cities[u.originCity] ? u.originCity : undefined,
+        sharedAlliedNukeSub: u.sharedAlliedNukeSub === true,
+        originNation: typeof u.originNation === "string" ? u.originNation : undefined,
+        kills: Number.isFinite(u.kills) ? u.kills : 0,
+        vetLevel: Number.isFinite(u.vetLevel) ? u.vetLevel : 0,
         guardCity: Number.isInteger(u.guardCity) && cities[u.guardCity]
           ? u.guardCity : undefined,
         rally: u.rally === true,
@@ -4142,6 +5808,9 @@ function loadCampaignState(s) {
         unit.ferryStage = s.cities.length <= 20 && record.ferryDestination === watchtideIndex &&
           record.ferryStage === "arrival" ? "crossing" : record.ferryStage;
         unit.ferryDestination = record.ferryDestination;
+        if (Number.isInteger(record.ferryOriginCity) && cities[record.ferryOriginCity]?.owned) {
+          unit.ferryOriginCity = record.ferryOriginCity;
+        }
       }
     });
     unitRecords.forEach((record, index) => {
@@ -4194,8 +5863,11 @@ function loadCampaignState(s) {
     for (const mission of (Array.isArray(s.rivalMissions) ? s.rivalMissions : [s.rivalMission]).slice(0, maxRivalFronts)) {
       if (Number.isInteger(mission?.source) && Number.isInteger(mission?.target) &&
           cities[mission.source] && cities[mission.target] && mission.source !== mission.target &&
-          ["scout", "attack"].includes(mission.phase) && Number.isFinite(mission.deadline) &&
+          ["scout", "attack"].includes(mission.phase) &&
+          (mission.phase === "attack" || Number.isFinite(mission.deadline)) &&
           (mission.playerTarget == null || typeof mission.playerTarget === "boolean")) {
+        if (mission.phase === "attack" && !Number.isFinite(mission.startedAt)) mission.startedAt = time;
+        if (mission.phase === "attack" && !Number.isFinite(mission.deadline)) mission.deadline = time + 999999;
         if (!rivalMissions.has(mission.source) && ![...rivalMissions.values()].some((front) =>
           [front.source, front.target].some((index) => index === mission.source || index === mission.target)))
           rivalMissions.set(mission.source, mission);
@@ -4307,7 +5979,10 @@ const alliedAgainstRaid = (unit, raider) => unit.mode === "alliedSupport" &&
 function updateCityAlliances() {
   if (resetting || time < nextAllianceCheck) return;
   nextAllianceCheck = time + 10;
-  if (playerAlliance != null && !cities.some(playerAllied)) playerAlliance = null;
+  if (playerAlliance != null && !cities.some(playerAllied)) {
+    scrapSharedAlliedNuclearSubs("聯盟瓦解");
+    playerAlliance = null;
+  }
   if (allianceOffer != null && cities[allianceOffer].owned) allianceOffer = null;
   if (playerAlliance == null && allianceOffer == null && time >= nextPlayerOffer) {
     nextPlayerOffer = time + 90;
@@ -4325,28 +6000,51 @@ function updateCityAlliances() {
   for (const [index, city] of cities.entries()) {
     if (city.owned && needsAlliedSupport(index)) threatened.add(index);
   }
-  const cycle = Math.floor(time / 45);
+  if (typeof updateCityAlliances._seed !== "number") {
+    updateCityAlliances._seed = Math.random() * 10000;
+    for (let i = 0; i < cities.length; i++) {
+      cities[i]._diploBias = (Math.random() - 0.5) * 90;
+      cities[i]._independence = 0.25 + Math.random() * 0.55;
+    }
+  }
+  const cycle = Math.floor(time / 35);
   let diplomacyChanged = false;
-  const score = (city, other, index) => {
+  const cityStrength = (cIdx) => {
+    let str = (cities[cIdx].hp / Math.max(1, cities[cIdx].max)) * 40;
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u.dead && !u.disabled && u.guardCity === cIdx) str += 18;
+    }
+    return str;
+  };
+  const score = (city, other, oIdx) => {
     const sameIsland = cityIsland(city) === cityIsland(other);
     const distance = Math.hypot(city.x - other.x, city.z - other.z);
-    if (distance > (sameIsland ? 185 : 505)) return Infinity;
-    return distance + (sameIsland ? 0 : 55) - (city.nation === other.nation ? 30 : 0) +
-      (threatened.has(index) ? 55 : 0) + Math.sin(index * 3.9 + city.x + cycle * 1.8) * 40;
+    if (distance > (sameIsland ? 240 : 560)) return Infinity;
+    const partnerPower = cityStrength(oIdx);
+    const randAffinity = Math.sin(updateCityAlliances._seed + oIdx * 5.7 + city.index * 3.1 + cycle * 2.1) * 75 + (other._diploBias ?? 0);
+    return distance + (sameIsland ? 0 : 45) - partnerPower * 0.65 +
+      (threatened.has(oIdx) ? 45 : 0) + randAffinity;
   };
   for (const [index, city] of cities.entries()) {
     if (city.owned || playerAllied(city)) continue;
     const attackingPlayer = units.some((unit) => unit.enemy && !unit.dead && unit.guardCity === index &&
       (unit.mode === "raid" || unit.ferryStage && unit.raidGroup != null));
     const existing = allianceMembers(city);
-    if (existing.length && time < (city.allianceChangedAt ?? 0) + 55) continue;
+    if (existing.length && time < (city.allianceChangedAt ?? 0) + 45) continue;
+    const myStr = cityStrength(index);
+    const underThreat = threatened.has(index) || city.hp < city.max * 0.85 || myStr < 75;
+    const activeUnownedCount = cities.reduce((acc, c) => acc + (c.owned ? 0 : 1), 0);
+    if (activeUnownedCount >= 6 && !existing.length && !underThreat && Math.random() < (city._independence ?? 0.5)) continue;
+    const currentAllianceStr = existing.reduce((sum, m) => sum + cityStrength(m.index), 0);
     let best = existing.length
-      ? Math.min(...existing.map((other) => score(city, other, other.index))) - 18 : Infinity;
+      ? Math.min(...existing.map((other) => score(city, other, other.index))) - (underThreat ? 8 : 26)
+      : (activeUnownedCount >= 6 ? 380 : Infinity);
     let partner = -1;
     for (const [j, candidate] of cities.entries()) {
       if (index === j || candidate.owned || citiesAllied(city, candidate) ||
           (attackingPlayer && playerAllied(candidate)) ||
-          allianceMembers(candidate).length >= 4) continue;
+          allianceMembers(candidate).length >= 5) continue;
       const rating = score(city, candidate, j);
       if (rating >= best) continue;
       best = rating;
@@ -4354,6 +6052,8 @@ function updateCityAlliances() {
     }
     if (partner < 0) continue;
     const candidate = cities[partner];
+    const switching = existing.length > 0 && city.allianceId !== candidate.allianceId;
+    if (switching && currentAllianceStr > cityStrength(partner) * 1.35 && !underThreat) continue;
     if (!playerAllied(candidate) && !allianceMembers(candidate).length) {
       const occupied = new Set(cities.filter((member) => !member.owned).map((member) => member.allianceId));
       occupied.add(playerAlliance);
@@ -4363,6 +6063,10 @@ function updateCityAlliances() {
     }
     city.allianceId = candidate.allianceId;
     city.allianceChangedAt = time;
+    if (switching) {
+      triggerSafePassageExtrication(`${city.name} 改換陣營`);
+      logBattle(`外交變動：${city.name} 評估戰局後改投 ${candidate.name} 所屬聯盟！`, "ally", city);
+    }
     diplomacyChanged = true;
   }
   for (const index of threatened) {
@@ -4432,20 +6136,30 @@ function seedCityReserve(index) {
     (_, slot) => mix[(slot + index) % mix.length]);
 }
 let nextReserveCheck = 0;
+let updateSiegeSmokeNext = 0;
 function updateRivalCityEconomy() {
   if (time < nextCityEconomy) return;
   nextCityEconomy = (Math.floor(time / cityEconomyInterval) + 1) * cityEconomyInterval;
   for (const [index, city] of cities.entries()) {
     if (city.owned && (!city.autonomous || city.uprising)) continue;
     const operational = (type) => city.facilities.some((facility) => facility.type === type && facility.hp > 0);
-    const production = operational("arms") ? 80 : operational("supply") || operational("refinery") ? 40 : 20;
-    city.stock = Math.min(500, city.stock + production);
+    const tier = city.fortressTier ?? 1;
+    const isDynasty = !!city.dynastyName;
+    const stockCap = isDynasty || tier >= 2 ? 900 : 500;
+    const production = (operational("arms") ? 80 : operational("supply") || operational("refinery") ? 40 : 20)
+      * (tier === 3 ? 1.65 : tier === 2 ? 1.3 : 1) * (isDynasty ? 1.25 : 1);
+    city.stock = Math.min(stockCap, city.stock + production);
     const roster = city.reserveRoster;
     const standing = units.filter((unit) => !unit.dead &&
       (unit.enemy && unit.guardCity === index || unit.autonomousHome === index)).length;
     if (!roster || standing + roster.length >= 50) continue;
-    const type = operational("factory") ? "tank" : "infantry";
-    const cost = type === "tank" ? 120 : operational("camp") ? 40 : 60;
+    const elitePool = tier >= 3
+      ? ["railguntank", "heavy", "stealthjet", "sam", "mlrs"]
+      : tier === 2 || isDynasty
+        ? ["heavy", "tank", "gunship", "sam", "artillery"]
+        : [operational("factory") ? "tank" : "infantry"];
+    const type = elitePool[Math.floor(rand() * elitePool.length)];
+    const cost = type === "infantry" ? (operational("camp") ? 40 : 60) : 120;
     if (city.stock < 250 + cost) continue;
     city.stock -= cost;
     roster.push(type);
@@ -4557,6 +6271,7 @@ function occupyForCity(target, attacker) {
         .map((member) => member.allianceId));
       origin.allianceId = [attacker.guardCity, ...cities.keys()].find((index) => !occupied.has(index));
     }
+    city.nation = origin.nation;
     city.allianceId = origin.allianceId;
     city.allianceChangedAt = origin.allianceChangedAt = time;
   } else {
@@ -4591,7 +6306,37 @@ function occupyForCity(target, attacker) {
   if (city.scouted) notify(`${city.name}遭佔領${city.allianceId == null ? "" : `，加入${allianceLabel(city)}`}。`);
   updateTarget();
 }
-function updateRivalMission() {
+let playerWarDuration = 0;
+let nextWarAttritionNotice = 0;
+function updatePlayerWarAttrition(dt = 0) {
+  if (resetting || !dt) return;
+  let activeCombatCount = 0;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (!u.enemy && !u.dead && !u.disabled &&
+        (u.mode === "attack" || u.mode === "suppress" || (u.mode === "guard" && u.cooldown > 0))) {
+      activeCombatCount++;
+    }
+  }
+  if (activeCombatCount > 0 || attackOrders.size > 0) {
+    playerWarDuration += dt;
+    if (playerWarDuration > 30) {
+      // Normal campaign battles take 200-400s: keep base upkeep for first 180s, then escalate over 240s intervals (up to 3.0x at 660s)
+      const warScale = 1 + Math.min(2.0, Math.max(0, playerWarDuration - 180) / 240);
+      const moneyDrain = (0.25 + activeCombatCount * 0.10) * warScale * dt;
+      const supplyDrain = (0.55 + activeCombatCount * 0.22) * warScale * dt;
+      money = Math.max(0, money - moneyDrain);
+      supplyStock = Math.max(0, supplyStock - supplyDrain);
+      if (playerWarDuration >= 300 && time >= nextWarAttritionNotice) {
+        nextWarAttritionNotice = time + 120;
+        logBattle(`持久戰資源損耗：前線持續作戰 ${Math.floor(playerWarDuration)} 秒，軍費與補給消耗提升至 ${warScale.toFixed(1)} 倍，請留意後勤補給！`, "warn", base);
+      }
+    }
+  } else {
+    playerWarDuration = Math.max(0, playerWarDuration - dt * 2.5);
+  }
+}
+function updateRivalMission(dt = 0) {
   if (resetting) return;
   // Older saves or a captured city can leave a rival order pointing at a
   // mission that no longer exists. Recover the unit to its standing garrison
@@ -4609,16 +6354,57 @@ function updateRivalMission() {
   }
   for (const [source, mission] of rivalMissions) {
     const { target, phase, deadline } = mission;
+    const originCity = cities[source];
     const destination = cities[target];
     const away = units.filter((unit) => !unit.dead && unit.guardCity === source &&
       unit.target === target && (unit.mode === "rivalScout" || unit.mode === "rivalAttack"));
+    const combatAway = away.filter((unit) => !unit.disabled);
     const returnHome = () => away.forEach((unit) => {
       unit.mode = "guard";
       unit.target = null;
+      const hub = chooseReturnOutpost(unit);
+      if (hub && Number.isInteger(hub.cityIndex) && cities[hub.cityIndex] && !cities[hub.cityIndex].owned) {
+        unit.guardCity = hub.cityIndex;
+      }
     });
-    if (cities[source].owned || (destination.owned && (!mission.playerTarget || !allowRaids)) ||
-        (!destination.owned && citiesAllied(cities[source], destination)) ||
-        time >= deadline || !away.length) {
+    const warElapsed = phase === "attack" ? Math.max(0, time - (mission.startedAt ?? time)) : 0;
+    // Protracted war ongoing resource attrition for active AI attack fronts (calibrated for 200-400s+ realistic wars)
+    if (phase === "attack" && dt > 0 && away.length) {
+      const escalation = 1 + Math.min(2.0, Math.max(0, warElapsed - 180) / 240);
+      const attackerDrain = (0.75 + away.length * 0.25) * escalation * dt;
+      originCity.stock = Math.max(0, originCity.stock - attackerDrain);
+      mission.attritionSpent = (mission.attritionSpent ?? 0) + attackerDrain;
+      if (!destination.owned) {
+        const defenderDrain = (0.45 + away.length * 0.16) * escalation * dt;
+        destination.stock = Math.max(0, destination.stock - defenderDrain);
+      }
+      if (warElapsed >= 300 && !mission.protractedWarned) {
+        mission.protractedWarned = true;
+        logBattle(`持久戰消耗：${originCity.name} 與 ${destination.name} 戰事膠著逾 300 秒，雙方軍備與補給損耗持續加劇！`, "warn", destination);
+      }
+    }
+    const scoutTimedOut = phase === "scout" && time >= deadline;
+    const allOutOfAmmo = phase === "attack" && combatAway.length > 0 &&
+      combatAway.every((u) => (u.ammo ?? 0) <= 0);
+    const avgHpRatio = combatAway.length > 0
+      ? combatAway.reduce((sum, u) => sum + (u.hp / Math.max(1, u.max)), 0) / combatAway.length
+      : 0;
+    const logisticsRetreat = phase === "attack" && (
+      (warElapsed >= 120 && originCity.stock <= 35) ||
+      allOutOfAmmo ||
+      (warElapsed >= 150 && avgHpRatio < 0.25 && originCity.stock < 120)
+    );
+    if (originCity.owned || (destination.owned && (!mission.playerTarget || !allowRaids)) ||
+        (!destination.owned && citiesAllied(originCity, destination)) ||
+        scoutTimedOut || !away.length || (phase === "attack" && !combatAway.length)) {
+      if (phase === "attack" && (!away.length || !combatAway.length)) {
+        logBattle(`${originCity.name} 對 ${destination.name} 的遠征軍全數陣亡或失能，戰事結束！`, "warn", destination);
+      }
+      returnHome();
+      rivalMissions.delete(source);
+    } else if (logisticsRetreat) {
+      const reason = allOutOfAmmo ? "彈藥耗盡" : originCity.stock <= 35 ? "後勤補給枯竭" : "戰損過重且補給吃緊";
+      logBattle(`${originCity.name} 因持久戰${reason}，自 ${destination.name} 戰線主動撤軍！`, "warn", destination);
       returnHome();
       rivalMissions.delete(source);
     } else if (phase === "attack" && (!destination.owned || destination.hp <= 0) &&
@@ -4631,7 +6417,11 @@ function updateRivalMission() {
         Math.hypot(unit.x - destination.x, unit.z - destination.z) < 16);
       if (!occupier) continue;
       returnHome();
+      const prevNation = destination.nation;
       occupyForCity(target, occupier);
+      destination.aiOutpost = true;
+      logBattle(`${originCity.name} 攻佔了 ${destination.name} 並設立前線據點！`, "warn", destination);
+      if (prevNation !== originCity.nation) handleAICapitalShiftAndExile(destination, prevNation);
       rivalMissions.delete(source);
     } else if (phase === "scout" && away.some((unit) =>
       Math.hypot(unit.x - destination.x, unit.z - destination.z) < 16)) {
@@ -4639,37 +6429,39 @@ function updateRivalMission() {
       const reserves = rivalGuards(source).filter((unit) =>
         specs[unit.type].damage > 0 && !specs[unit.type].antiAir && unit.ammo > 0);
       reserves.sort((a, b) => Number(specs[b.type].domain === "land") - Number(specs[a.type].domain === "land"));
-      if (rivalGuards(source).length < 3 || reserves.length < 2 ||
-          reserves.length - 2 < (destination.owned ? 3 : 2)) {
+      if (rivalGuards(source).length < 2 || reserves.length < 2) {
         rivalMissions.delete(source);
         continue;
       }
-      const commitment = destination.owned ? Math.min(4, reserves.length - 2) : 2;
+      const commitment = Math.max(2, Math.min(4, reserves.length - 1));
       for (const unit of reserves.slice(0, commitment)) {
         unit.mode = "rivalAttack";
         unit.target = target;
       }
       mission.phase = "attack";
-      mission.deadline = time + 90;
+      mission.startedAt = time;
+      mission.attritionSpent = 0;
+      mission.deadline = time + 999999;
       mission.playerTarget = destination.owned;
+      logBattle(`${originCity.name}（${originCity.nation}）出兵討伐 ${destination.name}！`, "warn", destination);
     }
   }
   if (time < nextRivalCheck || rivalMissions.size >= maxRivalFronts) return;
-  nextRivalCheck = time + 25;
+  nextRivalCheck = time + 32;
   const busy = new Set([...rivalMissions.values()].flatMap(({ source, target }) => [source, target]));
   const candidates = [];
   for (const [source, city] of cities.entries()) {
     if (city.owned || busy.has(source)) continue;
     const guards = rivalGuards(source);
-    if (guards.length < 3) continue;
+    if (guards.length < 2 || city.stock < 340) continue;
     for (const [target, other] of cities.entries()) {
       const reclaim = city.allianceId != null && other.formerAllianceId === city.allianceId;
       const playerTarget = allowRaids && other.owned && !playerAllied(city);
       if (source === target || (other.owned && !playerTarget) || busy.has(target) ||
           (!playerTarget && !reclaim && city.nation === other.nation) ||
-          (!playerTarget && citiesAllied(city, other)) || cityIsland(city) !== cityIsland(other) ||
+          (!playerTarget && citiesAllied(city, other)) || (cityIsland(city) !== cityIsland(other) && !guards.some((g) => specs[g.type].domain === "air" || isFerry(g))) ||
           (!playerTarget && !rivalGuards(target).length) ||
-          Math.hypot(city.x - other.x, city.z - other.z) > (source >= 20 ? 185 : 105)) continue;
+          Math.hypot(city.x - other.x, city.z - other.z) > 480) continue;
       candidates.push({ source, target, guards, reclaim, playerTarget });
     }
   }
@@ -4691,6 +6483,667 @@ function updateRivalMission() {
     busy.add(target);
   }
 }
+
+let nextResourceCheck = 8;
+let nextResourceContest = 65;
+let nextAllyOffensive = 45;
+let allyOffensiveInvite = null;
+
+function dismissAllyInvite() {
+  allyOffensiveInvite = null;
+  const el = $("#allyinvite");
+  if (el) el.hidden = true;
+}
+function showAllyInvite(sourceIdx, targetIdx) {
+  allyOffensiveInvite = { source: sourceIdx, target: targetIdx, expires: time + 35 };
+  const el = $("#allyinvite");
+  if (!el) return;
+  $("#allyinvitetitle").textContent = `盟軍聯合作戰邀請：${cities[sourceIdx].name}`;
+  $("#allyinvitedesc").textContent = `${cities[sourceIdx].name}（盟友）正主動發起對 ${cities[targetIdx].name} 的進攻，邀請我軍派兵支援。`;
+  el.hidden = false;
+  logBattle(`${cities[sourceIdx].name} 邀請我軍聯合進攻 ${cities[targetIdx].name}`, "ally", cities[targetIdx]);
+}
+if ($("#allyjoin")) {
+  $("#allyjoin").onclick = () => {
+    if (!allyOffensiveInvite) return;
+    const { source, target } = allyOffensiveInvite;
+    attackOrders.add(target);
+    logBattle(`已響應 ${cities[source].name} 邀請，加入聯合進攻 ${cities[target].name}！`, "info");
+    notify(`已加入盟軍聯合進攻：${cities[target].name}`);
+    dismissAllyInvite();
+  };
+}
+if ($("#allydecline")) {
+  $("#allydecline").onclick = () => {
+    if (!allyOffensiveInvite) return;
+    const { source, target } = allyOffensiveInvite;
+    logBattle(`已婉拒 ${cities[source].name} 的參戰邀請，盟軍將獨立進攻 ${cities[target].name}。`, "info");
+    notify("已婉拒本次聯合作戰邀請。");
+    dismissAllyInvite();
+  };
+}
+
+
+// === v0.5.0: Submarine Tech Unlock, Allied Joint Nuke Sub, Salvage Drops, Indigenous Loyalty, Pirate Stronghold & Wonders ===
+
+// === v0.5.2: Multi-Outpost Balanced Return, AI Capital Relocation, Annihilation/Revival & Emergent City-States ===
+const extinctNations = new Set();
+const emergentNationNames = ["新星自由邦", "蒼瀾自治聯邦", "赤陽獨立城邦", "銀潮海峽國", "極光新域"];
+const rivalDynastyNames = ["蒼海霸權王朝", "赤鋼帝國同盟", "北境極光王國", "南洋群島大聯盟"];
+let emergentCount = 0;
+let dynastyCount = 0;
+let nextEmergentCheck = 120;
+let nextDynastyCheck = 180;
+
+function updateRivalDynastiesAndIslandFortresses() {
+  if (resetting || time < nextDynastyCheck) return;
+  nextDynastyCheck = time + 95;
+  const playerCities = cities.filter((c) => c.owned).length;
+  const baseIsl = cityIsland(base);
+
+  // 1. When player expands (5+ cities or late campaign), rival superpowers consolidate into Kingdoms/Dynasties!
+  if ((playerCities >= 5 || time >= 260) && dynastyCount < rivalDynastyNames.length) {
+    const seedCity = cities
+      .filter((c) => !c.owned && !playerAllied(c) && !c.dynastyName && c.hp > c.max * 0.6)
+      .sort((a, b) => (b.stock - a.stock) || (Math.hypot(b.x - base.x, b.z - base.z) - Math.hypot(a.x - base.x, a.z - base.z)))[0];
+    if (seedCity) {
+      const dynasty = rivalDynastyNames[dynastyCount++];
+      const block = cities
+        .filter((c) => !c.owned && !playerAllied(c) && !c.dynastyName &&
+          Math.hypot(c.x - seedCity.x, c.z - seedCity.z) < 420)
+        .sort((a, b) => Math.hypot(a.x - seedCity.x, a.z - seedCity.z) - Math.hypot(b.x - seedCity.x, b.z - seedCity.z))
+        .slice(0, 5);
+      if (block.length >= 2) {
+        const allianceKey = seedCity.index;
+        for (let bi = 0; bi < block.length; bi++) {
+          const member = block[bi];
+          member.dynastyName = dynasty;
+          member.nation = dynasty;
+          member.allianceId = allianceKey;
+          member.allianceChangedAt = time;
+          member.fortressTier = Math.max(member.fortressTier ?? 1, bi === 0 ? 3 : 2);
+          const bMax = member.baseMax ?? (member.baseMax = member.max);
+          member.max = Math.round(bMax * (member.fortressTier === 3 ? 1.8 : 1.4));
+          member.hp = member.max;
+          member.fort = Math.max(member.fort ?? 0, member.fortressTier === 3 ? 140 : 90);
+          member.stock = Math.max(member.stock, 650);
+          member.maritimePower = cityIsland(member) !== baseIsl;
+          addCityFacility(member, "factory");
+          addCityFacility(member, "airfield");
+          if (member.maritimePower) addCityFacility(member, "port");
+          if (bi === 0) addCityFacility(member, "missile");
+          member.reserveRoster ??= [];
+          for (const elite of ["heavy", "railguntank", "stealthjet", "sam"]) {
+            if (member.reserveRoster.length < 48) member.reserveRoster.push(elite);
+          }
+        }
+        logBattle(`強權崛起：${seedCity.name} 整合周邊 ${block.length} 座城池成立「${dynasty}」，建立多座海陸空軍事基地與重裝精銳部隊，成為足以匹敵的大國勢力！`, "warn", seedCity);
+      }
+    }
+  }
+
+  // 2. Island Maritime Alliances & Fortress Cities build strong naval defense fleets (making solo landings hard!)
+  for (let i = 0; i < cities.length; i++) {
+    const c = cities[i];
+    if (c.owned || playerAllied(c)) continue;
+    const isIslandPower = cityIsland(c) !== baseIsl && (c.dynastyName || allianceMembers(c).length >= 1 || c.stock >= 420);
+    if (!isIslandPower) continue;
+    c.maritimePower = true;
+    // Grow island city into multi-base fortress over time
+    if ((c.fortressTier ?? 1) < 2 && c.stock >= 450) {
+      c.fortressTier = 2;
+      c.stock -= 200;
+      const bMax = c.baseMax ?? (c.baseMax = c.max);
+      c.max = Math.round(bMax * 1.4);
+      c.hp = Math.min(c.max, c.hp + 40);
+      addCityFacility(c, "port");
+      addCityFacility(c, "airfield");
+      addCityFacility(c, "factory");
+    }
+    // Maintain strong anti-landing coastal naval defense fleet (destroyers, cruisers, subs, carriers)
+    const desiredFleet = (c.fortressTier ?? 1) >= 3 ? 5 : 3;
+    const navalGuards = units.filter((u) => u.enemy && !u.dead && u.guardCity === i && specs[u.type]?.domain === "sea");
+    if (navalGuards.length < desiredFleet && c.stock >= 180 && c.navalPosition) {
+      const navalTypes = (c.fortressTier ?? 1) >= 3
+        ? ["cruiser", "destroyer", "dieselsub", "carrier"]
+        : ["destroyer", "dieselsub", "ship"];
+      const pick = navalTypes[navalGuards.length % navalTypes.length];
+      const angle = navalGuards.length * 1.3;
+      const open = findOpenSeaSpot(c.navalPosition.x + Math.cos(angle) * 18, c.navalPosition.z + Math.sin(angle) * 18, shipHullRadius(pick));
+      const ship = addUnit(pick, true, open.x, open.z);
+      if (ship) {
+        Object.assign(ship, { mode: "guard", guardCity: i, originNation: c.nation });
+        c.stock -= 140;
+      }
+    }
+  }
+}
+
+function chooseReturnOutpost(u) {
+  const s = specs[u.type];
+  const hubs = [];
+  if (!u.enemy) {
+    hubs.push(base);
+    for (let i = 0; i < cities.length; i++) {
+      const c = cities[i];
+      if (c.owned && !c.uprising && !c.abandoned && (c.outpost || c.autonomous)) {
+        hubs.push({ x: c.x, z: c.z, island: cityIsland(c), cityIndex: i });
+      }
+    }
+    for (let i = 0; i < resourceIslands.length; i++) {
+      const isl = resourceIslands[i];
+      if (isl.controller === "player") hubs.push({ x: isl.x, z: isl.z, island: isl, smallIsland: isl });
+    }
+  } else {
+    const homeCity = cities[u.guardCity];
+    const nation = homeCity?.nation ?? u.originNation;
+    for (let i = 0; i < cities.length; i++) {
+      const c = cities[i];
+      if (!c.owned && c.nation === nation) {
+        hubs.push({ x: c.x, z: c.z, island: cityIsland(c), cityIndex: i, isOutpost: !!c.aiOutpost });
+      }
+    }
+  }
+  const uIsl = cityIsland(u);
+  const valid = hubs.filter((h) => s.domain !== "land" || (h === base ? cityIsland(base) : h.island) === uIsl);
+  const pool = valid.length ? valid : hubs;
+  if (!pool.length) return { x: base.x, z: base.z };
+  // Balance distribution across multiple outposts by distance + stationed load
+  let best = pool[0], bestScore = Infinity;
+  for (let i = 0; i < pool.length; i++) {
+    const h = pool[i];
+    const dist = Math.hypot(h.x - u.x, h.z - u.z);
+    const stationed = queryCombatGrid(u.enemy ? enemyGrid : friendlyGrid, h.x, h.z, 26).length;
+    const score = dist + stationed * 22;
+    if (score < bestScore) { bestScore = score; best = h; }
+  }
+  return best;
+}
+
+function handleAICapitalShiftAndExile(lostCity, prevNation) {
+  if (!prevNation || prevNation === "玩家" || extinctNations.has(prevNation)) return;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (u.enemy && !u.dead && (u.guardCity === lostCity.index || cities[u.guardCity]?.nation === prevNation)) {
+      if (!u.originNation) u.originNation = prevNation;
+    }
+  }
+  const remaining = cities.filter((c) => !c.owned && c.nation === prevNation && c !== lostCity);
+  if (remaining.length > 0) {
+    const newCap = remaining.sort((a, b) => b.hp - a.hp)[0];
+    newCap.isRelocatedCapital = true;
+    newCap.aiOutpost = true;
+    const crossIsland = cityIsland(newCap) !== cityIsland(lostCity);
+    logBattle(`遷都通報：${prevNation} 失去 ${lostCity.name}，首都已轉移至${crossIsland ? "外島 " : " "}${newCap.name} 繼續運作！`, "ally", newCap);
+  } else {
+    extinctNations.add(prevNation);
+    logBattle(`政權覆滅：${prevNation} 最後據點 ${lostCity.name} 陷落，暫時從版圖消失（若殘部重奪城池仍可復國）！`, "warn", lostCity);
+  }
+}
+
+function updateSubPensAndEmergentPolitics(dt) {
+  // 1. Submarines docked near a buildable `subpen` auto-repair & rearm torpedoes
+  for (let bi = 0; bi < buildings.length; bi++) {
+    const b = buildings[bi];
+    if (b.type !== "subpen" || b.hp <= 0) continue;
+    const docked = queryCombatGrid(friendlyGrid, b.x, b.z, 18);
+    for (let si = 0; si < docked.length; si++) {
+      const sub = docked[si];
+      if (!["submarine", "dieselsub", "ssbn", "midgetsub"].includes(sub.type)) continue;
+      if (sub.hp < sub.max) sub.hp = Math.min(sub.max, sub.hp + 18 * dt);
+      const cap = specs[sub.type].ammo ?? 6;
+      if (sub.ammo < cap) sub.ammo = Math.min(cap, sub.ammo + 2.5 * dt);
+    }
+  }
+  // 2. Emergent world politics: exile nation revival OR new independent city-state emergence (gentle cadence)
+  if (time < nextEmergentCheck) return;
+  nextEmergentCheck = time + 115;
+  // Check if an extinct nation has surviving units or can revive on a neutral/weak frontier
+  if (extinctNations.size > 0) {
+    const reviving = [...extinctNations][0];
+    const survivor = units.find((u) => u.enemy && !u.dead && (u.originNation === reviving || cities[u.guardCity]?.nation === reviving));
+    const weakTarget = cities.find((c) => !c.owned && c.hp < c.max * 0.55);
+    if (survivor && weakTarget) {
+      weakTarget.nation = reviving;
+      weakTarget.isRelocatedCapital = true;
+      extinctNations.delete(reviving);
+      logBattle(`復國重燃：${reviving} 殘部成功奪回 ${weakTarget.name}，宣布恢復獨立！`, "ally", weakTarget);
+      return;
+    }
+  }
+  // Occasionally a prosperous frontier city declares independence as a brand-new city-state faction
+  if (emergentCount < emergentNationNames.length) {
+    const candidate = cities.find((c) => !c.owned && !c.isRelocatedCapital && c.stock >= 420 && !c.name.includes("首") && rand() < 0.35);
+    if (candidate) {
+      const newNation = emergentNationNames[emergentCount++];
+      candidate.nation = newNation;
+      candidate.allianceId = undefined;
+      candidate.isRelocatedCapital = true;
+      logBattle(`新興獨立城邦：${candidate.name} 資源充沛宣布獨立，成立「${newNation}」並可對外結盟與擴張！`, "ally", candidate);
+    }
+  }
+}
+
+let playerNukeSubUnlocked = false;
+let playerDieselSubAutoDeployed = false;
+let pirateBribedByPlayer = false;
+const salvageDrops = [];
+const activePipelines = [];
+let seaInfraGroup = null;
+let lastSeaInfraSig = "";
+function syncSeaInfraMeshes() {
+  const sig = activePipelines.map((p) => `${Math.round(p.x1)},${Math.round(p.z1)}-${Math.round(p.x2)},${Math.round(p.z2)}:${p.sabotaged ? 1 : 0}`).join("|") +
+    "#" + activePontoons.map((b) => `${Math.round(b.x1)},${Math.round(b.z1)}-${Math.round(b.x2)},${Math.round(b.z2)}:${b.sabotaged ? 1 : 0}`).join("|");
+  if (sig === lastSeaInfraSig) return;
+  lastSeaInfraSig = sig;
+  if (seaInfraGroup) scene.remove(seaInfraGroup);
+  seaInfraGroup = new THREE.Group();
+  for (let i = 0; i < activePipelines.length; i++) {
+    const p = activePipelines[i];
+    const len = Math.hypot(p.x2 - p.x1, p.z2 - p.z1);
+    const steps = Math.max(3, Math.floor(len / 28));
+    const col = p.sabotaged ? "#ef4444" : "#38bdf8";
+    for (let s = 1; s < steps; s++) {
+      const f = s / steps;
+      box(seaInfraGroup, p.x1 + (p.x2 - p.x1) * f, 0.35, p.z1 + (p.z2 - p.z1) * f, 1.4, 0.7, 1.4, col, spheregeo);
+    }
+  }
+  for (let i = 0; i < activePontoons.length; i++) {
+    const b = activePontoons[i];
+    const dx = b.x2 - b.x1, dz = b.z2 - b.z1;
+    const len = Math.hypot(dx, dz) || 1;
+    const deck = new THREE.Group();
+    const col = b.sabotaged ? "#991b1b" : "#94a3b8";
+    box(deck, 0, 0.28, 0, 6.4, 0.45, len, col);
+    box(deck, -3.1, 0.55, 0, 0.45, 0.35, len, b.sabotaged ? "#ef4444" : "#facc15");
+    box(deck, 3.1, 0.55, 0, 0.45, 0.35, len, b.sabotaged ? "#ef4444" : "#facc15");
+    deck.position.set((b.x1 + b.x2) * 0.5, 0, (b.z1 + b.z2) * 0.5);
+    deck.rotation.y = Math.atan2(dx, dz);
+    seaInfraGroup.add(deck);
+  }
+  scene.add(seaInfraGroup);
+}
+let nextSpecialIslandTick = 6;
+
+function countFriendlyNavalUnits() {
+  let n = 0;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (!u.enemy && !u.dead && !u.disabled && specs[u.type]?.domain === "sea") n++;
+  }
+  return n;
+}
+function alliedBlockSize() {
+  if (playerAlliance == null) return 0;
+  let cnt = 0;
+  for (let i = 0; i < cities.length; i++) {
+    if (cities[i].owned || playerAllied(cities[i])) cnt++;
+  }
+  return cnt;
+}
+function scrapSharedAlliedNuclearSubs(reason = "聯盟解散") {
+  let removed = 0;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (!u.dead && u.sharedAlliedNukeSub) {
+      u.dead = true;
+      u.hp = 0;
+      scene.remove(u.mesh);
+      removed++;
+    }
+  }
+  if (removed > 0) {
+    logBattle(`${reason}：盟軍共用核潛艦已自動廢棄報廢（已參與開發的城市與我軍仍保留各自核潛艦權限）。`, "ally");
+  }
+}
+function developAlliedNuclearSub() {
+  if (playerAlliance == null || alliedBlockSize() < 3) {
+    return notify("聯合開發核潛艦需要至少 3 城規模的聯盟（含盟友城市）。");
+  }
+  if (playerNukeSubUnlocked) {
+    return notify("我軍與盟友已完成核潛艦聯合開發，可於港口直接建造。");
+  }
+  if (money < 900) return notify("聯盟聯合開發核潛艦需要 $900 研發資金。");
+  money -= 900;
+  playerNukeSubUnlocked = true;
+  addUnit("submarine", false, fleetHarbor.x, fleetHarbor.z);
+  addUnit("ssbn", false, fleetHarbor.x - 8, fleetHarbor.z + 5);
+  const sharedSub = addUnit("submarine", false, fleetHarbor.x + 8, fleetHarbor.z + 4);
+  if (sharedSub) sharedSub.sharedAlliedNukeSub = true;
+  let partners = 0;
+  for (let i = 0; i < cities.length; i++) {
+    const c = cities[i];
+    if (!c.owned && playerAllied(c)) {
+      c.nukeSubUnlocked = true;
+      partners++;
+    }
+  }
+  logBattle(`聯盟聯合核潛艦開發完成！我軍與 ${partners} 座盟城解鎖核潛艦，並額外編列 1 艘盟軍共用核潛艦（退盟將自動廢棄）。`, "ally");
+  notify("核潛艦聯合開發完成！已交付 1 艘專屬核潛艦與 1 艘盟軍共用核潛艦。");
+}
+function bribePirateStronghold() {
+  const pirateIsl = resourceIslands.find((isl) => isl.inhabitant === "pirate" && isl.controller === "pirate" && !isl.bribed);
+  if (!pirateIsl) return notify("目前沒有可收買的中立海盜據點島。");
+  if (money < 450) return notify(`收買 ${pirateIsl.name} 海盜據點需要 $450 資金。`);
+  money -= 450;
+  pirateBribedByPlayer = true;
+  pirateIsl.bribed = true;
+  pirateIsl.controller = "ally";
+  if (pirateIsl.label) pirateIsl.label.textContent = `${pirateIsl.name} · 已收買海盜盟友`;
+  logBattle(`已支付 $450 收買 ${pirateIsl.name} 海盜，海盜快艇轉而襲擾敵國補給線與港口！`, "ally", pirateIsl);
+  notify(`${pirateIsl.name} 海盜據點已收買，將協助襲擾敵國航線！`);
+}
+if ($("#nukesubdev")) $("#nukesubdev").onclick = developAlliedNuclearSub;
+if ($("#piratebribe")) $("#piratebribe").onclick = bribePirateStronghold;
+
+function spawnSalvageDrop(x, z, label, fromEnemy) {
+  if (salvageDrops.length >= 12) {
+    const old = salvageDrops.shift();
+    if (old?.mesh) scene.remove(old.mesh);
+  }
+  const mesh = new THREE.Group();
+  box(mesh, 0, 0.55, 0, 2.2, 1.1, 2.2, "#fbbf24");
+  box(mesh, 0, 1.35, 0, 0.9, 0.7, 0.9, "#38bdf8", spheregeo);
+  mesh.position.set(x, 0, z);
+  scene.add(mesh);
+  salvageDrops.push({ x, z, label, fromEnemy, value: 160, supply: 80, mesh, createdAt: time });
+  logBattle(`戰場遺留物資：${label} 散落於前線，雙方部隊皆可搶奪（小心引發鄰城反擊）！`, "resource", { x, z });
+}
+
+function updateSpecialIslandsAndSalvage() {
+  // 1. Check battlefield salvage drop pickups & provocation risk
+  for (let i = salvageDrops.length - 1; i >= 0; i--) {
+    const drop = salvageDrops[i];
+    if (time - drop.createdAt > 180) {
+      scene.remove(drop.mesh);
+      salvageDrops.splice(i, 1);
+      continue;
+    }
+    const nearP = queryCombatGrid(friendlyGrid, drop.x, drop.z, 12);
+    const nearE = queryCombatGrid(enemyGrid, drop.x, drop.z, 12);
+    if (nearP.length > 0) {
+      money += drop.value;
+      supplyStock = Math.min(3000, supplyStock + drop.supply);
+      scene.remove(drop.mesh);
+      salvageDrops.splice(i, 1);
+      logBattle(`我軍搶回收「${drop.label}」（+$${drop.value} 資金、+${drop.supply} 補給）！`, "resource", drop);
+      // Looting wreckage near an unengaged enemy city risks escalating into a larger war!
+      for (let ci = 0; ci < cities.length; ci++) {
+        const c = cities[ci];
+        if (!c.owned && !playerAllied(c) && ((c.x - drop.x) ** 2 + (c.z - drop.z) ** 2) < 95 * 95) {
+          provokeCity(c, 48);
+          logBattle(`爭奪物資引爆衝突：${c.name} 視為挑釁並進入全面開戰狀態！`, "warn", c);
+          break;
+        }
+      }
+    } else if (nearE.length > 0) {
+      scene.remove(drop.mesh);
+      salvageDrops.splice(i, 1);
+      logBattle(`敵軍搶先奪走了戰場遺留物資「${drop.label}」！`, "warn", drop);
+    }
+  }
+
+  // 2. Periodic special island effects (indigenous loyalty, wonder coastal cannon, pirate raids, underwater sub recon)
+  if (!playerDieselSubAutoDeployed && countFriendlyNavalUnits() >= 3) {
+    playerDieselSubAutoDeployed = true;
+    addUnit("dieselsub", false, fleetHarbor.x + 5, fleetHarbor.z - 4);
+    addUnit("midgetsub", false, fleetHarbor.x - 5, fleetHarbor.z - 4);
+    logBattle("海軍規模達 3 艘：已解鎖並自動部署「常規戰鬥潛艦」與「特種微型突擊潛艦」各 1 艘！（可於製造列表自由挑選款式與數量）", "info", fleetHarbor);
+  }
+  if (time < nextSpecialIslandTick) return;
+  nextSpecialIslandTick = time + 4;
+  // 2a. Submarine underwater recon: player subs passively scout enemy coastal cities within 125u
+  for (let ui = 0; ui < units.length; ui++) {
+    const sub = units[ui];
+    if (sub.dead || sub.disabled || sub.enemy || !["dieselsub", "midgetsub", "submarine", "ssbn"].includes(sub.type)) continue;
+    for (let ci = 0; ci < cities.length; ci++) {
+      const c = cities[ci];
+      if (!c.owned && !c.scouted && ((c.x - sub.x) ** 2 + (c.z - sub.z) ** 2) < 125 * 125) {
+        c.scouted = true;
+        c.requiresRescout = false;
+        logBattle(`海下偵察：我方潛艦自深海偵獲 ${c.name} 防務情報！`, "info", c);
+      }
+    }
+  }
+
+  // 2b. Refresh cross-island undersea pipelines & tactical pontoon bridges for controlled small islands
+  activePipelines.length = 0;
+  activePontoons.length = 0;
+  for (let i = 0; i < resourceIslands.length; i++) {
+    const isl = resourceIslands[i];
+    // Indigenous Island Lightweight Loyalty System (repair runways/depots, guard pipelines, or guerrilla sabotage)
+    if (isl.inhabitant === "indigenous") {
+      if (isl.controller === "player" || isl.controller === "ally") {
+        const supplied = supplyStock >= 120;
+        isl.loyalty = clamp((isl.loyalty ?? 68) + (supplied ? 2.5 : -6), 0, 100);
+        if (isl.loyalty >= 55) supplyStock = Math.min(3000, supplyStock + 10);
+        if (isl.loyalty >= 65) {
+          // Loyal residents actively repair damaged runways, ports, depots on the island & speed up pipeline repairs
+          for (let bi = 0; bi < buildings.length; bi++) {
+            const b = buildings[bi];
+            if (b.hp > 0 && b.hp < b.max && ((b.x - isl.x) ** 2 + (b.z - isl.z) ** 2) < 52 * 52) {
+              b.hp = Math.min(b.max, b.hp + 28);
+            }
+          }
+          if ((isl.pipelineCutUntil ?? 0) > time) isl.pipelineCutUntil -= 3.0;
+        }
+        updateSmallIslandLabel(isl);
+        if (isl.loyalty >= 82 && rand() < 0.25 && friendlyCount() < armyLimit() - 2) {
+          const militia = addUnit("infantry", false, isl.x + 5, isl.z + 4);
+          if (militia) logBattle(`${isl.name} 島上居民民心高昂，主動搶修設施、協助補給並組建 1 支民兵班駐防！`, "ally", isl);
+        } else if (isl.loyalty < 28 && rand() < 0.35) {
+          isl.loyalty = 42;
+          isl.pipelineCutUntil = Math.max(isl.pipelineCutUntil ?? 0, time + 35);
+          const localDepot = buildings.find((b) => b.hp > 40 && ["supply", "refinery", "airfield"].includes(b.type) &&
+            ((b.x - isl.x) ** 2 + (b.z - isl.z) ** 2) < 52 * 52);
+          if (localDepot) localDepot.hp = Math.max(20, localDepot.hp - 35);
+          const rebel = addUnit("infantry", true, isl.x - 6, isl.z + 5);
+          if (rebel) rebel.resourceTarget = isl;
+          logBattle(`民心動搖：${isl.name} 島上居民因補給不足發動游擊破壞（剪斷輸油管並騷擾設施）！`, "warn", isl);
+        }
+      }
+    }
+
+    // Pirate Stronghold Active Raiding & Bribed Privateer Attacks
+    if (isl.inhabitant === "pirate" && isl.controller === "pirate" && (isl._raidCd ?? 0) <= time) {
+      const victim = units.find((u) => !u.dead && !u.disabled &&
+        ["supplyship", "transport", "landing"].includes(u.type) &&
+        ((u.x - isl.x) ** 2 + (u.z - isl.z) ** 2) < 95 * 95);
+      if (victim) {
+        const escorted = units.some((e) => !e.dead && !e.disabled && e.enemy === victim.enemy &&
+          ["destroyer", "cruiser", "carrier"].includes(e.type) &&
+          ((e.x - victim.x) ** 2 + (e.z - victim.z) ** 2) < 40 * 40);
+        if (!escorted) {
+          isl._raidCd = time + 28;
+          victim.hp = Math.max(10, victim.hp - 32);
+          if (!victim.enemy) {
+            money = Math.max(0, money - 90);
+            supplyStock = Math.max(0, supplyStock - 60);
+            logBattle(`海盜劫掠：${isl.name} 海盜攔截我方無護航運輸船（損失 $90、60 補給），建議派驅逐艦護航、清剿或收買！`, "warn", victim);
+          }
+        }
+      }
+    } else if (isl.inhabitant === "pirate" && isl.bribed && isl.controller === "ally" && (isl._raidCd ?? 0) <= time) {
+      const targetCity = cities
+        .filter((c) => !c.owned && !playerAllied(c) && c.stock >= 60)
+        .sort((a, b) => Math.hypot(a.x - isl.x, a.z - isl.z) - Math.hypot(b.x - isl.x, b.z - isl.z))[0];
+      if (targetCity) {
+        isl._raidCd = time + 36;
+        targetCity.stock = Math.max(0, targetCity.stock - 55);
+        money += 45;
+        logBattle(`海盜私掠：受雇於我方的 ${isl.name} 海盜襲擾 ${targetCity.name} 航線（敵城物資 -55，我方獲 $45 分紅）！`, "ally", targetCity);
+      }
+    }
+
+    // Unsinkable Aircraft Carrier Forward Hub & Cross-Island Undersea Pipeline
+    if (isl.controller === "player" || isl.controller === "ally") {
+      const hasHubBuilding = buildings.some((b) => b.hp > 0 &&
+        ["airfield", "port", "subpen", "supply", "refinery"].includes(b.type) &&
+        ((b.x - isl.x) ** 2 + (b.z - isl.z) ** 2) < 45 * 45);
+      if (hasHubBuilding) {
+        const nearbyUnits = queryCombatGrid(friendlyGrid, isl.x, isl.z, 38);
+        for (let ni = 0; ni < nearbyUnits.length; ni++) {
+          const nu = nearbyUnits[ni];
+          if (nu.dead || nu.disabled) continue;
+          const sp = specs[nu.type];
+          if (sp.domain === "air" || sp.domain === "sea") {
+            if (nu.hp < nu.max) nu.hp = Math.min(nu.max, nu.hp + 14);
+            if (sp.ammo && nu.ammo < sp.ammo) nu.ammo = Math.min(sp.ammo, nu.ammo + 2.5);
+            if (nu.fuel != null && nu.fuel < 100) nu.fuel = Math.min(100, nu.fuel + 25);
+          }
+        }
+      }
+      // Undersea Pipeline to nearest owned city or base within 260u
+      const linkTarget = [base, ...cities.filter((c) => c.owned && !c.uprising)]
+        .filter((a) => Math.hypot(a.x - isl.x, a.z - isl.z) <= 260)
+        .sort((a, b) => Math.hypot(a.x - isl.x, a.z - isl.z) - Math.hypot(b.x - isl.x, b.z - isl.z))[0];
+      if (linkTarget) {
+        const midX = (isl.x + linkTarget.x) * 0.5;
+        const midZ = (isl.z + linkTarget.z) * 0.5;
+        const sabotaged = (isl.pipelineCutUntil ?? 0) > time;
+        if (!sabotaged) {
+          const raider = queryCombatGrid(enemyGrid, midX, midZ, 35)
+            .find((e) => !e.dead && !e.disabled && ["submarine", "dieselsub", "ssbn", "midgetsub", "bomber"].includes(e.type));
+          if (raider) {
+            isl.pipelineCutUntil = time + 45;
+            logBattle(`輸油管遇襲：敵方${specs[raider.type].name}破壞了 ${isl.name} 海底輸油管（搶修需 45 秒）！`, "warn", { x: midX, z: midZ });
+          } else {
+            supplyStock = Math.min(3000, supplyStock + 12);
+            money += 8;
+          }
+        }
+        activePipelines.push({ x1: isl.x, z1: isl.z, x2: linkTarget.x, z2: linkTarget.z, sabotaged: (isl.pipelineCutUntil ?? 0) > time });
+        // Short-range Tactical Pontoon Bridge when link distance <= 210u (allows direct land crossing!)
+        if (Math.hypot(linkTarget.x - isl.x, linkTarget.z - isl.z) <= 210) {
+          const bridgeCut = (isl.pontoonCutUntil ?? 0) > time;
+          if (!bridgeCut) {
+            const bridgeRaider = queryCombatGrid(enemyGrid, midX, midZ, 32)
+              .find((e) => !e.dead && !e.disabled && ["submarine", "dieselsub", "ssbn", "midgetsub", "bomber"].includes(e.type));
+            if (bridgeRaider) {
+              isl.pontoonCutUntil = time + 50;
+              logBattle(`戰術浮橋遇襲：敵方${specs[bridgeRaider.type].name}炸毀了 ${isl.name} 跨海浮橋（搶修需 50 秒）！`, "warn", { x: midX, z: midZ });
+            }
+          }
+          activePontoons.push({ x1: isl.x, z1: isl.z, x2: linkTarget.x, z2: linkTarget.z, sabotaged: (isl.pontoonCutUntil ?? 0) > time });
+        }
+      }
+    }
+  }
+  syncSeaInfraMeshes();
+}
+
+function updateResourceIslandsAndAlliedOffensives() {
+  if (allyOffensiveInvite && time > allyOffensiveInvite.expires) dismissAllyInvite();
+  updateSpecialIslandsAndSalvage();
+
+  if (time >= nextResourceCheck) {
+    nextResourceCheck = time + 2.5;
+    for (let i = 0; i < resourceIslands.length; i++) {
+      const isl = resourceIslands[i];
+      let playerPresence = 0, allyPresence = 0, enemyPresence = 0;
+      for (let bIdx = 0; bIdx < buildings.length; bIdx++) {
+        const b = buildings[bIdx];
+        if (b.hp > 0 && cityIsland(b) === isl) playerPresence += 2;
+      }
+      for (let uIdx = 0; uIdx < units.length; uIdx++) {
+        const u = units[uIdx];
+        if (u.dead || u.disabled || u.mode === "aboard" || cityIsland(u) !== isl) continue;
+        if (!u.enemy) {
+          if (u.allyTroop) allyPresence++;
+          else playerPresence++;
+        } else {
+          enemyPresence++;
+        }
+      }
+      const prev = isl.controller;
+      if (playerPresence > 0 && enemyPresence === 0) isl.controller = "player";
+      else if (allyPresence > 0 && enemyPresence === 0) isl.controller = "ally";
+      else if (enemyPresence > 0 && playerPresence === 0 && allyPresence === 0) isl.controller = "enemy";
+      else if (playerPresence === 0 && allyPresence === 0 && enemyPresence === 0) isl.controller = "neutral";
+
+      if (isl.controller !== prev && prev) {
+        // When a Pirate Island is defeated & captured, defeated pirates automatically choose to submit as residents OR wander!
+        if (prev === "pirate" && (isl.controller === "player" || isl.controller === "enemy" || isl.controller === "ally")) {
+          if (Math.random() < 0.55) {
+            isl.inhabitant = "indigenous";
+            isl.loyalty = 64;
+            logBattle(`海盜歸順：${isl.name} 海盜戰敗後選擇服從，轉為島上居民協助佔領者進行補給工作！`, "ally", isl);
+          } else {
+            isl.inhabitant = "empty";
+            const refuge = resourceIslands.find((o) => o !== isl && o.inhabitant === "empty" && o.controller === "neutral");
+            if (refuge) {
+              refuge.inhabitant = "pirate";
+              refuge.controller = "pirate";
+              updateSmallIslandLabel(refuge);
+            }
+            logBattle(`海盜流浪：${isl.name} 海盜戰敗後選擇出走流浪${refuge ? `，餘部轉進 ${refuge.name}` : "，餘部撤往外海"}！`, "warn", isl);
+          }
+        }
+        updateSmallIslandLabel(isl);
+        if (isl.controller === "player") logBattle(`已控制小島 ${isl.name}（可自由建造軍事據點、岩洞潛艦基地與跑道）`, "resource", isl);
+        else if (isl.controller === "enemy" && prev === "player") logBattle(`警告：敵軍奪取了小島 ${isl.name}！`, "warn", isl);
+      }
+    }
+  }
+
+  if (allowRaids && time >= nextResourceContest && resourceIslands.length) {
+    nextResourceContest = time + 68;
+    const contested = resourceIslands.find((isl) => isl.controller === "player" || isl.controller === "neutral");
+    if (contested) {
+      let nearestEnemy = null, bestD2 = Infinity;
+      for (let i = 0; i < cities.length; i++) {
+        const c = cities[i];
+        if (c.owned || playerAllied(c)) continue;
+        const d2 = (c.x - contested.x) ** 2 + (c.z - contested.z) ** 2;
+        if (d2 < bestD2) { bestD2 = d2; nearestEnemy = i; }
+      }
+      if (nearestEnemy != null) {
+        const raiders = units.filter((u) => u.enemy && !u.dead && !u.disabled &&
+          u.mode === "guard" && u.guardCity === nearestEnemy && specs[u.type].domain === "air");
+        if (raiders.length) {
+          for (const r of raiders.slice(0, 2)) {
+            r.mode = "raid";
+            r.resourceTarget = contested;
+          }
+          logBattle(`${cities[nearestEnemy].name} 派遣部隊爭奪資源島 ${contested.name}！`, "warn", contested);
+        }
+      }
+    }
+  }
+
+  if (time >= nextAllyOffensive) {
+    nextAllyOffensive = time + 52;
+    const alliedCities = cities.filter((c) => !c.owned && playerAllied(c));
+    if (alliedCities.length && !allyOffensiveInvite) {
+      const ally = alliedCities[Math.floor(rand() * alliedCities.length)];
+      const allyIdx = ally.index;
+      let targetIdx = -1, bestD2 = 280 * 280;
+      for (let i = 0; i < cities.length; i++) {
+        const other = cities[i];
+        if (i === allyIdx || other.owned || playerAllied(other) || other.nation === ally.nation) continue;
+        const d2 = (other.x - ally.x) ** 2 + (other.z - ally.z) ** 2;
+        if (d2 < bestD2) { bestD2 = d2; targetIdx = i; }
+      }
+      if (targetIdx >= 0) {
+        const allyUnits = units.filter((u) => !u.dead && !u.disabled &&
+          u.guardCity === allyIdx && specs[u.type].damage > 0);
+        for (const au of allyUnits.slice(0, 3)) {
+          au.mode = "rivalAttack";
+          au.target = targetIdx;
+        }
+        if (!rivalMissions.has(allyIdx)) {
+          rivalMissions.set(allyIdx, {
+            source: allyIdx, target: targetIdx, phase: "attack",
+            startedAt: time, attritionSpent: 0, deadline: time + 999999,
+            playerTarget: false, alliedJoint: true,
+          });
+        }
+        showAllyInvite(allyIdx, targetIdx);
+      }
+    }
+  }
+}
+
 function attacksRival(unit, defender) {
   if (unit.mode !== "rivalAttack") return null;
   const mission = rivalMissions.get(unit.guardCity);
@@ -4752,8 +7205,25 @@ function updateOccupation(dt, hasPower) {
     const served = hasPower && buildings.some((building) => building.hp > 0 &&
       (building.type === "supply" || building.type === "camp") &&
       Math.hypot(building.x - city.x, building.z - city.z) < 30);
-    city.stability = clamp(city.stability + ((served ? 0.5 : -0.23) + (city.outpost ? 0.18 : 0) +
-      (city.autonomous ? 0.225 : 0)) * dt, 0, 100);
+    const civics = city.civicBuildings ?? [];
+    const hasHospital = civics.includes("hospital");
+    const hasDepot = civics.includes("depot");
+    if (hasPower && !city.abandoned) {
+      if (civics.includes("tradehub")) money += 4.5 * dt;
+      if (civics.includes("techlab")) money += 2.5 * dt;
+      if (hasDepot) supplyStock = Math.min(3000, supplyStock + 2.5 * dt);
+      if (hasHospital && time >= (city._nextHospitalHeal ?? 0)) {
+        city._nextHospitalHeal = time + 0.25;
+        const patients = queryCombatGrid(friendlyGrid, city.x, city.z, 34);
+        for (let pi = 0; pi < patients.length; pi++) {
+          const p = patients[pi];
+          if (!p.dead && !p.disabled && p.hp < p.max) p.hp = Math.min(p.max, p.hp + 2.0);
+        }
+      }
+    }
+    const baseDecay = city.abandoned ? -0.35 : -0.23;
+    city.stability = clamp(city.stability + ((served ? 0.5 : baseDecay) + (city.outpost ? 0.18 : 0) +
+      (city.autonomous ? 0.225 : 0) + (hasHospital ? 0.08 : 0) + (hasDepot ? 0.06 : 0)) * dt, 0, 100);
     if (city.stability > 0) continue;
     if (city.autonomous) {
       replenishAutonomousGarrison(index);
@@ -4777,32 +7247,87 @@ function updateOccupation(dt, hasPower) {
   }
 }
 function isFerry(unit) {
-  return unit.type === "landing" || unit.type === "carrier";
+  return unit.type === "troopship" || unit.type === "landing" || unit.type === "supplyship" || unit.type === "carrier";
 }
-function ferryCargo() {
-  return units.filter((unit) => readyToFight(unit) && unit.mode === "idle" &&
+function isCarrierIdleAndSafe(carrier) {
+  if (!carrier || carrier.type !== "carrier" || carrier.dead || carrier.disabled || carrier.mode !== "idle" || carrier.target) return false;
+  if (time - (carrier.lastCombatAt ?? -Infinity) < 8) return false;
+  for (let i = 0; i < units.length; i++) {
+    const e = units[i];
+    if (e.enemy === carrier.enemy || e.dead || e.disabled) continue;
+    if (Math.hypot(e.x - carrier.x, e.z - carrier.z) < 120) return false;
+  }
+  return true;
+}
+function ferryCargo(sourceIsland = cityIsland(base)) {
+  return units.filter((unit) => !unit.dead && !unit.disabled &&
+    (!unit.enemy || unit.allyTroop) && (unit.mode === "idle" || unit.allyTroop) &&
     specs[unit.type].domain === "land" && !specs[unit.type].antiAir &&
-    cityIsland(unit) === cityIsland(base));
+    cityIsland(unit) === sourceIsland);
+}
+function bestStagingFor(destination) {
+  const destIsl = cityIsland(destination);
+  const baseIsl = cityIsland(base);
+  const candidates = [
+    { anchor: base, cityIndex: null, label: "主基地" },
+    ...cities.filter((c) => c.owned && !c.uprising && !c.abandoned && c.outpost)
+      .map((c) => ({ anchor: c, cityIndex: c.index, label: `${c.name}據點` })),
+    ...cities.filter((c) => c.owned && !c.uprising && !c.abandoned && !c.outpost)
+      .map((c) => ({ anchor: c, cityIndex: c.index, label: c.name })),
+  ];
+  const seen = new Set();
+  let best = { island: baseIsl, cityIndex: null, label: "主基地" }, bestDist = Infinity;
+  for (const item of candidates) {
+    const isl = cityIsland(item.anchor);
+    if (!isl || isl === destIsl || seen.has(isl)) continue;
+    seen.add(isl);
+    if (ferryCargo(isl).length >= 3) {
+      const d = Math.hypot(item.anchor.x - destination.x, item.anchor.z - destination.z);
+      if (d < bestDist) {
+        bestDist = d;
+        best = { island: isl, cityIndex: isl === baseIsl ? null : item.cityIndex, label: item.label };
+      }
+    }
+  }
+  return best;
 }
 function sendFerry(index, automatic = false, limit = 6) {
   if (playerAllied(cities[index])) return false;
   if (campaignDefeated()) return showDefeat();
   const destination = cities[index];
-  if (cityIsland(destination) === cityIsland(base)) return;
+  const staging = bestStagingFor(destination);
+  const launchIsland = staging.island;
+  if (cityIsland(destination) === launchIsland) return;
   const ships = units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
     isFerry(unit) && unit.mode === "idle");
-  const ship = ships.find((unit) => unit.type === (limit >= 6 ? "carrier" : "landing")) ?? ships[0];
-  if (!ship) return automatic ? false : notify("需要一艘待命的登陸艇或航空母艦。");
-  const cargo = ferryCargo().slice(0, Math.min(limit, ship.type === "carrier" ? 6 : 3));
-  if (cargo.length < 3) return automatic ? false : notify("需要主島上至少 3 支待命陸軍。");
+  const dedicated = ships.filter((unit) => unit.type !== "carrier");
+  const ship =
+    (limit >= 4
+      ? dedicated.find((u) => u.type === "troopship") ?? dedicated.find((u) => u.type === "landing") ?? dedicated.find((u) => u.type === "supplyship")
+      : dedicated.find((u) => u.type === "landing") ?? dedicated.find((u) => u.type === "troopship") ?? dedicated.find((u) => u.type === "supplyship"))
+    ?? ships.find((u) => u.type === "carrier" && isCarrierIdleAndSafe(u));
+  if (!ship) return automatic ? false : notify("需要待命的軍隊運輸艦或登陸艇（航母為主力作戰艦，僅在無專用運輸艦且戰區安全閒置時才會支援運輸）。");
+  const cap = ship.type === "troopship" || ship.type === "carrier" ? 8 : ship.type === "supplyship" ? 4 : 3;
+  const cargo = ferryCargo(launchIsland).slice(0, Math.min(Math.max(limit, cap), cap));
+  for (let ei = 0; ei < units.length; ei++) {
+    const esc = units[ei];
+    if (esc === ship || esc.enemy || esc.dead || esc.disabled || esc.mode !== "idle") continue;
+    if (["cruiser", "destroyer", "ship", "submarine", "supplyship"].includes(esc.type)) {
+      esc.mode = "attack";
+      esc.target = index;
+    }
+  }
+  if (cargo.length < 3) return automatic ? false : notify("需要主基地或外島據點至少 3 支待命陸軍。");
   ship.ferryStage = "boarding";
   ship.ferryDestination = index;
+  ship.ferryOriginCity = staging.cityIndex;
   ship.mode = "ferry";
   for (const unit of cargo) {
     unit.mode = "embarking";
     unit.ferry = ship;
   }
-  notify(`${cargo.length} 支現有陸軍前往登船，目的地 ${destination.name}。`);
+  const shipNote = ship.type === "carrier" ? "（目前無專用運輸艦，由閒置航母暫時支援海運）" : `（由${specs[ship.type].name}執行）`;
+  notify(`${cargo.length} 支陸軍自${staging.label}前往登船${shipNote}，目的地 ${destination.name}。`);
   save();
   return true;
 }
@@ -4894,10 +7419,14 @@ function updateAttackOrders(preparationAllowed = !paused) {
     const transportNeeded = overseas && !units.some((unit) =>
       !unit.enemy && !unit.dead && !unit.disabled && isFerry(unit) && unit.mode === "idle");
     const infantryReady = ferryCargo().filter((unit) => unit.type === "infantry").length;
-    const type = transportNeeded ? (request.limit >= 6 ? "carrier" : "landing")
+    const type = transportNeeded ? (request.limit >= 6 ? "troopship" : "landing")
       : city.advancedDefense && infantryReady >= 2 ? "tank" : "infantry";
     request.needsSupport = true;
-    const productionCity = overseas ? base : cities.find((candidate) => candidate.owned &&
+    const stagingOutpost = overseas ? cities
+      .filter((c) => c.owned && !c.uprising && !c.abandoned && c.outpost &&
+        c.facilities.some((f) => (f.type === "factory" || f.type === "camp") && f.hp > 0))
+      .sort((a, b) => Math.hypot(a.x - city.x, a.z - city.z) - Math.hypot(b.x - city.x, b.z - city.z))[0] : null;
+    const productionCity = overseas ? (stagingOutpost ?? base) : cities.find((candidate) => candidate.owned &&
       cityIsland(candidate) === cityIsland(city)) ?? base;
     request.status = trainAutomatically(type, productionCity);
   }
@@ -4937,9 +7466,13 @@ function dispatchCarrierRecovery(enemy) {
       const departure = enemy ? cities[unit.guardCity] : base;
       if (!canRecoverUnit(unit, victim) || !departure || cityIsland(unit) !== cityIsland(departure) ||
           cityIsland(departure) === island || (enemy && !enemyRepairFacility(unit))) return false;
-      ship = units.find((carrier) => carrier.type === "carrier" && carrier.enemy === enemy &&
-        !carrier.dead && !carrier.disabled && !carrier.ferryStage && (enemy
-          ? carrier.mode === "guard" && carrier.guardCity === unit.guardCity : carrier.mode === "idle"));
+      const rescueCandidates = units.filter((vessel) => isFerry(vessel) && vessel.enemy === enemy &&
+        !vessel.dead && !vessel.disabled && !vessel.ferryStage && (enemy
+          ? vessel.mode === "guard" && vessel.guardCity === unit.guardCity : vessel.mode === "idle"));
+      ship = rescueCandidates.find((v) => v.type === "troopship")
+        ?? rescueCandidates.find((v) => v.type === "landing")
+        ?? rescueCandidates.find((v) => v.type === "supplyship")
+        ?? rescueCandidates.find((v) => v.type === "carrier");
       return !!ship;
     });
     if (!truck) continue;
@@ -4976,9 +7509,13 @@ function extractArmy(index) {
   const city = cities[index];
   const island = cityIsland(city);
   if (island === cityIsland(base)) return;
-  const ship = units.find((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
+  const idleFerries = units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
     isFerry(unit) && unit.mode === "idle");
-  if (!ship) return notify("需要一艘待命的登陸艇或航空母艦。");
+  const ship = idleFerries.find((u) => u.type === "troopship")
+    ?? idleFerries.find((u) => u.type === "landing")
+    ?? idleFerries.find((u) => u.type === "supplyship")
+    ?? idleFerries.find((u) => u.type === "carrier" && isCarrierIdleAndSafe(u));
+  if (!ship) return notify("需要待命的軍隊運輸艦或登陸艇（航母僅在無專用運輸艦且安全閒置時才會支援接回）。");
   const cargo = units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
     specs[unit.type].domain === "land" && unit.mode === "idle" && cityIsland(unit) === island)
     .slice(0, ship.type === "carrier" ? 6 : 3);
@@ -4988,16 +7525,92 @@ function extractArmy(index) {
   notify(`運輸艦已前往${city.name}接回 ${cargo.length} 支陸軍。`);
   save();
 }
+function wrapAngle(a) {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+function turnToward(current, target, maxStep) {
+  const diff = wrapAngle(target - current);
+  if (Math.abs(diff) <= maxStep) return { angle: target, diff, delta: diff };
+  const step = Math.sign(diff) * maxStep;
+  return { angle: wrapAngle(current + step), diff, delta: step };
+}
+const STEER_OFFSETS = [0, 0.56, -0.56, 1.12, -1.12, 1.68, -1.68, 2.3, -2.3];
+function isLandPointBlocked(u, x, z, vx, vz) {
+  if (!land(x, z)) return true;
+  if (cityBuildingAt(x, z, 0.42)) return true;
+  const worldFacilities = allWorldFacilities();
+  for (let i = 0; i < worldFacilities.length; i++) {
+    const b = worldFacilities[i];
+    const rx = u.x - b.x, rz = u.z - b.z;
+    if (rx * rx + rz * rz < 16 && rx * vx + rz * vz >= 0) continue;
+    const dx = x - b.x, dz = z - b.z;
+    if (dx * dx + dz * dz < 13.5) return true;
+  }
+  return false;
+}
+function steerLandUnit(u, vx, vz, step) {
+  const probe = Math.max(step, 1.15);
+  if (cityBuildingAt(u.x, u.z, 0.22)) {
+    for (let k = 0; k < 8; k++) {
+      const ang = (k / 8) * Math.PI * 2;
+      const cx = Math.cos(ang), cz = Math.sin(ang);
+      if (land(u.x + cx * 2.2, u.z + cz * 2.2) && !cityBuildingAt(u.x + cx * 2.2, u.z + cz * 2.2, 0.25)) {
+        return { vx: cx, vz: cz, steered: true };
+      }
+    }
+  }
+  const nx = u.x + vx * probe, nz = u.z + vz * probe;
+  if (!isLandPointBlocked(u, nx, nz, vx, vz)) {
+    return { vx, vz, steered: false };
+  }
+  // If directly blocked by a building facade, slide tangentially (+90/-90 deg) first so units clear corners cleanly
+  const hitBuilding = land(nx, nz) && cityBuildingAt(nx, nz, 0.25);
+  const baseAng = Math.atan2(vz, vx);
+  const side = u._steerSide ?? (u._steerSide = (u.offsetX ?? 0) >= 0 ? 1 : -1);
+  if (hitBuilding) {
+    const tangentOffsets = [Math.PI / 2, -Math.PI / 2, Math.PI * 0.38, -Math.PI * 0.38, Math.PI * 0.65, -Math.PI * 0.65];
+    for (let i = 0; i < tangentOffsets.length; i++) {
+      const off = tangentOffsets[i] * side;
+      const candAng = baseAng + off;
+      const cvx = Math.cos(candAng), cvz = Math.sin(candAng);
+      if (!isLandPointBlocked(u, u.x + cvx * probe, u.z + cvz * probe, cvx, cvz)) {
+        u._steerSide = off >= 0 ? 1 : -1;
+        return { vx: cvx, vz: cvz, steered: true };
+      }
+    }
+    return { vx: 0, vz: 0, steered: true };
+  }
+  // Blocked by water/shoreline: only check narrow forward deflection (do not drift sideways along beaches)
+  const waterOffsets = [0.35, -0.35, 0.65, -0.65];
+  for (let i = 0; i < waterOffsets.length; i++) {
+    const off = waterOffsets[i] * side;
+    const candAng = baseAng + off;
+    const cvx = Math.cos(candAng), cvz = Math.sin(candAng);
+    if (!isLandPointBlocked(u, u.x + cvx * probe, u.z + cvz * probe, cvx, cvz)) {
+      u._steerSide = off >= 0 ? 1 : -1;
+      return { vx: cvx, vz: cvz, steered: true };
+    }
+  }
+  return { vx: 0, vz: 0, steered: true };
+}
 function moveFerryUnit(unit, x, z, dt) {
-  const dx = x - unit.x;
-  const dz = z - unit.z;
-  const distance = Math.hypot(dx, dz);
-  if (distance <= 0.1) return true;
-  const step = Math.min(distance, specs[unit.type].speed * dt);
-  unit.x += dx * step / distance;
-  unit.z += dz * step / distance;
-  unit.mesh.rotation.y = Math.atan2(dx, dz) + Math.PI;
-  return distance <= step + 0.1;
+  const dx = x - unit.x, dz = z - unit.z, d = Math.hypot(dx, dz);
+  if (d < 1.2) return true;
+  let vx = dx / d, vz = dz / d;
+  const step = Math.min(d, specs[unit.type].speed * dt);
+  if (specs[unit.type].domain === "land") {
+    const res = steerLandUnit(unit, vx, vz, step);
+    vx = res.vx; vz = res.vz;
+  }
+  advanceUnit(unit, vx * step, vz * step);
+  if (vx !== 0 || vz !== 0) {
+    const desiredYaw = Math.atan2(vx, vz) + Math.PI;
+    const turnRate = specs[unit.type].domain === "sea" ? 1.8 : 4.2;
+    unit.mesh.rotation.y = turnToward(unit.mesh.rotation.y, desiredYaw, turnRate * dt).angle;
+  }
+  return false;
 }
 function releaseFerry(ship, cargo) {
   if (ship.recoveryMission) {
@@ -5019,6 +7632,7 @@ function releaseFerry(ship, cargo) {
   }
   ship.ferryStage = undefined;
   ship.ferryDestination = undefined;
+  ship.ferryOriginCity = undefined;
   if (ship.enemy) ship.raidGroup = undefined;
   ship.mode = ship.enemy ? "guard" : "idle";
 }
@@ -5059,7 +7673,7 @@ function updateFerries(dt) {
         continue;
       }
       const dock = home?.landingPosition ?? ferryDock;
-      const homeInland = { x: home?.x ?? dock.x, z: home ? landingShore(home) - 5 : ferryShore - 3 };
+      const homeInland = { x: dock.x, z: home ? landingShore(home) - 5 : dock.z - 13 };
       if (ship.ferryStage === "rescueDeparture") {
         const waypoint = navalWaypoint(ship, dock);
         if (waypoint) moveFerryUnit(ship, waypoint.x, waypoint.z, dt);
@@ -5127,8 +7741,15 @@ function updateFerries(dt) {
           truck.x = pickup.x;
           truck.z = pickup.z;
           if (!land(truck.x, truck.z)) {
-            truck.x = city.x;
-            truck.z = landingShore(city) - 5;
+            const island = islands.find((entry) =>
+              ((city.x - entry.x) / entry.radiusX) ** 2 +
+              ((city.z - entry.z) / entry.radiusZ) ** 2 < 1);
+            if (island) {
+              const dx = city.x - island.x, dz = city.z - island.z;
+              const length = Math.hypot(dx, dz) || 1;
+              truck.x = island.x + dx / length * island.radiusX * 0.85;
+              truck.z = island.z + dz / length * island.radiusZ * 0.85;
+            }
           }
           truck.mode = "idle";
           truck.target = null;
@@ -5200,9 +7821,14 @@ function updateFerries(dt) {
     const shore = landingShore(city);
     const stage = ship.ferryStage;
     const returning = stage.startsWith("return");
-    const dock = home?.landingPosition ?? ferryDock;
-    const homeInland = home ? landingShore(home) - 5 : ferryShore - 3;
-    const inlandX = home?.x ?? dock.x;
+    let originCity = ship.enemy ? home : (Number.isInteger(ship.ferryOriginCity) ? cities[ship.ferryOriginCity] : null);
+    if (!ship.enemy && originCity && (!originCity.owned || originCity.uprising)) {
+      if (stage === "boarding") { recallFerry(ship); continue; }
+      ship.ferryOriginCity = undefined;
+      originCity = null;
+    }
+    const dock = originCity?.landingPosition ?? ferryDock;
+    const homeInland = originCity ? landingShore(originCity) - 5 : ferryDock.z - 13;
     const destination = returning || stage === "boarding" ? dock : city.landingPosition;
     const waypoint = navalWaypoint(ship, destination);
     if (waypoint) moveFerryUnit(ship, waypoint.x, waypoint.z, dt);
@@ -5220,7 +7846,7 @@ function updateFerries(dt) {
     if (returning) {
       if (docked) {
         for (const unit of cargo) {
-          unit.x = inlandX;
+          unit.x = dock.x;
           unit.z = homeInland;
           unit.ferry = null;
           if (invading) unit.raidGroup = undefined;
@@ -5232,10 +7858,9 @@ function updateFerries(dt) {
       const inlandZ = stage === "boarding" ? homeInland : shore - 5;
       for (const unit of cargo) {
         if (unit.mode !== "embarking") continue;
-        const shoreX = stage === "boarding" ? inlandX : city.x;
-        const arrived = moveFerryUnit(unit, shoreX, inlandZ, dt);
-        if (docked && (arrived || (cityIsland(unit) === cityIsland({ x: shoreX, z: inlandZ }) &&
-            observeProgress(unit, destination, Math.hypot(unit.x - shoreX, unit.z - inlandZ), 12)))) {
+        const arrived = moveFerryUnit(unit, destination.x, inlandZ, dt);
+        if (docked && (arrived || (cityIsland(unit) === cityIsland({ x: destination.x, z: inlandZ }) &&
+            observeProgress(unit, destination, Math.hypot(unit.x - destination.x, unit.z - inlandZ), 12)))) {
           unit.mode = "aboard";
           unit.progressWatch = null;
         }
@@ -5266,86 +7891,167 @@ function updateFerries(dt) {
     }
   }
 }
+const autoGarrisonGuardCounts = new Uint16Array(cities.length);
 function updateAutomaticGarrisons() {
   if (!autoGarrison || time < nextGarrisonCheck) return;
   nextGarrisonCheck = time + 6;
-  const reserves = units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
-    unit.mode === "idle" && unit.ammo > 0 && unit.hp > unit.max * 0.35 &&
-    specs[unit.type].damage > 0 && specs[unit.type].domain !== "sea");
+  autoGarrisonGuardCounts.fill(0);
+  const reserves = [];
+  for (let i = 0; i < units.length; i++) {
+    const unit = units[i];
+    if (unit.dead || unit.disabled || unit.enemy) continue;
+    if (unit.guardCity != null && unit.guardCity >= 0 && unit.guardCity < cities.length) {
+      autoGarrisonGuardCounts[unit.guardCity]++;
+    }
+    if (unit.mode === "idle" && unit.ammo > 0 && unit.hp > unit.max * 0.35 &&
+        specs[unit.type].damage > 0 && specs[unit.type].domain !== "sea") {
+      reserves.push(unit);
+    }
+  }
   if (reserves.length <= 3) return;
   let assignment = null;
-  for (const [index, city] of cities.entries()) {
+  for (let index = 0; index < cities.length; index++) {
+    const city = cities[index];
     if (!city.owned || city.abandoned) continue;
-    const threatened = city.uprising || units.some((unit) =>
-      unit.enemy && !unit.dead && unit.mode === "raid" && unit.target === index);
-    const guards = units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
-      unit.guardCity === index).length;
-    if (guards >= (threatened ? 2 : 1)) continue;
-    for (const unit of reserves) {
-      if (specs[unit.type].domain === "land" && cityIsland(unit) !== cityIsland(city)) continue;
-      const distance = Math.hypot(unit.x - city.x, unit.z - city.z);
+    const threatened = city.uprising || raidedCitySet.has(index);
+    if (autoGarrisonGuardCounts[index] >= (threatened ? 2 : 1)) continue;
+    const cityIsl = cityIsland(city);
+    for (let j = 0; j < reserves.length; j++) {
+      const unit = reserves[j];
+      if (specs[unit.type].domain === "land" && cityIsland(unit) !== cityIsl) continue;
+      const dx = unit.x - city.x, dz = unit.z - city.z;
+      const d2 = dx * dx + dz * dz;
       if (!assignment || (threatened && !assignment.threatened) ||
-          (threatened === assignment.threatened && distance < assignment.distance)) {
-        assignment = { unit, index, distance, threatened };
+          (threatened === assignment.threatened && d2 < assignment.d2)) {
+        assignment = { unit, index, d2, threatened };
       }
     }
   }
   if (assignment) postGarrison(assignment.unit, assignment.index);
 }
+const _protBuf = [];
 function protectsFacility(building) {
-  return units.some((unit) => !unit.enemy && !unit.dead && !unit.disabled && unit.mode === "guard" &&
-    cities[unit.guardCity]?.owned && Math.hypot(unit.x - building.x, unit.z - building.z) < 20 &&
-    Math.hypot(cities[unit.guardCity].x - building.x, cities[unit.guardCity].z - building.z) < 28);
+  const near = queryCombatGrid(friendlyGrid, building.x, building.z, 20, _protBuf);
+  for (let i = 0; i < near.length; i++) {
+    const unit = near[i];
+    if (unit.mode !== "guard") continue;
+    const gc = cities[unit.guardCity];
+    if (!gc?.owned) continue;
+    const dx = gc.x - building.x, dz = gc.z - building.z;
+    if (dx * dx + dz * dz < 784) return true;
+  }
+  return false;
+}
+function repairSiteWithNearbyCrew(site, dt) {
+  if (site.hp <= 0 || site.hp >= site.max || money <= 0) return;
+  const near = queryCombatGrid(friendlyGrid, site.x, site.z, 22);
+  let hasCrew = false;
+  for (let i = 0; i < near.length; i++) {
+    const u = near[i];
+    if (!u.ferry && specs[u.type].domain === "land") { hasCrew = true; break; }
+  }
+  if (!hasCrew) return;
+  const restored = Math.min(site.max - site.hp, site.max * 0.003 * dt,
+    money / 0.45, facilityStock(site) / 0.2);
+  site.hp += restored;
+  money = Math.max(0, money - restored * 0.45);
+  consumeFacilityStock(site, restored * 0.2);
 }
 function repairDuringBattle(dt, hasPower) {
-  if (!hasPower || money <= 0) return;
-  const crews = units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
-    !unit.ferry && specs[unit.type].domain === "land");
-  if (!crews.length) return;
-  for (const site of [...buildings, ...cities.filter((city) => city.owned),
-    ...cities.filter((city) => city.owned).flatMap((city) => city.facilities ?? [])]) {
-    if (site.hp <= 0 || site.hp >= site.max || !crews.some((unit) =>
-      Math.hypot(unit.x - site.x, unit.z - site.z) < 22)) continue;
-    const restored = Math.min(site.max - site.hp, site.max * 0.003 * dt,
-      money / 0.45, facilityStock(site) / 0.2);
-    site.hp += restored;
-    money = Math.max(0, money - restored * 0.45);
-    consumeFacilityStock(site, restored * 0.2);
+  if (!hasPower || money <= 0 || friendlyGrid.size === 0) return;
+  for (let i = 0; i < buildings.length; i++) repairSiteWithNearbyCrew(buildings[i], dt);
+  for (let i = 0; i < cities.length; i++) {
+    const city = cities[i];
+    if (!city.owned) continue;
+    repairSiteWithNearbyCrew(city, dt);
+    const facs = city.facilities;
+    if (facs) {
+      for (let j = 0; j < facs.length; j++) repairSiteWithNearbyCrew(facs[j], dt);
+    }
   }
 }
 let nextPatrolScan = 0;
+function cityHostileActive(city) {
+  if (!city) return false;
+  return attackOrders.has(city.index) ||
+    (city.provokedUntil ?? 0) > time ||
+    city.hp < city.max ||
+    city.fort < city.maxfort ||
+    raidedCitySet.has(city.index);
+}
+function provokeCity(city, duration = 35) {
+  if (!city || city.owned || playerAllied(city)) return;
+  city.provokedUntil = Math.max(city.provokedUntil ?? 0, time + duration);
+  city.alertUntil = Math.max(city.alertUntil ?? 0, time + 14);
+}
 function updateEnemyPatrols() {
   if (time < nextPatrolScan) return;
   nextPatrolScan = time + 0.5;
-  const patrols = units.filter((unit) => unit.enemy && !unit.dead && !unit.disabled &&
-    unit.mode === "guard" && Number.isInteger(unit.guardCity));
-  const contacts = units.filter((unit) => !unit.dead && !unit.disabled &&
-    (unit.enemy
-      ? unit.mode === "rivalScout" || unit.mode === "rivalAttack"
-      : unit.mode !== "aboard"));
+  const patrols = [];
+  const rivalContacts = [];
+  for (let i = 0; i < units.length; i++) {
+    const unit = units[i];
+    if (unit.dead || unit.disabled || !unit.enemy) continue;
+    if (unit.mode === "guard" && Number.isInteger(unit.guardCity)) patrols.push(unit);
+    else if (unit.mode === "rivalScout" || unit.mode === "rivalAttack") rivalContacts.push(unit);
+  }
+  const _patrolCandidates = [];
   for (let index = 0; index < cities.length; index++) {
     const city = cities[index];
     if (city.owned) continue;
     const hasRadar = city.advancedDefense && city.fort > 0;
-    const radiusSq = hasRadar ? 46 * 46 : 30 * 30;
+    const scanRad = hasRadar ? 64 : 44;
+    const radiusSq = scanRad * scanRad;
+    queryCombatGrid(friendlyGrid, city.x, city.z, scanRad, _patrolCandidates);
+    for (let ri = 0; ri < rivalContacts.length; ri++) {
+      if (rivalContacts[ri].target === index) _patrolCandidates.push(rivalContacts[ri]);
+    }
     let contact = null;
-    for (let i = 0; i < contacts.length; i++) {
-      const unit = contacts[i];
-      if (unit.enemy && unit.target !== index) continue;
+    let closestSq = Infinity;
+    let nearThreatCount = 0;
+    for (let i = 0; i < _patrolCandidates.length; i++) {
+      const unit = _patrolCandidates[i];
       const dx = unit.x - city.x, dz = unit.z - city.z;
-      if (dx * dx + dz * dz >= radiusSq) continue;
-      if (hasRadar) { contact = unit; break; }
-      for (let j = 0; j < patrols.length; j++) {
-        const guard = patrols[j];
-        if (guard.guardCity !== index) continue;
-        const gdx = unit.x - guard.x, gdz = unit.z - guard.z;
-        if (gdx * gdx + gdz * gdz < 441) { contact = unit; break; }
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= radiusSq) continue;
+      if (!unit.enemy && d2 < 28 * 28 && specs[unit.type].damage > 0) nearThreatCount++;
+      let spotted = hasRadar;
+      if (!spotted) {
+        for (let j = 0; j < patrols.length; j++) {
+          const guard = patrols[j];
+          if (guard.guardCity !== index) continue;
+          const gdx = unit.x - guard.x, gdz = unit.z - guard.z;
+          if (gdx * gdx + gdz * gdz < 900) { spotted = true; break; }
+        }
       }
-      if (contact) break;
+      if (spotted && d2 < closestSq) {
+        closestSq = d2;
+        contact = unit;
+      }
     }
     if (contact) {
-      city.patrolContact = contact;
-      city.alertUntil = time + 8;
+      const isRival = contact.enemy;
+      const tooClose = closestSq < 20 * 20;
+      const feelsThreatened = isRival || tooClose || nearThreatCount >= 3 || cityHostileActive(city);
+      if (feelsThreatened) {
+        if (!isRival && (tooClose || nearThreatCount >= 3)) provokeCity(city, 35);
+        city.patrolContact = contact;
+        city.alertUntil = time + 14;
+        const myIsl = cityIsland(city);
+        for (let sIdx = 0; sIdx < cities.length; sIdx++) {
+          if (sIdx === index) continue;
+          const sister = cities[sIdx];
+          if (sister.owned || sister.nation !== city.nation || cityIsland(sister) !== myIsl) continue;
+          const sdx = sister.x - city.x, sdz = sister.z - city.z;
+          if (sdx * sdx + sdz * sdz < 120 * 120) {
+            sister.alertUntil = Math.max(sister.alertUntil ?? 0, time + 12);
+            if (!sister.patrolContact) sister.patrolContact = contact;
+          }
+        }
+      } else {
+        city.patrolContact = null;
+        city.alertUntil = Math.max(city.alertUntil ?? 0, time + 6);
+      }
     } else {
       city.patrolContact = null;
     }
@@ -5356,11 +8062,51 @@ const friendlyGrid = new Map();
 const gridBucketPool = [];
 const raidedCitySet = new Set();
 const formationSquadMap = new Map();
+const COMBAT_GRID_CELL = 90;
+const _gridQueryBuf = [];
 function resetCombatGrids() {
   for (const bucket of enemyGrid.values()) { bucket.length = 0; gridBucketPool.push(bucket); }
   enemyGrid.clear();
   for (const bucket of friendlyGrid.values()) { bucket.length = 0; gridBucketPool.push(bucket); }
   friendlyGrid.clear();
+}
+function populateCombatGrids() {
+  resetCombatGrids();
+  let infighting = rivalMissions.size > 0;
+  for (let i = 0; i < units.length; i++) {
+    const unit = units[i];
+    if (unit.dead || unit.disabled || unit.mode === "aboard") continue;
+    if (unit.enemy && unit.mode === "alliedSupport") infighting = true;
+    const grid = unit.enemy ? enemyGrid : friendlyGrid;
+    const key = (Math.floor(unit.x / COMBAT_GRID_CELL) + 512) * 1024 + (Math.floor(unit.z / COMBAT_GRID_CELL) + 512);
+    let bucket = grid.get(key);
+    if (!bucket) {
+      bucket = gridBucketPool.length ? gridBucketPool.pop() : [];
+      grid.set(key, bucket);
+    }
+    bucket.push(unit);
+  }
+  return infighting;
+}
+function queryCombatGrid(grid, x, z, radius, out = _gridQueryBuf) {
+  out.length = 0;
+  const span = Math.ceil(radius / COMBAT_GRID_CELL);
+  const cx = Math.floor(x / COMBAT_GRID_CELL);
+  const cz = Math.floor(z / COMBAT_GRID_CELL);
+  const r2 = radius * radius;
+  for (let gx = cx - span; gx <= cx + span; gx++) {
+    const rowBase = (gx + 512) * 1024;
+    for (let gz = cz - span; gz <= cz + span; gz++) {
+      const bucket = grid.get(rowBase + (gz + 512));
+      if (!bucket) continue;
+      for (let i = 0; i < bucket.length; i++) {
+        const u = bucket[i];
+        const dx = u.x - x, dz = u.z - z;
+        if (dx * dx + dz * dz < r2) out.push(u);
+      }
+    }
+  }
+  return out;
 }
 function rebuildTickIndexes() {
   raidedCitySet.clear();
@@ -5385,14 +8131,21 @@ function simulation(dt) {
   time += dt;
   updateEnemyPatrols();
   updateFerries(dt);
+  resolveNavalSeparation(dt);
   updateAutomaticGarrisons();
   updateOccupation(dt, hasPower);
-  updateRivalMission();
+  updateRivalMission(dt);
+  updatePlayerWarAttrition(dt);
+  updateResourceIslandsAndAlliedOffensives();
+  updateSubPensAndEmergentPolitics(dt);
+  updateRivalDynastiesAndIslandFortresses();
   updateAutonomousSupport();
   updateCityAlliances();
   updateRivalCityEconomy();
   updateReserveGarrisons();
-  if (recruitTimer > 0 && hasPower && hasRecruitmentCamp()) {
+  const campPowered = hasPoweredFacility("camp");
+  updateFuelEconomy(dt);
+  if (recruitTimer > 0 && campPowered && hasRecruitmentCamp()) {
     recruitTimer = Math.max(0, recruitTimer - dt);
     if (!recruitTimer) {
       const joined = Math.min(reserveLimit - recruits, 6);
@@ -5406,8 +8159,8 @@ function simulation(dt) {
     if (autoMuster) updateMuster();
     updateAttackOrders(true);
   }
-  if (training.length && hasPower) {
-    const index = training.findIndex(canTrain);
+  if (training.length) {
+    const index = training.findIndex((entry) => canTrain(entry) && hasPoweredFacility(entry.facility || specs[entry.type]?.need));
     if (index !== -1) {
       const entry = training[index];
       entry.remaining = Math.max(0, entry.remaining - dt * trainingRate(entry));
@@ -5457,6 +8210,7 @@ function simulation(dt) {
       hq.hp = Math.min(hq.max, hq.hp + hq.max * repairTime / recoveryDuration);
     }
   }
+  populateCombatGrids();
   if (repairTime < dt) repairDuringBattle(dt - repairTime, hasPower);
 
   const ownedArms = buildings.filter((building) => building.type === "arms" && building.hp > 0).length;
@@ -5613,9 +8367,11 @@ function simulation(dt) {
     const needsTruckRepair = u.type === "truck" && u.hp < u.max * 0.28 &&
       u.mode !== "repair" && u.mode !== "retreat";
     if (
-      routineService || needsTruckRepair ||
-      (s.damage > 0 && (u.ammo < 1 || u.hp < u.max * 0.28) &&
-        !["resupply", "repair", "retreat"].includes(u.mode))
+      !u.recoveryTransport && u.mode !== "embarking" && u.mode !== "aboard" && (
+        routineService || needsTruckRepair ||
+        (s.damage > 0 && (u.ammo < 1 || u.hp < u.max * 0.28) &&
+          !["resupply", "repair", "retreat"].includes(u.mode))
+      )
     ) {
       u.resumeTarget = u.target ?? u.resumeTarget;
       u.mode = u.hp < (routineService ? u.max - 0.01 : u.max * 0.28) ? "repair" : "resupply";
@@ -5648,7 +8404,7 @@ function simulation(dt) {
           if (d < 0.01) continue;
           advanceUnit(u, (dx / d) * s.speed * dt, (dz / d) * s.speed * dt);
           u.mesh.rotation.y = Math.atan2(dx, dz) + Math.PI;
-        } else if (hasPower || autonomousCity) {
+        } else if (autonomousCity || isBuildingPowered(depot)) {
           if (u.hp < u.max && (autonomousCity ? autonomousCity.stock > 0 : money > 0)) {
             const localRepair = depot.type === "repair" && Number.isInteger(depot.cityIndex);
             const n = Math.min(
@@ -5765,6 +8521,10 @@ function simulation(dt) {
             v.ammo += n;
             u.reserve -= n;
           }
+          if ((n > 0 || (s.supplyRepair && v.hp < v.max)) && (u._pulseAt ?? 0) <= time) {
+            u._pulseAt = time + 0.85;
+            emitSupplyPulse((u.x + v.x) * 0.5, (u.z + v.z) * 0.5, s.supplyRepair && v.hp < v.max ? "#34d399" : "#38bdf8");
+          }
           if (s.supplyRepair && v.hp < v.max && u.reserve > 0.2) {
             const heal = Math.min(v.max - v.hp, s.supplyRepair * dt, u.reserve * 4);
             if (heal > 0) {
@@ -5785,18 +8545,40 @@ function simulation(dt) {
         supplyStock -= loaded;
       }
       if (u.reserve > 0) {
-        const radSq = s.supplyRadius * s.supplyRadius;
-        for (let vi = 0; vi < units.length && u.reserve > 0; vi++) {
-          const v = units[vi];
-          if (v === u || v.enemy || v.dead || v.disabled) continue;
+        const nearFriendly = queryCombatGrid(friendlyGrid, u.x, u.z, s.supplyRadius);
+        for (let vi = 0; vi < nearFriendly.length && u.reserve > 0; vi++) {
+          const v = nearFriendly[vi];
+          if (v === u || v.dead || v.disabled) continue;
           if (u.type === "transport" && v.type !== "infantry" && v.type !== "aainfantry") continue;
-          const dx = v.x - u.x, dz = v.z - u.z;
-          if (dx * dx + dz * dz >= radSq) continue;
-          const needAmmo = specs[v.type].ammo - v.ammo;
+          if (u.type === "tanker" && specs[v.type].domain !== "air") continue;
+          const vSpec = specs[v.type];
+          const needAmmo = (vSpec.ammo ?? 0) - v.ammo;
           if (needAmmo > 0) {
             const given = Math.min(needAmmo, s.supplyRate * dt, u.reserve);
             v.ammo += given;
             u.reserve -= given;
+          }
+          if (vSpec.domain === "air" && (u.type === "tanker" || u.type === "carrier")) {
+            const vFuelMax = vSpec.fuelMax ?? 100;
+            if ((v.fuel ?? vFuelMax) < vFuelMax && u.reserve > 0.2) {
+              const fueled = Math.min(vFuelMax - (v.fuel ?? vFuelMax), 28 * dt, u.reserve * 5);
+              v.fuel = (v.fuel ?? vFuelMax) + fueled;
+              u.reserve = Math.max(0, u.reserve - fueled * 0.15);
+              if (v.fuel > vFuelMax * 0.5) v.rtb = false;
+            }
+            const fCap = vSpec.flares ?? 4;
+            if ((v.flares ?? fCap) < fCap && u.reserve > 0.3) {
+              v.flares = Math.min(fCap, (v.flares ?? 0) + dt * 1.5);
+              u.reserve = Math.max(0, u.reserve - dt * 0.3);
+            }
+          }
+          if (u.type === "supplyship" && v.type === "carrier") {
+            const cCap = vSpec.supplyMax ?? 240;
+            if ((v.reserve ?? 0) < cCap && u.reserve > 0.5) {
+              const xfer = Math.min(cCap - (v.reserve ?? 0), 22 * dt, u.reserve);
+              v.reserve = (v.reserve ?? 0) + xfer;
+              u.reserve -= xfer;
+            }
           }
           if (s.supplyRepair && v.hp < v.max && u.reserve > 0.2) {
             const heal = Math.min(v.max - v.hp, s.supplyRepair * dt, u.reserve * 4);
@@ -5871,12 +8653,18 @@ function simulation(dt) {
   }
   if (allowRaids && time - lastEnemy >= 90 && !won && !raidActive && time >= recoveryUntil) {
     lastEnemy = time;
-    const garrisons = cities.map((_, index) => units.filter((unit) =>
-      unit.enemy && !unit.dead && !unit.disabled && unit.mode === "guard" && specs[unit.type].domain !== "sea" &&
-      unit.guardCity === index && unit.ammo >= Math.ceil(specs[unit.type].ammo / 2)));
+    const garrisons = Array.from({ length: cities.length }, () => []);
+    for (let i = 0; i < units.length; i++) {
+      const unit = units[i];
+      if (unit.enemy && !unit.dead && !unit.disabled && unit.mode === "guard" &&
+          specs[unit.type].domain !== "sea" && unit.guardCity != null &&
+          unit.guardCity >= 0 && unit.guardCity < cities.length &&
+          unit.ammo >= Math.ceil(specs[unit.type].ammo / 2)) {
+        garrisons[unit.guardCity].push(unit);
+      }
+    }
     const sources = cities.filter((city, index) => !city.owned && !playerAllied(city) && garrisons[index].length >= 2 &&
-      !units.some((unit) => !unit.enemy && !unit.dead &&
-        Math.hypot(unit.x - city.x, unit.z - city.z) < 25));
+      queryCombatGrid(friendlyGrid, city.x, city.z, 25).length === 0);
     if (sources.length) {
       const transports = new Map(units.filter((unit) => unit.enemy && !unit.dead && !unit.disabled &&
         unit.mode === "guard" && isFerry(unit)).map((unit) => [cities[unit.guardCity], unit]));
@@ -5927,22 +8715,8 @@ function simulation(dt) {
     }
   }
   const worldFacilities = allWorldFacilities();
-  const cellSize = 90;
-  resetCombatGrids();
-  let enemyInfighting = rivalMissions.size > 0;
-  for (let i = 0; i < units.length; i++) {
-    const unit = units[i];
-    if (unit.dead || unit.disabled || unit.mode === "aboard") continue;
-    if (unit.enemy && unit.mode === "alliedSupport") enemyInfighting = true;
-    const grid = unit.enemy ? enemyGrid : friendlyGrid;
-    const key = (Math.floor(unit.x / cellSize) + 512) * 1024 + (Math.floor(unit.z / cellSize) + 512);
-    let bucket = grid.get(key);
-    if (!bucket) {
-      bucket = gridBucketPool.length ? gridBucketPool.pop() : [];
-      grid.set(key, bucket);
-    }
-    bucket.push(unit);
-  }
+  const cellSize = COMBAT_GRID_CELL;
+  let enemyInfighting = populateCombatGrids();
   for (const u of units) {
     if (u.dead || u.mode === "aboard" || u.enemy && u.type === "recovery" && u.tow ||
         u.enemy && u.hp < u.max * 0.5 && specs[u.type].domain === "land" && enemyRepairFacility(u)) continue;
@@ -5968,7 +8742,7 @@ function simulation(dt) {
             if (!bucket) continue;
             for (let k = 0; k < bucket.length; k++) {
               const v = bucket[k];
-              if (v === u || v.dead || v.disabled || v.mode === "aboard") continue;
+              if (v === u || v.dead || v.disabled || v.mode === "aboard" || isProtectedBySafePassage(u) || isProtectedBySafePassage(v)) continue;
               const distance = (v.x - u.x) ** 2 + (v.z - u.z) ** 2;
               if (distance >= nearestDistance) continue;
               const domain = specs[v.type].domain;
@@ -6141,14 +8915,16 @@ function simulation(dt) {
           u.ammo += rounds;
           home.stock -= rounds;
         }
-        const angle = time * 0.23 + u.offsetX;
-        const patrolRadius = home.advancedDefense ? 18 : 12;
-        tx = home.x + Math.cos(angle) * (s.domain === "sea" ? 6 : patrolRadius);
-        tz = harborZ + Math.sin(angle) * (s.domain === "sea" ? 3 : patrolRadius);
+        const angle = time * 0.34 + u.offsetX;
+        const patrolRadius = home.advancedDefense ? 26 : 18;
+        tx = home.x + Math.cos(angle) * (s.domain === "sea" ? 13 : patrolRadius);
+        tz = harborZ + Math.sin(angle) * (s.domain === "sea" ? 8 : patrolRadius);
         const intruder = home.patrolContact;
         if (intruder && !intruder.dead && !intruder.disabled && s.damage > 0 &&
-            s.domain !== "sea" && (!s.antiAir || specs[intruder.type].domain === "air") &&
-            (s.domain === "air" || cityIsland(intruder) === cityIsland(home))) {
+            (!s.antiAir || specs[intruder.type].domain === "air") &&
+            (s.domain === "sea"
+              ? (specs[intruder.type].domain === "sea" && Math.hypot(intruder.x - home.x, intruder.z - home.z) < 58)
+              : (s.domain === "air" || cityIsland(intruder) === cityIsland(home)))) {
           tx = intruder.x;
           tz = intruder.z;
         }
@@ -6159,6 +8935,9 @@ function simulation(dt) {
           navalTravel = !!waypoint;
         }
       }
+    } else if (u.enemy && u.resourceTarget && u.ammo >= 1) {
+      tx = u.resourceTarget.x;
+      tz = u.resourceTarget.z;
     } else if (u.enemy && u.mode !== "guard" && !u.ferry && !u.ferryStage && u.ammo >= 1) {
       let b = null, distance = 22 ** 2;
       for (const facility of worldFacilities) {
@@ -6179,6 +8958,7 @@ function simulation(dt) {
         tz = home.z;
       }
     } else if (u.mode === "retreat") {
+      if (!u.returnHub) u.returnHub = chooseReturnOutpost(u);
       const refuge = retreatDestination(u);
       const distance = refuge ? Math.hypot(refuge.x - u.x, refuge.z - u.z) : 0;
       const harbor = refuge && s.domain === "sea" ? navalWaypoint(u, refuge) : null;
@@ -6365,73 +9145,106 @@ function simulation(dt) {
       const step = Math.min(d, s.speed * dt);
       let vx = (tx - u.x) / d,
         vz = (tz - u.z) / d;
-      if (
-        s.domain === "land" &&
-        !land(u.x + vx * step, u.z + vz * step) &&
-        !u.bypass
-      ) {
-        vx = 0;
-        vz = 0;
-      }
       if (s.domain === "land" && !(u.bypass > 0)) {
-        const obstacle = worldFacilities.find(
-          (b) => {
-            const x = u.x - b.x;
-            const z = u.z - b.z;
-            // Units can spawn inside a facility and need to be able to exit it.
-            if (x * x + z * z < 16 && x * vx + z * vz >= 0) return false;
-            return Math.hypot(x + vx * 3, z + vz * 3) < 4;
-          },
-        );
-        const cityObstacle = !cityBuildingAt(u.x, u.z, 0.28) &&
-          cityBuildingAt(u.x + vx * Math.max(step, 0.8), u.z + vz * Math.max(step, 0.8), 0.28);
-        if (obstacle || cityObstacle) {
-          const turn = vx;
-          vx = -vz;
-          vz = turn;
-          if (cityObstacle && cityBuildingAt(u.x + vx * step, u.z + vz * step, 0.28)) {
-            vx = -vx;
-            vz = -vz;
-            if (cityBuildingAt(u.x + vx * step, u.z + vz * step, 0.28)) {
-              vx = 0;
-              vz = 0;
-            }
-          }
-        }
+        const steered = steerLandUnit(u, vx, vz, step);
+        vx = steered.vx;
+        vz = steered.vz;
       }
       if (s.domain === "land" && !u.bypass) {
         const progress = d - Math.hypot(tx - u.x - vx * step, tz - u.z - vz * step);
         u.stallClock = progress < step * 0.1 || step === 0
           ? (u.stallClock ?? 0) + dt
           : 0;
-        if (u.stallClock >= 4) {
-          u.bypass = advancing ? 12 : 5;
+        if (u.stallClock >= 1.8) {
+          u.bypass = advancing ? 10 : 4;
           u.stallClock = 0;
           vx = (tx - u.x) / d;
           vz = (tz - u.z) / d;
         }
       }
-      const advanceX = u.x + vx * step, advanceZ = u.z + vz * step;
+      const isInfantry = u.type === "infantry" || u.type === "aainfantry";
+      const isHeavyArmor = ["tank", "heavy", "flametank", "railguntank", "artillery", "mlrs", "longmissile", "sam"].includes(u.type);
+      const turnRate = s.domain === "air"
+        ? (["heli", "attackheli", "transportheli", "gunship"].includes(u.type) ? 4.0 : 2.6)
+        : s.domain === "sea"
+          ? (["carrier", "cruiser", "ssbn"].includes(u.type) ? 1.25 : 2.0)
+          : isInfantry ? 8.5 : isHeavyArmor ? 3.2 : 4.6;
+      let moveThrottle = 1;
+      u._turnDelta = 0;
+      if (vx !== 0 || vz !== 0) {
+        const desiredYaw = Math.atan2(vx, vz) + Math.PI;
+        const turned = turnToward(u.mesh.rotation.y, desiredYaw, turnRate * dt);
+        u.mesh.rotation.y = turned.angle;
+        u._turnDelta = turned.delta;
+        if (s.domain === "land" && !isInfantry && Math.abs(turned.diff) > 0.45) {
+          moveThrottle = Math.max(0.12, Math.cos(turned.diff));
+        }
+      }
+      const effStep = step * moveThrottle;
+      const advanceX = u.x + vx * effStep, advanceZ = u.z + vz * effStep;
       const risksCity = s.domain === "land" && marching && u.cityAvoidance?.hazards.some((hazard) => {
         const approach = (advanceX - hazard.x) ** 2 + (advanceZ - hazard.z) ** 2;
         return approach < hazard.radius ** 2 && approach < (u.x - hazard.x) ** 2 + (u.z - hazard.z) ** 2;
       });
       if (risksCity) u.cityAvoidance = null;
-      else advanceUnit(u, vx * step, vz * step);
-      u.mesh.rotation.y = Math.atan2(tx - u.x, tz - u.z) + Math.PI;
+      else advanceUnit(u, vx * effStep, vz * effStep);
     } else {
       u.stallClock = 0;
+      u._turnDelta = 0;
     }
-    if (u.takeoff > 0) {
-      u.takeoff = Math.max(0, u.takeoff - dt);
-      if (["jet", "interceptor", "bomber", "drone"].includes(u.type))
-        u.z -= dt * 6;
+    if (s.domain === "air") {
+      const fMax = s.fuelMax ?? 100;
+      if (u.fuel == null) u.fuel = fMax;
+      if (u.flares == null) u.flares = s.flares ?? 4;
+      if (u.altitude == null) u.altitude = u.takeoff > 0 ? 0.7 : 10;
+      const airBase = (!u.enemy || u.allyTroop || playerAllied(cities[u.guardCity]) || isProtectedBySafePassage(u)) ? nearestAirBase(u) : null;
+      const nearBase = airBase && ((airBase.x - u.x) ** 2 + (airBase.z - u.z) ** 2) < (airBase.isCarrier ? 15 * 15 : 14 * 14);
+      const lowFuel = u.fuel < fMax * 0.22;
+      const lowAmmo = s.damage > 0 && u.ammo <= 0;
+      if (!u.enemy && (lowFuel || lowAmmo) && airBase) u.rtb = true;
+      if (u.rtb && airBase) {
+        tx = airBase.x;
+        tz = airBase.z;
+        if (nearBase) {
+          u.flightState = u.altitude > airBase.deckY + 0.35 ? "landing" : "refuel";
+          u.altitude = Math.max(airBase.deckY, u.altitude - dt * 4.5);
+          if (u.flightState === "refuel") {
+            u.fuel = Math.min(fMax, u.fuel + dt * 36);
+            if (s.ammo) u.ammo = Math.min(s.ammo, u.ammo + dt * 6);
+            u.flares = Math.min(s.flares ?? 4, u.flares + dt * 2);
+            if (u.hp < u.max) u.hp = Math.min(u.max, u.hp + dt * 14);
+            if (u.fuel >= fMax * 0.96 && (!s.ammo || u.ammo >= s.ammo * 0.95)) {
+              u.rtb = false;
+              u.flightState = "takeoff";
+              u.takeoff = 2.6;
+              if (u.safePassagePhase === "airReturn") {
+                u.safePassageCarrier = null;
+                u.safePassageUntil = Math.max(u.safePassageUntil ?? 0, time + 14);
+                u.safePassagePhase = "departing";
+              }
+            }
+          }
+        } else {
+          u.flightState = "cruise";
+          u.altitude = Math.min(10, u.altitude + dt * 3.8);
+          u.fuel = Math.max(0, u.fuel - dt * 0.75);
+        }
+      } else if (u.takeoff > 0) {
+        u.flightState = "takeoff";
+        u.takeoff = Math.max(0, u.takeoff - dt);
+        u.altitude = Math.min(10, u.altitude + dt * 3.8);
+        if (["jet", "interceptor", "bomber", "drone", "tanker", "stealthjet", "gunship"].includes(u.type)) u.z -= dt * 5;
+      } else {
+        u.flightState = "cruise";
+        u.altitude = Math.min(10, u.altitude + dt * 3.2);
+        if (!u.enemy && !nearBase) u.fuel = Math.max(0, u.fuel - dt * 0.65);
+      }
+      u.mesh.rotation.x = u.flightState === "takeoff" ? 0.22 : u.flightState === "landing" ? -0.18 : 0;
     }
     u.mesh.position.set(
       u.x,
       s.domain === "air"
-        ? (u.takeoff > 0 ? (3 - u.takeoff) * 3 : 10) +
-            Math.sin(time * 2 + u.offsetX) * 0.25
+        ? (u.altitude ?? 10) + (u.flightState === "refuel" ? 0 : Math.sin(time * 2 + u.offsetX) * 0.22)
         : s.domain === "sea"
           ? -0.4 + Math.sin(time + u.offsetX) * 0.08
           : 0.25,
@@ -6441,13 +9254,48 @@ function simulation(dt) {
       Math.hypot(u.x - (u.animX ?? u.x), u.z - (u.animZ ?? u.z)) > 0.001;
     u.animX = u.x;
     u.animZ = u.z;
-    u.mesh.children.forEach((o) => {
-      if (o.userData.rotor) o.rotation.y = time * 24;
-      if (o.userData.limb)
-        o.rotation.x = moving
-          ? Math.sin(time * 11 + o.userData.phase) * 0.5
-          : 0;
-    });
+    const turnTilt = clamp((u._turnDelta ?? 0) / Math.max(0.008, dt) * 0.22, -0.42, 0.42);
+    if (s.domain === "air") {
+      u.mesh.rotation.z += (turnTilt - u.mesh.rotation.z) * Math.min(1, dt * 6);
+      if (["heli", "attackheli", "transportheli", "gunship"].includes(u.type) && u.flightState === "cruise") {
+        const heliPitch = moving ? -0.14 : 0;
+        u.mesh.rotation.x += (heliPitch - u.mesh.rotation.x) * Math.min(1, dt * 5);
+      }
+    } else if (s.domain === "sea") {
+      const wavePitch = Math.sin(time * 1.4 + u.offsetX) * 0.035;
+      const waveRoll = Math.cos(time * 1.1 + u.offsetZ) * 0.04 + turnTilt * 0.25;
+      u.mesh.rotation.x += (wavePitch - u.mesh.rotation.x) * Math.min(1, dt * 4);
+      u.mesh.rotation.z += (waveRoll - u.mesh.rotation.z) * Math.min(1, dt * 4);
+    } else {
+      const isInf = u.type === "infantry" || u.type === "aainfantry";
+      const targetPitch = moving && !isInf ? Math.sin(time * 10 + u.offsetX) * 0.025 : 0;
+      const targetRoll = moving && !isInf ? Math.cos(time * 8 + u.offsetZ) * 0.02 : 0;
+      u.mesh.rotation.x += (targetPitch - u.mesh.rotation.x) * Math.min(1, dt * 8);
+      u.mesh.rotation.z += (targetRoll - u.mesh.rotation.z) * Math.min(1, dt * 8);
+      if (moving && isInf) u.mesh.position.y = 0.25 + Math.abs(Math.sin(time * 11 + (u.offsetX ?? 0))) * 0.12;
+    }
+    if (!u._animCached) {
+      u._animCached = true;
+      const ch = u.mesh.children;
+      let rotors = null, limbs = null;
+      for (let ci = 0; ci < ch.length; ci++) {
+        const o = ch[ci];
+        if (o.userData.rotor) (rotors ??= []).push(o);
+        if (o.userData.limb) (limbs ??= []).push(o);
+      }
+      u._rotors = rotors;
+      u._limbs = limbs;
+    }
+    if (u._rotors) {
+      const rotY = time * 24;
+      for (let ri = 0; ri < u._rotors.length; ri++) u._rotors[ri].rotation.y = rotY;
+    }
+    if (u._limbs) {
+      for (let li = 0; li < u._limbs.length; li++) {
+        const o = u._limbs[li];
+        o.rotation.x = moving ? Math.sin(time * 11 + o.userData.phase) * 0.5 : 0;
+      }
+    }
     if (
       u.cooldown <= 0 &&
       u.ammo >= 1 &&
@@ -6471,15 +9319,18 @@ function simulation(dt) {
                 (!rivalry || rivalMissions.get(rivalry.source) === rivalry) &&
                 (!launchedDuringRaid || (allowRaids && (u.mode === "raid" ||
                   u.raidGroup != null && u.ferryStage && u.ferryStage !== "pickup" && !u.ferryStage.startsWith("return"))))) {
+              const vetDmg = u.vet === 2 ? 1.3 : u.vet === 1 ? 1.15 : 1;
               damageUnit(
                 victim,
-                s.damage * combatMultiplier(u.type, victim.type) * (u.enemy ? Math.pow(1.14, -upgradeLevel) : 1),
+                s.damage * vetDmg * combatMultiplier(u.type, victim.type) * (u.enemy ? Math.pow(1.14, -upgradeLevel) : 1),
+                u,
               );
               if (rivalry && rivalMissions.get(rivalry.source) === rivalry) rivalry.lastExchange = time;
             }
           },
         );
-        u.cooldown = s.reload ?? (u.type === "apc" ? 0.65 : 1.3);
+        const vetReload = u.vet === 2 ? 0.82 : u.vet === 1 ? 0.9 : 1;
+        u.cooldown = (s.reload ?? (u.type === "apc" ? 0.65 : 1.3)) * vetReload;
       } else if (
         !u.enemy &&
         city &&
@@ -6493,7 +9344,7 @@ function simulation(dt) {
         u.ammo--;
         projectile(
           scratchFrom.copy(u.mesh.position).add(muzzleOffset),
-          new THREE.Vector3(city.x, 2, city.z),
+          _projB.set(city.x, 2, city.z),
           "#edf2b0",
           () => {
             if (target.owned || playerAllied(target)) return;
@@ -6526,7 +9377,7 @@ function simulation(dt) {
         u.ammo--;
         projectile(
           scratchFrom.copy(u.mesh.position).add(muzzleOffset),
-          new THREE.Vector3(target.x, 2, target.z),
+          _projB.set(target.x, 2, target.z),
           "#ef9372",
           () => {
             if (u.mode === "raid" ? !allowRaids || u.mode !== "raid" || !target.owned
@@ -6629,7 +9480,7 @@ function simulation(dt) {
     const c = cities[u.target];
     const shore = c && u.type === "landing" ? landingShore(c) : null;
     const inRange = c && (u.type === "landing"
-      ? shore !== null && Math.hypot(c.landingPosition.x - u.x, c.landingPosition.z - u.z) < 8
+      ? shore !== null && Math.hypot(c.x - u.x, shore + 14 - u.z) < 8
       : Math.hypot(c.x - u.x, c.z - u.z) < 20);
     if (
       c &&
@@ -6659,15 +9510,25 @@ function simulation(dt) {
   for (const c of cities) {
     c.stock = Math.min(500, c.stock + 0.25 * dt);
     if (c.owned) continue;
-    const underPressure = c.advancedDefense && c.fort < c.maxfort && units.some((unit) =>
-      !unit.enemy && !unit.dead && !unit.disabled && unit.mode !== "aboard" &&
-      Math.hypot(unit.x - c.x, unit.z - c.z) < 35);
-    if (underPressure && c.fort > 0 && units.some((unit) =>
-      unit.enemy && !unit.dead && unit.mode === "guard" && cities[unit.guardCity] === c &&
-      specs[unit.type].domain === "land" && Math.hypot(unit.x - c.x, unit.z - c.z) < 18)) {
-      const repaired = Math.min(c.maxfort - c.fort, c.maxfort * 0.002 * dt, c.stock / 0.5);
-      c.fort += repaired;
-      c.stock -= repaired * 0.5;
+    const nearFriendly35 = c.advancedDefense && c.fort < c.maxfort
+      ? queryCombatGrid(friendlyGrid, c.x, c.z, 35)
+      : null;
+    const underPressure = !!(nearFriendly35 && nearFriendly35.length > 0);
+    if (underPressure && c.fort > 0) {
+      const nearGuards = queryCombatGrid(enemyGrid, c.x, c.z, 18);
+      let hasGuard = false;
+      for (let gi = 0; gi < nearGuards.length; gi++) {
+        const gu = nearGuards[gi];
+        if (gu.mode === "guard" && cities[gu.guardCity] === c && specs[gu.type].domain === "land") {
+          hasGuard = true;
+          break;
+        }
+      }
+      if (hasGuard) {
+        const repaired = Math.min(c.maxfort - c.fort, c.maxfort * 0.002 * dt, c.stock / 0.5);
+        c.fort += repaired;
+        c.stock -= repaired * 0.5;
+      }
     }
     if (c.advancedDefense && c.fort < c.maxfort && !underPressure) {
       c.rebuildDelay = (c.rebuildDelay ?? 0) + dt;
@@ -6684,31 +9545,46 @@ function simulation(dt) {
     c.cooldown = (c.cooldown ?? 0) - dt;
     if (c.cooldown <= 0) {
       let victim = null,
-        dist = Infinity;
-      for (const u of units) {
-        if (u.enemy || u.dead || u.disabled || u.mode === "aboard") continue;
-        const d = Math.hypot(c.x - u.x, c.z - u.z);
+        distSq = Infinity;
+      const maxRange = c.advancedDefense ? 30 : 16;
+      const nearTargets = queryCombatGrid(friendlyGrid, c.x, c.z, maxRange);
+      for (let ti = 0; ti < nearTargets.length; ti++) {
+        const u = nearTargets[ti];
+        if (isProtectedBySafePassage(u)) continue;
+        const dx = c.x - u.x, dz = c.z - u.z;
+        const d2 = dx * dx + dz * dz;
         const range = c.advancedDefense ? (specs[u.type].domain === "air" ? 30 : 20) : 16;
-        if (d < range && d < dist) {
-          dist = d;
+        if (d2 < range * range && d2 < distSq) {
+          distSq = d2;
           victim = u;
         }
       }
+      const dist = victim ? Math.sqrt(distSq) : Infinity;
       if (victim && c.stock >= 1) {
+        const hostile = cityHostileActive(c);
+        const tooClose = dist < 18;
+        if (!hostile && tooClose) provokeCity(c, 35);
+        const fullEngage = hostile || tooClose;
         c.stock--;
         const v = victim;
+        const baseDmg = c.advancedDefense
+          ? (specs[v.type].domain === "air" ? 30 : 22)
+          : (specs[v.type].domain === "air" ? 14.4 : 18);
         projectile(
-          new THREE.Vector3(c.x, 3, c.z),
-          v.mesh.position.clone(),
-          "#ed9d7c",
-          () =>
-            damageUnit(
-              v,
-              c.advancedDefense ? (specs[v.type].domain === "air" ? 30 : 22)
-                : (specs[v.type].domain === "air" ? 14.4 : 18),
-            ),
+          _projA.set(c.x, 3, c.z),
+          v.mesh.position,
+          fullEngage ? "#ed9d7c" : "#fde047",
+          () => damageUnit(v, fullEngage ? baseDmg : baseDmg * 0.28),
         );
-        c.cooldown = c.fort > 0 ? 1.1 : 1.8;
+        if (!fullEngage) {
+          if ((c.lastWarnLog ?? -99) + 25 < time) {
+            c.lastWarnLog = time;
+            logBattle(`${c.name} 對過境部隊發出警戒射擊（未全面開戰）`, "warn", c);
+          }
+          c.cooldown = 12;
+        } else {
+          c.cooldown = c.fort > 0 ? 1.1 : 1.8;
+        }
       }
     }
   }
@@ -6739,11 +9615,18 @@ function simulation(dt) {
           ? 30
           : 20;
     const ownerIsEnemy = !!cityOwner && (!cityOwner.owned || cityOwner.uprising);
-    const targets = units.filter((u) => !u.dead && u.enemy !== ownerIsEnemy &&
-      !playerAllied(cities[u.guardCity]) && Math.hypot(u.x - b.x, u.z - b.z) < range);
-    if (targets.length && b.cooldown <= 0) {
+    const nearUnits = queryCombatGrid(ownerIsEnemy ? friendlyGrid : enemyGrid, b.x, b.z, range);
+    let primaryTarget = null;
+    for (let ti = 0; ti < nearUnits.length; ti++) {
+      const cand = nearUnits[ti];
+      if (!cand.dead && !isProtectedBySafePassage(cand) && !playerAllied(cities[cand.guardCity])) { primaryTarget = cand; break; }
+    }
+    if (primaryTarget && b.cooldown <= 0) {
       if (b.type === "mine") {
-        for (const u of targets) damageUnit(u, 240);
+        for (let ti = 0; ti < nearUnits.length; ti++) {
+          const u = nearUnits[ti];
+          if (!u.dead && !playerAllied(cities[u.guardCity])) damageUnit(u, 240);
+        }
         explode(b.x, 1, b.z);
         b.hp = 0;
       } else {
@@ -6758,10 +9641,10 @@ function simulation(dt) {
           continue;
         }
         b.ammo--;
-        const v = targets[0];
+        const v = primaryTarget;
         projectile(
-          new THREE.Vector3(b.x, 2, b.z),
-          v.mesh.position.clone(),
+          _projA.set(b.x, 2, b.z),
+          v.mesh.position,
           "#f1d78e",
           () => damageUnit(v, 65),
         );
@@ -6787,11 +9670,35 @@ function simulation(dt) {
     p.t += dt;
     const r = Math.min(1, p.t / p.duration);
     p.mesh.position.lerpVectors(p.start, p.end, r);
-    p.mesh.position.y += Math.sin(r * Math.PI) * 1.4;
+    if (p.seaSkim) {
+      p.mesh.position.y = -0.15;
+    } else {
+      p.mesh.position.y += Math.sin(r * Math.PI) * (p.arcHeight ?? 1.4);
+    }
+    if (p.trailColor && effects.length < 96 && !p._trailSpawned && r > 0.35 && r < 0.75) {
+      p._trailSpawned = true;
+      const puff = acquirePooledMesh(effectMeshPool, p.trailColor);
+      puff.scale.setScalar(p.seaSkim ? 0.34 : 0.42);
+      puff.position.copy(p.mesh.position);
+      effects.push({ mesh: puff, vx: 0, vy: p.seaSkim ? 0.15 : 1.1, vz: 0, t: p.seaSkim ? 0.35 : 0.28 });
+    }
     if (r >= 1) {
       p.hit();
       releasePooledMesh(shotMeshPool, p.mesh);
       shots.splice(i, 1);
+    }
+  }
+  // Rising dark smoke & embers above cities under heavy siege (<65% HP or uprising) within camera view
+  if (time >= (updateSiegeSmokeNext ?? 0)) {
+    updateSiegeSmokeNext = time + 1.15;
+    for (let ci = 0; ci < cities.length && effects.length < 92; ci++) {
+      const c = cities[ci];
+      if (!c.uprising && c.hp >= c.max * 0.65) continue;
+      if ((c.x - focus.x) ** 2 + (c.z - focus.z) ** 2 > 280 * 280) continue;
+      const smoke = acquirePooledMesh(effectMeshPool, c.hp < c.max * 0.35 ? "#ea580c" : "#374151");
+      smoke.scale.setScalar(1.15);
+      smoke.position.set(c.x + (rand() - 0.5) * 6, 3.2, c.z + (rand() - 0.5) * 6);
+      effects.push({ mesh: smoke, vx: (rand() - 0.5) * 1.4, vy: 3.4, vz: (rand() - 0.5) * 1.4, t: 1.35 });
     }
   }
   for (let i = effects.length - 1; i >= 0; i--) {
@@ -6878,6 +9785,16 @@ function positionCityLabels() {
     c.label.style.display =
       p.z > 1 || y < 100 || y > bottom || (wideOverview && !priority) ? "none" : "";
   }
+  for (let i = 0; i < resourceIslands.length; i++) {
+    const isl = resourceIslands[i];
+    if (!isl.label) continue;
+    const p = labelProjection.set(isl.x, 5, isl.z).project(camera);
+    const x = (p.x * 0.5 + 0.5) * width;
+    const y = (-p.y * 0.5 + 0.5) * height;
+    isl.label.style.left = x + "px";
+    isl.label.style.top = y + "px";
+    isl.label.style.display = p.z > 1 || y < 100 || y > bottom ? "none" : "";
+  }
 }
 function frame(now) {
   requestAnimationFrame(frame);
@@ -6891,7 +9808,7 @@ function frame(now) {
   const battlePaused = paused || campaignDefeated();
   if (!battlePaused) {
     const tick = 1 / 30;
-    const maxSteps = simSpeed === 2 ? 8 : 6;
+    const maxSteps = simSpeed === 3 ? 11 : simSpeed === 2 ? 8 : 6;
     // Preserve the partial tick, while limiting catch-up after slow frames.
     acc += Math.min(elapsed * simSpeed, maxSteps * tick);
     let steps = 0;
@@ -6911,6 +9828,11 @@ function frame(now) {
         (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) -
         (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0);
     const length = Math.hypot(dx, dz);
+    const rot = (keys.has("KeyE") ? 1 : 0) - (keys.has("KeyQ") ? 1 : 0);
+    if (rot) {
+      yaw += rot * 1.45 * dt;
+      cameraUpdate();
+    }
     if (length) {
       const speed = 90 * (keys.has("ShiftLeft") || keys.has("ShiftRight") ? 2.5 : 1);
       const distance = speed * dt * Math.max(0.6, zoom / 155) / length;
@@ -7227,7 +10149,7 @@ function serviceStatus(unit) {
   const position = depot;
   const distance = Math.hypot(position.x - unit.x, position.z - unit.z);
   if (distance > 4) return "前往整補設施";
-  if (!powered()) return "基地缺電";
+  if (!isBuildingPowered(depot)) return "此設施缺電停機";
   if (unit.hp < unit.max * 0.95 && money <= 0) return "等待維修資金";
   if (supplyStock <= 0 && (unit.ammo < Math.max(1, Math.ceil(spec.ammo / 3)) && spec.ammo > 0 ||
       unit.type === "truck" && !repair && unit.reserve < 24)) return "等待彈藥庫存";
@@ -7334,10 +10256,15 @@ function updateBars() {
         : (navalStatus ?? statusNames[inspected.mode] ?? inspected.mode)) +
         (service ? " · " + service : "") + (transport ? " · " + transport : "") +
         (!inspected.disabled && inspected.bypass > 0 ? " · 正在穿越障礙" : "");
+      const vetTag = inspected.vet === 2 ? ` · ★★王牌(${inspected.kills}殺)` : inspected.vet === 1 ? ` · ★精銳(${inspected.kills}殺)` : "";
+      const spTag = isProtectedBySafePassage(inspected) ? " · 停火護送中" : "";
+      const airTag = specs[inspected.type].domain === "air"
+        ? ` · 油量 ${Math.round(inspected.fuel ?? (specs[inspected.type].fuelMax ?? 100))} · 干擾彈 ${Math.floor(inspected.flares ?? 4)}`
+        : "";
       const reserve = specs[inspected.type].supplyRadius
         ? ` · 補給庫存 ${Math.floor(inspected.reserve)} / ${specs[inspected.type].supplyMax ?? 120}`
         : "";
-      const stats = `耐久 ${Math.ceil(inspected.hp)} / ${inspected.max} · 彈藥 ${Math.floor(inspected.ammo)} / ${specs[inspected.type].ammo}${reserve}`;
+      const stats = `耐久 ${Math.ceil(inspected.hp)} / ${inspected.max} · 彈藥 ${Math.floor(inspected.ammo)} / ${specs[inspected.type].ammo}${reserve}${airTag}${spTag}${vetTag}`;
       if (unitName.textContent !== name) unitName.textContent = name;
       if (unitOrigin.textContent !== origin) unitOrigin.textContent = origin;
       if (unitStatus.textContent !== status) unitStatus.textContent = status;
@@ -7417,6 +10344,9 @@ navigation = installNavigation({
   cities,
   islands,
   base,
+  salvageDrops,
+  activePipelines,
+  activePontoons,
   specs,
   createMilitaryModel,
   getView: () => ({ x: focus.x, z: focus.z, zoom }),
@@ -7594,7 +10524,7 @@ if (
     },
     loadCampaignState,
     income,
-    saveState: () => ({ money, supplyStock, time, recruits, recruitTimer, recoveryUntil, training: training.length,
+    saveState: () => ({ money, supplyStock, fuelStock, time, recruits, recruitTimer, recoveryUntil, training: training.length,
       playerAlliance, rivalMissions: [...rivalMissions.values()], won }),
     setRaidsAllowed: (value) => { allowRaids = value; },
     setAutoMuster: (value) => { autoMuster = value; },
@@ -7609,6 +10539,7 @@ if (
     resources: (v) => {
       if (v.money !== undefined) money = v.money;
       if (v.stock !== undefined) supplyStock = v.stock;
+      if (v.fuel !== undefined) fuelStock = v.fuel;
       if (v.recruits !== undefined) recruits = v.recruits;
     },
     snapshot: () => ({
@@ -7617,6 +10548,7 @@ if (
       money,
       time,
       supplyStock,
+      fuelStock,
       buildings: buildings.map(({ type, x, z, hp, ammo }) => ({
         type,
         x,
@@ -7676,13 +10608,34 @@ if (
       document.querySelector(".allied-war-dialog[open]")?.close();
       nextPatrolScan = time;
       nextReserveCheck = time;
+      updateSiegeSmokeNext = time;
       nextAutonomousCheck = time;
       nextCityEconomy = Infinity;
       autoGarrison = false;
       nextGarrisonCheck = time;
       squadSize.value = "4";
       rivalMissions.clear();
+      playerWarDuration = 0;
+      nextWarAttritionNotice = 0;
       nextRivalCheck = time + 150;
+      nextEmergentCheck = time + 120;
+      nextSpecialIslandTick = time + 6;
+      nextResourceCheck = time + 2.5;
+      allyOffensiveInvite = null;
+      operationalFacilityKey = "";
+      extinctNations.clear();
+      emergentCount = 0;
+      dynastyCount = 0;
+      nextDynastyCheck = time + 180;
+      playerNukeSubUnlocked = false;
+      playerDieselSubAutoDeployed = false;
+      pirateBribedByPlayer = false;
+      for (const d of salvageDrops) if (d?.mesh) scene.remove(d.mesh);
+      salvageDrops.length = 0;
+      activePipelines.length = 0;
+      activePontoons.length = 0;
+      if (seaInfraGroup) { scene.remove(seaInfraGroup); seaInfraGroup = null; }
+      lastSeaInfraSig = "";
       playerAlliance = null;
       allianceOffer = null;
       nextPlayerOffer = time + 90;
@@ -7715,6 +10668,8 @@ if (
       raidSetting.checked = false;
       recoveryUntil = 0;
       supplyStock = 900;
+      fuelStock = 600;
+      lastLowFuelAlert = -999;
       lastEnemy = time + 100000;
       resetting = false;
       won = false;
@@ -7735,6 +10690,8 @@ if (
         c.rebuildDelay = 0;
         c.alertUntil = 0;
         c.patrolContact = null;
+        c.provokedUntil = 0;
+        c.lastWarnLog = -99;
         c.hp = c.max;
         c.fort = 0;
         c.scouted = true;
@@ -7745,6 +10702,19 @@ if (
           facility.mesh.visible = false;
         }
       }
+      dismissAllyInvite();
+      battleLogEntries.length = 0;
+      unreadEventCount = 0;
+      updateEventBadge();
+      updateCityAlliances._seed = undefined;
+      playerNukeSubUnlocked = false;
+      playerDieselSubAutoDeployed = false;
+      extinctNations.clear();
+      emergentCount = 0;
+      pirateBribedByPlayer = false;
+      for (const d of salvageDrops) if (d.mesh) scene.remove(d.mesh);
+      salvageDrops.length = 0;
+      rollSmallIslandInhabitants();
       selected = 0;
       cities[0].owned = false;
       cities[0].hp = 180;

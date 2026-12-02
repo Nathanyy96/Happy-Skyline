@@ -1,20 +1,6 @@
 {
-  "version": "0.3.3",
+  "version": "0.7.4",
   "status": "public-test",
-  "sourceRepository": "https://github.com/Nathanyy96/Happy-Skyline",
   "cityCount": 84,
-  "landCount": 29,
-  "validationDate": "2026-11-30",
-  "releaseDate": "2026-11-30",
-  "sourceCommit": "60b7e4329b6fce17969acbc67b18e3ec01360a6f",
-  "deploymentVerification": "local-snapshot-verified-pending-deploy",
-  "commercialReady": false,
-  "deploymentUrl": "https://happy-skyline.onrender.com/war-clash/",
-  "productionSavePersistenceVerified": false,
-  "previousPublicRelease": {
-    "version": "0.3.0",
-    "sourceCommit": "c39c72985f0e86f79128158e7546d1c15f085994",
-    "releaseDate": "2026-11-30"
-  },
-  "notes": "不規則海岸線與四大生態地貌（3D 與小地圖同步不規則多邊形）、高地岩塊群與島嶼視錐剔除，以及 84 城全數配置 2–4 座實際功能建築。"
+  "landCount": 29
 }
