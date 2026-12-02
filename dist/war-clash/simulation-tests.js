@@ -711,7 +711,7 @@ await test("反攻須經玩家同意，城市駐軍在本地巡邏", () => {
   step(2);
   assert(g.units.every((unit) => unit.mode === "guard"), "enemy raids are off by default");
   const distance = Math.hypot(guard.x - city.x, guard.z - city.z);
-  assert(distance > 1 && distance <= 12, "garrison patrol remains in its city");
+  assert(distance > 1 && distance <= 19 && t.landAt(guard.x, guard.z), "garrison patrol remains in its city");
   document.querySelector("#allowraids").click();
   step(1);
   assert(guard.mode === "guard", "enabling raids starts a preparation window");
@@ -1554,7 +1554,7 @@ await test("敵城巡邏隊會在市區外發現與攔截接近部隊", () => {
   Object.assign(guard, { mode: "guard", guardCity: 0 });
   const visitor = g.addUnit("tank", false, city.x - 26, city.z);
   const start = guard.x;
-  step(1);
+  step(1.5);
   assert(city.patrolContact === visitor && guard.x < start - 2,
     "the garrison detects and moves toward a unit outside the city center");
   t.selectCity(0);
@@ -1571,7 +1571,10 @@ await test("外城偵察隊在交戰前觸發目的地警戒", () => {
   const guard = g.addUnit("tank", true, city.x - 9, city.z);
   Object.assign(guard, { mode: "guard", guardCity: 0 });
   const scout = g.addUnit("drone", true, city.x - 26, city.z);
+  g.cities[1].owned = false;
+  t.setAllianceCheckDelay(90);
   Object.assign(scout, { mode: "rivalScout", target: 0, guardCity: 1 });
+  t.setRivalScoutMission(1, 0);
   step(0.5);
   assert(city.patrolContact === scout && city.alertUntil > 0,
     "the destination sees a rival scout on approach");
@@ -1784,9 +1787,9 @@ await test("地面車隊受地形阻擋時會一起通過並保留隊形", () =>
     Object.assign(unit, { target: 0, mode: "attack", formation: 99, offsetX: 0, offsetZ: 0 });
     return { unit, x };
   });
-  step(3.8);
+  step(1);
   assert(convoy.every(({ unit, x }) => unit.x === x), "terrain initially blocks the whole convoy");
-  step(2);
+  step(5);
   assert(convoy.every(({ unit, x }) => unit.x > x + 2 && unit.formation === 99),
     "all units resume their formation route");
 });
@@ -2329,7 +2332,7 @@ await test("航母與水面艦隊會修正舊航線、繞過海岸並支援沿�
   const city = g.cities[target];
   city.owned = false;
   city.hp = 10000;
-  const carrier = g.addUnit("carrier", false, city.x, 14);
+  const carrier = g.addUnit("carrier", false, -150, 0, true);
   const escort = g.addUnit("ship");
   for (const ship of [carrier, escort])
     Object.assign(ship, { mode: "attack", target, rally: true });
@@ -2338,7 +2341,8 @@ await test("航母與水面艦隊會修正舊航線、繞過海岸並支援沿�
     "legacy ships leave land assembly and carrier aircraft stay aboard while out of range");
   let escortTouchedLand = false;
   for (let i = 0; i < 240; i++) {
-    if (Math.hypot(escort.x - city.navalPosition.x, escort.z - city.navalPosition.z) <= 2) break;
+    if (Math.hypot(escort.x - city.navalPosition.x, escort.z - city.navalPosition.z) <= 2 &&
+        carrier.unloaded && city.hp < 10000) break;
     step(1);
     if (t.landAt(escort.x, escort.z)) escortTouchedLand = true;
   }

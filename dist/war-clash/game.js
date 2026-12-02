@@ -222,6 +222,10 @@ for (let idx = 0; idx < islands.length; idx++) {
     x: island.x + x * (island.radiusX + 3),
     z: island.z + z * (island.radiusZ + 3),
   }));
+  island.heavyWaterBoundary = contour.map(([x, z]) => ({
+    x: island.x + x * (island.radiusX + 8),
+    z: island.z + z * (island.radiusZ + 8),
+  }));
   island.minX = island.x - island.radiusX * maxF;
   island.maxX = island.x + island.radiusX * maxF;
   island.minZ = island.z - island.radiusZ * maxF;
@@ -277,21 +281,22 @@ function landingShore(city) {
 const fleetHarbor = { x: -155, z: landingShore({ x: -155, z: 0 }) + 14 };
 const ferryShore = landingShore({ x: -160, z: 0 });
 const ferryDock = { x: -160, z: ferryShore + 10 };
-function waterRouteClear(from, to) {
+function waterRouteClear(from, to, heavyHull = false) {
   const segMinX = from.x < to.x ? from.x : to.x;
   const segMaxX = from.x > to.x ? from.x : to.x;
   const segMinZ = from.z < to.z ? from.z : to.z;
   const segMaxZ = from.z > to.z ? from.z : to.z;
   for (let i = 0; i < islands.length; i++) {
     const island = islands[i];
-    const rx = island.padRX, rz = island.padRZ;
+    const extra = heavyHull ? 5 * island.maxFactor : 0;
+    const rx = island.padRX + extra, rz = island.padRZ + extra;
     if (segMaxX < island.x - rx || segMinX > island.x + rx ||
         segMaxZ < island.z - rz || segMinZ > island.z + rz) continue;
     const x = (from.x - island.x) / rx, z = (from.z - island.z) / rz;
     const dx = (to.x - from.x) / rx, dz = (to.z - from.z) / rz;
     const t = clamp(-(x * dx + z * dz) / (dx * dx + dz * dz || 1), 0, 1);
     if ((x + dx * t) ** 2 + (z + dz * t) ** 2 >= 1) continue;
-    const boundary = island.waterBoundary;
+    const boundary = heavyHull ? island.heavyWaterBoundary : island.waterBoundary;
     const routeX = to.x - from.x, routeZ = to.z - from.z;
     let fromInside = false, toInside = false;
     for (let edge = 0, previous = boundary.length - 1; edge < boundary.length; previous = edge++) {
@@ -321,20 +326,36 @@ const seaWaypoints = islands.flatMap((island) => {
       z: island.z + Math.sin(angle) * (island.radiusZ * Math.max(rf, island.maxFactor) + 12) };
   });
 }).filter((point) => waterRouteClear(point, point));
-let seaConnections;
-function navalRoute(from, destination) {
+const seaConnections = new Map();
+function navalRoute(from, destination, heavyHull = false, hullRadius = 0) {
+  const clear = (a, b) => waterRouteClear(a, b, heavyHull);
   // Legacy saves can contain ships stopped on the wrong side of the shoreline.
-  if (!waterRouteClear(from, from)) {
-    const exit = seaWaypoints.reduce((closest, point) =>
+  if (!clear(from, from)) {
+    let exits = seaWaypoints.filter((point) => clear(point, point));
+    if (hullRadius && seaHullClear(from.x, from.z, hullRadius)) {
+      exits = exits.filter((point) => {
+        const samples = Math.ceil(Math.hypot(point.x - from.x, point.z - from.z) / 2);
+        for (let i = 1; i <= samples; i++) {
+          if (!seaHullClear(from.x + (point.x - from.x) * i / samples,
+            from.z + (point.z - from.z) * i / samples, hullRadius)) return false;
+        }
+        return true;
+      });
+    }
+    if (!exits.length) return [];
+    const exit = exits.reduce((closest, point) =>
       Math.hypot(point.x - from.x, point.z - from.z) <
       Math.hypot(closest.x - from.x, closest.z - from.z) ? point : closest);
-    return [exit, ...navalRoute(exit, destination)];
+    return [exit, ...navalRoute(exit, destination, heavyHull)];
   }
-  if (waterRouteClear(from, destination)) return [destination];
-  seaConnections ??= seaWaypoints.map((point, index) => seaWaypoints.flatMap((next, nextIndex) =>
-    index !== nextIndex && waterRouteClear(point, next)
-      ? [{ index: nextIndex, distance: Math.hypot(point.x - next.x, point.z - next.z) }] : []));
-  const distances = seaWaypoints.map((point) => waterRouteClear(from, point)
+  if (clear(from, destination)) return [destination];
+  if (!seaConnections.has(heavyHull)) {
+    seaConnections.set(heavyHull, seaWaypoints.map((point, index) => seaWaypoints.flatMap((next, nextIndex) =>
+      index !== nextIndex && clear(point, next)
+        ? [{ index: nextIndex, distance: Math.hypot(point.x - next.x, point.z - next.z) }] : [])));
+  }
+  const connections = seaConnections.get(heavyHull);
+  const distances = seaWaypoints.map((point) => clear(from, point)
     ? Math.hypot(from.x - point.x, from.z - point.z) : Infinity);
   const via = distances.map(() => -1);
   const visited = new Set();
@@ -348,8 +369,8 @@ function navalRoute(from, destination) {
     visited.add(current);
     const point = seaWaypoints[current];
     const total = distance + Math.hypot(point.x - destination.x, point.z - destination.z);
-    if (total < best && waterRouteClear(point, destination)) { best = total; finish = current; }
-    for (const edge of seaConnections[current]) {
+    if (total < best && clear(point, destination)) { best = total; finish = current; }
+    for (const edge of connections[current]) {
       const cost = distance + edge.distance;
       if (cost >= distances[edge.index]) continue;
       distances[edge.index] = cost;
@@ -362,8 +383,10 @@ function navalRoute(from, destination) {
   return route;
 }
 function navalWaypoint(unit, target) {
-  if (unit.navalRoute?.target !== target)
-    unit.navalRoute = { target, route: navalRoute(unit, target), step: 0 };
+  if (unit.navalRoute?.target !== target) {
+    const heavyHull = !unit.ferryStage && shipHullRadius(unit.type) > 3 && waterRouteClear(target, target, true);
+    unit.navalRoute = { target, route: navalRoute(unit, target, heavyHull, shipHullRadius(unit.type)), step: 0 };
+  }
   const voyage = unit.navalRoute;
   let point = voyage.route[voyage.step];
   while (point && Math.hypot(unit.x - point.x, unit.z - point.z) < 1.25)
@@ -859,6 +882,17 @@ function findOpenSeaSpot(x, z, radius = 4.5, ignoreUnit = null) {
       if (seaHullClear(cx, cz, radius) && !occupied(cx, cz)) return { x: cx, z: cz };
     }
   }
+  if (!seaHullClear(x, z, radius)) {
+    let nearest = null, distance = Infinity;
+    for (const point of seaWaypoints) {
+      const candidateDistance = (point.x - x) ** 2 + (point.z - z) ** 2;
+      if (candidateDistance < distance && seaHullClear(point.x, point.z, radius) && !occupied(point.x, point.z)) {
+        nearest = point;
+        distance = candidateDistance;
+      }
+    }
+    if (nearest) return nearest;
+  }
   return { x, z };
 }
 function pushShipOffLand(unit, dt = 0.05) {
@@ -881,6 +915,7 @@ function pushShipOffLand(unit, dt = 0.05) {
     unit.z += (pushZ / len) * step;
   } else {
     const open = findOpenSeaSpot(unit.x, unit.z, r, unit);
+    if (unit.x !== open.x || unit.z !== open.z) unit.navalRoute = null;
     unit.x = open.x;
     unit.z = open.z;
   }
@@ -989,30 +1024,42 @@ function cityAvoidanceWaypoint(unit, x, z) {
     const fraction = clamp(-projected / (dx * dx + dz * dz || 1), 0, 1);
     return (ox + dx * fraction) ** 2 + (oz + dz * fraction) ** 2 < limit;
   };
+  const landSegment = (from, to) => {
+    const distance = Math.hypot(to.x - from.x, to.z - from.z);
+    const samples = Math.max(1, Math.ceil(distance / 3));
+    for (let i = 1; i <= samples; i++) {
+      const fraction = i / samples;
+      if (!land(from.x + (to.x - from.x) * fraction, from.z + (to.z - from.z) * fraction)) return false;
+    }
+    return true;
+  };
   const blocker = hazards.find((city) => intersects(unit, goal, city));
   let point = null;
   if (blocker) {
     let best = Infinity;
     const radius = blocker.radius + 5;
-    const ring = Array.from({ length: 12 }, (_, index) => {
-      const angle = (index * Math.PI) / 6;
+    const count = 24;
+    const turn = 2 * Math.PI / count;
+    const ring = Array.from({ length: count }, (_, index) => {
+      const angle = index * turn;
       return { x: blocker.x + radius * Math.cos(angle), z: blocker.z + radius * Math.sin(angle) };
     });
+    const clear = (from, to) => !hazards.some((hazard) => intersects(from, to, hazard)) &&
+      landSegment(from, to);
+    const edges = ring.map((candidate, index) => clear(candidate, ring[(index + 1) % count]));
     const accessible = ring.map((candidate) => Math.hypot(unit.x - candidate.x, unit.z - candidate.z) > 2 &&
-      cityIsland(candidate) === island &&
-      !hazards.some((hazard) => intersects(unit, candidate, hazard)));
-    const exits = ring.map((candidate) => !intersects(candidate, goal, blocker));
-    for (let i = 0; i < ring.length; i++) {
+      clear(unit, candidate));
+    const exits = ring.map((candidate) => clear(candidate, goal));
+    for (let i = 0; i < count; i++) {
       if (!accessible[i]) continue;
       for (const direction of [-1, 1]) {
-        for (let step = 0; step < ring.length; step++) {
-          const index = (i + direction * step + ring.length) % ring.length;
+        for (let step = 0; step < count; step++) {
+          const index = (i + direction * step + count) % count;
           const candidate = ring[index];
-          if (cityIsland(candidate) !== island || hazards.some((hazard) => hazard !== blocker &&
-              Math.hypot(candidate.x - hazard.x, candidate.z - hazard.z) < hazard.radius)) break;
+          if (step > 0 && !edges[direction === 1 ? (index - 1 + count) % count : index]) break;
           if (!exits[index]) continue;
           const score = Math.hypot(unit.x - ring[i].x, unit.z - ring[i].z) +
-            step * radius * Math.PI / 6 + Math.hypot(x - candidate.x, z - candidate.z);
+            step * radius * turn + Math.hypot(x - candidate.x, z - candidate.z);
           if (score < best) {
             best = score;
             point = ring[i];
@@ -7579,6 +7626,7 @@ function isLandPointBlocked(u, x, z, vx, vz) {
   const worldFacilities = allWorldFacilities();
   for (let i = 0; i < worldFacilities.length; i++) {
     const b = worldFacilities[i];
+    if (b.hp <= 0) continue;
     const rx = u.x - b.x, rz = u.z - b.z;
     if (rx * rx + rz * rz < 16 && rx * vx + rz * vz >= 0) continue;
     const dx = x - b.x, dz = z - b.z;
@@ -8087,7 +8135,7 @@ function updateEnemyPatrols() {
           }
         }
       } else {
-        city.patrolContact = null;
+        city.patrolContact = contact;
         city.alertUntil = Math.max(city.alertUntil ?? 0, time + 6);
       }
     } else {
@@ -9169,8 +9217,9 @@ function simulation(dt) {
     let fighting = !u.rally && (!!nearest || engagingCity);
     if (
       u.enemy &&
-      (u.mode === "raid" || u.mode === "rivalAttack") &&
-      worldFacilities.some((b) => (b.x - u.x) ** 2 + (b.z - u.z) ** 2 < s.range ** 2)
+      u.mode === "raid" && allowRaids && !s.antiAir && s.damage > 0 &&
+      worldFacilities.some((b) => b.hp > 0 && (b.cityIndex == null || cities[b.cityIndex]?.owned) &&
+        (b.x - u.x) ** 2 + (b.z - u.z) ** 2 < s.range ** 2)
     )
       fighting = true;
     if (
@@ -10554,7 +10603,10 @@ renderCards();
 updateUI();
 if (campaignDefeated()) showDefeat();
 else if (!gameStorage.getItem("warclash-seen")) showHelp();
-requestAnimationFrame(frame);
+const selfTesting = ["localhost", "127.0.0.1"].includes(location.hostname) &&
+  new URLSearchParams(location.search).has("selftest");
+// The regression suite advances its own fixed ticks.
+if (!selfTesting) requestAnimationFrame(frame);
 function addPanelToggle(id, label, panel, container, controls, before = null) {
   const button = document.createElement("button");
   button.id = id;
@@ -10649,10 +10701,7 @@ window.warClash = {
   selectCity,
 };
 
-if (
-  ["localhost", "127.0.0.1"].includes(location.hostname) &&
-  new URLSearchParams(location.search).has("selftest")
-) {
+if (selfTesting) {
   resetting = true;
   paused = true;
   document.querySelector("#overlay").hidden = true;
@@ -10713,6 +10762,9 @@ if (
     seedCityReserve,
     setAllianceCheckDelay: (seconds) => { nextAllianceCheck = time + seconds; },
     setRivalCheckDelay: (seconds) => { nextRivalCheck = time + seconds; },
+    setRivalScoutMission(source, target) {
+      rivalMissions.set(source, { source, target, phase: "scout", deadline: time + 90 });
+    },
     enableRivalCityEconomy: () => { nextCityEconomy = time; },
     setAutoGarrison: (value) => { autoGarrison = value; },
     setLastRaidTime: (value) => {
