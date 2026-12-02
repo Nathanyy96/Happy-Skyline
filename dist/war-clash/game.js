@@ -4327,13 +4327,18 @@ function sendToOwnedCity(unit, captured = null) {
   unit.formation = null;
   unit.rally = false;
 }
-$("#attack").onclick = () => {
-  if (campaignDefeated()) return showDefeat();
-  if (cities[selected].owned) return assignGarrison();
-  attackOrders.set(selected, { limit: Number(squadSize.value), expedite: true });
+function queueAttack(target) {
+  const request = { limit: Number(squadSize.value), expedite: true };
+  attackOrders.set(target, request);
   updateAttackOrders();
   updateTarget();
   save();
+  return request;
+}
+$("#attack").onclick = () => {
+  if (campaignDefeated()) return showDefeat();
+  if (cities[selected].owned) return assignGarrison();
+  queueAttack(selected);
 };
 $("#suppress").onclick = () => order("suppress");
 function unitFront(unit) {
@@ -6589,9 +6594,14 @@ if ($("#allyjoin")) {
   $("#allyjoin").onclick = () => {
     if (!allyOffensiveInvite) return;
     const { source, target } = allyOffensiveInvite;
-    attackOrders.add(target);
+    if (campaignDefeated()) return showDefeat();
+    if (cities[target].owned || playerAllied(cities[target])) {
+      dismissAllyInvite();
+      return notify("作戰目標已變更，這項盟軍邀請已失效。");
+    }
+    const request = queueAttack(target);
     logBattle(`已響應 ${cities[source].name} 邀請，加入聯合進攻 ${cities[target].name}！`, "info");
-    notify(`已加入盟軍聯合進攻：${cities[target].name}`);
+    notify(`已加入盟軍聯合進攻：${cities[target].name}${request.status ? ` · ${request.status}` : ""}`);
     dismissAllyInvite();
   };
 }
@@ -10710,6 +10720,11 @@ if (selfTesting) {
     nation, max, baseMax, name, aiOutpost, fortressTier, dynastyName, isRelocatedCapital,
   }));
   window.warClash.test = {
+    showAllyInvite,
+    resumeFrames() {
+      last = performance.now();
+      requestAnimationFrame(frame);
+    },
     specs,
     buildSpecs,
     simulate: simulation,

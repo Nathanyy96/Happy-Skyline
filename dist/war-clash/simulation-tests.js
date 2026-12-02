@@ -1579,6 +1579,19 @@ await test("外城偵察隊在交戰前觸發目的地警戒", () => {
   assert(city.patrolContact === scout && city.alertUntil > 0,
     "the destination sees a rival scout on approach");
 });
+await test("接受盟軍邀請會派遣部隊，婉拒不會下令", () => {
+  const target = 0;
+  const tanks = Array.from({ length: 3 }, () => g.addUnit("tank", false, t.base.x + 10, t.base.z));
+  t.showAllyInvite(1, target);
+  document.querySelector("#allydecline").click();
+  assert(document.querySelector("#allyinvite").hidden &&
+    tanks.every((tank) => tank.target == null), "declining closes the invitation without dispatching");
+  t.showAllyInvite(1, target);
+  document.querySelector("#allyjoin").click();
+  assert(document.querySelector("#allyinvite").hidden &&
+    tanks.every((tank) => tank.mode === "attack" && tank.target === target),
+    "accepting closes the invitation and dispatches the available squad");
+});
 await test("望潮堡外移且艦隊只會還擊進攻本城的玩家陸軍", () => {
   const city = g.cities[18];
   city.owned = false;
@@ -2426,3 +2439,4 @@ panel.innerHTML +=
   '</h2><p>此測試模式不會修改實際戰役存檔。</p><a style="color:#d9ee91" href="/">返回遊戲</a>';
 document.title = "War Clash tests: " + (failed ? "FAILED" : "PASSED");
 window.testResults = results;
+t.resumeFrames();
