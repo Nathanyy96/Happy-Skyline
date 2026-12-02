@@ -75,7 +75,8 @@ test("3. 方案 B 政策互斥、佔領穩定度節奏、跨島據點出兵與 3
   assert.ok(gameSrc.includes("city.autonomous = false; // Option B"), "設立軍事據點應互斥取消自治城");
   assert.ok(gameSrc.includes("(c.autonomous ? 0.8 : 1)"), "自治城市稅收應為 80%");
   assert.ok(gameSrc.includes("const baseDecay = city.abandoned ? -0.35 : -0.23;"), "撤出駐軍穩定度下降應為 -0.35/s");
-  assert.ok(gameSrc.includes("function bestStagingFor(destination)"), "跨島出兵應自動尋找最近有兵力的外島據點");
+  assert.ok(gameSrc.includes("function bestStagingFor(destination, minimum = 3)") &&
+    gameSrc.includes("ferryCargo(isl).length >= minimum"), "跨島出兵應自動尋找最近有足夠兵力的外島據點");
   assert.ok(gameSrc.includes("ship.ferryOriginCity = staging.cityIndex;"), "海運船應紀錄出發外島據點並前往該據點岸邊接駁");
   assert.ok(gameSrc.includes("warElapsed >= 300"), "持久戰膠著門檻應維持 300 秒");
   assert.ok(!gameSrc.includes("mission.deadline = time + 110;"), "不應強制倒數關閉進行中的戰爭");

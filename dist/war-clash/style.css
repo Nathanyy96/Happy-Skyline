@@ -1832,9 +1832,25 @@ body.eco-ui :is(.mission, .target, .dock, .battlelog) {
   background: rgba(15, 23, 42, 0.82);
   border: 1px solid rgba(251, 191, 36, 0.55);
   color: #fde68a;
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
   white-space: nowrap;
   z-index: 12;
+}
+.island-landing:not([hidden]) {
+  position: fixed;
+  top: 150px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border: 1px solid var(--line-bright);
+  border-radius: 9px;
+  background: #132832f5;
+  color: #edf5db;
 }
 
 /* v0.3.8 Persistent Sidebar Event Log, Filters & Unread Badge */

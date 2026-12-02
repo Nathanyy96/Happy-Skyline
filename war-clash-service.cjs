@@ -144,6 +144,10 @@ function validate(state) {
     if (
       !TYPES.has(u.type) ||
       typeof u.enemy !== "boolean" ||
+      (u.ferryIsland != null && (u.enemy || u.ferryDestination != null ||
+        !Number.isInteger(u.ferryIsland) || u.ferryIsland < 0 || u.ferryIsland >= 7 ||
+        !["landing", "troopship", "supplyship", "carrier"].includes(u.type) ||
+        !["boarding", "outbound", "returnCoast", "returnDock"].includes(u.ferryStage))) ||
       (u.allyTroop != null && typeof u.allyTroop !== "boolean") ||
       (u.allyTroop === true && (u.enemy || !Number.isInteger(u.allyHome) ||
         u.allyHome < 0 || u.allyHome >= state.cities.length)) ||

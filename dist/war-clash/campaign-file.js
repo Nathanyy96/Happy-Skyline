@@ -144,6 +144,10 @@ function validate(state) {
     if (
       !TYPES.has(u.type) ||
       typeof u.enemy !== "boolean" ||
+      (u.ferryIsland != null && (u.enemy || u.ferryDestination != null ||
+        !Number.isInteger(u.ferryIsland) || u.ferryIsland < 0 || u.ferryIsland >= 7 ||
+        !["landing", "troopship", "supplyship", "carrier"].includes(u.type) ||
+        !["boarding", "outbound", "returnCoast", "returnDock"].includes(u.ferryStage))) ||
       (u.reserveCity != null && (!u.enemy || !Number.isInteger(u.reserveCity) ||
         u.reserveCity < 0 || u.reserveCity >= state.cities.length)) ||
       (u.guardCity != null && (!Number.isInteger(u.guardCity) ||
@@ -309,7 +313,7 @@ export function readCampaignFile(json) {
       const result = fields(unit, ["type", "enemy", "x", "z", "hp", "ammo", "target", "mode",
         "disabled", "reserve", "unloaded", "formation", "resumeTarget", "raidGroup", "guardCity",
         "allyTroop", "allyHome", "jointOccupation", "recoveryTransport", "recoveryMission", "rescueTruckIndex", "rescueVictimIndex", "rescuePickup", "rally", "rallyX", "rallyZ", "towIndex", "towAttached", "ferryIndex", "ferryStage",
-        "ferryDestination", "ferryOriginCity", "reserveCity", "originCity", "autonomousHome",
+        "ferryDestination", "ferryIsland", "ferryOriginCity", "reserveCity", "originCity", "autonomousHome",
         "sharedAlliedNukeSub", "originNation", "kills", "vetLevel"]);
       if (result.resumeTarget != null && (!Number.isInteger(result.resumeTarget) || result.resumeTarget < 0 || result.resumeTarget >= state.cities.length))
         throw Error("部隊的返回目標無效。");

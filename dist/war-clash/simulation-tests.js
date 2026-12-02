@@ -2314,6 +2314,27 @@ await test("登陸艇能跨海把原有陸軍送到東部大陸", () => {
   assert(ferry.mode === "idle" && Math.abs(ferry.x + 160) < 1,
     "the empty transport follows its route back and becomes available");
 });
+await test("地圖資源島可派登陸艇並由原陸軍佔領", () => {
+  const island = g.islands.find((entry) => entry.name === "翡翠環礁島");
+  island.inhabitant = "empty";
+  island.controller = "neutral";
+  const ferry = g.addUnit("landing");
+  const infantry = g.addUnit("infantry", false, t.base.x, t.base.z + 8);
+  island.label.click();
+  assert(!document.querySelector("#islandlanding").hidden, "the map marker opens the island landing panel");
+  document.querySelector("#landonisland").click();
+  assert(ferry.ferryStage === "boarding" && infantry.ferry === ferry, "one available ground unit boards");
+  const saved = JSON.parse(t.serializedCampaign());
+  const restored = readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign: saved }));
+  t.loadCampaignState(restored);
+  const restoredFerry = g.units.find((unit) => unit.type === "landing");
+  const restoredInfantry = g.units.find((unit) => unit.type === "infantry");
+  assert(Number.isInteger(restoredFerry?.ferryIsland) && restoredInfantry?.ferry === restoredFerry,
+    "the fleet destination and cargo are restored");
+  for (let i = 0; i < 210 && island.controller !== "player"; i++) step(1);
+  assert(island.controller === "player" && !restoredInfantry.ferry && t.landAt(restoredInfantry.x, restoredInfantry.z),
+    `the original unit captures the island after unloading (stage ${restoredFerry.ferryStage})`);
+});
 await test("外島可用登陸艇接回原有陸軍", () => {
   const city = g.cities[19];
   const ferry = g.addUnit("landing");
