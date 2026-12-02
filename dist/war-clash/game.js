@@ -5966,11 +5966,6 @@ function loadCampaignState(s) {
     loadedCampaign = true;
   }
 }
-try {
-  loadCampaignState(JSON.parse(gameStorage.getItem("warclash-save")));
-} catch {
-  notify("存檔無法讀取，已建立新戰役。");
-}
 function approachingLanding(ship) {
   if (ship.enemy || ship.dead || !["outbound", "crossing", "arrival"].includes(ship.ferryStage)) return false;
   const city = cities[ship.ferryDestination];
@@ -10229,6 +10224,12 @@ for (const b of batches.values()) {
   inst.computeBoundingSphere();
   terrain.add(inst);
   if (b.vegetation) vegetationBatches.push(inst);
+}
+try {
+  loadCampaignState(JSON.parse(gameStorage.getItem("warclash-save")));
+} catch (error) {
+  console.warn("無法恢復戰役存檔", error);
+  notify("存檔無法讀取，已建立新戰役。");
 }
 if (!upgradedGarrisons || loadedCityCount < cities.length) {
   for (const [index, city] of cities.entries()) {
