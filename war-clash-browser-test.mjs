@@ -180,7 +180,8 @@ try {
     document.querySelector("#testresults").remove();
   });
   await page.locator("#homeview").click();
-  await page.locator("#autobuild").click();
+  const autoBuild = page.locator("#autobuild");
+  if (await autoBuild.innerText() === "自動配置：開") await autoBuild.click();
   await page.locator('#cards [data-item="camp"]').click();
   const buildTouch = await page.context().newCDPSession(page);
   await buildTouch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
@@ -198,7 +199,6 @@ try {
     window.warClash.buildings.some((building) => building.type === "camp")), true);
   await buildTouch.send("Emulation.setTouchEmulationEnabled", { enabled: false });
   await buildTouch.detach();
-  await page.locator("#autobuild").click();
   await page.getByRole("button", { name: /組建先遣隊/ }).click();
   const baseToggle = page.getByRole("button", { name: "基地 / 存檔" });
   assert.equal(await baseToggle.getAttribute("aria-expanded"), "false");

@@ -1868,6 +1868,10 @@ body.eco-ui :is(.mission, .target, .dock, .battlelog) {
     bottom: calc(var(--dock-clearance, 250px) + 7px);
     min-height: 44px;
   }
+
+  #app:has(#cancel:not([hidden])) :is(.mission, .target) {
+    display: none;
+  }
 }
 .eventbadge {
   display: inline-flex;
