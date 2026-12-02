@@ -2184,10 +2184,71 @@ footer {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* v0.7.8 UI & dock filter polish */
+.dock-filters {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.dock-filters::-webkit-scrollbar { display: none; }
+.dock-filters button {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: #b9ccb9;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.dock-filters button:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #eef6e6;
+}
+.dock-filters button.active {
+  background: rgba(163, 230, 53, 0.2);
+  border-color: rgba(163, 230, 53, 0.6);
+  color: #e4f8b8;
+  font-weight: 600;
+}
+.dock .card.domain-land { border-top: 2px solid rgba(132, 204, 22, 0.65); }
+.dock .card.domain-sea { border-top: 2px solid rgba(56, 189, 248, 0.7); }
+.dock .card.domain-air { border-top: 2px solid rgba(192, 132, 252, 0.7); }
+.dock .card.domain-build { border-top: 2px solid rgba(251, 191, 36, 0.68); }
+.dock .card .pwr-tag {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  background: rgba(251, 191, 36, 0.16);
+  color: #fde68a;
+}
+.dock .card .pwr-tag.gen {
+  background: rgba(52, 211, 153, 0.18);
+  color: #a7f3d0;
+}
+.building-panel .bp-actions {
+  grid-template-columns: repeat(3, 1fr);
+}
+.building-panel .bp-btn.focus {
+  background: rgba(163, 230, 53, 0.16);
+  border-color: rgba(163, 230, 53, 0.45);
+  color: #d9f99d;
+}
+.building-panel .bp-btn.focus:hover {
+  background: rgba(163, 230, 53, 0.28);
+}
+
 @media (max-width: 560px) {
   header {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 44px auto 44px;
+    grid-template-columns: minmax(0, 1fr) 44px 44px auto 44px;
     grid-template-rows: 44px 22px;
     gap: 2px 4px;
     height: 74px;
@@ -2228,13 +2289,99 @@ footer {
     white-space: nowrap;
   }
 
-  #speedtoggle { grid-column: 2; grid-row: 1; }
-  #soundtoggle { grid-column: 3; grid-row: 1; }
-  #pause { grid-column: 4; grid-row: 1; }
+  #lightingtoggle { grid-column: 2; grid-row: 1; }
+  #speedtoggle { grid-column: 3; grid-row: 1; }
+  #soundtoggle { grid-column: 4; grid-row: 1; }
+  #pause { grid-column: 5; grid-row: 1; }
 
   .building-panel #bp-close,
   .building-panel .bp-btn {
     min-width: 44px;
     min-height: 44px;
+  }
+}
+.dock .dock-top {
+  height: 36px;
+  padding-inline: 10px;
+  gap: 10px;
+}
+
+.dock nav {
+  flex: none;
+  gap: 12px;
+}
+
+.dock .quicktools {
+  padding: 4px 10px;
+  gap: 5px;
+}
+
+.dock #cards {
+  padding: 4px 8px 6px;
+  gap: 5px;
+}
+
+.dock #cards .card {
+  flex-basis: 146px;
+  min-width: 146px;
+  margin: 0;
+  padding: 6px 8px;
+}
+
+.dock #cards .icon {
+  height: 23px;
+  margin-bottom: 3px;
+  padding: 1px 4px;
+}
+
+.dock #cards .icon svg {
+  width: 40px;
+  height: 22px;
+}
+
+.dock #cards .price {
+  top: 6px;
+  right: 7px;
+  padding: 1px 5px;
+}
+
+.dock #cards h3 {
+  margin-bottom: 2px;
+  font-size: 12px;
+}
+
+.dock #cards p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dock #cards small {
+  margin-top: 3px;
+}
+
+@media (max-width: 900px) {
+  .dock .dock-top {
+    height: 46px;
+    padding-inline: 6px;
+    gap: 6px;
+  }
+
+  .dock .dock-top .tab,
+  .dock .dock-filters button,
+  .dock .quicktools button,
+  .dock .quicktools select {
+    min-height: 44px;
+  }
+
+  .dock .quicktools {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-inline: 6px;
+  }
+
+  .dock .quicktools > * {
+    flex: none;
+    white-space: nowrap;
   }
 }

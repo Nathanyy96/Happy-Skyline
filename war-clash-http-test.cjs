@@ -60,7 +60,7 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
         assert.match(r.headers.get("content-type"), /javascript/);
     }
     const lobby = await (await request("/")).text();
-    assert.match(lobby, /29 塊陸地的四國 84 城/);
+    assert.match(lobby, /35 塊陸地的四國 84 城/);
     assert.match(lobby, /href="\/war-clash\/"/);
     assert.equal((await request("/api/war-clash/save")).status, 401);
     let r = await request("/api/session/login", "POST", {

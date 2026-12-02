@@ -28,7 +28,7 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.setClearColor("#4a7080");
 $("#world").append(renderer.domElement);
 const camera = new THREE.PerspectiveCamera(
@@ -67,14 +67,15 @@ function cameraUpdate(keepOverview = false) {
     }
   }
 }
-scene.add(new THREE.HemisphereLight("#d3e8f2", "#3a4a3f", 1.65));
+const hemiLight = new THREE.HemisphereLight("#d8eef8", "#3a4d40", 1.65);
+scene.add(hemiLight);
 const rimLight = new THREE.DirectionalLight("#8ab8ce", 0.55);
 rimLight.position.set(220, 180, -240);
 scene.add(rimLight);
 const sun = new THREE.DirectionalLight("#fff3db", 2.35);
 sun.position.set(-160, 300, 160);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, {
   left: -260,
   right: 260,
@@ -111,29 +112,29 @@ function box(g, x, y, z, w, h, d, c, geo = boxgeo) {
 const terrain = new THREE.Group();
 scene.add(terrain);
 const seaCanvas = document.createElement("canvas");
-seaCanvas.width = seaCanvas.height = 256;
+seaCanvas.width = seaCanvas.height = 512;
 const sctx = seaCanvas.getContext("2d");
-const seaGrad = sctx.createLinearGradient(0, 0, 256, 256);
-seaGrad.addColorStop(0, "#244756");
-seaGrad.addColorStop(0.5, "#2b5465");
-seaGrad.addColorStop(1, "#224352");
+const seaGrad = sctx.createLinearGradient(0, 0, 512, 512);
+seaGrad.addColorStop(0, "#1d4354");
+seaGrad.addColorStop(0.5, "#27586c");
+seaGrad.addColorStop(1, "#1b3f4f");
 sctx.fillStyle = seaGrad;
-sctx.fillRect(0, 0, 256, 256);
-for (let i = 0; i < 420; i++) {
-  const sx = (i * 73) % 256;
-  const sy = (i * 139) % 256;
-  const sw = 12 + (i % 26);
-  sctx.fillStyle = i % 3 === 0 ? "rgba(182, 224, 236, 0.08)" : "rgba(18, 44, 56, 0.14)";
-  sctx.fillRect(sx, sy, sw, 2);
+sctx.fillRect(0, 0, 512, 512);
+for (let i = 0; i < 950; i++) {
+  const sx = (i * 97) % 512;
+  const sy = (i * 173) % 512;
+  const sw = 16 + (i % 38);
+  sctx.fillStyle = i % 5 === 0 ? "rgba(215, 244, 255, 0.13)" : i % 2 === 0 ? "rgba(165, 220, 236, 0.07)" : "rgba(12, 34, 46, 0.16)";
+  sctx.fillRect(sx, sy, sw, i % 5 === 0 ? 1.5 : 2.5);
 }
 const seaTex = new THREE.CanvasTexture(seaCanvas);
 seaTex.wrapS = seaTex.wrapT = THREE.RepeatWrapping;
-seaTex.repeat.set(36, 28);
+seaTex.repeat.set(40, 32);
 const seaDetailedMat = new THREE.MeshStandardMaterial({
-  color: "#2e5c6d",
+  color: "#2b6075",
   map: seaTex,
-  roughness: 0.42,
-  metalness: 0.16,
+  roughness: 0.32,
+  metalness: 0.24,
 });
 const seaMesh = new THREE.Mesh(
   new THREE.PlaneGeometry(mapBounds.maxX - mapBounds.minX + 1400, mapBounds.maxZ - mapBounds.minZ + 1400),
@@ -394,10 +395,10 @@ function islandBiome(island) {
   return "archipelago";
 }
 const BIOME_PALETTES = {
-  tundra: { land: "#6d7f6e", ridge: "#b9c6c9", beach: "#a3afa7", shallow: "#2f6476" },
-  redrock: { land: "#807358", ridge: "#8c684d", beach: "#c8b38a", shallow: "#356878" },
-  golden: { land: "#788956", ridge: "#607546", beach: "#d3c496", shallow: "#36707c" },
-  archipelago: { land: "#667e57", ridge: "#536b49", beach: "#c6ba92", shallow: "#326e7e" },
+  tundra: { land: "#6d8473", ridge: "#c2d0d4", beach: "#adb9b1", shallow: "#317084" },
+  redrock: { land: "#8a7859", ridge: "#976d4f", beach: "#d4bd91", shallow: "#387586" },
+  golden: { land: "#7c9156", ridge: "#617c47", beach: "#dfd09f", shallow: "#397c88" },
+  archipelago: { land: "#648556", ridge: "#4e6d45", beach: "#d2c59a", shallow: "#347a8c" },
 };
 // Per-island irregular coastline & ridge geometries built below.
 const sandCanvas = document.createElement("canvas");
@@ -1943,8 +1944,15 @@ function buildingModel(type) {
     box(g, 0, 1.9, -1.12, 2.4, 0.38, 0.08, glass);
     box(g, 0, 1.05, -1.86, 2.3, 0.14, 0.55, trim); // armored entrance canopy
     box(g, -1.1, 2.55, 0.2, 0.9, 0.65, 0.9, "#d2dcc0", spheregeo);
-    const sat = box(g, 0.35, 2.65, 0.65, 0.85, 0.16, 0.85, "#dce6cb", cylgeo);
+    const satRig = new THREE.Group();
+    satRig.position.set(0.35, 2.72, 0.65);
+    satRig.userData = { rotor: true, bAnim: "sat" };
+    const sat = box(satRig, 0, 0, 0, 0.95, 0.16, 0.95, "#e2ecd2", cylgeo);
     sat.rotation.x = 0.45;
+    box(satRig, 0, 0.28, -0.1, 0.1, 0.42, 0.1, "#38bdf8", cylgeo);
+    g.add(satRig);
+    box(g, -2.05, 0.82, 0, 0.55, 1.1, 3.1, "#4d6152");
+    box(g, 2.05, 0.82, 0, 0.55, 1.1, 3.1, "#4d6152");
     box(g, 1.55, 3.2, 0.2, 0.12, 3.6, 0.12, "#c8d4b8");
     box(g, 2.15, 4.4, 0.2, 1.2, 0.72, 0.08, "#d9ee91");
     box(g, 0, 0.32, -2.15, 2.4, 0.05, 0.65, "#d8ce8a");
@@ -1976,7 +1984,12 @@ function buildingModel(type) {
     box(g, -2.3, 3.1, 2.1, 0.9, 5.2, 0.9, "#738274");
     box(g, -2.3, 5.85, 2.1, 2.0, 0.85, 2.0, glass);
     box(g, -2.3, 6.42, 2.1, 2.15, 0.18, 2.15, trim);
-    box(g, -2.3, 6.85, 2.1, 0.9, 0.35, 0.22, "#d8e3c5");
+    const atcRig = new THREE.Group();
+    atcRig.position.set(-2.3, 6.85, 2.1);
+    atcRig.userData = { rotor: true, bAnim: "radar" };
+    box(atcRig, 0, 0, 0, 1.35, 0.38, 0.24, "#e2ecd0");
+    box(atcRig, 0, 0.32, 0, 0.16, 0.22, 0.16, "#f43f5e", spheregeo);
+    g.add(atcRig);
   } else if (type === "subpen") {
     // Buildable Coastal Rock-Vaulted Submarine Pen (reinforced concrete arch carved into coastal rock + blast doors)
     box(g, 0, 1.85, 0, 7.6, 3.6, 8.8, "#525b56");
@@ -1991,8 +2004,10 @@ function buildingModel(type) {
     box(g, -1.2, 1.15, -1.3, 2.4, 1.65, 2.4, c);
     box(g, -1.2, 2.05, -1.3, 2.6, 0.22, 2.6, trim);
     for (const z of [-0.2, 2.0]) {
-      box(g, 1.25, 2.8, z, 0.26, 5.2, 0.26, "#d4c37b");
-      box(g, -0.1, 5.3, z, 3.8, 0.26, 0.26, "#d4c37b");
+      box(g, 1.25, 2.9, z, 0.28, 5.4, 0.28, "#d95b43");
+      box(g, 1.25, 4.1, z, 0.32, 0.9, 0.32, "#f1f5f9");
+      box(g, -0.1, 5.5, z, 4.2, 0.28, 0.28, "#d95b43");
+      box(g, 1.75, 5.85, z, 0.24, 0.24, 0.24, z < 0 ? "#22c55e" : "#ef4444", spheregeo);
     }
     box(g, -1.5, 0.9, 2.0, 1.1, 1.3, 1.1, "#9ea894", cylgeo);
     // Stacked maritime cargo containers
@@ -2008,18 +2023,28 @@ function buildingModel(type) {
     box(g, 0, 2.1, -0.2, 3.0, 0.16, 0.16, steel);
     box(g, 0, 0.75, 1.55, 3.4, 0.95, 1.1, c);
     box(g, 0, 0.95, 2.12, 2.1, 0.32, 0.06, glass);
+    box(g, -1.85, 2.4, 1.35, 0.2, 4.4, 0.2, steel, cylgeo);
+    const flare = box(g, -1.85, 4.85, 1.35, 0.42, 0.65, 0.42, "#fb923c", conegeo);
+    flare.userData = { rotor: true, bAnim: "flare" };
   } else if (type === "radar") {
     box(g, 0, 0.85, 0, 2.1, 1.3, 2.1, c);
     box(g, 0, 2.1, 0, 0.65, 1.5, 0.65, steel, cylgeo);
-    const dish = box(g, 0, 3.25, 0, 2.5, 1.15, 0.24, "#d3dfc0");
-    dish.rotation.x = -0.35;
-    box(g, 0, 4.05, 0.2, 0.55, 0.45, 0.55, "#e6ecd6", spheregeo);
+    const radarRig = new THREE.Group();
+    radarRig.position.set(0, 3.3, 0);
+    radarRig.userData = { rotor: true, bAnim: "radar" };
+    const dish = box(radarRig, 0, 0, 0, 2.9, 1.25, 0.24, "#d9e6c6");
+    dish.rotation.x = -0.32;
+    box(radarRig, 0, 0.12, -0.35, 0.16, 0.16, 0.72, "#38bdf8");
+    box(radarRig, 0, 0.82, 0.15, 0.32, 0.32, 0.32, "#ef4444", spheregeo);
+    g.add(radarRig);
   } else if (type === "missile") {
     box(g, 0, 0.65, 0, 3.2, 0.85, 3.2, steel, cylgeo);
     box(g, 0, 1.2, 0, 2.2, 0.55, 2.2, c);
     for (let i = 0; i < 4; i++) {
       const m = box(g, -0.82 + i * 0.55, 1.85, -0.1, 0.38, 0.38, 2.5, "#d8dec0");
       m.rotation.x = -0.52;
+      const tip = box(g, -0.82 + i * 0.55, 2.48, -1.15, 0.32, 0.45, 0.32, "#ef4444", conegeo);
+      tip.rotation.x = -Math.PI / 2 - 0.52;
     }
     box(g, 0, 2.2, 1.1, 0.6, 0.45, 0.6, "#8fa49a", spheregeo);
   } else if (type === "power") {
@@ -2030,6 +2055,8 @@ function buildingModel(type) {
     }
     box(g, 0, 0.72, -1.9, 4.2, 0.85, 0.9, steel);
     for (const x of [-1.2, 0, 1.2]) box(g, x, 1.4, -1.9, 0.18, 0.65, 0.18, "#d4e0c8", cylgeo);
+    const core = box(g, 0, 1.95, -0.3, 0.75, 1.15, 0.75, "#38bdf8", cylgeo);
+    core.userData = { rotor: true, bAnim: "core" };
   } else if (type === "camp") {
     for (const x of [-1.3, 1.3]) {
       box(g, x, 0.75, 0.1, 1.9, 1.05, 3.2, "#637457");
@@ -2186,41 +2213,37 @@ const cityArchitecture = {
 const cityLotSpacing = { x: 6.4, z: 6.6 };
 const cityAvenueWidth = 6.4;
 function maxCityHalfExtent(city, index) {
-  // 1. Pairwise Chebyshev clearance against every other city (guarantee 0 AABB overlaps + >= 6u green gap)
+  // 1. Pairwise Euclidean clearance against every other city (guarantee >= 4u green gap, no overlap)
   let pairCap = Infinity;
   for (let j = 0; j < cities.length; j++) {
     if (j === index) continue;
     const other = cities[j];
-    const cheb = Math.max(Math.abs(city.x - other.x), Math.abs(city.z - other.z));
-    if (cheb < pairCap) pairCap = cheb;
+    const dist = Math.hypot(city.x - other.x, city.z - other.z);
+    if (dist < pairCap) pairCap = dist;
   }
-  const safePairHalf = Math.max(9.5, pairCap * 0.46 - 2.5);
-  // 2. Island shoreline clearance across 12 directions (guarantee 0 ocean overhang)
-  let shoreCap = 60;
-  for (let k = 0; k < 12; k++) {
-    const ang = (k / 12) * Math.PI * 2;
+  const safePairHalf = Math.max(15.5, pairCap * 0.45 - 1.5);
+  // 2. Island shoreline clearance across 16 directions (guarantee 0 ocean overhang)
+  let shoreCap = 54;
+  for (let k = 0; k < 16; k++) {
+    const ang = (k / 16) * Math.PI * 2;
     const ca = Math.cos(ang), sa = Math.sin(ang);
-    let r = 8;
-    while (r < shoreCap && land(city.x + ca * (r + 3), city.z + sa * (r + 3))) r += 2;
+    let r = 10;
+    while (r < shoreCap && land(city.x + ca * (r + 2.5), city.z + sa * (r + 2.5))) r += 2;
     if (r < shoreCap) shoreCap = r;
   }
-  // Keep diagonal corners strictly inside island shoreline (div by sqrt(2) * 0.92)
-  const safeShoreHalf = Math.max(9.5, (shoreCap - 2) * 0.68);
+  const safeShoreHalf = Math.max(14, shoreCap - 2);
   return Math.min(safePairHalf, safeShoreHalf);
 }
 const urbanDistricts = cities.map((city, index) => {
   const capital = city.name.includes("首");
-  const targetRows = index >= 32 ? (capital ? 14 : 10) : index >= 20 ? (capital ? 12 : 9) : capital ? 8 : 6;
-  const targetCols = index >= 32 ? (capital ? 16 : 12) : index >= 20 ? (capital ? 14 : 10) : 8;
-  const maxHalf = maxCityHalfExtent(city, index);
-  const maxCols = Math.max(3, Math.floor((maxHalf * 2 - 3.6) / cityLotSpacing.x));
-  const maxRows = Math.max(3, Math.floor((maxHalf * 2 - 3.6) / cityLotSpacing.z));
-  const columns = Math.min(targetCols, maxCols);
-  const rows = Math.min(targetRows, maxRows);
+  const targetR = index >= 32 ? (capital ? 36 : 28) : index >= 20 ? (capital ? 32 : 25) : capital ? 24 : 20;
+  const maxHalf = Math.min(targetR, maxCityHalfExtent(city, index));
+  const columns = Math.max(5, Math.floor((maxHalf * 2 - 3.6) / cityLotSpacing.x));
+  const rows = Math.max(5, Math.floor((maxHalf * 2 - 3.6) / cityLotSpacing.z));
   return {
     x: city.x, z: city.z, rows, columns,
-    halfWidth: Math.min(maxHalf, (columns * cityLotSpacing.x + 3.6) / 2),
-    halfDepth: Math.min(maxHalf, (rows * cityLotSpacing.z + 3.6) / 2),
+    halfWidth: maxHalf,
+    halfDepth: maxHalf,
   };
 });
 const cityFacilityTypes = ["camp", "factory", "arms", "supply", "repair", "power", "refinery", "airfield", "radar", "missile", "mine"];
@@ -2273,11 +2296,11 @@ function pickCityArchetype(city, idx, capital) {
 function cityOrganicRadius(cityIdx, angle, maxR) {
   const s = (cityIdx + 1) * 1.6180339;
   const wave =
-    0.76
-    + 0.15 * Math.sin(angle * 2 + s * 3.1)
-    + 0.09 * Math.cos(angle * 3 - s * 5.7)
-    + 0.05 * Math.sin(angle * 5 + s * 2.3);
-  return maxR * Math.max(0.54, Math.min(0.96, wave));
+    0.88
+    + 0.09 * Math.sin(angle * 2 + s * 3.1)
+    + 0.06 * Math.cos(angle * 3 - s * 5.7)
+    + 0.03 * Math.sin(angle * 5 + s * 2.3);
+  return maxR * Math.max(0.74, Math.min(0.99, wave));
 }
 function citySectorDensity(cityIdx, angle) {
   const s = (cityIdx + 1) * 2.173;
@@ -2285,52 +2308,29 @@ function citySectorDensity(cityIdx, angle) {
   return Math.max(0.18, Math.min(1.0, v));
 }
 function buildOrganicCityBase(houses, details, city, cityIdx, maxR, skyline) {
-  const segs = 22;
-  const outerPts = [];
-  const innerPts = [];
-  for (let k = 0; k < segs; k++) {
-    const ang = (k / segs) * Math.PI * 2;
-    let r = cityOrganicRadius(cityIdx, ang, maxR);
-    // Clamp vertex strictly inside island land so no edge ever overhangs the sea
-    while (r > 7 && !land(city.x + Math.cos(ang) * (r + 2.2), city.z + Math.sin(ang) * (r + 2.2))) {
-      r -= 1.8;
-    }
-    outerPts.push([Math.cos(ang) * r, Math.sin(ang) * r, r, ang]);
-    innerPts.push([Math.cos(ang) * (r * 0.58), Math.sin(ang) * (r * 0.58)]);
-  }
-  const makePolyPad = (pts, y, col, targetGroup) => {
-    const shape = new THREE.Shape();
-    shape.moveTo(pts[0][0], -pts[0][1]);
-    for (let k = 1; k < pts.length; k++) shape.lineTo(pts[k][0], -pts[k][1]);
-    shape.closePath();
-    const geo = new THREE.ShapeGeometry(shape);
-    geo.rotateX(-Math.PI / 2);
-    const mesh = new THREE.Mesh(geo, mat(col));
-    mesh.position.y = y;
-    mesh.receiveShadow = true;
-    targetGroup.add(mesh);
+  // No giant gray base slab under cities (per user feedback) — buildings & paved avenues sit cleanly on natural island grass!
+  // Only subtle paved central avenues bounded strictly inside the city & island shoreline + central stone fountain plaza
+  const halfLen = Math.max(8, maxR * 0.86);
+  const clampRoadLen = (dx, dz) => {
+    let l = halfLen;
+    while (l > 6 && !land(city.x + dx * (l + 2), city.z + dz * (l + 2))) l -= 1.5;
+    return l;
   };
-  makePolyPad(outerPts, 0.11, "#696f64", houses);
-  makePolyPad(innerPts, 0.145, "#777e72", details);
-  // Organic asymmetric radial arterial avenues (3 to 5 roads at irregular angles)
-  const roadCount = 3 + (cityIdx % 3);
-  const baseAng = ((cityIdx + 1) * 1.37) % (Math.PI * 2);
-  const roadAngles = [];
-  for (let k = 0; k < roadCount; k++) {
-    const ang = baseAng + (k / roadCount) * Math.PI * 2 + Math.sin(cityIdx * 4.1 + k * 2.7) * 0.36;
-    const len = cityOrganicRadius(cityIdx, ang, maxR) * 0.9;
-    roadAngles.push(ang);
-    const roadGroup = new THREE.Group();
-    roadGroup.rotation.y = -ang;
-    box(roadGroup, len * 0.5, 0.172, 0, len, 0.024, 2.2, "#474d4a");
-    for (let d = 3.2; d < len - 2; d += 3.2) {
-      box(roadGroup, d, 0.19, 0, 1.0, 0.012, 0.06, "#c2b593");
-    }
-    details.add(roadGroup);
+  const lenE = clampRoadLen(1, 0), lenW = clampRoadLen(-1, 0);
+  const lenS = clampRoadLen(0, 1), lenN = clampRoadLen(0, -1);
+  const wEW = lenE + lenW, cEW = (lenE - lenW) * 0.5;
+  const wNS = lenS + lenN, cNS = (lenS - lenN) * 0.5;
+  box(houses, cEW, 0.14, 0, wEW, 0.025, 2.8, "#4a504d");
+  box(houses, 0, 0.142, cNS, 2.8, 0.025, wNS, "#4a504d");
+  for (let x = -lenW + 1.5; x < lenE - 1.5; x += 2.4) {
+    if (Math.abs(x) > 3.2) box(details, x, 0.16, 0, 0.9, 0.012, 0.05, "#c2b593");
   }
-  // Central circular stone plaza
-  box(details, 0, 0.18, 0, 6.2, 0.05, 6.2, "#878e82", roundPadGeo);
-  return { outerPts, roadAngles };
+  for (let z = -lenN + 1.5; z < lenS - 1.5; z += 2.4) {
+    if (Math.abs(z) > 3.2) box(details, 0, 0.16, z, 0.05, 0.012, 0.9, "#c2b593");
+  }
+  // Central fountain stone ring only (small, crisp, directly on grass)
+  box(details, 0, 0.16, 0, 5.4, 0.06, 5.4, "#8b9286", roundPadGeo);
+  return { outerPts: [], roadAngles: [0, Math.PI / 2, Math.PI, -Math.PI / 2] };
 }
 function buildRealisticUrbanBuilding(houses, details, x, z, width, depth, h, j, row, broad, skyline, nation) {
   const wallCol = skyline.walls[j % 3];
@@ -2550,47 +2550,50 @@ for (const [i, c] of cities.entries()) {
   const { roadAngles } = buildOrganicCityBase(houses, details, c, i, maxR, skyline);
   c.roadAngles = roadAngles;
   let facilityOffset;
-  // Truly irregular organic city layout with varied architectural density (core dense -> mid varied -> fringe sparse)
-  const goldenAngle = 2.399963229728653;
-  const totalSlots = Math.max(22, Math.min(capital ? 96 : 64, Math.floor((maxR * maxR) / 7.5)));
+  // Rich 3D city skyline inside organic irregular contour (dense core -> varied-density mid-ring -> sparse organic fringe)
   const targetCivic = capital ? 3 : 2;
   let placedCount = 0;
-  for (let j = 0; j < totalSlots; j++) {
-    const t = (j + 0.6) / totalSlots;
-    const ang = j * goldenAngle + (i * 1.13) + Math.sin(j * 0.7 + i) * 0.16;
-    const localMax = cityOrganicRadius(i, ang, maxR) - 2.2;
-    const r = 4.6 + Math.sqrt(t) * Math.max(4, localMax - 4.6);
-    const rNorm = r / Math.max(1, localMax);
-    const sectorDens = citySectorDensity(i, ang);
-    // Keep arterial roads clear
-    let onRoad = false;
-    for (let rk = 0; rk < roadAngles.length; rk++) {
-      const da = Math.abs(Math.atan2(Math.sin(ang - roadAngles[rk]), Math.cos(ang - roadAngles[rk])));
-      if (r * Math.sin(Math.min(da, Math.PI / 2)) < 2.25) { onRoad = true; break; }
+  const stepX = 5.95, stepZ = 6.05;
+  const maxStep = Math.ceil(maxR / 5.8) + 1;
+  const candidates = [];
+  for (let gx = -maxStep; gx <= maxStep; gx++) {
+    for (let gz = -maxStep; gz <= maxStep; gz++) {
+      if (gx === 0 || gz === 0) continue; // keep central avenues passable for armor
+      const sx = Math.sign(gx), sz = Math.sign(gz);
+      const baseX = sx * ((Math.abs(gx) - 1) * stepX + 4.95);
+      const baseZ = sz * ((Math.abs(gz) - 1) * stepZ + 5.05);
+      const jHash = Math.sin((i + 1) * 13.7 + gx * 7.3 + gz * 11.1);
+      const jHash2 = Math.cos((i + 1) * 9.1 + gx * 5.9 - gz * 8.3);
+      const x = baseX + jHash * 0.45;
+      const z = baseZ + jHash2 * 0.45;
+      const r = Math.hypot(x, z);
+      const ang = Math.atan2(z, x);
+      const localMax = cityOrganicRadius(i, ang, maxR) - 1.2;
+      if (r > localMax) continue;
+      candidates.push({ x, z, r, rNorm: r / Math.max(1, localMax), ang, gx, gz, hash: Math.abs(jHash) });
     }
-    if (onRoad) continue;
-    // Varied density thinning: dense core, irregular sector density in mid-ring, sparse organic fringe
-    const keepChance = rNorm < 0.42 ? 0.96 : rNorm < 0.75 ? (0.42 + sectorDens * 0.56) : (0.22 + sectorDens * 0.44);
-    const hash = Math.abs(Math.sin((i + 1) * 19.31 + j * 7.13));
-    if (hash > keepChance && j > 5) {
-      // Sparse fringe/low-density pocket -> occasional natural park or tree cluster
-      if (hash < keepChance + 0.14 && land(c.x + Math.cos(ang) * r, c.z + Math.sin(ang) * r)) {
-        const px = Math.cos(ang) * r, pz = Math.sin(ang) * r;
-        box(details, px, 0.65, pz, 0.85, 0.95, 0.85, "#427347", spheregeo);
-        box(details, px + 0.9, 0.52, pz - 0.6, 0.68, 0.72, 0.68, "#528252", spheregeo);
+  }
+  // Place from downtown core outward so center is always dense and rich
+  candidates.sort((a, b) => a.r - b.r);
+  for (let j = 0; j < candidates.length; j++) {
+    const { x, z, rNorm, ang, gx, gz, hash } = candidates[j];
+    const sectorDens = citySectorDensity(i, ang);
+    // Varied density: dense core, irregular sector density mid-ring, sparse organic fringe with tree pockets
+    const keepChance = rNorm < 0.62 ? 1.0 : rNorm < 0.86 ? (0.68 + sectorDens * 0.32) : (0.45 + sectorDens * 0.45);
+    if (hash > keepChance && placedCount >= 12) {
+      if (hash < keepChance + 0.18 && land(c.x + x, c.z + z)) {
+        box(details, x, 0.65, z, 0.9, 1.0, 0.9, "#427347", spheregeo);
+        box(details, x + 0.85, 0.52, z - 0.55, 0.72, 0.78, 0.72, "#528252", spheregeo);
       }
       continue;
     }
-    const x = Math.cos(ang) * r + (hash - 0.5) * 1.4;
-    const z = Math.sin(ang) * r + (Math.cos(j * 3.1 + i) * 0.7);
     if (!land(c.x + x, c.z + z)) continue;
-    // Height & footprint vary by density zone (tall downtown core -> medium mid-ring -> low-rise fringe)
-    const densityBoost = rNorm < 0.42 ? 1.32 : rNorm < 0.72 ? (0.72 + sectorDens * 0.48) : 0.52;
-    const h = (1.6 + rand() * (capital ? 8.2 : 4.2)) * densityBoost * skyline.height;
-    const broad = rNorm < 0.48 ? j % 3 === 0 : j % 5 === 0;
-    const width = broad ? 2.65 : (1.75 + (j % 3) * 0.28);
-    const depth = (j % 4 === 0 ? 2.6 : 1.9) + (rNorm < 0.45 ? 0.3 : 0);
-    if (!placeCityLot(c, x, z, width + 0.35, depth + 0.35)) continue;
+    const densityBoost = rNorm < 0.46 ? 1.3 : rNorm < 0.76 ? (0.76 + sectorDens * 0.42) : 0.56;
+    const h = (2.0 + rand() * (capital ? 8.6 : 4.4)) * densityBoost * skyline.height;
+    const broad = rNorm < 0.5 ? j % 3 === 0 : j % 5 === 0;
+    const width = broad ? 2.45 : 2.05;
+    const depth = j % 4 === 0 ? 2.55 : 2.15;
+    if (!placeCityLot(c, x, z, width, depth)) continue;
     placedCount++;
     if (!facilityOffset) {
       facilityOffset = { x, z };
@@ -2604,26 +2607,25 @@ for (const [i, c] of cities.entries()) {
         continue;
       }
     }
-    if (j % 11 === 3 && rNorm > 0.35) {
-      box(details, x, 0.22, z, 2.7, 0.1, 2.7, "#4d7c4f", roundPadGeo);
+    if (j % 11 === 3 && rNorm > 0.4) {
+      box(details, x, 0.23, z, 2.7, 0.11, 2.7, "#4d7c4f", roundPadGeo);
       box(details, x - 0.65, 0.82, z - 0.55, 0.85, 0.95, 0.85, "#3f6e44", spheregeo);
       box(details, x + 0.7, 0.72, z + 0.6, 0.75, 0.82, 0.75, "#528252", spheregeo);
       continue;
     }
-    if (j % 13 === 5 && rNorm < 0.65) {
-      box(houses, x, 0.85, z, 2.6, 1.7, 2.6, skyline.walls[1], roundPadGeo);
-      box(houses, x, 1.95, z, 2.35, 1.15, 2.35, skyline.roof, spheregeo);
+    if (j % 13 === 5 && rNorm < 0.68) {
+      box(houses, x, 0.85, z, 2.55, 1.7, 2.55, skyline.walls[1], roundPadGeo);
+      box(houses, x, 1.95, z, 2.3, 1.15, 2.3, skyline.roof, spheregeo);
       continue;
     }
-    // Slight organic rotation aligned to local radial sector so buildings never look like a rigid square grid
     const lotGroup = new THREE.Group();
     const detGroup = new THREE.Group();
-    const rotY = -ang + ((j % 3) - 1) * 0.22;
+    const rotY = 0;
     lotGroup.position.set(x, 0, z);
     lotGroup.rotation.y = rotY;
     detGroup.position.set(x, 0, z);
     detGroup.rotation.y = rotY;
-    buildRealisticUrbanBuilding(lotGroup, detGroup, 0, 0, width, depth, h, j, Math.floor(rNorm * 5), broad, skyline, c.nation);
+    buildRealisticUrbanBuilding(lotGroup, detGroup, 0, 0, width, depth, h, j, Math.abs(gz), broad, skyline, c.nation);
     houses.add(lotGroup);
     details.add(detGroup);
   }
@@ -2853,41 +2855,7 @@ const targetOptions = cities.map((city, index) => {
   targetNations.get(city.nation).append(option);
   return option;
 });
-// Same-island Inter-City Paved Highway Network (static-batched for 60 FPS)
-const highwayGroup = new THREE.Group();
-const linkedPairs = new Set();
-for (let i = 0; i < cities.length; i++) {
-  const a = cities[i];
-  const islA = cityIsland(a);
-  if (!islA) continue;
-  const neighbors = cities
-    .filter((b, j) => j !== i && cityIsland(b) === islA)
-    .map((b) => ({ b, d: Math.hypot(b.x - a.x, b.z - a.z) }))
-    .filter((n) => n.d > 26 && n.d < 245)
-    .sort((u, v) => u.d - v.d)
-    .slice(0, 2);
-  for (const { b, d } of neighbors) {
-    const key = a.index < b.index ? `${a.index}-${b.index}` : `${b.index}-${a.index}`;
-    if (linkedPairs.has(key)) continue;
-    linkedPairs.add(key);
-    const steps = Math.max(4, Math.floor(d / 14));
-    let allOnLand = true;
-    for (let s = 1; s < steps; s++) {
-      const f = s / steps;
-      if (!land(a.x + (b.x - a.x) * f, a.z + (b.z - a.z) * f)) { allOnLand = false; break; }
-    }
-    if (!allOnLand) continue;
-    const seg = new THREE.Group();
-    box(seg, 0, 0.14, 0, 2.3, 0.06, d, "#49514e");
-    box(seg, 0, 0.175, 0, 0.18, 0.02, d * 0.92, "#d6c89c");
-    seg.position.set((a.x + b.x) * 0.5, 0, (a.z + b.z) * 0.5);
-    seg.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
-    highwayGroup.add(seg);
-  }
-}
-const optimizedHighways = optimizeStatic(highwayGroup);
-optimizedHighways.traverse((o) => { o.castShadow = false; });
-scene.add(optimizedHighways);
+// Inter-city highway connecting lines removed per user preference (v0.7.5)
 targetCity.onchange = () => {
   const index = Number(targetCity.value);
   selectCity(index);
@@ -3347,10 +3315,39 @@ const icons = {
   troopship: '<g fill="currentColor" opacity="0.28"><path d="M5 23h50l-5 8H10zM32 23v-10h14v10zM13 23v-5h16v5z"/></g><path d="M5 23h50l-5 8H10ZM32 23v-10h14v10M39 13V8M16 23v-5h12v5M20 18v-5m4 5v-5"/>',
   landing: '<g fill="currentColor" opacity="0.28"><path d="M8 22h40l-4 9H12zM35 22v-7h9v7z"/></g><path d="M8 22h40l-4 9H12ZM8 22l-5 6M35 22v-7h9v7M15 22v-4h15v4"/>',
 };
+let buildFilter = "all";
+const BUILD_CATS = {
+  energy: new Set(["power", "refinery", "supply", "repair"]),
+  prod: new Set(["camp", "factory", "arms", "port", "airfield", "subpen"]),
+  def: new Set(["radar", "missile", "mine"]),
+};
+function renderDockFilters() {
+  const host = $("#dockfilters");
+  if (!host) return;
+  const opts = tab === "build"
+    ? [["all", "全部"], ["energy", "能源後勤"], ["prod", "生產設施"], ["def", "防禦情報"]]
+    : [["all", "全部"], ["land", "陸軍"], ["sea", "海軍"], ["air", "空軍"], ["support", "後勤支援"]];
+  const cur = tab === "build" ? buildFilter : unitFilter;
+  host.innerHTML = opts
+    .map(([id, label]) => `<button type="button" data-f="${id}" class="${cur === id ? "active" : ""}">${label}</button>`)
+    .join("");
+  host.querySelectorAll("button").forEach((btn) => {
+    btn.onclick = () => {
+      if (tab === "build") buildFilter = btn.dataset.f;
+      else unitFilter = btn.dataset.f;
+      renderCards();
+    };
+  });
+}
 function renderCards() {
+  renderDockFilters();
   const entries =
     tab === "build"
-      ? buildSpecs
+      ? Object.fromEntries(
+          Object.entries(buildSpecs).filter(
+            ([k]) => buildFilter === "all" || BUILD_CATS[buildFilter]?.has(k),
+          ),
+        )
       : Object.fromEntries(
           Object.entries(specs).filter(
             ([k, v]) =>
@@ -3373,7 +3370,14 @@ function renderCards() {
             : needNuke ? "🔒 需 3 城聯盟核潛開發"
             : needFac ? `🔒 需要${buildSpecs[s.need].name}`
             : "設施生產 · 城市設施加速";
-          return `<button class="card ${placement === key ? "active" : ""} ${locked ? "locked" : ""}" data-item="${key}" aria-label="${s.name}，${s.cost} 資金"><div class="icon"><svg viewBox="0 0 60 36">${icons[key] ?? icons[{ heavy: "tank", recon: "apc", artillery: "tank", infantry: "apc", attackheli: "heli", transportheli: "heli", interceptor: "jet", bomber: "jet", truck: "apc", recovery: "apc", destroyer: "ship", power: "refinery", camp: "factory", arms: "factory", supply: "refinery", repair: "factory" }[key]] ?? icons.ship}</svg></div><span class="price">${s.cost}</span><h3>${s.name}</h3><p>${s.desc ?? `${s.domain === "land" ? "陸軍" : s.domain === "air" ? "空軍" : "海軍"} · 火力 ${s.damage} / 裝甲 ${s.hp}${s.domain === "sea" ? ` · 射程 ${s.range}${s.aircraftRange ? ` · 艦載機 ${s.aircraftRange}` : ""}` : ""}`}</p><small>${statusLabel}</small></button>`;
+          const domClass = tab === "build" ? "domain-build" : `domain-${s.domain ?? "land"}`;
+          const pwrBadge = tab === "build"
+            ? (key === "power" ? `<span class="pwr-tag gen">⚡+80</span>` : (powerCosts[key] ? `<span class="pwr-tag">⚡-${powerCosts[key]}</span>` : ""))
+            : "";
+          const tip = tab === "build"
+            ? `${s.name}｜費用 $${s.cost}${key === "power" ? "｜發電 +80" : powerCosts[key] ? `｜耗電 ${powerCosts[key]}` : ""}`
+            : `${s.name}｜費用 $${s.cost}｜耐久 ${s.hp}｜火力 ${s.damage}｜射程 ${s.range}${s.cap ? `｜載運 ${s.cap} 支` : ""}`;
+          return `<button class="card ${domClass} ${placement === key ? "active" : ""} ${locked ? "locked" : ""}" data-item="${key}" title="${tip}${s.desc ? "｜" + s.desc : ""}" aria-label="${s.name}，${s.cost} 資金"><div class="icon"><svg viewBox="0 0 60 36">${icons[key] ?? icons[{ heavy: "tank", recon: "apc", artillery: "tank", infantry: "apc", attackheli: "heli", transportheli: "heli", interceptor: "jet", bomber: "jet", truck: "apc", recovery: "apc", destroyer: "ship", power: "refinery", camp: "factory", arms: "factory", supply: "refinery", repair: "factory" }[key]] ?? icons.ship}</svg></div><span class="price">${s.cost}</span><h3>${s.name}${pwrBadge}</h3><p>${s.desc ?? `${s.domain === "land" ? "陸軍" : s.domain === "air" ? "空軍" : "海軍"} · 火力 ${s.damage} / 裝甲 ${s.hp}${s.domain === "sea" ? ` · 射程 ${s.range}${s.aircraftRange ? ` · 艦載機 ${s.aircraftRange}` : ""}` : ""}`}</p><small>${statusLabel}</small></button>`;
         })(),
     )
     .join("");
@@ -3453,7 +3457,8 @@ function openBuildingPanel(building) {
   const spec = buildSpecs[building.type];
   const isPowered = isBuildingPowered(building);
   $("#bp-name").textContent = spec?.name ?? building.type;
-  $("#bp-meta").textContent = `耐久 ${Math.round(building.hp)} / ${Math.round(building.max)} · ${isPowered ? "供電運作中" : "電力不足停機"}`;
+  const pwrInfo = building.type === "power" ? "發電 +80" : (powerCosts[building.type] ? `耗電 ${powerCosts[building.type]}` : "免耗電");
+  $("#bp-meta").textContent = `耐久 ${Math.round(building.hp)} / ${Math.round(building.max)} · ${pwrInfo} · ${isPowered ? "供電運作中" : "電力不足停機"}`;
   $("#bp-desc").textContent = spec?.desc ?? "";
   const isHQ = building.type === "hq";
   $("#bp-move").disabled = isHQ;
@@ -4972,8 +4977,9 @@ addEventListener("keydown", (e) => {
     togglePause();
   } else if (e.code === "KeyH" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     $("#homeview")?.click();
-  } else if (e.code === "KeyM" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    $("#overview")?.click();
+  } else if (e.code === "KeyM" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
+    if (e.shiftKey) $("#overview")?.click();
+    else applyAtmosphere(atmosphereIdx + 1, true);
   } else if (e.code === "KeyN" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     selectNextEnemyCity();
   } else if (e.code === "KeyG" && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -5114,6 +5120,7 @@ $("#confirm-demolish").onclick = () => {
 };
 demolishButton.id = "demolish";
 demolishButton.hidden = true;
+$("#bp-focus")?.addEventListener("click", () => { if (selectedBuilding) { focus.set(selectedBuilding.x, 0, selectedBuilding.z); zoom = Math.min(zoom, 105); cameraUpdate(); } });
 $("#bp-move")?.addEventListener("click", () => { if (selectedBuilding) startMoveBuilding(selectedBuilding); });
 $("#bp-demolish")?.addEventListener("click", () => { if (selectedBuilding) openDemolishForBuilding(selectedBuilding); });
 $("#bp-close")?.addEventListener("click", closeBuildingPanel);
@@ -9827,6 +9834,135 @@ function positionCityLabels() {
     isl.label.style.display = p.z > 1 || y < 100 || y > bottom ? "none" : "";
   }
 }
+// v0.7.7 Atmosphere Lighting Presets (Day / Sunset / Night)
+const ATMOSPHERE_PRESETS = [
+  { id: "day", icon: "☀", label: "晴朗日間", clear: "#4a7486", fog: "#5e8797", hemiSky: "#d8eef8", hemiGnd: "#3a4d40", hemiInt: 1.65, sunCol: "#fff4dc", sunInt: 2.38, rimCol: "#8ab8ce", rimInt: 0.58, seaCol: "#2b6075", exposure: 1.06 },
+  { id: "sunset", icon: "🌅", label: "黃金黃昏", clear: "#5a4957", fog: "#7b5c5b", hemiSky: "#ffcda3", hemiGnd: "#3b2c2a", hemiInt: 1.45, sunCol: "#ffad66", sunInt: 2.55, rimCol: "#9978a8", rimInt: 0.65, seaCol: "#2d4c61", exposure: 1.02 },
+  { id: "night", icon: "🌙", label: "星夜作戰", clear: "#101c28", fog: "#152536", hemiSky: "#5f82b5", hemiGnd: "#162028", hemiInt: 0.92, sunCol: "#9ec2f0", sunInt: 1.25, rimCol: "#43638a", rimInt: 0.48, seaCol: "#142a3a", exposure: 0.94 },
+];
+let atmosphereIdx = 0;
+function applyAtmosphere(idx = atmosphereIdx, announce = false) {
+  atmosphereIdx = ((idx % ATMOSPHERE_PRESETS.length) + ATMOSPHERE_PRESETS.length) % ATMOSPHERE_PRESETS.length;
+  const p = ATMOSPHERE_PRESETS[atmosphereIdx];
+  renderer.setClearColor(p.clear);
+  renderer.toneMappingExposure = p.exposure;
+  if (scene.fog) scene.fog.color.set(p.fog);
+  hemiLight.color.set(p.hemiSky);
+  hemiLight.groundColor.set(p.hemiGnd);
+  hemiLight.intensity = p.hemiInt;
+  sun.color.set(p.sunCol);
+  sun.intensity = p.sunInt;
+  rimLight.color.set(p.rimCol);
+  rimLight.intensity = p.rimInt;
+  seaDetailedMat.color.set(p.seaCol);
+  const btn = $("#lightingtoggle");
+  if (btn) {
+    btn.textContent = p.icon;
+    btn.title = `目前氛圍：${p.label}（點擊或按 M 切換日間 / 黃昏 / 星夜）`;
+  }
+  if (announce) notify(`已切換戰場氛圍：${p.label}`);
+}
+$("#lightingtoggle")?.addEventListener("click", () => applyAtmosphere(atmosphereIdx + 1, true));
+
+// v0.7.7 3D Tactical Selection Ring for clicked buildings
+const selectedBuildingRing = new THREE.Mesh(
+  new THREE.RingGeometry(3.4, 4.15, 32),
+  new THREE.MeshBasicMaterial({ color: "#38bdf8", transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })
+);
+selectedBuildingRing.rotation.x = -Math.PI / 2;
+selectedBuildingRing.position.y = 0.24;
+selectedBuildingRing.visible = false;
+scene.add(selectedBuildingRing);
+
+// v0.7.7 Zero-Alloc Pooled Naval Wakes & Aircraft Contrails
+const TRAIL_POOL_SIZE = 140;
+const trailGeo = new THREE.CircleGeometry(0.65, 8);
+trailGeo.rotateX(-Math.PI / 2);
+const trailPool = Array.from({ length: TRAIL_POOL_SIZE }, () => {
+  const matT = new THREE.MeshBasicMaterial({ color: "#e6f6ff", transparent: true, opacity: 0, depthWrite: false });
+  const mesh = new THREE.Mesh(trailGeo, matT);
+  mesh.visible = false;
+  scene.add(mesh);
+  return { mesh, mat: matT, age: 0, maxAge: 1, baseScale: 1, grow: 1 };
+});
+let trailCursor = 0;
+let trailSpawnAccum = 0;
+function emitTrail(x, y, z, baseScale, maxAge, grow, colorHex) {
+  const item = trailPool[trailCursor];
+  trailCursor = (trailCursor + 1) % TRAIL_POOL_SIZE;
+  item.age = 0;
+  item.maxAge = maxAge;
+  item.baseScale = baseScale;
+  item.grow = grow;
+  item.mat.color.set(colorHex);
+  item.mat.opacity = 0.42;
+  item.mesh.position.set(x, y, z);
+  item.mesh.scale.setScalar(baseScale);
+  item.mesh.visible = true;
+}
+function animateBuildings(dt) {
+  if (zoom > 920) return;
+  const alloc = computePowerAllocation();
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (b.hp <= 0 || !b.mesh?.visible) continue;
+    if (!b._animParts) {
+      b._animParts = [];
+      b.mesh.traverse((o) => { if (o.userData?.bAnim) b._animParts.push(o); });
+    }
+    if (!b._animParts.length) continue;
+    const active = (powerCosts[b.type] ?? 0) <= 0 || alloc.poweredSet.has(b);
+    for (let k = 0; k < b._animParts.length; k++) {
+      const part = b._animParts[k];
+      const kind = part.userData.bAnim;
+      if (kind === "radar") {
+        if (active) part.rotation.y += dt * 1.45;
+      } else if (kind === "sat") {
+        if (active) part.rotation.y += dt * 0.55;
+      } else if (kind === "flare") {
+        part.visible = active;
+        if (active) {
+          const fl = 0.85 + 0.35 * Math.sin(time * 14 + i * 2.1);
+          part.scale.set(0.42 * fl, 0.65 * (0.8 + 0.45 * Math.cos(time * 11 + i)), 0.42 * fl);
+        }
+      } else if (kind === "core") {
+        const pulse = active ? 0.92 + 0.14 * Math.sin(time * 3.8 + i) : 0.72;
+        part.scale.set(0.75 * pulse, 1.15, 0.75 * pulse);
+      }
+    }
+  }
+}
+function updateBattleTrails(dt) {
+  for (let i = 0; i < TRAIL_POOL_SIZE; i++) {
+    const item = trailPool[i];
+    if (!item.mesh.visible) continue;
+    item.age += dt;
+    if (item.age >= item.maxAge) {
+      item.mesh.visible = false;
+      continue;
+    }
+    const f = item.age / item.maxAge;
+    item.mesh.scale.setScalar(item.baseScale * (1 + f * item.grow));
+    item.mat.opacity = (1 - f) * 0.38;
+  }
+  if (zoom > 950) return;
+  trailSpawnAccum += dt;
+  if (trailSpawnAccum < 0.09) return;
+  trailSpawnAccum = 0;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (u.dead || u.disabled || !u.mesh.visible || u.mode === "idle" || u.mode === "aboard") continue;
+    const s = specs[u.type];
+    if (!s) continue;
+    if (s.domain === "sea") {
+      const sz = u.type === "carrier" ? 1.8 : u.type === "cruiser" || u.type === "troopship" ? 1.25 : 0.85;
+      emitTrail(u.x, -0.82, u.z, sz, 1.35, 1.9, "#d8f3ff");
+    } else if (s.domain === "air" && u.type !== "heli" && u.type !== "attackheli" && u.type !== "transportheli") {
+      emitTrail(u.x, u.mesh.position.y - 0.1, u.z, 0.55, 0.95, 1.3, "#f1f5f9");
+    }
+  }
+}
+
 function frame(now) {
   requestAnimationFrame(frame);
   const elapsed = Math.max(0, (now - last) / 1000);
@@ -9899,10 +10035,21 @@ function frame(now) {
   }
   if (battlePaused && !viewChanged && now - lastBattleRender < 80) return;
   if (!battlePaused) {
-    seaTex.offset.x = (seaTex.offset.x + dt * 0.008) % 1;
+    seaTex.offset.x = (seaTex.offset.x + dt * 0.014) % 1;
     seaTex.offset.y = (seaTex.offset.y + dt * 0.005) % 1;
-    islandFoamMat.opacity = 0.22 + 0.13 * Math.sin(time * 1.35);
+    islandFoamMat.opacity = 0.22 + 0.14 * Math.sin(time * 1.35);
     ringOuter.rotation.z += dt * 0.55;
+    updateBattleTrails(dt);
+    animateBuildings(dt);
+    if (selectedBuilding && selectedBuilding.hp > 0 && buildings.includes(selectedBuilding)) {
+      selectedBuildingRing.visible = true;
+      selectedBuildingRing.position.set(selectedBuilding.x, 0.24, selectedBuilding.z);
+      const pulse = 1 + 0.08 * Math.sin(time * 4.5);
+      const bScale = selectedBuilding.type === "airfield" ? 2.1 : 1.0;
+      selectedBuildingRing.scale.setScalar(pulse * bScale);
+    } else {
+      selectedBuildingRing.visible = false;
+    }
     for (let i = 0; i < cities.length; i++) {
       const c = cities[i];
       if (c.mesh.visible && c.flag) c.flag.rotation.y = Math.sin(time * 2.6 + i) * 0.18;

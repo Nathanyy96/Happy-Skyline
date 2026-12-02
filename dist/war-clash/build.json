@@ -1,1 +1,8 @@
-{"landCount":29,"version":"0.7.4","cityCount":84,"game":"War Clash","buildDate":"2026-12-01","status":"public-test"}
+{
+  "landCount": 35,
+  "version": "0.7.8",
+  "cityCount": 84,
+  "game": "War Clash",
+  "buildDate": "2026-12-01",
+  "status": "public-test"
+}

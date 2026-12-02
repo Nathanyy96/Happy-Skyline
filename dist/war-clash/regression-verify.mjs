@@ -228,7 +228,7 @@ test("9. 0.6.1 城市 3D 模型升級與 5 款可用功能建築加成驗證", (
 
 test("10. 0.6.3 移除雲朵、5 種特色城市版型與擬真多層次建築美化驗證", () => {
   assert.ok(!gameSrc.includes("skyClouds"), "應徹底移除高空雲朵，保持戰場視野清晰");
-  assert.ok(gameSrc.includes("const highwayGroup = new THREE.Group();") && gameSrc.includes("optimizedHighways"), "保留同島跨城公路網");
+  assert.ok(!gameSrc.includes("scene.add(optimizedHighways)"), "已移除不好看的城市間連線公路");
   assert.ok(gameSrc.includes("const scenicGroup = new THREE.Group();") && gameSrc.includes("optimizedScenic"), "保留海岸燈塔與外海礁石群");
   assert.ok(gameSrc.includes("function pickCityArchetype(") && gameSrc.includes("function buildOrganicCityBase("), "應具備 5 種多元特色城市輪廓（環形放射、八角星堡、半月港灣、階梯山城、林蔭大都會）");
   assert.ok(gameSrc.includes("function buildRealisticUrbanBuilding("), "應具備商業裙樓、立面壁柱、圓柱玻璃塔、斜頂煙囪與屋頂露台等擬真建築建模");
@@ -349,4 +349,18 @@ test("23. v0.7.4 瀏覽器 ?selftest 全套相容性修復（建築切線繞障�
   const simSrc = fs.readFileSync(new URL("./simulation-tests.js", import.meta.url), "utf8");
   assert.ok(simSrc.includes('#bp-demolish') && simSrc.includes('#buildingpanel'), "Test 3 aligned with direct building panel");
   assert.ok(simSrc.includes('t.addBuilding("repair", t.base.x + 20, t.base.z + 12 * i)'), "Test 2 aligned with partial power priority");
+});
+
+test("24. v0.7.7 視覺美化升級：柔化陰影、512px 動態海浪、船艦尾波／戰機尾跡池與三段天光氛圍切換", () => {
+  assert.ok(gameSrc.includes("THREE.PCFSoftShadowMap") && gameSrc.includes("sun.shadow.mapSize.set(2048, 2048)"), "soft 2048 shadow map enabled");
+  assert.ok(gameSrc.includes("seaCanvas.width = seaCanvas.height = 512"), "512px detailed wave texture present");
+  assert.ok(gameSrc.includes("const ATMOSPHERE_PRESETS = [") && gameSrc.includes("function applyAtmosphere("), "Day/Sunset/Night atmosphere presets present");
+  assert.ok(gameSrc.includes("function updateBattleTrails(dt)") && gameSrc.includes("selectedBuildingRing"), "zero-alloc naval wakes, aircraft contrails & 3D building selection ring present");
+  assert.ok(indexHtml.includes('id="lightingtoggle"'), "HUD lighting toggle button present");
+});
+
+test("25. v0.7.8 3D 建築動態動畫（雷達／衛星／煉油火炬／能量核心）與底部快速分類篩選列驗證", () => {
+  assert.ok(gameSrc.includes("function animateBuildings(dt)") && gameSrc.includes('bAnim: "radar"') && gameSrc.includes('bAnim: "flare"') && gameSrc.includes('bAnim: "core"'), "animated 3D building parts & update loop present");
+  assert.ok(gameSrc.includes("function renderDockFilters()") && indexHtml.includes('id="dockfilters"'), "dock category filter bar present");
+  assert.ok(indexHtml.includes('id="bp-focus"') && gameSrc.includes('$("#bp-focus")?.addEventListener'), "building panel focus action present");
 });
