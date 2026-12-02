@@ -140,6 +140,10 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
     assert.deepEqual(readCampaignFile(pack(rallying)), rallying);
     const staffing = {
       ...state,
+      rivalMissions: continental.rivalMissions.concat([
+        { source: 21, target: 22, phase: "attack", deadline: 120, alliedJoint: true },
+        { source: 29, target: 30, phase: "scout", deadline: 130 },
+      ]),
       units: [...state.units, ...Array.from({ length: 301 }, () => ({ ...state.units[0], enemy: true, mode: "guard", guardCity: 3 }))],
       recruits: 6,
       recruitTimer: 8,

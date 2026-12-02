@@ -7201,14 +7201,16 @@ function updateResourceIslandsAndAlliedOffensives() {
 
   if (time >= nextAllyOffensive) {
     nextAllyOffensive = time + 52;
-    const alliedCities = cities.filter((c) => !c.owned && playerAllied(c));
+    if (rivalMissions.size >= maxRivalFronts) return;
+    const busy = new Set([...rivalMissions.values()].flatMap(({ source, target }) => [source, target]));
+    const alliedCities = cities.filter((c) => !c.owned && playerAllied(c) && !busy.has(c.index));
     if (alliedCities.length && !allyOffensiveInvite) {
       const ally = alliedCities[Math.floor(rand() * alliedCities.length)];
       const allyIdx = ally.index;
       let targetIdx = -1, bestD2 = 280 * 280;
       for (let i = 0; i < cities.length; i++) {
         const other = cities[i];
-        if (i === allyIdx || other.owned || playerAllied(other) || other.nation === ally.nation) continue;
+        if (i === allyIdx || busy.has(i) || other.owned || playerAllied(other) || other.nation === ally.nation) continue;
         const d2 = (other.x - ally.x) ** 2 + (other.z - ally.z) ** 2;
         if (d2 < bestD2) { bestD2 = d2; targetIdx = i; }
       }
@@ -7219,13 +7221,11 @@ function updateResourceIslandsAndAlliedOffensives() {
           au.mode = "rivalAttack";
           au.target = targetIdx;
         }
-        if (!rivalMissions.has(allyIdx)) {
-          rivalMissions.set(allyIdx, {
-            source: allyIdx, target: targetIdx, phase: "attack",
-            startedAt: time, attritionSpent: 0, deadline: time + 999999,
-            playerTarget: false, alliedJoint: true,
-          });
-        }
+        rivalMissions.set(allyIdx, {
+          source: allyIdx, target: targetIdx, phase: "attack",
+          startedAt: time, attritionSpent: 0, deadline: time + 999999,
+          playerTarget: false, alliedJoint: true,
+        });
         showAllyInvite(allyIdx, targetIdx);
       }
     }

@@ -101,7 +101,7 @@ function validate(state) {
     throw Error("資源數值無效");
   if (state.rivalMissions !== undefined) {
     const fronts = state.rivalMissions;
-    if (!Array.isArray(fronts) || fronts.length > 3 || fronts.some((front) =>
+    if (!Array.isArray(fronts) || fronts.length > 4 || fronts.some((front) =>
       !front || ![front.source, front.target].every((index) => Number.isInteger(index) &&
         index >= 0 && index < state.cities.length) || front.source === front.target ||
       !["scout", "attack"].includes(front.phase) || !Number.isFinite(front.deadline) ||
