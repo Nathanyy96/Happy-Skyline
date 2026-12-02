@@ -319,7 +319,7 @@ test("20. v0.7.2 電力不足採分級供電：部分高優先設施維持運作
   assert.ok(gameSrc.includes("function computePowerAllocation("), "computePowerAllocation present");
   assert.ok(gameSrc.includes("function hasPoweredFacility("), "hasPoweredFacility present");
   assert.ok(gameSrc.includes("function isBuildingPowered("), "isBuildingPowered present");
-  assert.ok(gameSrc.includes("hasPoweredFacility(entry.facility || specs[entry.type]?.need)"), "training checks per-facility power");
+  assert.ok(gameSrc.includes("!entry.facility || isBuildingPowered(trainingFacility(entry))"), "training checks per-facility power");
   assert.ok(gameSrc.includes("autonomousCity || isBuildingPowered(depot)"), "repair/resupply checks per-depot power");
   assert.ok(gameSrc.includes("${p.offlineCount}設施停機"), "HUD shows partial offline facility count");
 });

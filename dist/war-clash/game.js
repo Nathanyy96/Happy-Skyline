@@ -217,12 +217,16 @@ for (let idx = 0; idx < islands.length; idx++) {
   }
   island.maxFactor = maxF;
   island.contour = contour;
+  island.waterBoundary = contour.map(([x, z]) => ({
+    x: island.x + x * (island.radiusX + 3),
+    z: island.z + z * (island.radiusZ + 3),
+  }));
   island.minX = island.x - island.radiusX * maxF;
   island.maxX = island.x + island.radiusX * maxF;
   island.minZ = island.z - island.radiusZ * maxF;
   island.maxZ = island.z + island.radiusZ * maxF;
-  island.padRX = island.radiusX * maxF + 3;
-  island.padRZ = island.radiusZ * maxF + 3;
+  island.padRX = (island.radiusX + 3) * maxF;
+  island.padRZ = (island.radiusZ + 3) * maxF;
   island.invRX = 1 / island.radiusX;
   island.invRZ = 1 / island.radiusZ;
 }
@@ -259,13 +263,19 @@ function landingShore(city) {
     return nx * nx + nz * nz < rf * rf;
   });
   if (!island) return null;
-  const lateral = clamp((city.x - island.x) * island.invRX, -0.96, 0.96);
-  const baseZ = Math.sqrt(Math.max(0, 1 - lateral * lateral));
-  const rf = islandRadiusFactor(island, Math.atan2(baseZ, lateral));
-  return island.z + island.radiusZ * baseZ * rf;
+  if (city.shoreZ != null) return city.shoreZ;
+  let inland = city.z;
+  let offshore = island.maxZ + 1;
+  for (let i = 0; i < 16; i++) {
+    const z = (inland + offshore) / 2;
+    if (land(city.x, z)) inland = z;
+    else offshore = z;
+  }
+  return inland;
 }
 const fleetHarbor = { x: -155, z: landingShore({ x: -155, z: 0 }) + 14 };
-const ferryDock = { x: -160, z: landingShore({ x: -160, z: 0 }) + 10 };
+const ferryShore = landingShore({ x: -160, z: 0 });
+const ferryDock = { x: -160, z: ferryShore + 10 };
 function waterRouteClear(from, to) {
   const segMinX = from.x < to.x ? from.x : to.x;
   const segMaxX = from.x > to.x ? from.x : to.x;
@@ -273,13 +283,31 @@ function waterRouteClear(from, to) {
   const segMaxZ = from.z > to.z ? from.z : to.z;
   for (let i = 0; i < islands.length; i++) {
     const island = islands[i];
-    if (segMaxX < island.minX - 3 || segMinX > island.maxX + 3 ||
-        segMaxZ < island.minZ - 3 || segMinZ > island.maxZ + 3) continue;
     const rx = island.padRX, rz = island.padRZ;
+    if (segMaxX < island.x - rx || segMinX > island.x + rx ||
+        segMaxZ < island.z - rz || segMinZ > island.z + rz) continue;
     const x = (from.x - island.x) / rx, z = (from.z - island.z) / rz;
     const dx = (to.x - from.x) / rx, dz = (to.z - from.z) / rz;
     const t = clamp(-(x * dx + z * dz) / (dx * dx + dz * dz || 1), 0, 1);
-    if ((x + dx * t) ** 2 + (z + dz * t) ** 2 < 1) return false;
+    if ((x + dx * t) ** 2 + (z + dz * t) ** 2 >= 1) continue;
+    const boundary = island.waterBoundary;
+    const routeX = to.x - from.x, routeZ = to.z - from.z;
+    let fromInside = false, toInside = false;
+    for (let edge = 0, previous = boundary.length - 1; edge < boundary.length; previous = edge++) {
+      const a = boundary[previous], b = boundary[edge];
+      const edgeX = b.x - a.x, edgeZ = b.z - a.z;
+      if ((a.z > from.z) !== (b.z > from.z) &&
+          from.x < a.x + (from.z - a.z) * edgeX / edgeZ) fromInside = !fromInside;
+      if ((a.z > to.z) !== (b.z > to.z) &&
+          to.x < a.x + (to.z - a.z) * edgeX / edgeZ) toInside = !toInside;
+      const determinant = routeX * edgeZ - routeZ * edgeX;
+      if (determinant === 0) continue;
+      const offsetX = a.x - from.x, offsetZ = a.z - from.z;
+      const routeFraction = (offsetX * edgeZ - offsetZ * edgeX) / determinant;
+      const edgeFraction = (offsetX * routeZ - offsetZ * routeX) / determinant;
+      if (routeFraction >= 0 && routeFraction <= 1 && edgeFraction >= 0 && edgeFraction <= 1) return false;
+    }
+    if (fromInside || toInside) return false;
   }
   return true;
 }
@@ -684,6 +712,7 @@ for (const [index, city] of cities.entries()) {
     const rf = islandRadiusFactor(island, Math.atan2(nz, nx));
     return nx * nx + nz * nz < rf * rf;
   }) ?? null;
+  city.shoreZ = landingShore(city);
   const shore = seaWaypoints.reduce((closest, point) =>
     Math.hypot(point.x - city.x, point.z - city.z) <
     Math.hypot(closest.x - city.x, closest.z - city.z) ? point : closest);
@@ -709,19 +738,23 @@ function cityIsland(point) {
         point.z <= island.minZ || point.z >= island.maxZ) continue;
     const nx = (point.x - island.x) * island.invRX;
     const nz = (point.z - island.z) * island.invRZ;
-    if (nx * nx + nz * nz < 1) return island;
+    const radius = islandRadiusFactor(island, Math.atan2(nz, nx));
+    if (nx * nx + nz * nz < radius * radius) return island;
   }
   return undefined;
 }
 function groundCanMove(unit, x, z) {
-  const shoreGap = (island, px, pz) =>
-    Math.hypot((px - island.x) / island.radiusX, (pz - island.z) / island.radiusZ);
+  if (activePontoons.length && (onPontoonBridge(unit.x, unit.z) || onPontoonBridge(x, z)) && land(x, z)) return true;
+  const shoreGap = (island, px, pz) => {
+    const nx = (px - island.x) * island.invRX, nz = (pz - island.z) * island.invRZ;
+    return Math.hypot(nx, nz) - islandRadiusFactor(island, Math.atan2(nz, nx));
+  };
   const island = cityIsland(unit);
-  if (island) return shoreGap(island, x, z) < 1;
+  if (island) return shoreGap(island, x, z) < 0;
   // A legacy save or a landing can leave a unit just outside the coast.
   return islands.some((coast) => {
     const start = shoreGap(coast, unit.x, unit.z);
-    return (start - 1) * Math.max(coast.radiusX, coast.radiusZ) < 12 &&
+    return start * Math.max(coast.radiusX, coast.radiusZ) < 12 &&
       shoreGap(coast, x, z) < start;
   });
 }
@@ -1078,14 +1111,7 @@ function queueTraining(types, cost, facility = null) {
   updateUI();
 }
 function canTrain(entry) {
-  if (!entry.facility) return true;
-  if (Number.isInteger(entry.facilityCity)) {
-    const city = cities[entry.facilityCity];
-    return !!city?.owned && !city.uprising && city.facilities.some((building) =>
-      building.type === entry.facility && building.hp > 0);
-  }
-  return operationalBuildings().some((building) =>
-    building.type === entry.facility && building.hp > 0);
+  return !entry.facility || isBuildingPowered(trainingFacility(entry));
 }
 function trainingRate(entry) {
   let techLabs = 0;
@@ -2385,6 +2411,7 @@ function placeCityLot(city, x, z, width, depth) {
         Math.abs(lot.x - wx) < lot.halfWidth + halfWidth + gap &&
         Math.abs(lot.z - wz) < lot.halfDepth + halfDepth + gap)) return false;
   for (const area of urbanDistricts) {
+    if (area.ownerCity === city || (area.x === city.x && area.z === city.z)) continue;
     const dx = Math.abs(area.x - wx), dz = Math.abs(area.z - wz);
     if ((dx < cityAvenueWidth / 2 + halfWidth && dz < area.halfDepth + halfDepth) ||
         (dz < cityAvenueWidth / 2 + halfDepth && dx < area.halfWidth + halfWidth)) return false;
@@ -2521,6 +2548,7 @@ for (const [i, c] of cities.entries()) {
   c.archetype = pickCityArchetype(c, i, capital);
   const maxR = Math.min(halfWidth, halfDepth);
   const { roadAngles } = buildOrganicCityBase(houses, details, c, i, maxR, skyline);
+  c.roadAngles = roadAngles;
   let facilityOffset;
   // Truly irregular organic city layout with varied architectural density (core dense -> mid varied -> fringe sparse)
   const goldenAngle = 2.399963229728653;
@@ -6626,7 +6654,7 @@ function chooseReturnOutpost(u) {
     hubs.push(base);
     for (let i = 0; i < cities.length; i++) {
       const c = cities[i];
-      if (c.owned && !c.uprising && !c.abandoned && (c.outpost || c.autonomous)) {
+      if (c.owned && !c.uprising && !c.abandoned) {
         hubs.push({ x: c.x, z: c.z, island: cityIsland(c), cityIndex: i });
       }
     }
@@ -6645,15 +6673,16 @@ function chooseReturnOutpost(u) {
     }
   }
   const uIsl = cityIsland(u);
-  const valid = hubs.filter((h) => s.domain !== "land" || (h === base ? cityIsland(base) : h.island) === uIsl);
-  const pool = valid.length ? valid : hubs;
-  if (!pool.length) return { x: base.x, z: base.z };
+  const pool = s.domain === "land" ? hubs.filter((hub) => uIsl &&
+    (hub === base ? cityIsland(base) : hub.island) === uIsl) : hubs;
+  if (!pool.length) return null;
   // Balance distribution across multiple outposts by distance + stationed load
   let best = pool[0], bestScore = Infinity;
   for (let i = 0; i < pool.length; i++) {
     const h = pool[i];
     const dist = Math.hypot(h.x - u.x, h.z - u.z);
-    const stationed = queryCombatGrid(u.enemy ? enemyGrid : friendlyGrid, h.x, h.z, 26).length;
+    const stationed = h.cityIndex != null && (u.enemy || cities[h.cityIndex].outpost || cities[h.cityIndex].autonomous)
+      ? queryCombatGrid(u.enemy ? enemyGrid : friendlyGrid, h.x, h.z, 26).length : 0;
     const score = dist + stationed * 22;
     if (score < bestScore) { bestScore = score; best = h; }
   }
@@ -7673,7 +7702,7 @@ function updateFerries(dt) {
         continue;
       }
       const dock = home?.landingPosition ?? ferryDock;
-      const homeInland = { x: dock.x, z: home ? landingShore(home) - 5 : dock.z - 13 };
+      const homeInland = { x: home?.x ?? dock.x, z: home ? landingShore(home) - 5 : ferryShore - 3 };
       if (ship.ferryStage === "rescueDeparture") {
         const waypoint = navalWaypoint(ship, dock);
         if (waypoint) moveFerryUnit(ship, waypoint.x, waypoint.z, dt);
@@ -7828,7 +7857,8 @@ function updateFerries(dt) {
       originCity = null;
     }
     const dock = originCity?.landingPosition ?? ferryDock;
-    const homeInland = originCity ? landingShore(originCity) - 5 : ferryDock.z - 13;
+    const homeInland = originCity ? landingShore(originCity) - 5 : ferryShore - 3;
+    const inlandX = originCity?.x ?? dock.x;
     const destination = returning || stage === "boarding" ? dock : city.landingPosition;
     const waypoint = navalWaypoint(ship, destination);
     if (waypoint) moveFerryUnit(ship, waypoint.x, waypoint.z, dt);
@@ -7846,7 +7876,7 @@ function updateFerries(dt) {
     if (returning) {
       if (docked) {
         for (const unit of cargo) {
-          unit.x = dock.x;
+          unit.x = inlandX;
           unit.z = homeInland;
           unit.ferry = null;
           if (invading) unit.raidGroup = undefined;
@@ -7858,9 +7888,10 @@ function updateFerries(dt) {
       const inlandZ = stage === "boarding" ? homeInland : shore - 5;
       for (const unit of cargo) {
         if (unit.mode !== "embarking") continue;
-        const arrived = moveFerryUnit(unit, destination.x, inlandZ, dt);
-        if (docked && (arrived || (cityIsland(unit) === cityIsland({ x: destination.x, z: inlandZ }) &&
-            observeProgress(unit, destination, Math.hypot(unit.x - destination.x, unit.z - inlandZ), 12)))) {
+        const shoreX = stage === "boarding" ? inlandX : city.x;
+        const arrived = moveFerryUnit(unit, shoreX, inlandZ, dt);
+        if (docked && (arrived || (cityIsland(unit) === cityIsland({ x: shoreX, z: inlandZ }) &&
+            observeProgress(unit, destination, Math.hypot(unit.x - shoreX, unit.z - inlandZ), 12)))) {
           unit.mode = "aboard";
           unit.progressWatch = null;
         }
@@ -8160,7 +8191,7 @@ function simulation(dt) {
     updateAttackOrders(true);
   }
   if (training.length) {
-    const index = training.findIndex((entry) => canTrain(entry) && hasPoweredFacility(entry.facility || specs[entry.type]?.need));
+    const index = training.findIndex(canTrain);
     if (index !== -1) {
       const entry = training[index];
       entry.remaining = Math.max(0, entry.remaining - dt * trainingRate(entry));
@@ -9480,7 +9511,7 @@ function simulation(dt) {
     const c = cities[u.target];
     const shore = c && u.type === "landing" ? landingShore(c) : null;
     const inRange = c && (u.type === "landing"
-      ? shore !== null && Math.hypot(c.x - u.x, shore + 14 - u.z) < 8
+      ? shore !== null && Math.hypot(c.landingPosition.x - u.x, c.landingPosition.z - u.z) < 8
       : Math.hypot(c.x - u.x, c.z - u.z) < 20);
     if (
       c &&
@@ -10478,6 +10509,10 @@ if (
   resetting = true;
   paused = true;
   document.querySelector("#overlay").hidden = true;
+  const scenarioBase = { ...base };
+  const scenarioCities = cities.map(({ nation, max, baseMax, name, aiOutpost, fortressTier, dynastyName, isRelocatedCapital }) => ({
+    nation, max, baseMax, name, aiOutpost, fortressTier, dynastyName, isRelocatedCapital,
+  }));
   window.warClash.test = {
     specs,
     buildSpecs,
@@ -10605,6 +10640,9 @@ if (
       ),
     }),
     clear: () => {
+      Object.assign(base, scenarioBase);
+      upgradeLevel = 0;
+      for (const [index, city] of cities.entries()) Object.assign(city, scenarioCities[index]);
       document.querySelector(".allied-war-dialog[open]")?.close();
       nextPatrolScan = time;
       nextReserveCheck = time;

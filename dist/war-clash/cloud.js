@@ -79,6 +79,13 @@ export function installCloud({ save, notify, replaceState, pause }) {
   style.textContent =
     ".cloudtools{position:absolute;bottom:6px;left:50%;transform:translateX(-50%);display:flex;gap:10px;align-items:center;font-size:11px;z-index:2}.cloudtools button{font-size:11px;border:0;padding:5px;color:#d1ddc4}.cloudtools span{color:#b6c6b4}@media(max-width:900px){.cloudtools{bottom:86px;left:auto;right:22px;transform:none;background:#142326e8;padding:4px}.cloudtools span{display:none}}@media(max-width:560px){.cloudtools{bottom:40px;right:15px;z-index:3}.cloudtools button{font-size:11px}}.gallerymode .cloudtools{display:none}";
   document.head.append(style);
+  const selfTest = ["localhost", "127.0.0.1"].includes(location.hostname) &&
+    new URLSearchParams(location.search).has("selftest");
+  if (selfTest || new URL("./", import.meta.url).pathname === "/") {
+    wrap.querySelector("#cloudsave").hidden = true;
+    wrap.querySelector("#cloudload").hidden = true;
+    return;
+  }
   async function api(method = "GET", body) {
     const r = await fetch("/api/war-clash/save", {
       method,
