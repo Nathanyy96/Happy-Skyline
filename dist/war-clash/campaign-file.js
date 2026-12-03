@@ -1,5 +1,8 @@
-export const ALLY_INVITE_SECONDS = 35;
 import { WORLD_LAYOUT, knownCampaignLayout } from "./campaign-world.js";
+
+export const ALLY_INVITE_SECONDS = 35;
+const FERRY_TYPES = new Set(["landing", "troopship", "supplyship", "carrier"]);
+export const isFerryType = (type) => FERRY_TYPES.has(type);
 
 const TYPES = new Set([
   "tank",
@@ -157,7 +160,7 @@ function validate(state) {
       typeof u.enemy !== "boolean" ||
       (u.ferryIsland != null && (u.enemy || u.ferryDestination != null ||
         !Number.isInteger(u.ferryIsland) || u.ferryIsland < 0 || u.ferryIsland >= 7 ||
-        !["landing", "troopship", "supplyship", "carrier"].includes(u.type) ||
+        !isFerryType(u.type) ||
         !["boarding", "outbound", "returnCoast", "returnDock"].includes(u.ferryStage))) ||
       (u.reserveCity != null && (!u.enemy || !Number.isInteger(u.reserveCity) ||
         u.reserveCity < 0 || u.reserveCity >= state.cities.length)) ||
@@ -174,7 +177,7 @@ function validate(state) {
         u.allyHome >= state.cities.length || u.allyTroop !== true || u.enemy)) ||
       (u.jointOccupation != null && typeof u.jointOccupation !== "boolean") ||
       (u.recoveryTransport != null && typeof u.recoveryTransport !== "boolean") ||
-      (u.recoveryMission != null && (typeof u.recoveryMission !== "boolean" || !["landing", "carrier"].includes(u.type))) ||
+      (u.recoveryMission != null && (typeof u.recoveryMission !== "boolean" || !isFerryType(u.type))) ||
       (u.rescueTruckIndex != null && (!Number.isInteger(u.rescueTruckIndex) || u.rescueTruckIndex < 0 || u.rescueTruckIndex >= state.units.length)) ||
       (u.rescueVictimIndex != null && (!Number.isInteger(u.rescueVictimIndex) || u.rescueVictimIndex < 0 || u.rescueVictimIndex >= state.units.length)) ||
       (u.rescuePickup != null && (!Number.isFinite(u.rescuePickup.x) || !Number.isFinite(u.rescuePickup.z) ||

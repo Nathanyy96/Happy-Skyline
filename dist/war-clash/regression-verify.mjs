@@ -676,3 +676,23 @@ test("48. 戰役備份保留自建圍牆與城市城牆損傷，並相容舊存�
     assert.throws(parse, /城牆耐久資料無效/);
   }
 });
+
+test("49. 四種運輸艦的跨海救援均可備份，普通戰車不能成為救援船", () => {
+  const state = { version: 3, money: 4200, time: 50, supplyStock: 900, upgradeLevel: 0,
+    buildings: [{ type: "hq", x: 100, z: 100, hp: 500 }],
+    cities: Array.from({ length: 84 }, () => ({ hp: 300, fort: 0, owned: false, scouted: true, stock: 500 })),
+    units: [{ type: "carrier", x: 0, z: 0, enemy: false, hp: 300, ammo: 20, target: null,
+      recoveryMission: true, ferryStage: "rescueReturn", ferryDestination: 0, rescueTruckIndex: 1, rescueVictimIndex: 2 },
+    { type: "recovery", x: 0, z: 0, enemy: false, hp: 100, ammo: 0, target: null, recoveryTransport: true, ferryIndex: 0, towIndex: 2 },
+    { type: "tank", x: 0, z: 0, enemy: false, hp: 1, ammo: 0, target: null, disabled: true, recoveryTransport: true, ferryIndex: 0 }] };
+  const pack = () => JSON.stringify({ format: "war-clash-campaign", version: 1, campaign: state });
+  for (const type of ["landing", "troopship", "supplyship", "carrier"]) {
+    state.units[0].type = type;
+    const read = readCampaignFile(pack());
+    assert.equal(read.units[0].type, type);
+    assert.equal(read.units[0].ferryStage, "rescueReturn");
+    assert.equal(read.units[0].rescueVictimIndex, 2);
+  }
+  state.units[0].type = "tank";
+  assert.throws(() => readCampaignFile(pack()), /部隊資料無效/);
+});

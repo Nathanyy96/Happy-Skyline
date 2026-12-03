@@ -1,5 +1,5 @@
 import { gameStorage, persistCampaignRestore } from "./storage.js";
-import { ALLY_INVITE_SECONDS, cleanAllianceVoteRecords, restoreCityRecords } from "./campaign-file.js";
+import { ALLY_INVITE_SECONDS, cleanAllianceVoteRecords, isFerryType, restoreCityRecords } from "./campaign-file.js";
 import { WORLD_BASE, WORLD_LAYOUT, chooseCampaignLayout, savedCampaignLayout, createWorldLandmasses, placeWorldCities, worldContains, worldWaterClear, coastDistance, worldBerth, worldWaterWaypoints, worldLandClear, worldGroundRoute } from "./campaign-world.js";
 import * as THREE from "./vendor/three.module.js";
 import { createMilitaryModel, optimizeStatic } from "./models.js";
@@ -10067,7 +10067,7 @@ function updateOccupation(dt, hasPower) {
   }
 }
 function isFerry(unit) {
-  return unit.type === "troopship" || unit.type === "landing" || unit.type === "supplyship" || unit.type === "carrier";
+  return isFerryType(unit.type);
 }
 function isCarrierIdleAndSafe(carrier) {
   if (!carrier || carrier.type !== "carrier" || carrier.dead || carrier.disabled || carrier.mode !== "idle" || carrier.target) return false;

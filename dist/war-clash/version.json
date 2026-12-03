@@ -1,12 +1,12 @@
 {
-  "version": "1.1.4",
+  "version": "1.1.5",
   "status": "public-test",
   "sourceRepository": "https://github.com/Nathanyy96/Happy-Skyline",
   "cityCount": 84,
   "landCount": 21,
   "validationDate": "2026-12-03",
   "releaseDate": "2026-12-03",
-  "sourceCommit": "7c71861a274df59c2309779954d46dd274734577",
+  "sourceCommit": "fc227977179d966b1b56bd611656d246ed2edfe7",
   "deploymentVerification": "candidate-pending-deploy",
   "commercialReady": false,
   "deploymentUrl": "https://happy-skyline.onrender.com/war-clash/",
@@ -16,5 +16,5 @@
     "sourceCommit": "38b01129fb616bbda89b0e51a72586e541340550",
     "releaseDate": "2026-12-03"
   },
-  "notes": "資源島的主要派兵按鈕會先安排陸軍登船，不會只派登陸艇空船出航。"
+  "notes": "軍隊運輸艦與補給艦執行跨海救援時，可匯出、重讀並續航。"
 }
