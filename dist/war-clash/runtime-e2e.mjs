@@ -299,7 +299,7 @@ function bootRealEngine(initialCampaign, world = false) {
   commitUnitsToAlliedReserve, releaseUnitsFromAlliedReserve, deployAllianceJointReserve,
   updateAllianceJointReserves, syncAiAlliedReserves,
   updateFuelEconomy, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab,
-  addUnit, order, save, loadCampaignState, selectCity, damageUnit, queryCombatGrid, COMBAT_GRID_CELL,
+  addUnit, order, save, loadCampaignState, selectCity, selectResourceIsland, damageUnit, queryCombatGrid, COMBAT_GRID_CELL,
   ALLIED_RESERVE_MAX_RATIO, ALLIED_RESERVE_WEIGHT, UPRISING_CAPTURE_SECONDS, simulation, addBuilding, base, updateSmallIslandLabel, animateSmallIslandInhabitants, updateSmallIslandInhabitantActions, bribePirateStronghold, isPirateBribeActive, salvageDrops, shots, get pirateBribedByPlayer() { return pirateBribedByPlayer; }, set pirateBribedByPlayer(v) { pirateBribedByPlayer = v; }, get pirateBribeUntil() { return pirateBribeUntil; }, set pirateBribeUntil(v) { pirateBribeUntil = v; }, PIRATE_BRIBE_DURATION, isLandPointBlocked, syncCityUpgradeVisuals, buildSpecs,
 };`;
 
@@ -1261,4 +1261,48 @@ test("敵方或失能的運輸艦不會讓玩家戰線誤判我軍已出發", ()
   friendly.disabled = false;
   wc.updateAttackOrders(false);
   assert.equal(wc.attackOrders.get(target.index).status, "海運部隊前往目的地");
+});
+
+test("資源島主按鈕會讓陸軍實際登船，航行中匯出仍可卸載並佔領", () => {
+  let ctx = bootRealEngine(undefined, true);
+  let { wc } = ctx;
+  for (const u of wc.units) if (!u.enemy) u.dead = true;
+  const baseLand = wc.cityIsland(wc.base);
+  const target = wc.resourceIslands.filter((isl) => isl.controller === "neutral" && wc.cityIsland(isl) !== baseLand)
+    .sort((a, b) => Math.hypot(a.x - wc.base.x, a.z - wc.base.z) - Math.hypot(b.x - wc.base.x, b.z - wc.base.z))[0];
+  assert.ok(target?.landingPosition);
+  const targetIndex = wc.resourceIslands.indexOf(target);
+  const dock = wc.ferryDock;
+  let ferry = wc.addUnit("landing", false, dock.x, dock.z);
+  const squad = [0, 1, 2].map(() => wc.addUnit("infantry", false, dock.inland.x, dock.inland.z));
+  wc.selectResourceIsland(target);
+  ctx.mockDoc.getElementById("squad-size").value = "3";
+  ctx.mockDoc.getElementById("attack").click();
+  assert.equal(ferry.ferryStage, "boarding", "主按鈕不能只讓船開走");
+  assert.ok(squad.every((u) => u.mode === "embarking" && u.ferry === ferry));
+  ctx.mockDoc.getElementById("attack").click();
+  assert.equal(ferry.ferryStage, "boarding");
+  let resumed = false;
+  for (let i = 0; i < 3000; i++) {
+    wc.time += 0.25;
+    wc.updateFerries(0.25);
+    if (!resumed && ferry.ferryStage === "outbound" && Math.hypot(ferry.x - dock.x, ferry.z - dock.z) > 25) {
+      wc.save();
+      const state = JSON.parse(ctx.localStorageMock.getItem("warclash-save"));
+      const read = campMod.readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign: state }));
+      ctx = bootRealEngine(read);
+      wc = ctx.wc;
+      ferry = wc.units.find((u) => !u.enemy && u.ferryIsland === targetIndex && u.ferryStage === "outbound");
+      assert.ok(ferry);
+      assert.equal(wc.units.filter((u) => u.ferry === ferry && u.mode === "aboard").length, 3);
+      resumed = true;
+    }
+    if (ferry.ferryStage === "returnCoast") break;
+  }
+  assert.equal(resumed, true);
+  const finalTarget = wc.resourceIslands[targetIndex];
+  assert.equal(wc.units.filter((u) => !u.enemy && !u.ferry && u.type === "infantry" &&
+    wc.cityIsland(u) === finalTarget).length, 3);
+  wc.updateResourceIslandsAndAlliedOffensives();
+  assert.equal(finalTarget.controller, "player");
 });

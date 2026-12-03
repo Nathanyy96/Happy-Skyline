@@ -4627,11 +4627,21 @@ function selectResourceIsland(isl) {
 function dispatchToResourceIsland(isl) {
   if (!isl) return;
   const want = Math.max(2, Math.min(8, Number($("#squad-size")?.value || 4)));
+  const islandIndex = resourceIslands.indexOf(isl);
+  if (units.some((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
+      unit.ferryIsland === islandIndex && ["boarding", "outbound"].includes(unit.ferryStage))) {
+    return notify(`已有登陸部隊正在前往 ${isl.name}。`);
+  }
+  // 需要跨海的陸軍必須進入同一套登船與航行流程，不能只設定駐防目的地。
+  if (islandIndex >= 0 && sendFerry(islandIndex, true, want, true)) {
+    updateTarget();
+    return;
+  }
   const candidates = [];
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
     if (u.enemy || u.dead || u.disabled || u.allyTroop || u.ferry || u.ferryStage) continue;
-    if (u.autonomousHome != null) continue;
+    if (u.autonomousHome != null || u.type === "landing" || u.type === "troopship") continue;
     const sp = specs[u.type];
     if (!sp || sp.damage <= 0 || sp.supplyRadius || sp.repairRate) continue;
     if (u.mode === "idle" || u.mode === "guard" || u.resourceTarget === isl) {
@@ -4645,24 +4655,6 @@ function dispatchToResourceIsland(isl) {
   candidates.sort((a, b) => (b.sameIsl - a.sameIsl) || (a.dist - b.dist));
   const picked = candidates.slice(0, want).map((x) => x.u);
   if (!picked.length) {
-    const landIdle = units.filter((u) => !u.enemy && !u.dead && !u.disabled && !u.allyTroop &&
-      specs[u.type]?.domain === "land" && specs[u.type]?.damage > 0 && (u.mode === "idle" || u.mode === "guard"));
-    const boat = units.find((u) => !u.enemy && !u.dead && !u.disabled &&
-      ["landing", "troopship", "transport"].includes(u.type) && !u.ferryStage);
-    if (boat && landIdle.length) {
-      const squad = landIdle.slice(0, Math.min(want, specs[boat.type]?.cap || 4));
-      for (const u of squad) {
-        u.resourceTarget = isl;
-        u.mode = "guard";
-        u.guardCity = undefined;
-        u.target = null;
-      }
-      boat.resourceTarget = isl;
-      boat.mode = "guard";
-      notify(`已調派 ${squad.length} 支陸軍與運輸艦前往 ${isl.name} 駐防。`);
-      updateTarget();
-      return;
-    }
     notify(`目前無可用於前往 ${isl.name} 的空軍、海軍或登陸駐防部隊，請先訓練空海單位或兩棲運輸艦。`);
     return;
   }
