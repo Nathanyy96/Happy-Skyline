@@ -854,6 +854,28 @@ test("E2E-G22. 友軍與敵軍平時原地駐守，交戰移動不會覆蓋存�
   assert.equal(reopened.units.find((u) => !u.enemy && u.guardCity === 1 && u.type === "tank")?.guardAnchor?.x, before[1][0]);
 });
 
+test("E2E-G23. 降格表決的單城冷卻可從戰役備份還原", () => {
+  const { wc, localStorageMock } = bootRealEngine();
+  const ally = wc.cities.find((c) => c.index !== 0 && !c.owned);
+  wc.joinPlayerAlliance(ally);
+  Object.assign(wc.cities[0], { owned: true, autonomous: true, elevatedAlly: true, abandoned: false, uprising: false });
+  const aid = wc.playerAlliance;
+  const vote = wc.startAllianceVote(aid, "demote", "player", { targetCityIndex: 0 });
+  assert.ok(vote);
+  vote.pending = [];
+  vote.votes[0] = "keep";
+  wc.time = vote.deadline;
+  wc.resolveAllianceVote(aid);
+  assert.equal(wc.getVoteCooldownRemaining(aid, "demote", 0), 180);
+  wc.time += 35;
+  wc.save();
+  const saved = JSON.parse(localStorageMock.getItem("warclash-save"));
+  const campaign = campMod.readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign: saved }));
+  const { wc: loaded } = bootRealEngine(campaign);
+  assert.equal(loaded.getVoteCooldownRemaining(aid, "demote", 0), 145, "重新讀檔保留原單城表決冷卻");
+  assert.equal(loaded.getVoteCooldownRemaining(aid, "demote", 1), 0, "不影響其他城鎮");
+});
+
 test("E2E-G20. 要塞和平駐軍維持 12 支，前線動員與遣返不會消耗名冊", () => {
   const { wc } = bootRealEngine();
   const home = wc.cities[0];

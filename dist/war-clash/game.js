@@ -7733,7 +7733,7 @@ function save() {
           hp,
           ammo,
         })),
-        cities: cities.map(({ hp, fort, owned, scouted, stock, stability, uprising, uprisingCapture, allianceId, rebuildDelay, reserveRoster, requiresRescout, outpost, outpostRecruitAt, formerAllianceId, sharedBy, abandoned, autonomous, elevatedAlly, demoteDefiance, nation, aiOutpost, aiSubordinate, aiElevatedAlly, sovereignCity, isRelocatedCapital, nukeSubUnlocked, fortressTier, dynastyName, maritimePower, customName, facilities }) => ({
+        cities: cities.map(({ hp, fort, owned, scouted, stock, stability, uprising, uprisingCapture, allianceId, rebuildDelay, reserveRoster, requiresRescout, outpost, outpostRecruitAt, formerAllianceId, sharedBy, abandoned, autonomous, elevatedAlly, demoteDefiance, nation, aiOutpost, aiSubordinate, aiElevatedAlly, sovereignCity, isRelocatedCapital, nukeSubUnlocked, fortressTier, dynastyName, maritimePower, customName, lastDemoteVoteAt, facilities }) => ({
           hp,
           fort,
           owned,
@@ -7747,6 +7747,7 @@ function save() {
           reserveRoster,
           requiresRescout,
           outpost, outpostRecruitAt, autonomous, elevatedAlly: !!elevatedAlly, demoteDefiance: !!demoteDefiance,
+          lastDemoteVoteAt: Number.isFinite(lastDemoteVoteAt) && lastDemoteVoteAt >= 0 ? lastDemoteVoteAt : undefined,
           nation, aiOutpost: !!aiOutpost, aiSubordinate: !!aiSubordinate, aiElevatedAlly: !!aiElevatedAlly, sovereignCity: Number.isInteger(sovereignCity) ? sovereignCity : undefined, isRelocatedCapital: !!isRelocatedCapital, nukeSubUnlocked: !!nukeSubUnlocked,
           fortressTier: fortressTier ?? 1, dynastyName: dynastyName || undefined, maritimePower: !!maritimePower, customName: customName || undefined,
           facilities: facilities.map(({ type, hp, ammo }) => ({ type, hp, ammo })),
@@ -7969,6 +7970,8 @@ function loadCampaignState(s) {
       c.autonomous = c.owned && c.autonomous === true;
       c.elevatedAlly = c.owned && c.autonomous && s.cities[i]?.elevatedAlly === true;
       c.demoteDefiance = c.owned && s.cities[i]?.demoteDefiance === true;
+      const demoteAt = s.cities[i]?.lastDemoteVoteAt;
+      c.lastDemoteVoteAt = Number.isFinite(demoteAt) && demoteAt >= 0 && demoteAt <= time ? demoteAt : -9999;
       if (c.autonomous && c.outpost) c.outpost = false;
       c.uprising = c.owned && c.uprising === true;
       const savedCapture = s.cities[i]?.uprisingCapture;
@@ -12995,6 +12998,15 @@ new ResizeObserver(() => {
   cityLabelsDirty = true;
   updateDockClearance();
 }).observe(dock);
+// 鏡頭外的城鎮和遠景街景暫離繪圖樹；仍保留同一物件、城市資料與地圖按鈕。
+function setCityRenderAttachment(parent, group, visible) {
+  group.visible = visible;
+  if (visible) {
+    if (group.parent !== parent) parent.add(group);
+  } else if (group.parent === parent) {
+    parent.remove(group);
+  }
+}
 function positionCityLabels() {
   cityLabelsDirty = false;
   camera.updateMatrixWorld();
@@ -13020,9 +13032,9 @@ function positionCityLabels() {
   for (let i = 0; i < cities.length; i++) {
     const c = cities[i];
     const inView = cityFrustum.intersectsSphere(c.bounds);
-    c.mesh.visible = inView;
-    c.streetDetails.visible = inView && zoom <= (lowDetail ? 140 : 260) &&
-      Math.hypot(c.x - focus.x, c.z - focus.z) <= zoom;
+    setCityRenderAttachment(scene, c.mesh, inView);
+    setCityRenderAttachment(c.mesh, c.streetDetails, inView && zoom <= (lowDetail ? 140 : 260) &&
+      (c.x - focus.x) ** 2 + (c.z - focus.z) ** 2 <= zoom ** 2);
     const p = labelProjection.set(c.x, 7, c.z).project(camera);
     const x = (p.x * 0.5 + 0.5) * width;
     const y = (-p.y * 0.5 + 0.5) * height;
@@ -13959,6 +13971,8 @@ if (
       });
     },
     cameraView: () => ({ x: focus.x, z: focus.z, zoom, yaw }),
+    syncCityView: positionCityLabels,
+    focusCityForTest(index) { selectCity(index); focusSelectedCity(); positionCityLabels(); },
     mapBounds,
     landAt: land,
     pointInCityDefenseZone,

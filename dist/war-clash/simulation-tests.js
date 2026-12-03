@@ -2043,6 +2043,36 @@ await test("城市不再繪製城牆或顯示修復按鈕", () => {
   assert(!document.querySelector("#repairwalls"), "不應顯示或建立修復城市城牆功能");
   assert(t.buildSpecs.wall.cost === 90, "自建防禦圍牆仍可用");
 });
+await test("鏡頭外城鎮和遠景街景離開繪圖樹，移回鏡頭後回到原位", () => {
+  const near = g.cities[0], far = g.cities.at(-1);
+  const health = g.cities.map((c) => c.hp);
+  const previous = document.querySelector("#quality").textContent.replace(/（.*）/, "");
+  const quality = (label) => {
+    const button = document.querySelector("#quality");
+    for (let i = 0; i < 3 && !button.textContent.startsWith(label); i++) button.click();
+  };
+  try {
+    quality("畫質：精細");
+    t.focusCityForTest(0);
+    const mesh = far.mesh;
+    assert(near.mesh.parent === g.scene && !far.mesh.parent && !far.mesh.visible,
+      "遠端城鎮應離開場景樹，鏡頭前的城鎮仍能正常顯示");
+    assert(near.streetDetails.parent === near.mesh, "近景仍顯示街道細節");
+    document.querySelector("#overview").click();
+    t.syncCityView();
+    assert(far.mesh.parent === g.scene && far.mesh === mesh && !near.streetDetails.parent,
+      "全圖仍顯示同一座城市，不處理遠景街道細節");
+    t.focusCityForTest(far.index);
+    assert(far.mesh.parent === g.scene && far.streetDetails.parent === far.mesh && !near.mesh.parent,
+      "移至遠端城鎮時，取回原模型、原本街景與正確位置");
+    assert(g.cities.every((c, i) => c.hp === health[i]),
+      "鏡頭更新不改變城市戰役資料");
+  } finally {
+    quality(previous);
+    document.querySelector("#homeview").click();
+    t.syncCityView();
+  }
+});
 await test("庫存不足時補給受實際製造量約束", () => {
   useBaseEconomyFixture();
   t.resources({ stock: 0 });

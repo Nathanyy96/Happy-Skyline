@@ -351,6 +351,8 @@ export function readCampaignFile(json) {
         "allianceId", "rebuildDelay", "reserveRoster", "requiresRescout", "outpost", "outpostRecruitAt",
         "formerAllianceId", "sharedBy", "abandoned", "autonomous", "nation", "aiOutpost", "isRelocatedCapital", "nukeSubUnlocked", "fortressTier", "dynastyName", "maritimePower",
         "customName", "elevatedAlly", "demoteDefiance", "aiSubordinate", "aiElevatedAlly", "sovereignCity"]),
+      ...(Number.isFinite(city.lastDemoteVoteAt) && city.lastDemoteVoteAt >= 0 &&
+        city.lastDemoteVoteAt <= state.time && { lastDemoteVoteAt: city.lastDemoteVoteAt }),
       ...(Array.isArray(city.wallHp) && { wallHp: [...city.wallHp] }),
       ...(Array.isArray(city.facilities) && { facilities: city.facilities.map((facility) =>
         fields(facility, ["type", "hp", "ammo"])) }),
