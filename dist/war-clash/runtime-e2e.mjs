@@ -288,7 +288,7 @@ function bootRealEngine(initialCampaign, world = false) {
   get playerAlliance() { return playerAlliance; },
   get playerCityName() { return playerCityName; },
   campaignLayout, islands, cities, units, buildings, navalRoute, updateFerries, placementIssue, developedIncome, cityStockCap, resourceIslands, waterRouteClear, ferryDock, groundCanMove, isSolidIslandLand, cityIsland, navalWaypoint, seaHullClear, retreatDestination,
-  allianceGovernance, activeAllianceVotes, allianceJointTargets, attackOrders, showAllyInvite,
+  allianceGovernance, activeAllianceVotes, allianceJointTargets, attackOrders, showAllyInvite, rivalMissions, updateResourceIslandsAndAlliedOffensives,
   battleLogEntries,
   friendlyCount, armyLimit, income,
   joinPlayerAlliance, setPlayerCityName, renamePlayerAlliance, renameOwnedCity,
@@ -1050,27 +1050,39 @@ test("不規則擴張街廓增加可用土地，且既有城市中心和造型�
   assert.ok(wc.cityStockCap(far) > 500);
 });
 
-test("新世界跨洋實際登船、航行並卸載，而非只產生靜態路線", () => {
-  const { wc } = bootRealEngine(undefined, true);
+test("新世界跨洋運輸在海上備份及重讀後仍能卸載", () => {
+  let { wc, localStorageMock } = bootRealEngine(undefined, true);
   const target = wc.cities.find((city) => city._island.id === "east" && city.port);
-  const ship = wc.addUnit("landing", false, wc.ferryDock.x, wc.ferryDock.z);
-  const cargo = [0, 1, 2].map((i) => wc.addUnit("infantry", false, wc.base.x + 5 + i * 3, wc.base.z + 5));
+  let ship = wc.addUnit("landing", false, wc.ferryDock.x, wc.ferryDock.z);
+  let cargo = [0, 1, 2].map((i) => wc.addUnit("infantry", false, wc.base.x + 5 + i * 3, wc.base.z + 5));
   Object.assign(ship, { mode: "ferry", ferryStage: "boarding", ferryDestination: target.index });
   for (const unit of cargo) Object.assign(unit, { mode: "embarking", ferry: ship });
   const milestones = new Set();
+  let resumed = false;
   for (let i = 0; i < 3000; i++) {
     wc.time += 0.25;
     wc.updateFerries(0.25);
     milestones.add(ship.ferryStage);
+    if (!resumed && ship.ferryStage === "outbound" && Math.hypot(ship.x - wc.ferryDock.x, ship.z - wc.ferryDock.z) > 100) {
+      wc.save();
+      const campaign = JSON.parse(localStorageMock.getItem("warclash-save"));
+      const restored = campMod.readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign }));
+      ({ wc, localStorageMock } = bootRealEngine(restored));
+      ship = wc.units.find((u) => !u.enemy && u.ferryDestination === target.index && u.ferryStage === "outbound");
+      assert.ok(ship, "重開後仍有原本的運輸艦");
+      cargo = wc.units.filter((u) => u.ferry === ship && u.mode === "aboard");
+      assert.equal(cargo.length, 3);
+      resumed = true;
+    }
     if (ship.ferryStage === "returnCoast") break;
   }
-  assert.ok(milestones.has("outbound"), "步兵應確實登船");
+  assert.ok(resumed && milestones.has("outbound"), "步兵應登船，並在航行中完成重讀");
   assert.equal(ship.ferryStage, "returnCoast", "登陸艇應完成全航程");
   for (const unit of cargo) {
     assert.equal(unit.ferry, null);
     assert.equal(unit.mode, "attack");
     assert.equal(unit.target, target.index);
-    assert.equal(wc.cityIsland(unit), target._island);
+    assert.equal(wc.cityIsland(unit), wc.cities[target.index]._island);
   }
 });
 
@@ -1118,4 +1130,67 @@ test("盟軍邀請婉拒或過期不會新增命令，接受也不改寫既有�
   mockDoc.getElementById("allyjoin").click();
   assert.equal(panel.hidden, true);
   assert.equal(wc.attackOrders.has(2), false);
+});
+
+function alliedOffensiveFixture() {
+  const ctx = bootRealEngine(undefined, true);
+  const { wc } = ctx;
+  ctx.mockDoc.getElementById("allyinvite").hidden = true;
+  wc.joinPlayerAlliance(wc.cities[0]);
+  for (const unit of wc.units) unit.dead = true;
+  const source = wc.cities[0];
+  const guard = wc.addUnit("tank", true, source.x + 5, source.z + 5);
+  Object.assign(guard, { guardCity: 0, mode: "guard" });
+  wc.time = 50;
+  return { ...ctx, guard, source };
+}
+const makeRivalMission = (source, target) => ({ source, target, phase: "attack", startedAt: 20, deadline: 500 });
+
+test("盟軍邀請不改派現役遠征軍或登船部隊", () => {
+  const { wc, mockDoc, guard, source } = alliedOffensiveFixture();
+  const nearer = wc.cities.filter((c) => c !== source && c._island === source._island)
+    .sort((a, b) => Math.hypot(a.x-source.x,a.z-source.z)-Math.hypot(b.x-source.x,b.z-source.z))[0];
+  const existingTarget = wc.cities.find((c) => c !== nearer && c !== source && c._island === source._island);
+  wc.rivalMissions.set(0, makeRivalMission(0, existingTarget.index));
+  Object.assign(guard, { mode: "rivalAttack", target: existingTarget.index });
+  const passenger = wc.addUnit("infantry", true, source.x + 3, source.z + 5);
+  Object.assign(passenger, { mode: "embarking", guardCity: 0, target: existingTarget.index });
+  wc.updateResourceIslandsAndAlliedOffensives();
+  assert.equal(guard.target, existingTarget.index);
+  assert.equal(passenger.mode, "embarking");
+  assert.equal(mockDoc.getElementById("allyinvite").hidden, true);
+});
+
+test("盟軍提案不超過四條戰線，備份與重讀保留可用戰線", () => {
+  const { wc, guard, mockDoc, localStorageMock } = alliedOffensiveFixture();
+  for (let i=20;i<28;i+=2) wc.rivalMissions.set(i, makeRivalMission(i, i+1));
+  wc.updateResourceIslandsAndAlliedOffensives();
+  assert.equal(wc.rivalMissions.size, 4);
+  assert.equal(guard.mode, "guard");
+  assert.equal(mockDoc.getElementById("allyinvite").hidden, true);
+  wc.save();
+  const campaign = JSON.parse(localStorageMock.getItem("warclash-save"));
+  const restored = campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign}));
+  assert.equal(bootRealEngine(restored).wc.rivalMissions.size, 4);
+});
+
+test("自發盟軍邀請只派待命兵，避開已交火城鎮與無陸路的近岸島", () => {
+  const { wc, mockDoc, guard, source } = alliedOffensiveFixture();
+  const land = source._island;
+  const sameLand = wc.cities.filter((c) => c !== source && c._island === land)
+    .sort((a,b) => Math.hypot(a.x-source.x,a.z-source.z)-Math.hypot(b.x-source.x,b.z-source.z));
+  const overlap = sameLand[0], free = sameLand[1];
+  const otherLand = wc.cities.find((c) => c._island !== land);
+  const distant = wc.cities.find((c) => c !== otherLand && c._island !== land);
+  // 近岸島在畫面上更近，但陸軍不能跨海直走。
+  otherLand.x = source.x + 20;
+  otherLand.z = source.z + 20;
+  wc.rivalMissions.set(distant.index, makeRivalMission(distant.index, overlap.index));
+  const boarding = wc.addUnit("infantry", true, source.x + 3, source.z + 3);
+  Object.assign(boarding, { guardCity: 0, mode: "embarking" });
+  wc.updateResourceIslandsAndAlliedOffensives();
+  assert.equal(wc.rivalMissions.get(0)?.target, free.index);
+  assert.equal(guard.target, free.index);
+  assert.equal(boarding.mode, "embarking");
+  assert.equal(mockDoc.getElementById("allyinvite").hidden, false);
 });

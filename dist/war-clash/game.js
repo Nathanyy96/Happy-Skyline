@@ -9765,33 +9765,42 @@ function updateResourceIslandsAndAlliedOffensives() {
 
   if (time >= nextAllyOffensive) {
     nextAllyOffensive = time + 52;
-    const alliedCities = cities.filter((c) => !c.owned && playerAllied(c) && !isJuniorAlliedCity(c));
-    if (alliedCities.length && !allyOffensiveInvite) {
-      const ally = alliedCities[Math.floor(rand() * alliedCities.length)];
-      const allyIdx = ally.index;
+    if (allyOffensiveInvite || rivalMissions.size >= maxRivalFronts) return;
+    // 援軍邀請與其他 AI 戰線共用上限；正在使用的起點與目標都不得重複。
+    const busy = new Set([...rivalMissions.values()].flatMap(({ source, target }) => [source, target]));
+    const allies = cities.filter((city) => !city.owned && playerAllied(city) &&
+      !isJuniorAlliedCity(city) && !busy.has(city.index));
+    if (!allies.length) return;
+    const first = Math.floor(rand() * allies.length);
+    for (let offset = 0; offset < allies.length; offset++) {
+      const ally = allies[(first + offset) % allies.length];
+      const island = cityIsland(ally);
+      if (!island) continue;
+      // 此類自發邀請沿陸路出兵；跨海支援交由已有泊位與登船流程的運輸任務。
+      const attackers = rivalGuards(ally.index).filter((unit) => {
+        const spec = specs[unit.type];
+        return unit.ammo >= 1 && unit.hp > unit.max * 0.35 && spec.damage > 0 &&
+          !spec.antiAir && !unit.ferry && !unit.ferryStage && !unit.allianceOrderLocked &&
+          (spec.domain === "air" || cityIsland(unit) === island);
+      }).slice(0, 3);
+      if (!attackers.length) continue;
       let targetIdx = -1, bestD2 = 280 * 280;
-      for (let i = 0; i < cities.length; i++) {
-        const other = cities[i];
-        if (i === allyIdx || other.owned || playerAllied(other) || citiesAllied(ally, other)) continue;
+      for (const other of cities) {
+        if (other === ally || other.owned || busy.has(other.index) || playerAllied(other) ||
+            citiesAllied(ally, other) || cityIsland(other) !== island) continue;
         const d2 = (other.x - ally.x) ** 2 + (other.z - ally.z) ** 2;
-        if (d2 < bestD2) { bestD2 = d2; targetIdx = i; }
+        if (d2 < bestD2) { bestD2 = d2; targetIdx = other.index; }
       }
-      if (targetIdx >= 0) {
-        const allyUnits = units.filter((u) => !u.dead && !u.disabled &&
-          u.guardCity === allyIdx && specs[u.type].damage > 0);
-        for (const au of allyUnits.slice(0, 3)) {
-          au.mode = "rivalAttack";
-          au.target = targetIdx;
-        }
-        if (!rivalMissions.has(allyIdx)) {
-          rivalMissions.set(allyIdx, {
-            source: allyIdx, target: targetIdx, phase: "attack",
-            startedAt: time, attritionSpent: 0, deadline: time + 999999,
-            playerTarget: false, alliedJoint: true,
-          });
-        }
-        showAllyInvite(allyIdx, targetIdx);
-      }
+      if (targetIdx < 0) continue;
+      rivalMissions.set(ally.index, {
+        source: ally.index, target: targetIdx, phase: "attack",
+        startedAt: time, attritionSpent: 0, deadline: time + 999999,
+        playerTarget: false, alliedJoint: true,
+      });
+      for (const unit of attackers) Object.assign(unit, { mode: "rivalAttack", target: targetIdx });
+      showAllyInvite(ally.index, targetIdx);
+      save();
+      break;
     }
   }
 }

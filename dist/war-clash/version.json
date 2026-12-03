@@ -1,20 +1,20 @@
 {
-  "version": "1.1.1",
+  "version": "1.1.2",
   "status": "public-test",
   "sourceRepository": "https://github.com/Nathanyy96/Happy-Skyline",
   "cityCount": 84,
   "landCount": 21,
   "validationDate": "2026-12-03",
   "releaseDate": "2026-12-03",
-  "sourceCommit": "d960f058b04f3e465ead6d25d696b0728d5e4859",
+  "sourceCommit": "38b01129fb616bbda89b0e51a72586e541340550",
   "deploymentVerification": "candidate-pending-deploy",
   "commercialReady": false,
   "deploymentUrl": "https://happy-skyline.onrender.com/war-clash/",
   "productionSavePersistenceVerified": false,
   "previousPublicRelease": {
-    "version": "1.1.0",
-    "sourceCommit": "d960f058b04f3e465ead6d25d696b0728d5e4859",
+    "version": "1.1.1",
+    "sourceCommit": "38b01129fb616bbda89b0e51a72586e541340550",
     "releaseDate": "2026-12-03"
   },
-  "notes": "修正盟軍邀請的派兵支援按鈕；下達並保存指定戰線的命令。"
+  "notes": "盟軍出兵不改派遠征或登船部隊；戰線共用四線上限，避免備份超額。"
 }

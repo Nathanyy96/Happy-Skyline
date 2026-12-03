@@ -561,7 +561,7 @@ test("45. Junior allied cities (0.5 vote, no independent attack/vote-init/comman
   assert.match(gameJs, /if \(!actor \|\| actor\.isJunior\) return false;/);
   assert.match(gameJs, /const eligibleCities = \(members \|\| \[\]\)\.filter\(\(c\) => c && !isJuniorAlliedCity\(c\)\);/);
   assert.match(gameJs, /if \(city\.owned \|\| isJuniorAlliedCity\(city\) \|\| busy\.has\(source\)\) continue;/);
-  assert.match(gameJs, /const alliedCities = cities\.filter\(\(c\) => !c\.owned && playerAllied\(c\) && !isJuniorAlliedCity\(c\)\);/);
+  assert.match(gameJs, /const allies = cities\.filter\(\(city\) => !city\.owned && playerAllied\(city\) &&\s+!isJuniorAlliedCity\(city\) && !busy\.has\(city\.index\)\);/);
   assert.match(gameJs, /city\.aiSubordinate = true;\s*city\.sovereignCity = origin\.index;/);
 
   // 3. Weighted voting system covering attack target selection, governance mode, and leader election
