@@ -1,3 +1,5 @@
+import { WORLD_LAYOUT, knownCampaignLayout } from "./campaign-world.js";
+
 const TYPES = new Set([
   "tank",
   "apc",
@@ -61,6 +63,8 @@ function validate(state) {
   if (
     !state ||
     state.version !== 3 ||
+    (state.campaignLayout !== undefined && !knownCampaignLayout(state.campaignLayout)) ||
+    (state.campaignLayout === WORLD_LAYOUT && state.cities?.length !== 84) ||
     !Array.isArray(state.cities) ||
     ![18, 20, 28, 32, 36, 60, 84].includes(state.cities.length) ||
     !Array.isArray(state.units) ||
@@ -299,7 +303,7 @@ export function readCampaignFile(json) {
     throw Error("這不是支援的 War Clash 備份檔。");
   const state = validate(file.campaign);
   return {
-    ...fields(state, ["version", "money", "time", "supplyStock", "fuelStock", "upgradeLevel", "lastEnemy", "recruits", "recruitTimer", "recoveryUntil", "raidActive", "allowRaids", "garrisonRoster", "nextRivalCheck", "playerAlliance", "allianceOffer", "nextPlayerOffer", "playerNukeSubUnlocked", "playerDieselSubAutoDeployed", "pirateBribedByPlayer", "pirateBribeUntil", "playerCityName", "playerWarDuration", "emergentCount", "dynastyCount"]),
+    ...fields(state, ["version", "campaignLayout", "money", "time", "supplyStock", "fuelStock", "upgradeLevel", "lastEnemy", "recruits", "recruitTimer", "recoveryUntil", "raidActive", "allowRaids", "garrisonRoster", "nextRivalCheck", "playerAlliance", "allianceOffer", "nextPlayerOffer", "playerNukeSubUnlocked", "playerDieselSubAutoDeployed", "pirateBribedByPlayer", "pirateBribeUntil", "playerCityName", "playerWarDuration", "emergentCount", "dynastyCount"]),
     ...(state.basePos && typeof state.basePos === "object" && Number.isFinite(state.basePos.x) && Number.isFinite(state.basePos.z) && {
       basePos: { x: state.basePos.x, z: state.basePos.z },
     }),

@@ -463,11 +463,30 @@ try {
   });
   const normalUrl = new URL("/war-clash/", page.url()).href;
   await page.close();
+  // 這段既有瀏覽器驗收使用舊戰役固定座標；從舊世界引擎擷取乾淨起始快照，
+  // 再依一般網址還原未帶布局欄位的備份。全新世界另由 world-browser-test 驗收。
+  const legacyFixture = await browser.newPage();
+  await legacyFixture.route("**/simulation-tests.js", (route) =>
+    route.fulfill({ contentType: "text/javascript", body: "" }));
+  await legacyFixture.goto(new URL("?selftest", normalUrl).href, { waitUntil: "domcontentloaded" });
+  await legacyFixture.waitForFunction(() => !!window.warClash?.test);
+  const legacyState = await legacyFixture.evaluate(() => {
+    const game = window.warClash;
+    const state = game.test.snapshot();
+    state.garrisonRoster = 3;
+    state.units = state.units.map((unit, i) => ({ ...unit, guardCity: game.units[i].guardCity }));
+    return state;
+  });
+  await legacyFixture.close();
   const campaignPage = await browser.newPage({ viewport: { width: 1024, height: 768 } });
-  await campaignPage.addInitScript(() => localStorage.setItem("warclash-auto-muster", "0"));
+  await campaignPage.addInitScript((state) => {
+    localStorage.setItem("warclash-auto-muster", "0");
+    if (!localStorage.getItem("warclash-save")) localStorage.setItem("warclash-save", JSON.stringify(state));
+  }, legacyState);
   campaignPage.on("pageerror", (error) => errors.push(error.message));
   await campaignPage.goto(normalUrl, { waitUntil: "domcontentloaded" });
   await campaignPage.locator("#begin").click();
+  assert.equal(await campaignPage.evaluate(() => window.warClash.campaignLayout), "legacy");
   const capitalRoster = await campaignPage.evaluate(() =>
     window.warClash.units.filter((unit) => unit.enemy && unit.guardCity === 17).map((unit) => unit.type));
   assert.ok(capitalRoster.includes("interceptor") && capitalRoster.includes("destroyer"));

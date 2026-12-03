@@ -1,5 +1,6 @@
 import { gameStorage, persistCampaignRestore } from "./storage.js";
 import { cleanAllianceVoteRecords, restoreCityRecords } from "./campaign-file.js";
+import { WORLD_BASE, WORLD_LAYOUT, chooseCampaignLayout, savedCampaignLayout, createWorldLandmasses, placeWorldCities, worldContains, worldWaterClear, coastDistance, worldBerth, worldWaterWaypoints, worldLandClear, worldGroundRoute } from "./campaign-world.js";
 import * as THREE from "./vendor/three.module.js";
 import { createMilitaryModel, optimizeStatic } from "./models.js";
 import { installNavigation } from "./navigation.js";
@@ -7,6 +8,21 @@ import { installCloud } from "./cloud.js";
 import { createBattleAudio } from "./audio.js";
 const $ = (s) => document.querySelector(s),
   clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+let initialCampaign = null;
+let invalidCampaignJSON = false;
+try { initialCampaign = JSON.parse(gameStorage.getItem("warclash-save")); }
+catch { invalidCampaignJSON = true; }
+const localTest = ["localhost", "127.0.0.1"].includes(location.hostname);
+const campaignQuery = new URLSearchParams(location.search);
+const campaignLayout = chooseCampaignLayout(initialCampaign,
+  localTest && campaignQuery.has("selftest") && !campaignQuery.has("world"));
+const worldCampaign = campaignLayout === WORLD_LAYOUT;
+const startingBase = worldCampaign ? WORLD_BASE : { x: -195, z: 65 };
+if (worldCampaign) {
+  $("#app").classList.add("world-campaign");
+  $("#campaign-title").textContent = "世界爭霸";
+  $("#campaign-map-name").textContent = "新世界";
+} else $("#campaign-geography").textContent = "這份戰役保留原群島地圖，共有 35 塊陸地與 84 座城市。";
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#4a7080");
 scene.fog = new THREE.Fog("#5c8391", 460, 1450);
@@ -39,22 +55,34 @@ const camera = new THREE.PerspectiveCamera(
 );
 let zoom = 155,
   yaw = 0.26,
-  focus = new THREE.Vector3(-150, 0, 50);
+  focus = new THREE.Vector3(startingBase.x + (worldCampaign ? -24 : 45), 0, startingBase.z - 15);
 let cityLabelsDirty = true;
-const mapBounds = { minX: -1960, maxX: 2320, minZ: -1520, maxZ: 1600 };
-const overviewZoom = () => Math.max(5100, 5600 / Math.min(1, camera.aspect));
+const mapBounds = worldCampaign ? { minX: -2050, maxX: 2050, minZ: -1190, maxZ: 1190 }
+  : { minX: -1960, maxX: 2320, minZ: -1520, maxZ: 1600 };
+const overviewZoom = () => worldCampaign
+  ? Math.max(4770, 3990 / (2 * Math.tan(Math.PI * 22 / 180) * camera.aspect * (camera.aspect < 1 ? 0.86 : 0.56)))
+  : Math.max(5100, 5600 / Math.min(1, camera.aspect));
 const maxCameraZoom = () => Math.max(650, overviewZoom() * 1.15);
 let overviewActive = false;
 function cameraUpdate(keepOverview = false) {
   overviewActive = keepOverview;
   $("#app").classList.toggle("overview-active", keepOverview);
   cityLabelsDirty = true;
-  camera.position.set(
-    focus.x + Math.sin(yaw) * zoom * 0.72,
-    zoom * 0.9,
-    focus.z + Math.cos(yaw) * zoom * 0.72,
-  );
-  camera.lookAt(focus);
+  if (worldCampaign && keepOverview) {
+    // 北向朝上，並讓大陸不被底部指揮列遮住。
+    const centerZ = focus.z + (camera.aspect < 1 ? 0.085 : 0.105) * zoom;
+    camera.position.set(focus.x, zoom, centerZ);
+    camera.up.set(0, 0, -1);
+    camera.lookAt(focus.x, 0, centerZ);
+  } else {
+    camera.up.set(0, 1, 0);
+    camera.position.set(
+      focus.x + Math.sin(yaw) * zoom * 0.72,
+      zoom * 0.9,
+      focus.z + Math.cos(yaw) * zoom * 0.72,
+    );
+    camera.lookAt(focus);
+  }
   scene.fog.near = Math.max(400, zoom * 1.15);
   scene.fog.far = Math.max(1200, zoom * 2);
   if (typeof sun !== "undefined" && renderer.shadowMap.enabled && zoom < 520) {
@@ -130,7 +158,7 @@ for (let i = 0; i < 950; i++) {
 }
 const seaTex = new THREE.CanvasTexture(seaCanvas);
 seaTex.wrapS = seaTex.wrapT = THREE.RepeatWrapping;
-seaTex.repeat.set(40, 32);
+seaTex.repeat.set(worldCampaign ? 148 : 40, worldCampaign ? 148 : 32);
 const seaDetailedMat = new THREE.MeshStandardMaterial({
   color: "#2b6075",
   map: seaTex,
@@ -138,7 +166,8 @@ const seaDetailedMat = new THREE.MeshStandardMaterial({
   metalness: 0.24,
 });
 const seaMesh = new THREE.Mesh(
-  new THREE.PlaneGeometry(mapBounds.maxX - mapBounds.minX + 1400, mapBounds.maxZ - mapBounds.minZ + 1400),
+  new THREE.PlaneGeometry(worldCampaign ? 20000 : mapBounds.maxX - mapBounds.minX + 1400,
+    worldCampaign ? 20000 : mapBounds.maxZ - mapBounds.minZ + 1400),
   seaDetailedMat,
 );
 seaMesh.rotation.x = -Math.PI / 2;
@@ -147,7 +176,7 @@ seaMesh.receiveShadow = true;
 seaMesh.castShadow = false;
 scene.add(seaMesh);
 const sea = seaMesh;
-const islands = [
+const legacyIslands = [
   { x: 0, z: 0, radiusX: 245, radiusZ: 155 },
   { x: 290, z: 30, radiusX: 48, radiusZ: 75 },
   { x: -200, z: 145, radiusX: 40, radiusZ: 32, harborOutpost: true, name: "基地外海小島", bonusIncome: 8 },
@@ -184,6 +213,7 @@ const islands = [
   { x: 1060, z: -640, radiusX: 82, radiusZ: 62, resourceIsland: true, landmark: "seaArch", name: "東曜海拱岬", bonusIncome: 30 },
   { x: -780, z: 190, radiusX: 62, radiusZ: 48, resourceIsland: true, landmark: "coralTerrace", name: "南珊瑚疊岩島", bonusIncome: 24 },
 ];
+const islands = worldCampaign ? createWorldLandmasses() : legacyIslands;
 function islandRadiusFactor(island, angle) {
   const sh = island.shape;
   if (!sh) return 1;
@@ -196,6 +226,7 @@ function islandRadiusFactor(island, angle) {
 }
 for (let idx = 0; idx < islands.length; idx++) {
   const island = islands[idx];
+  if (island.outline) continue;
   const h = (k) => Math.sin((idx + 1) * 12.9898 + k * 78.233) * 43758.5453;
   const frac = (k) => h(k) - Math.floor(h(k));
   island.shape = {
@@ -242,6 +273,7 @@ function onPontoonBridge(x, z) {
   return false;
 }
 function land(x, z) {
+  if (worldCampaign) return isSolidIslandLand(x, z) || (activePontoons.length > 0 && onPontoonBridge(x, z));
   for (let i = 0; i < islands.length; i++) {
     const island = islands[i];
     if (x <= island.minX || x >= island.maxX || z <= island.minZ || z >= island.maxZ) continue;
@@ -254,6 +286,7 @@ function land(x, z) {
   return false;
 }
 function landingShore(city) {
+  if (worldCampaign) return (city.landingPosition ?? worldBerth(islands, cityIsland(city), city))?.shoreZ ?? null;
   const island = city._island ?? islands.find((entry) => {
     if (city.x <= entry.minX || city.x >= entry.maxX || city.z <= entry.minZ || city.z >= entry.maxZ) return false;
     const nx = (city.x - entry.x) * entry.invRX, nz = (city.z - entry.z) * entry.invRZ;
@@ -266,10 +299,14 @@ function landingShore(city) {
   const rf = islandRadiusFactor(island, Math.atan2(baseZ, lateral));
   return island.z + island.radiusZ * baseZ * rf;
 }
-const fleetHarbor = { x: -155, z: landingShore({ x: -155, z: 0 }) + 14 };
+const worldBaseHarbor = worldCampaign ? worldBerth(islands, cityIsland(startingBase), startingBase) : null;
+const fleetHarbor = worldCampaign ? { x: worldBaseHarbor.x, z: worldBaseHarbor.z }
+  : { x: -155, z: landingShore({ x: -155, z: 0 }) + 14 };
 // 海岸的視覺邊界與航道安全範圍不同；碼頭要位於實際可通航的位置。
 // 陸端留出空間給步兵編隊，同時滿足海岸地形與地面移動判定。
 function ferryRampClear(point, island) {
+  if (worldCampaign) return [-6, 0, 6].every((dx) => [-4, 0, 4].every((dz) =>
+    worldContains(island, point.x + dx, point.z + dz)));
   return [-6, 0, 6].every((dx) => [-4, 0, 4].every((dz) => {
     const x = point.x + dx, z = point.z + dz;
     return isSolidIslandLand(x, z) &&
@@ -279,6 +316,7 @@ function ferryRampClear(point, island) {
 function southFerryBerth(anchor, firstOffset = 10) {
   const coast = cityIsland(anchor);
   if (!coast) return null;
+  if (worldCampaign) return worldBerth(islands, coast, anchor);
   let best = null;
   let score = Infinity;
   for (const offset of [0, 8, -8, 16, -16, 24, -24, 32, -32, 40, -40]) {
@@ -305,8 +343,9 @@ function southFerryBerth(anchor, firstOffset = 10) {
   }
   return best;
 }
-const ferryDock = southFerryBerth({ x: -160, z: 0 });
+const ferryDock = worldCampaign ? worldBaseHarbor : southFerryBerth({ x: -160, z: 0 });
 function waterRouteClear(from, to) {
+  if (worldCampaign) return worldWaterClear(islands, from, to, 7);
   const segMinX = from.x < to.x ? from.x : to.x;
   const segMaxX = from.x > to.x ? from.x : to.x;
   const segMinZ = from.z < to.z ? from.z : to.z;
@@ -323,7 +362,7 @@ function waterRouteClear(from, to) {
   }
   return true;
 }
-const seaWaypoints = islands.flatMap((island) => {
+const seaWaypoints = worldCampaign ? worldWaterWaypoints(islands) : islands.flatMap((island) => {
   const count = Math.max(island.radiusX, island.radiusZ) < 130 ? 16 : 20;
   return Array.from({ length: count }, (_, i) => {
     const angle = (i * Math.PI * 2) / count;
@@ -390,6 +429,19 @@ function navalWaypoint(unit, target) {
   return point ?? null;
 }
 function makeIrregularIslandGeo(island, segments, ridge = false) {
+  if (island.outline) {
+    const shape = new THREE.Shape();
+    for (const [i, p] of island.outline.entries()) {
+      const x = (p.x - island.x) / island.radiusX, z = (p.z - island.z) / island.radiusZ;
+      if (i === 0) shape.moveTo(x, -z);
+      else shape.lineTo(x, -z);
+    }
+    shape.closePath();
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false });
+    geometry.rotateX(-Math.PI / 2);
+    geometry.translate(0, -0.5, 0);
+    return geometry;
+  }
   const geo = new THREE.CylinderGeometry(1, ridge ? 1.12 : 1.045, 1, segments);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
@@ -463,30 +515,30 @@ for (let idx = 0; idx < islands.length; idx++) {
 
   const shallow = new THREE.Mesh(coastGeo, biomeShallowMats[biome]);
   shallow.position.set(0, -0.82, 0);
-  shallow.scale.set(radiusX * 1.07, 0.3, radiusZ * 1.07);
+  shallow.scale.set(radiusX * (worldCampaign ? 1.009 : 1.07), 0.3, radiusZ * (worldCampaign ? 1.009 : 1.07));
   shallow.receiveShadow = true;
   group.add(shallow);
 
   const foam = new THREE.Mesh(coastGeo, islandFoamMat);
   foam.position.set(0, -0.66, 0);
-  foam.scale.set(radiusX * 1.032, 0.08, radiusZ * 1.032);
+  foam.scale.set(radiusX * (worldCampaign ? 1.005 : 1.032), 0.08, radiusZ * (worldCampaign ? 1.005 : 1.032));
   group.add(foam);
 
   const beach = new THREE.Mesh(coastGeo, biomeBeachMats[biome]);
   beach.position.set(0, -0.52, 0);
-  beach.scale.set(radiusX * 1.014, 0.85, radiusZ * 1.014);
+  beach.scale.set(radiusX * (worldCampaign ? 1.002 : 1.014), 0.85, radiusZ * (worldCampaign ? 1.002 : 1.014));
   beach.receiveShadow = true;
   group.add(beach);
 
   const landmass = new THREE.Mesh(coastGeo, mat(BIOME_PALETTES[biome].land));
   landmass.position.set(0, -0.35, 0);
-  landmass.scale.set(radiusX * 0.985, 0.9, radiusZ * 0.985);
+  landmass.scale.set(radiusX * (worldCampaign ? 1 : 0.985), 0.9, radiusZ * (worldCampaign ? 1 : 0.985));
   landmass.receiveShadow = true;
   landmass.userData.biome = biome;
   group.add(landmass);
   islandMeshes.push(landmass);
 
-  if (radiusX >= 90 && radiusZ >= 80) {
+  if (!worldCampaign && radiusX >= 90 && radiusZ >= 80) {
     const ridgeGeo = makeIrregularIslandGeo(island, 40, true);
     const ridge = new THREE.Mesh(ridgeGeo, biomeRidgeMats[biome]);
     ridge.position.set(radiusX * 0.04, -0.17, -radiusZ * 0.03);
@@ -920,8 +972,8 @@ function rollSmallIslandInhabitants() {
   const pool = ["empty", "pirate", "indigenous"];
   for (let i = 0; i < resourceIslands.length; i++) {
     const isl = resourceIslands[i];
-    const kind = isl.harborOutpost ? "empty" : i === 0 ? "pirate" : i === 1 ? "indigenous"
-      : pool[Math.floor(Math.random() * pool.length)];
+    const kind = isl.fixedInhabitant ?? (isl.harborOutpost ? "empty" : i === 0 ? "pirate" : i === 1 ? "indigenous"
+      : pool[Math.floor(Math.random() * pool.length)]);
     isl.inhabitant = kind;
     isl.controller = kind === "pirate" ? "pirate" : "neutral";
     isl.loyalty = kind === "indigenous" ? 68 : undefined;
@@ -938,7 +990,7 @@ function rand() {
 for (let i = 0; i < 3400; i++) {
   const x = rand() * (mapBounds.maxX - mapBounds.minX) + mapBounds.minX,
     z = rand() * (mapBounds.maxZ - mapBounds.minZ) + mapBounds.minZ;
-  if (!land(x, z) || Math.abs(z) < 8 || (x < -155 && z > 35)) continue;
+  if (!land(x, z) || (worldCampaign ? Math.hypot(x - startingBase.x, z - startingBase.z) < 48 : Math.abs(z) < 8 || (x < -155 && z > 35))) continue;
   const tree = new THREE.Group();
   tree.userData.vegetation = true;
   const scTree = 0.8 + rand() * 0.45;
@@ -999,7 +1051,7 @@ const optimizedScenic = optimizeStatic(scenicGroup);
 optimizedScenic.traverse((o) => { o.castShadow = false; });
 scene.add(optimizedScenic);
 
-const cities = [
+const legacyCityRoster = [
   { name: "灰石鎮", nation: "赤岩聯邦", x: -140, z: 65, hp: 180, reward: 15 },
   { name: "橡木驛", nation: "赤岩聯邦", x: -115, z: 28, hp: 260, reward: 18 },
   { name: "紅河鎮", nation: "赤岩聯邦", x: -150, z: -8, hp: 320, reward: 20 },
@@ -1092,10 +1144,16 @@ const cities = [
   { name: "群礁堡", nation: "蒼海共和國", x: 1325, z: 1255, hp: 2140, reward: 96 },
   { name: "蒼洋新都", nation: "蒼海共和國", x: 1445, z: 1335, hp: 2420, reward: 112 },
 ];
+const cities = worldCampaign ? placeWorldCities(legacyCityRoster, islands) : legacyCityRoster;
 const legacyCityCount = 18;
 const watchtideIndex = 18;
 for (const [index, city] of cities.entries()) {
   city.index = index;
+  if (worldCampaign) {
+    city.landingPosition = worldBerth(islands, city._island, city);
+    city.navalPosition = city.landingPosition;
+    continue;
+  }
   city._island = islands.find((island) => {
     if (city.x <= island.minX || city.x >= island.maxX || city.z <= island.minZ || city.z >= island.maxZ) return false;
     const nx = (city.x - island.x) * island.invRX, nz = (city.z - island.z) * island.invRZ;
@@ -1117,7 +1175,7 @@ for (const [index, city] of cities.entries()) {
     return { ...shore, inland: { x: city.x, z: city.z } };
   })();
 }
-const base = { x: -195, z: 65 };
+const base = { ...startingBase };
 let nextAllianceCheck = 45;
 let nextRivalCheck = 20;
 const cityEconomyInterval = 12;
@@ -1129,6 +1187,7 @@ let autoGarrison = gameStorage.getItem("warclash-auto-garrison") !== "0";
 function cityIsland(point) {
   if (!point) return undefined;
   if (point._island !== undefined) return point._island ?? undefined;
+  if (worldCampaign) return islands.find((island) => worldContains(island, point.x, point.z));
   for (let i = 0; i < islands.length; i++) {
     const island = islands[i];
     if (point.x <= island.minX || point.x >= island.maxX ||
@@ -1147,6 +1206,10 @@ function groundCanMove(unit, x, z) {
   const shoreGap = (island, px, pz) =>
     Math.hypot((px - island.x) / island.radiusX, (pz - island.z) / island.radiusZ);
   const island = cityIsland(unit);
+  if (worldCampaign) {
+    if (island) return worldContains(island, x, z) || onPontoonBridge(x, z);
+    return !!cityIsland({ x, z }) || onPontoonBridge(x, z);
+  }
   if (island) return shoreGap(island, x, z) < 1;
   // A legacy save or a landing can leave a unit just outside the coast.
   return islands.some((coast) => {
@@ -1226,6 +1289,7 @@ function isShipNearAssignedStation(unit) {
   return false;
 }
 function isSolidIslandLand(x, z) {
+  if (worldCampaign) return islands.some((island) => worldContains(island, x, z));
   for (let i = 0; i < islands.length; i++) {
     const island = islands[i];
     if (x <= island.minX || x >= island.maxX || z <= island.minZ || z >= island.maxZ) continue;
@@ -1365,6 +1429,19 @@ function canRecoverUnit(truck, victim) {
   return !!home && !!origin && !home.owned && !origin.owned &&
     (home === origin || citiesAllied(home, origin));
 }
+function groundTravelWaypoint(unit, island, goal) {
+  let plan = unit.groundRoute;
+  if (!plan || plan.island !== island || Math.hypot(plan.x - goal.x, plan.z - goal.z) >= 8 ||
+      plan.mode !== unit.mode || plan.target !== unit.target || (plan.failed && time > plan.retry)) {
+    const route = worldGroundRoute(island, unit, goal);
+    const failed = !route.length;
+    plan = unit.groundRoute = { island, x: goal.x, z: goal.z, route: route.slice(0, -1), step: 0,
+      failed, retry: time + 4, mode: unit.mode, target: unit.target };
+  }
+  while (plan.route[plan.step] && Math.hypot(unit.x - plan.route[plan.step].x,
+    unit.z - plan.route[plan.step].z) < 1.7) plan.step++;
+  return plan.route[plan.step] ?? (plan.failed ? { x: unit.x, z: unit.z } : null);
+}
 const hostileCityClearance = 36;
 function cityAvoidanceWaypoint(unit, x, z, refuge = null) {
   const previous = unit.cityAvoidance;
@@ -1415,6 +1492,7 @@ function cityAvoidanceWaypoint(unit, x, z, refuge = null) {
     const validPoint = (pt) => dom === "air" ? true : dom === "sea" ? !land(pt.x, pt.z) : cityIsland(pt) === island;
     const accessible = ring.map((candidate) => Math.hypot(unit.x - candidate.x, unit.z - candidate.z) > 2 &&
       validPoint(candidate) &&
+      (!worldCampaign || !island || worldLandClear(island, unit, candidate)) &&
       !hazards.some((hazard) => intersects(unit, candidate, hazard)));
     const exits = ring.map((candidate) => !intersects(candidate, goal, blocker));
     for (let i = 0; i < ring.length; i++) {
@@ -1438,6 +1516,8 @@ function cityAvoidanceWaypoint(unit, x, z, refuge = null) {
     }
     point ??= { x: unit.x, z: unit.z };
   }
+  if (!point && worldCampaign && island && worldContains(island, x, z))
+    point = groundTravelWaypoint(unit, island, goal);
   unit.cityAvoidance = { mode: unit.mode, target: unit.target, refuge, x, z, point, hazards, until: time + 0.75 };
   return point;
 }
@@ -3896,6 +3976,66 @@ function addOuterDistricts(city, houses, skyline, capital) {
     }
   }
 }
+// 城區沿少數道路伸展；新增街廓及空地，不放大個別建物。
+function buildConnectedDistricts(city, houses, skyline, capital) {
+  const pads = [];
+  if (!worldCampaign || (!capital && city.index % 3 !== 1)) return pads;
+  const directions = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  const island = city._island;
+  const good = (x, z) => worldContains(island, x, z) && clearOfOtherCities(city, x, z, 51) &&
+    Math.hypot(x - base.x, z - base.z) > 46;
+  for (let k = 0; k < 4 && pads.length < (capital ? 2 : 1); k++) {
+    const [dx, dz] = directions[(k + city.index) % directions.length];
+    const local = (d, side = 0) => [dx * d - dz * side, dz * d + dx * side];
+    const world = (d, side = 0) => {
+      const [x, z] = local(d, side);
+      return { x: city.x + x, z: city.z + z };
+    };
+    const roadStart = Math.min(dx ? city.districtHalfWidth : city.districtHalfDepth, 34) - 1;
+    for (const end of island.kind === "large" ? [74, 63] : [55, 47]) {
+      const first = end - 25;
+      const corners = [world(first - 4, -16), world(first - 4, 16), world(end + 9, 16), world(end + 9, -16)];
+      if (!corners.every((p) => good(p.x, p.z)) || !corners.every((p, i) =>
+        worldLandClear(island, p, corners[(i + 1) % 4])) ||
+        ![-2, 0, 2].every((side) => worldLandClear(island, world(roadStart, side), world(end + 8, side)))) continue;
+      const startLot = city.buildingLots.length, startGlobal = builtCityLots.length;
+      const newLots = [];
+      for (const d of [first, first + 8]) for (const side of [-8, 8]) {
+        const [x, z] = local(d, side);
+        if (placeCityLot(city, x, z, 3.8, 3.5)) newLots.push({ x, z });
+      }
+      if (newLots.length !== 4) {
+        city.buildingLots.length = startLot;
+        builtCityLots.length = startGlobal;
+        continue;
+      }
+      const [roadX, roadZ] = local((roadStart + end + 8) / 2);
+      const length = end + 8 - roadStart;
+      box(houses, roadX, 0.17, roadZ, dx ? length : 4.4, 0.04, dx ? 4.4 : length, "#4a504d");
+      for (const [index, { x, z }] of newLots.entries()) {
+        const h = 2.1 + ((city.index + index) % 3) * 0.28;
+        box(houses, x, h / 2, z, 3.8, h, 3.5, skyline.walls[index % 3]);
+        box(houses, x, h, z, 4.0, 0.72, 3.7, skyline.roof, gabledRoof);
+      }
+      const site = world(end, (k % 2 ? 1 : -1) * 8);
+      const [padX, padZ] = local(end, (k % 2 ? 1 : -1) * 8);
+      box(houses, padX, 0.105, padZ, 13, 0.06, 13, "#8b8e73");
+      pads.push({ ...site, radius: 6 });
+      city.districtHalfWidth = Math.max(city.districtHalfWidth, Math.abs(padX) + 11);
+      city.districtHalfDepth = Math.max(city.districtHalfDepth, Math.abs(padZ) + 11);
+      break;
+    }
+  }
+  return pads;
+}
+function urbanGrowth(city) { return city.developmentPads?.length ?? 0; }
+function developedIncome(city) { return Math.round(city.reward * (1 + 0.10 * urbanGrowth(city))); }
+function cityStockCap(city) {
+  return (worldCampaign && ((city.fortressTier ?? 1) >= 2 || city.dynastyName) ? 900 : 500) + 60 * urbanGrowth(city);
+}
+function withinDevelopmentPad(city, x, z) {
+  return city.developmentPads?.some((p) => Math.hypot(x - p.x, z - p.z) <= p.radius) ?? false;
+}
 for (const [i, c] of cities.entries()) {
   c.max = c.hp;
   c.stock = 500;
@@ -4002,6 +4142,7 @@ for (const [i, c] of cities.entries()) {
     houses.add(lotGroup);
     details.add(detGroup);
   }
+  c.developmentPads = buildConnectedDistricts(c, houses, skyline, capital);
   c.streetDetails = optimizeStatic(details);
   c.streetDetails.traverse((object) => { object.castShadow = false; });
   const buildingsMesh = optimizeStatic(houses);
@@ -4038,7 +4179,7 @@ for (const [i, c] of cities.entries()) {
   syncCityUpgradeVisuals(c);
   const primaryType = cityFacilityTypes[i % cityFacilityTypes.length];
   facilityOffset ??= { x: 0, z: 0 };
-  const isPortCity = c.name.includes("港") || c.name.includes("灣");
+  const isPortCity = worldCampaign ? c.port : c.name.includes("港") || c.name.includes("灣");
   const isFortCity = c.name.includes("堡") || c.name.includes("塞") || c.name.includes("城");
   const extraPool = capital
     ? ["factory", "airfield", "radar", "supply", "refinery"]
@@ -4107,7 +4248,7 @@ for (const [i, c] of cities.entries()) {
   }
   scene.add(c.mesh);
   const btn = document.createElement("button");
-  btn.className = "city-label";
+  btn.className = worldCampaign && c.port ? "city-label world-port" : "city-label";
   btn.innerHTML = `<b class="city-alliance" aria-hidden="true" hidden></b><span></span>${c.name}<small>未偵查</small>`;
   btn.title = c.name;
   btn.onclick = (event) => {
@@ -4720,7 +4861,7 @@ function updateTarget() {
       ? `駐軍 ${stationed} 支 · 預備 ${c.reserveRoster?.length ?? 0} 支 · 工事 ${Math.ceil(c.fort)}`
       : "未知";
   $("#defensebar").style.width = (clamp(c.hp / c.max, 0, 1) * 100) + "%";
-  $("#reward").textContent = `+${c.reward} / 秒`;
+  $("#reward").textContent = `+${developedIncome(c)} / 秒`;
   $("#recallguard").hidden = !c.owned || !units.some((unit) => !unit.enemy && !unit.dead &&
     unit.guardCity === selected && unit.autonomousHome == null);
   const front = c.owned ? [] : units.filter((unit) => assignedToFront(unit, selected));
@@ -5528,7 +5669,7 @@ function finishMoveBuilding(point) {
   b.x = targetPt.x;
   b.z = targetPt.z;
   b.mesh.position.set(b.x, 0, b.z);
-  const ownedCity = cities.findIndex((c) => c.owned && Math.hypot(c.x - b.x, c.z - b.z) < 62);
+  const ownedCity = cities.findIndex((c) => c.owned && (Math.hypot(c.x - b.x, c.z - b.z) < 62 || withinDevelopmentPad(c, b.x, b.z)));
   b.cityIndex = ownedCity >= 0 ? ownedCity : undefined;
   operationalFacilityKey = "";
   const name = buildSpecs[b.type].name;
@@ -5605,8 +5746,9 @@ function placementIssue(key, x, z, ignoreBuilding = null) {
       return "岩洞潛艦基地必須建於基地、已佔領城市或受控小島周圍 68 格內的近岸位置。";
     }
   } else if (key !== "port" && (!land(x, z) ||
-      !controlledAnchors.some((anchor) => Math.hypot(x - anchor.x, z - anchor.z) < 62))) {
-    return "請選擇基地、已佔領城市或受控小島周圍 62 格內的陸地。";
+      !controlledAnchors.some((anchor) => Math.hypot(x - anchor.x, z - anchor.z) < 62 || withinDevelopmentPad(anchor, x, z)))) {
+    return worldCampaign ? "請選擇己方陸地、已佔領城市的開發用地或受控小島。"
+      : "請選擇基地、已佔領城市或受控小島周圍 62 格內的陸地。";
   }
   if (!hasBuildingSpace(key, x, z, ignoreBuilding)) return "此處已有建築，請選擇其他空地。";
   return !ignoreBuilding && money < buildSpecs[key].cost ? "資金不足。" : "";
@@ -5686,7 +5828,7 @@ function cityBuildingAt(x, z, clearance = 0) {
 
 function portIsland(port) {
   if (port.x === fleetHarbor.x && port.z === fleetHarbor.z) return cityIsland(base);
-  const distance = (island) => Math.abs(Math.hypot((port.x - island.x) / island.radiusX,
+  const distance = (island) => worldCampaign ? coastDistance(island, port) : Math.abs(Math.hypot((port.x - island.x) / island.radiusX,
     (port.z - island.z) / island.radiusZ) - 1) * Math.min(island.radiusX, island.radiusZ);
   return islands.reduce((nearest, island) => distance(island) < distance(nearest) ? island : nearest);
 }
@@ -5697,6 +5839,10 @@ function freeSpot(key, anchor = cities[selected].owned ? cities[selected] : base
     if (!island || buildings.filter((building) => building.hp > 0 && building.type === "port" &&
         portIsland(building) === island).length >= maxPortsOnIsland) return null;
     if (island === cityIsland(base) && hasBuildingSpace(key, fleetHarbor.x, fleetHarbor.z)) return fleetHarbor;
+    if (worldCampaign) {
+      const berth = anchor.navalPosition ?? anchor.landingPosition ?? worldBerth(islands, island, anchor);
+      if (berth && hasBuildingSpace(key, berth.x, berth.z)) return berth;
+    }
     return seaWaypoints.filter((point) => portIsland(point) === island &&
       hasBuildingSpace(key, point.x, point.z)).reduce((nearest, point) =>
       !nearest || Math.hypot(point.x - anchor.x, point.z - anchor.z) <
@@ -6140,7 +6286,7 @@ const cityActions = {
     const city = cities[selected];
     if (!city.owned || !city.outpost || city.autonomous || city.uprising || (city.outpostRecruitAt ?? 0) > time ||
         recruits >= reserveLimit) return;
-    const count = Math.min(6, reserveLimit - recruits);
+    const count = Math.min(6 + urbanGrowth(city), reserveLimit - recruits);
     recruits += count;
     city.outpostRecruitAt = time + 90;
     notify(`${city.name}提供 ${count} 名預備役，可用於部隊訓練。`);
@@ -6887,7 +7033,7 @@ function capture(c) {
   notify(
     nationDone
       ? `${c.nation}全境已控制！收入增加，獎勵 250。`
-      : `成功佔領${c.name}！每秒收入 +${c.reward}。`,
+      : `成功佔領${c.name}！每秒收入 +${developedIncome(c)}。`,
   );
   updateTarget();
   save();
@@ -7543,7 +7689,7 @@ function income() {
         unit.allyTroop && unit.jointOccupation && unit.allyHome === c.sharedBy &&
         unit.mode === "guard" && unit.guardCity === c.index);
       const tierMul = (c.fortressTier ?? 1) === 3 ? 1.75 : (c.fortressTier ?? 1) === 2 ? 1.35 : 1;
-      return s + c.reward * (shared ? 0.5 : 1) * (c.elevatedAlly ? 0.5 : c.autonomous ? 0.8 : 1) * tierMul;
+      return s + developedIncome(c) * (shared ? 0.5 : 1) * (c.elevatedAlly ? 0.5 : c.autonomous ? 0.8 : 1) * tierMul;
     }, 0)
   );
 }
@@ -7688,6 +7834,7 @@ function save() {
       "warclash-save",
       JSON.stringify({
         version: 3,
+        campaignLayout,
         garrisonRoster: 3,
         rivalMissions: [...rivalMissions.values()].map(({ source, target, phase, deadline, startedAt, attritionSpent, lastExchange, playerTarget, alliedJoint }) =>
           ({ source, target, phase, deadline, startedAt, attritionSpent, lastExchange, playerTarget, alliedJoint })), nextRivalCheck,
@@ -7863,6 +8010,8 @@ function loadCampaignState(s) {
   if (
     s &&
     s.version === 3 &&
+    savedCampaignLayout(s) === campaignLayout &&
+    (!worldCampaign || s.cities?.length === 84) &&
     Array.isArray(s.buildings) &&
     Array.isArray(s.cities) && [legacyCityCount, 20, 28, 32, 36, 60, cities.length].includes(s.cities.length)
   ) {
@@ -8441,7 +8590,7 @@ function validReserveEntry(entry) {
 function seedCityReserve(index) {
   const city = cities[index];
   const standing = units.filter((unit) => unit.enemy && !unit.dead && unit.guardCity === index).length;
-  const rosterSize = 25 + index * 17 % 26;
+  const rosterSize = Math.min(50, 25 + index * 17 % 26 + 3 * urbanGrowth(city));
   const mix = ["infantry", "tank", "apc", "heavy", "tank", "aa",
     index % 2 ? "attackheli" : "artillery", "ifv"];
   city.reserveRoster = city.owned ? [] : Array.from({ length: Math.max(0, rosterSize - standing) },
@@ -8457,9 +8606,9 @@ function updateRivalCityEconomy() {
     const operational = (type) => city.facilities.some((facility) => facility.type === type && facility.hp > 0);
     const tier = city.fortressTier ?? 1;
     const isDynasty = !!city.dynastyName;
-    const stockCap = isDynasty || tier >= 2 ? 900 : 500;
+    const stockCap = worldCampaign ? cityStockCap(city) : isDynasty || tier >= 2 ? 900 : 500;
     const production = (operational("arms") ? 80 : operational("supply") || operational("refinery") ? 40 : 20)
-      * (tier === 3 ? 1.65 : tier === 2 ? 1.3 : 1) * (isDynasty ? 1.25 : 1);
+      * (tier === 3 ? 1.65 : tier === 2 ? 1.3 : 1) * (isDynasty ? 1.25 : 1) * (1 + 0.10 * urbanGrowth(city));
     city.stock = Math.min(stockCap, city.stock + production);
     const roster = city.reserveRoster;
     const standing = units.filter((unit) => !unit.dead &&
@@ -10342,8 +10491,15 @@ function steerLandUnit(u, vx, vz, step) {
   return { vx: 0, vz: 0, steered: true };
 }
 function moveFerryUnit(unit, x, z, dt) {
+  const destination = { x, z };
+  if (Math.hypot(x - unit.x, z - unit.z) < 1.2) return true;
+  if (worldCampaign && specs[unit.type].domain === "land") {
+    const island = cityIsland(unit);
+    const detour = island && worldContains(island, x, z) ? groundTravelWaypoint(unit, island, destination) : null;
+    if (detour) ({ x, z } = detour);
+  }
   const dx = x - unit.x, dz = z - unit.z, d = Math.hypot(dx, dz);
-  if (d < 1.2) return true;
+  if (d < 0.05) return false;
   let vx = dx / d, vz = dz / d;
   const step = Math.min(d, specs[unit.type].speed * dt);
   if (specs[unit.type].domain === "land") {
@@ -10987,12 +11143,13 @@ function findLandGuardPost(unit, home, angle, radius, centerZ = home.z, radiusZ 
 function guardPost(unit, home, harborZ = home.z, moveToPost = false) {
   if (unit.guardAnchor?.home === home) return unit.guardAnchor;
   const spec = specs[unit.type];
-  const centerZ = spec.domain === "sea" ? harborZ : home.z;
+  const navalPost = worldCampaign && spec.domain === "sea" ? home.navalPosition ?? home.landingPosition : null;
+  const centerZ = navalPost?.z ?? (spec.domain === "sea" ? harborZ : home.z);
   const radius = unit.resourceTarget === home ? Math.max(home.rx ?? 30, home.rz ?? 30) + 12 : moveToPost ? 9 : 20;
   let point = unit;
-  if ((unit.x - home.x) ** 2 + (unit.z - centerZ) ** 2 > radius ** 2) {
+  if ((unit.x - (navalPost?.x ?? home.x)) ** 2 + (unit.z - centerZ) ** 2 > radius ** 2) {
     if (spec.domain === "land") point = findLandGuardPost(unit, home, Math.atan2(unit.z - home.z, unit.x - home.x), 8);
-    else if (spec.domain === "sea") point = home.landingPosition ?? { x: home.x, z: centerZ };
+    else if (spec.domain === "sea") point = navalPost ?? home.landingPosition ?? { x: home.x, z: centerZ };
     else point = home;
   }
   return (unit.guardAnchor = { home, x: point.x, z: point.z });
@@ -11280,9 +11437,10 @@ function simulation(dt) {
   for (const city of cities) if (city.owned) {
     const cityArms = hasPower && !city.uprising &&
       city.facilities.some((building) => building.type === "arms" && building.hp > 0);
-    const localManufactured = (cityArms ? 4 : 1) * dt;
-    if (money >= localManufactured * 0.2 && city.stock < 500) {
-      const amount = Math.min(localManufactured, 500 - city.stock);
+    const localManufactured = (cityArms ? 4 : 1) * (1 + 0.10 * urbanGrowth(city)) * dt;
+    const stockCap = cityStockCap(city);
+    if (money >= localManufactured * 0.2 && city.stock < stockCap) {
+      const amount = Math.min(localManufactured, stockCap - city.stock);
       city.stock += amount;
       money -= amount * 0.2;
     }
@@ -11336,8 +11494,9 @@ function simulation(dt) {
               Math.hypot(b.x - u.x, b.z - u.z),
           )[0];
         if (dep) {
-          const supplyZ = s.domain === "sea" ? landingShore(dep) + 9 : dep.z;
-          const dx = dep.x - u.x,
+          const depotBerth = worldCampaign && s.domain === "sea" ? dep.navalPosition : null;
+          const supplyZ = depotBerth?.z ?? (s.domain === "sea" ? landingShore(dep) + 9 : dep.z);
+          const dx = (depotBerth?.x ?? dep.x) - u.x,
             dz = supplyZ - u.z,
             d = Math.hypot(dx, dz);
           if (d > 5) {
@@ -12155,8 +12314,9 @@ function simulation(dt) {
       }
       const home = cities[u.guardCity];
       if (home && !home.owned) {
-        const harborZ = s.domain === "sea" ? landingShore(home) + 9 : home.z;
-        if (Math.hypot(u.x - home.x, u.z - harborZ) <= 13 && u.ammo < s.ammo) {
+        const harbor = worldCampaign && s.domain === "sea" ? home.navalPosition : null;
+        const harborZ = harbor?.z ?? (s.domain === "sea" ? landingShore(home) + 9 : home.z);
+        if (Math.hypot(u.x - (harbor?.x ?? home.x), u.z - harborZ) <= 13 && u.ammo < s.ammo) {
           const rounds = Math.min(s.ammo - u.ammo, Math.floor(home.stock));
           u.ammo += rounds;
           home.stock -= rounds;
@@ -12798,7 +12958,7 @@ function simulation(dt) {
     }
   }
   for (const c of cities) {
-    c.stock = Math.min(500, c.stock + 0.25 * dt);
+    c.stock = Math.min(cityStockCap(c), c.stock + 0.25 * dt);
     if (c.owned) continue;
     const nearFriendly35 = c.advancedDefense && c.fort < c.maxfort
       ? queryCombatGrid(friendlyGrid, c.x, c.z, 35)
@@ -13471,7 +13631,8 @@ for (const b of batches.values()) {
 }
 // 先完成遊戲狀態初始化，再讀檔；補配守軍必須等讀檔結果。
 try {
-  loadCampaignState(JSON.parse(gameStorage.getItem("warclash-save")));
+  if (invalidCampaignJSON) throw new Error("本機存檔格式不正確");
+  loadCampaignState(initialCampaign);
 } catch {
   notify("存檔無法讀取，已建立新戰役。");
 }
@@ -13485,16 +13646,16 @@ if (!upgradedGarrisons || loadedCityCount < cities.length) {
     if (index >= 4 && index < legacyCityCount) roster.push(index % 2 === 0 ? "aa" : "heavy");
     if (city.name.includes("首")) roster.push("interceptor");
     if ([7, 15, 16].includes(index)) roster.push("attackheli");
-    if ([12, 14, 16, 17, 18, 19].includes(index)) roster.push(
+    if ((worldCampaign ? city.port && index < 20 : [12, 14, 16, 17, 18, 19].includes(index))) roster.push(
       index >= 16 && index !== 19 ? "destroyer" : "ship");
     if ((index >= 20 && index < 36) || index >= 60) {
       roster.push(index % 2 ? "heavy" : "aa", "attackheli");
-      if (city.name.includes("港")) roster.push("destroyer");
+      if (worldCampaign ? city.port : city.name.includes("港")) roster.push("destroyer");
     }
     roster.forEach((type, slot) => {
       const seaUnit = specs[type].domain === "sea";
-      const x = seaUnit ? city.x : city.x - 6 + slot * 4;
-      const z = seaUnit ? landingShore(city) + 9 : city.z + 4;
+      const x = seaUnit ? (worldCampaign ? city.navalPosition.x : city.x) : city.x - 6 + slot * 4;
+      const z = seaUnit ? (worldCampaign ? city.navalPosition.z : landingShore(city) + 9) : city.z + 4;
       const unit = addUnit(type, true, x, z);
       if (unit) {
         unit.mode = "guard";
@@ -13513,7 +13674,7 @@ for (const [index, city] of cities.entries()) {
   if (unit) Object.assign(unit, { mode: "guard", guardCity: index });
 }
 for (const [index, city] of cities.entries()) {
-  if (city.owned || !city.name.includes("港") || (coastalFerriesProvisioned && index < loadedCityCount) ||
+  if (city.owned || !(worldCampaign ? city.port : city.name.includes("港")) || (coastalFerriesProvisioned && index < loadedCityCount) ||
       units.some((unit) => unit.enemy && unit.guardCity === index && isFerry(unit))) continue;
   const ship = addUnit("landing", true, city.landingPosition.x, city.landingPosition.z);
   if (ship) Object.assign(ship, { mode: "guard", guardCity: index });
@@ -13950,6 +14111,7 @@ window.warClash = {
   buildings,
   cities,
   islands,
+  campaignLayout,
   renderer,
   getState: () => ({
     money,
@@ -14294,5 +14456,5 @@ if (
     ferryDock,
     createMilitaryModel,
   };
-  import("./simulation-tests.js");
+  if (!worldCampaign) import("./simulation-tests.js");
 }

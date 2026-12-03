@@ -1,12 +1,12 @@
 {
-  "version": "1.0.17",
+  "version": "1.1.0",
   "status": "public-test",
   "sourceRepository": "https://github.com/Nathanyy96/Happy-Skyline",
   "cityCount": 84,
-  "landCount": 29,
+  "landCount": 21,
   "validationDate": "2026-12-03",
   "releaseDate": "2026-12-03",
-  "sourceCommit": "65eb1c7010db67c9b6c15e4fca1ac4fa3e859534",
+  "sourceCommit": "8a04a4a6b5dee75eff4865b0f71e42434c7c4f39",
   "deploymentVerification": "candidate-pending-deploy",
   "commercialReady": false,
   "deploymentUrl": "https://happy-skyline.onrender.com/war-clash/",
@@ -16,5 +16,5 @@
     "sourceCommit": "07c5f71ace83544663311da46897075789ced3da",
     "releaseDate": "2026-12-03"
   },
-  "notes": "相鄰城鎮新增邊界緩衝，避免守軍、城防及所屬設施因短暫越界誤開火。"
+  "notes": "新戰役世界地圖：三塊大陸、十八座島嶼及八十四城。舊戰役保留原地圖。"
 }

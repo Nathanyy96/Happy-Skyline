@@ -10,13 +10,14 @@ import * as navMod from "./navigation.js";
 import * as cloudMod from "./cloud.js";
 import * as audioMod from "./audio.js";
 import * as storageMod from "./storage.js";
+import * as worldMod from "./campaign-world.js";
 import * as campMod from "./campaign-file.js";
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const indexHtml = fs.readFileSync(path.join(dir, "index.html"), "utf8");
 const htmlIds = new Set([...indexHtml.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 
-function bootRealEngine(initialCampaign) {
+function bootRealEngine(initialCampaign, world = false) {
   class MockClassList {
     constructor(el) { this.el = el; this.set = new Set(); }
     add(...cs) { cs.forEach((c) => c && this.set.add(c)); }
@@ -278,6 +279,7 @@ function bootRealEngine(initialCampaign) {
 
   let gameSrc = fs.readFileSync(path.join(dir, "game.js"), "utf8");
   gameSrc = gameSrc.replace(/^\s*import\s+[\s\S]*?from\s+["'][^"']+["'];?\s*$/gm, "");
+  gameSrc = gameSrc.replace('localTest && campaignQuery.has("selftest") && !campaignQuery.has("world")', String(!world));
   gameSrc += `
 ;globalThis.__WC__ = {
   get time() { return time; }, set time(v) { time = v; },
@@ -285,7 +287,7 @@ function bootRealEngine(initialCampaign) {
   get fuelStock() { return fuelStock; }, set fuelStock(v) { fuelStock = v; },
   get playerAlliance() { return playerAlliance; },
   get playerCityName() { return playerCityName; },
-  cities, units, buildings, resourceIslands, waterRouteClear, ferryDock, groundCanMove, isSolidIslandLand, cityIsland, navalWaypoint, seaHullClear, retreatDestination,
+  campaignLayout, islands, cities, units, buildings, navalRoute, updateFerries, placementIssue, developedIncome, cityStockCap, resourceIslands, waterRouteClear, ferryDock, groundCanMove, isSolidIslandLand, cityIsland, navalWaypoint, seaHullClear, retreatDestination,
   allianceGovernance, activeAllianceVotes, allianceJointTargets,
   battleLogEntries,
   friendlyCount, armyLimit, income,
@@ -302,7 +304,7 @@ function bootRealEngine(initialCampaign) {
 
   const sandbox = {
     THREE: PatchedTHREE,
-    ...modelsMod, ...navMod, ...cloudMod, ...audioMod, ...storageMod, ...campMod,
+    ...modelsMod, ...navMod, ...cloudMod, ...audioMod, ...storageMod, ...campMod, ...worldMod,
     Option: MockOption, ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
     document: mockDoc, window: null, globalThis: null,
     navigator: { userAgent: "NodeE2E", clipboard: { writeText: async () => {} } },
@@ -312,7 +314,7 @@ function bootRealEngine(initialCampaign) {
     performance: { now: () => Date.now() },
     addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }), confirm: () => true, alert() {}, prompt: () => "", requestAnimationFrame: () => 1, cancelAnimationFrame: () => {},
     setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {},
-    URL, Blob,
+    URL, URLSearchParams, Blob,
     Event: class Event { constructor(t) { this.type = t; } },
     CustomEvent: class CustomEvent { constructor(t, d) { this.type = t; this.detail = d?.detail; } },
     Audio: class Audio { play() { return Promise.resolve(); } pause() {} },
@@ -978,4 +980,96 @@ test("E2E-G20. 要塞和平駐軍維持 12 支，前線動員與遣返不會消�
   assert.equal(guards().length, 12);
   assert.equal(home.reserveRoster.length, 13);
   assert.ok(home.reserveRoster.some((entry) => Array.isArray(entry) && entry[1] === 20));
+});
+
+test("新戰役按草案配置 84 城、18 島、三座大陸，航點與卸載點分別在正確的水陸", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  assert.equal(wc.campaignLayout, "continents-v1");
+  assert.equal(wc.islands.length, 21);
+  assert.equal(wc.cities.length, 84);
+  const groups = Object.groupBy(wc.cities, (city) => city._island.id);
+  assert.deepEqual(Object.entries(groups).map(([id, cities]) => [id, cities.length]).sort(),
+    [["bay", 3], ["baySmall", 2], ["east", 3], ["eastSmall", 1], ["main", 34], ["near", 2],
+      ["nearSmall", 1], ["north", 3], ["northSmall", 1], ["south", 14], ["west", 20]]);
+  for (const home of wc.cities) {
+    assert.equal(wc.cityIsland({ x: home.x, z: home.z }), home._island, home.name);
+    assert.equal(wc.cityIsland(home.landingPosition.inland), home._island, home.name);
+    assert.ok(wc.waterRouteClear(home.navalPosition, home.navalPosition), home.name);
+  }
+  assert.ok(wc.waterRouteClear(wc.ferryDock, wc.ferryDock));
+  const target = groups.east[0].landingPosition;
+  const voyage = wc.navalRoute(wc.ferryDock, target);
+  assert.ok(voyage.length > 1, "跨洋航程須能繞過陸地");
+  assert.equal(voyage.at(-1), target);
+  assert.ok(voyage.every((p, i) => wc.waterRouteClear(i ? voyage[i - 1] : wc.ferryDock, p)));
+});
+
+test("新版與舊版存檔按標記開啟，不重定位既有部隊或城市", () => {
+  const { wc, localStorageMock } = bootRealEngine(undefined, true);
+  wc.save();
+  const fresh = JSON.parse(localStorageMock.getItem("warclash-save"));
+  assert.equal(fresh.campaignLayout, "continents-v1");
+  assert.equal(bootRealEngine(fresh).wc.campaignLayout, "continents-v1");
+  const old = bootRealEngine();
+  old.wc.save();
+  const legacy = JSON.parse(old.localStorageMock.getItem("warclash-save"));
+  delete legacy.campaignLayout;
+  const restored = bootRealEngine(legacy, true).wc;
+  assert.equal(restored.campaignLayout, "legacy");
+  assert.equal(restored.cities[0].x, -140);
+  assert.equal(restored.base.x, -195);
+});
+
+test("同一片主陸的部隊會繞過海灣，並保留跨半島的陸路", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  const main = wc.islands.find((land) => land.id === "main");
+  const cities = wc.cities.filter((city) => city._island === main);
+  const southern = cities.reduce((a, b) => a.z > b.z ? a : b);
+  const eastern = cities.reduce((a, b) => a.x > b.x ? a : b);
+  assert.equal(worldMod.worldLandClear(main, southern, eastern), false, "直線穿過海灣");
+  const route = worldMod.worldGroundRoute(main, southern, eastern);
+  assert.ok(route.length >= 2);
+  assert.deepEqual(route.at(-1), { x: eastern.x, z: eastern.z });
+  assert.ok(route.every((p, i) => worldMod.worldLandClear(main, i ? route[i - 1] : southern, p)));
+});
+
+test("不規則擴張街廓增加可用土地，且既有城市中心和造型比例不需改動", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  const developed = wc.cities.filter((city) => city.developmentPads.length);
+  assert.ok(developed.length >= 20, `至少 20 城有實際街廓，目前 ${developed.length}`);
+  const far = developed.find((city) => city.developmentPads.some((p) => Math.hypot(p.x - city.x, p.z - city.z) > 62));
+  const pad = far.developmentPads.find((p) => Math.hypot(p.x - far.x, p.z - far.z) > 62);
+  assert.equal(wc.cityIsland(pad), far._island);
+  assert.match(wc.placementIssue("camp", pad.x, pad.z), /己方陸地/);
+  far.owned = true;
+  wc.money = 1000;
+  assert.equal(wc.placementIssue("camp", pad.x, pad.z), "");
+  far.uprising = true;
+  assert.match(wc.placementIssue("camp", pad.x, pad.z), /己方陸地/);
+  assert.ok(wc.developedIncome(far) > far.reward);
+  assert.ok(wc.cityStockCap(far) > 500);
+});
+
+test("新世界跨洋實際登船、航行並卸載，而非只產生靜態路線", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  const target = wc.cities.find((city) => city._island.id === "east" && city.port);
+  const ship = wc.addUnit("landing", false, wc.ferryDock.x, wc.ferryDock.z);
+  const cargo = [0, 1, 2].map((i) => wc.addUnit("infantry", false, wc.base.x + 5 + i * 3, wc.base.z + 5));
+  Object.assign(ship, { mode: "ferry", ferryStage: "boarding", ferryDestination: target.index });
+  for (const unit of cargo) Object.assign(unit, { mode: "embarking", ferry: ship });
+  const milestones = new Set();
+  for (let i = 0; i < 3000; i++) {
+    wc.time += 0.25;
+    wc.updateFerries(0.25);
+    milestones.add(ship.ferryStage);
+    if (ship.ferryStage === "returnCoast") break;
+  }
+  assert.ok(milestones.has("outbound"), "步兵應確實登船");
+  assert.equal(ship.ferryStage, "returnCoast", "登陸艇應完成全航程");
+  for (const unit of cargo) {
+    assert.equal(unit.ferry, null);
+    assert.equal(unit.mode, "attack");
+    assert.equal(unit.target, target.index);
+    assert.equal(wc.cityIsland(unit), target._island);
+  }
 });

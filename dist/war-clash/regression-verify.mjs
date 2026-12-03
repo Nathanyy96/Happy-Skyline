@@ -268,7 +268,7 @@ test("15. 0.6.8 操作面板整頓、HUD 補給／預備役、鎖定兵種標示
   const cssSrc = fs.readFileSync(path.join(dir, "style.css"), "utf8");
   assert.ok(indexHtml.includes('id="hudsupply"') && indexHtml.includes('id="hudrecruits"'), "頂部 HUD 應即時顯示補給與預備役");
   assert.ok(indexHtml.includes('id="globalops"') && !indexHtml.includes('id="logtoggle"'), "應獨立全域戰略行動條並移除頁尾重複戰報按鈕");
-  assert.ok(indexHtml.includes("35 塊陸地（含 6 座獨立地貌戰略小島）"), "新手戰役說明應同步為 35 塊陸地與最新規格");
+  assert.ok(indexHtml.includes("3 塊大陸、18 座島嶼與 84 座城市") && gameSrc.includes("原群島地圖，共有 35 塊陸地與 84 座城市"), "新舊戰役說明都應同步各自正確的地理規格");
   assert.ok(gameSrc.includes("🔒 需 3 艘海軍解鎖") && gameSrc.includes("🔒 需 3 城聯盟核潛開發"), "未解鎖潛艦卡片應清楚顯示鎖定樣式與解鎖條件");
   assert.ok(gameSrc.includes('e.code === "Digit1"') && gameSrc.includes('e.code === "KeyB"'), "應支援 1/2 倍速與 B/U 分頁快捷鍵");
   assert.ok(cssSrc.includes(".card.locked") && cssSrc.includes("grid-template-columns: 1fr 1fr;"), "樣式應具備鎖定卡片與雙欄整齊戰術按鈕網格");

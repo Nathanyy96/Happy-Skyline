@@ -62,6 +62,8 @@ function validate(state) {
   if (
     !state ||
     state.version !== 3 ||
+    (state.campaignLayout !== undefined && !["legacy", "continents-v1"].includes(state.campaignLayout)) ||
+    (state.campaignLayout === "continents-v1" && state.cities?.length !== 84) ||
     !Array.isArray(state.cities) ||
     ![18, 20, 28, 32, 36, 60, 84].includes(state.cities.length) ||
     !Array.isArray(state.units) ||

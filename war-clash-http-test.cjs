@@ -51,6 +51,8 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       "/war-clash/navigation.js",
       "/war-clash/cloud.js",
       "/war-clash/campaign-file.js",
+      "/war-clash/campaign-world.js",
+      "/war-clash/campaign-world-data.js",
       "/war-clash/vendor/three.module.js",
     ]) {
       const r = await request(p);
@@ -205,6 +207,7 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
     );
     const current = {
       ...staffing,
+      campaignLayout: "continents-v1",
       cities: [...staffing.cities, ...Array.from({ length: 24 }, (_, i) => ({
         ...state.cities[0], ...(i === 0 ? { fortressTier: 3, wallHp: [0, 310, 400, 400, 400, 400], owned: true, uprising: true, uprisingCapture: 19.4 } : {}),
       }))],
@@ -221,6 +224,8 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
     assert.deepEqual(readCampaignFile(pack(current)), current);
     for (const invalid of [
       { cities: current.cities.slice(0, 83) },
+      { campaignLayout: "unknown-layout" },
+      { cities: current.cities.slice(0, 60) },
       { fuelStock: 2001 },
       { buildings: [...current.buildings, current.buildings[1]] },
       { units: [...current.units, current.units[0]] },

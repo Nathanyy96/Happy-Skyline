@@ -38,8 +38,8 @@
         <button id="lightingtoggle" class="square" aria-label="切換戰場天光氛圍" title="切換日間 / 黃昏 / 星夜氛圍（快捷鍵 M）">☀</button><button id="speedtoggle" class="square" aria-label="切換戰場倍速" title="切換 1x / 2x / 3x 倍速（快捷鍵 1/2/3）">1x</button><button id="pause" class="square" aria-label="暫停遊戲">Ⅱ</button>
       </header>
       <aside class="mission">
-        <div class="live"><span></span> 單人戰役 · 測試版 1.0.17</div>
-        <h1>群島爭霸</h1>
+        <div class="live"><span></span> 單人戰役 · 測試版 1.1.0</div>
+        <h1 id="campaign-title">群島爭霸</h1>
         <p>建造你的基地。擴張你的版圖。</p>
         <div class="progress-label">
           <span>戰役控制率</span><b id="progress">0 / 84</b>
@@ -51,7 +51,7 @@
         <button id="help">操作指南 ↗</button>
         <button id="eventtab" class="eventtab" type="button" aria-controls="battlelog" aria-expanded="false" title="快捷鍵 L">事件紀錄 <span id="eventbadge" class="eventbadge" hidden>0</span></button>
       </aside>
-      <div class="map-label">北境群島 <span>作戰沙盤 / 3D</span></div>
+      <div class="map-label"><b id="campaign-map-name">北境群島</b> <span>作戰沙盤 / 3D</span></div>
       <div id="citylabels"></div>
       <aside class="target">
         <div class="target-title">
@@ -163,7 +163,7 @@
             </li>
           </ol>
           <p class="note">
-            戰役橫跨 35 塊陸地（含 6 座獨立地貌戰略小島），共四國 84 座城市、39 兵種與 14 種基地設施。準備好後，可在「基地 / 存檔」勾選「允許敵方攻擊」。敵方攻勢結束後有 90 秒整補期。
+            <span id="campaign-geography">新戰役有 3 塊大陸、18 座島嶼與 84 座城市。</span> 準備好後，可在「基地 / 存檔」勾選「允許敵方攻擊」。敵方攻勢結束後有 90 秒整補期。
           </p>
           <p class="note">
             <b>電腦版快捷鍵：</b>WASD／方向鍵移動（Shift 加速）· Q/E 旋轉 · 雙擊城鎮聚焦 · 按住 Shift 連續建造（右鍵／Esc 取消）· Enter 開戰／駐軍 · R 偵查 · N 下城 · Tab 我方重鎮 · G 小島 · F 戰線 · 1/2/3 倍速 · 空白鍵暫停 · B/U 建造與部隊 · C 收合底列 · V 全螢幕 · L 事件 · / 開關指南

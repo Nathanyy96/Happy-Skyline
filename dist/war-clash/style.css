@@ -2532,3 +2532,29 @@ aside.target.collapsed .target-title {
   outline: none;
   border-color: #facc15;
 }
+
+/* 世界全圖讓城點保持精簡，以方點辨識港口。 */
+.world-campaign.overview-active .city-label {
+  width: 14px;
+  height: 14px;
+  min-height: 0;
+}
+.world-campaign.overview-active .city-label span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+.world-campaign.overview-active .city-label.world-port span {
+  border-radius: 0;
+  background-color: #8fe6de;
+}
+#campaign-map-name { font-weight: inherit; }
+
+/* 手機全圖是檢視世界布局，不讓兩側戰術窗與整條建設列遮住地圖。 */
+@media (max-width: 700px) {
+  .world-campaign.overview-active :is(.mission, .target),
+  .world-campaign.overview-active .dock > :not(.battlefield-controls) {
+    display: none !important;
+  }
+}
+.world-campaign.overview-active #toast { visibility: hidden; }
