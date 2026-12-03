@@ -1,3 +1,4 @@
+export const ALLY_INVITE_SECONDS = 35;
 import { WORLD_LAYOUT, knownCampaignLayout } from "./campaign-world.js";
 
 const TYPES = new Set([
@@ -126,6 +127,11 @@ function validate(state) {
   if ([state.playerAlliance, state.allianceOffer].some((index) => index != null &&
       (!Number.isInteger(index) || index < 0 || index >= state.cities.length)) ||
       (state.nextPlayerOffer != null && !Number.isFinite(state.nextPlayerOffer))) throw Error("玩家聯盟資料無效");
+  const invite = state.allyOffensiveInvite;
+  if (invite != null && (![invite.source, invite.target].every((index) =>
+      Number.isInteger(index) && index >= 0 && index < state.cities.length) ||
+      invite.source === invite.target || !Number.isFinite(invite.expires) || invite.expires < 0 ||
+      invite.expires > state.time + ALLY_INVITE_SECONDS)) throw Error("盟軍邀請資料無效");
   const limit = 96;
   // Older saves lack recruitment fields and keep the original defaults.
   if (
@@ -304,6 +310,9 @@ export function readCampaignFile(json) {
   const state = validate(file.campaign);
   return {
     ...fields(state, ["version", "campaignLayout", "money", "time", "supplyStock", "fuelStock", "upgradeLevel", "lastEnemy", "recruits", "recruitTimer", "recoveryUntil", "raidActive", "allowRaids", "garrisonRoster", "nextRivalCheck", "playerAlliance", "allianceOffer", "nextPlayerOffer", "playerNukeSubUnlocked", "playerDieselSubAutoDeployed", "pirateBribedByPlayer", "pirateBribeUntil", "playerCityName", "playerWarDuration", "emergentCount", "dynastyCount"]),
+    ...(state.allyOffensiveInvite && {
+      allyOffensiveInvite: fields(state.allyOffensiveInvite, ["source", "target", "expires"]),
+    }),
     ...(state.basePos && typeof state.basePos === "object" && Number.isFinite(state.basePos.x) && Number.isFinite(state.basePos.z) && {
       basePos: { x: state.basePos.x, z: state.basePos.z },
     }),

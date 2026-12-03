@@ -221,6 +221,7 @@ function bootRealEngine(initialCampaign, world = false) {
 
   for (const id of htmlIds) {
     const el = new MockElement(id.includes("dialog") ? "dialog" : id === "targetcity" ? "select" : "div", id);
+    if (id === "allyinvite") el.hidden = /<aside id="allyinvite"[^>]*\bhidden\b/.test(indexHtml);
     mockDoc._byId.set(id, el);
     mockDoc.body.append(el);
   }
@@ -288,7 +289,7 @@ function bootRealEngine(initialCampaign, world = false) {
   get playerAlliance() { return playerAlliance; },
   get playerCityName() { return playerCityName; },
   campaignLayout, islands, cities, units, buildings, navalRoute, updateFerries, placementIssue, developedIncome, cityStockCap, resourceIslands, waterRouteClear, ferryDock, groundCanMove, isSolidIslandLand, cityIsland, navalWaypoint, seaHullClear, retreatDestination,
-  allianceGovernance, activeAllianceVotes, allianceJointTargets, attackOrders, showAllyInvite, rivalMissions, updateResourceIslandsAndAlliedOffensives,
+  allianceGovernance, activeAllianceVotes, allianceJointTargets, attackOrders, updateAttackOrders, showAllyInvite, rivalMissions, updateResourceIslandsAndAlliedOffensives,
   battleLogEntries,
   friendlyCount, armyLimit, income,
   joinPlayerAlliance, setPlayerCityName, renamePlayerAlliance, renameOwnedCity,
@@ -1094,7 +1095,7 @@ test("盟軍邀請的派兵支援按鈕會下達並儲存真正的進攻命令",
   const assigned = [0, 1, 2].map((n) => wc.addUnit("tank", false, wc.base.x + n * 3, wc.base.z + 8));
   mockDoc.getElementById("squad-size").value = "3";
   wc.selectCity(2);
-  wc.showAllyInvite(0, destination.index);
+  offerFromActiveAlly(wc, destination.index);
   assert.equal(mockDoc.getElementById("allyinvite").hidden, false);
   mockDoc.getElementById("allyjoin").click();
   assert.equal(mockDoc.getElementById("allyinvite").hidden, true);
@@ -1110,22 +1111,22 @@ test("盟軍邀請婉拒或過期不會新增命令，接受也不改寫既有�
   const { wc, mockDoc } = bootRealEngine();
   wc.joinPlayerAlliance(wc.cities[0]);
   const panel = mockDoc.getElementById("allyinvite");
-  wc.showAllyInvite(0, 1);
+  offerFromActiveAlly(wc, 1);
   mockDoc.getElementById("allydecline").click();
   assert.equal(panel.hidden, true);
   assert.equal(wc.attackOrders.has(1), false);
-  wc.showAllyInvite(0, 1);
+  offerFromActiveAlly(wc, 1);
   wc.time += 35;
   mockDoc.getElementById("allyjoin").click();
   assert.equal(panel.hidden, true);
   assert.equal(wc.attackOrders.has(1), false);
   wc.attackOrders.set(1, { limit: 6, expedite: false });
   mockDoc.getElementById("squad-size").value = "3";
-  wc.showAllyInvite(0, 1);
+  offerFromActiveAlly(wc, 1);
   mockDoc.getElementById("allyjoin").click();
   assert.equal(panel.hidden, true);
   assert.equal(wc.attackOrders.get(1)?.limit, 6);
-  wc.showAllyInvite(0, 2);
+  offerFromActiveAlly(wc, 2);
   wc.joinPlayerAlliance(wc.cities[2]);
   mockDoc.getElementById("allyjoin").click();
   assert.equal(panel.hidden, true);
@@ -1193,4 +1194,71 @@ test("自發盟軍邀請只派待命兵，避開已交火城鎮與無陸路的�
   assert.equal(guard.target, free.index);
   assert.equal(boarding.mode, "embarking");
   assert.equal(mockDoc.getElementById("allyinvite").hidden, false);
+});
+
+function offerFromActiveAlly(wc, target) {
+  wc.rivalMissions.set(0, {
+    source: 0, target, phase: "attack", startedAt: wc.time, deadline: wc.time + 80, alliedJoint: true,
+  });
+  wc.showAllyInvite(0, target);
+}
+
+test("盟軍尚未回覆的邀請可從戰役備份恢復，婉拒也會永久記下", () => {
+  const { wc, localStorageMock, mockDoc } = bootRealEngine(undefined, true);
+  wc.joinPlayerAlliance(wc.cities[0]);
+  wc.time = 50;
+  offerFromActiveAlly(wc, 1);
+  wc.time += 12;
+  wc.save();
+  const record = () => JSON.parse(localStorageMock.getItem("warclash-save"));
+  const data = JSON.stringify({format:"war-clash-campaign",version:1,campaign:record()});
+  const restored = bootRealEngine(campMod.readCampaignFile(data));
+  const panel = restored.mockDoc.getElementById("allyinvite");
+  assert.equal(panel.hidden, false, "備份恢復時仍有 23 秒可回覆");
+  assert.equal(restored.wc.battleLogEntries.some((item) => item.text?.includes("邀請我軍聯合進攻")), false);
+  restored.mockDoc.getElementById("allydecline").click();
+  assert.equal(panel.hidden, true);
+  assert.equal(restored.wc.attackOrders.has(1), false);
+  const declined = JSON.parse(restored.localStorageMock.getItem("warclash-save"));
+  assert.equal(declined.allyOffensiveInvite, undefined);
+  assert.equal(bootRealEngine(declined).mockDoc.getElementById("allyinvite").hidden, true);
+});
+
+test("同一邀請重讀後不重算期限，盟軍撤退後不能再派兵支援", () => {
+  const { wc, localStorageMock, mockDoc } = bootRealEngine(undefined, true);
+  wc.joinPlayerAlliance(wc.cities[0]);
+  wc.time = 50;
+  offerFromActiveAlly(wc, 1);
+  wc.time = 84;
+  wc.save();
+  const record = JSON.parse(localStorageMock.getItem("warclash-save"));
+  const aboutToExpire = bootRealEngine(record);
+  assert.equal(aboutToExpire.mockDoc.getElementById("allyinvite").hidden, false);
+  aboutToExpire.wc.time += 1;
+  aboutToExpire.mockDoc.getElementById("allyjoin").click();
+  assert.equal(aboutToExpire.wc.attackOrders.size, 0);
+  assert.equal(bootRealEngine({ ...record, time: 85 }).mockDoc.getElementById("allyinvite").hidden, true);
+  assert.equal(bootRealEngine({ ...record, rivalMissions: [] }).mockDoc.getElementById("allyinvite").hidden, true);
+  wc.rivalMissions.delete(0);
+  mockDoc.getElementById("allyjoin").click();
+  assert.equal(mockDoc.getElementById("allyinvite").hidden, true);
+  assert.equal(wc.attackOrders.size, 0);
+});
+
+test("敵方或失能的運輸艦不會讓玩家戰線誤判我軍已出發", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  const target = wc.cities.find((city) => city._island !== wc.cityIsland(wc.base) && city.port);
+  for (const u of wc.units) if (!u.enemy) u.dead = true;
+  const shore = target.port;
+  assert.ok(shore);
+  const hostile = wc.addUnit("landing", true, shore.x, shore.z);
+  const friendly = wc.addUnit("landing", false, shore.x + 5, shore.z);
+  Object.assign(hostile, { ferryStage: "outbound", ferryDestination: target.index });
+  Object.assign(friendly, { disabled: true, ferryStage: "outbound", ferryDestination: target.index });
+  wc.attackOrders.set(target.index, { limit: 3 });
+  wc.updateAttackOrders(false);
+  assert.notEqual(wc.attackOrders.get(target.index).status, "海運部隊前往目的地");
+  friendly.disabled = false;
+  wc.updateAttackOrders(false);
+  assert.equal(wc.attackOrders.get(target.index).status, "海運部隊前往目的地");
 });

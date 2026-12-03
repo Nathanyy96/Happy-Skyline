@@ -1,5 +1,5 @@
 import { gameStorage, persistCampaignRestore } from "./storage.js";
-import { cleanAllianceVoteRecords, restoreCityRecords } from "./campaign-file.js";
+import { ALLY_INVITE_SECONDS, cleanAllianceVoteRecords, restoreCityRecords } from "./campaign-file.js";
 import { WORLD_BASE, WORLD_LAYOUT, chooseCampaignLayout, savedCampaignLayout, createWorldLandmasses, placeWorldCities, worldContains, worldWaterClear, coastDistance, worldBerth, worldWaterWaypoints, worldLandClear, worldGroundRoute } from "./campaign-world.js";
 import * as THREE from "./vendor/three.module.js";
 import { createMilitaryModel, optimizeStatic } from "./models.js";
@@ -7844,6 +7844,7 @@ function save() {
         rivalMissions: [...rivalMissions.values()].map(({ source, target, phase, deadline, startedAt, attritionSpent, lastExchange, playerTarget, alliedJoint }) =>
           ({ source, target, phase, deadline, startedAt, attritionSpent, lastExchange, playerTarget, alliedJoint })), nextRivalCheck,
         playerAlliance, allianceOffer, nextPlayerOffer,
+        allyOffensiveInvite: activeAllyInvite(allyOffensiveInvite) ? allyOffensiveInvite : undefined,
         view: { x: focus.x, z: focus.z, yaw, zoom, selected, overview: overviewActive },
         scoutTimers,
         attackOrders: [...attackOrders].map(([target, { limit, expedite }]) => ({ target, limit, expedite: !!expedite })),
@@ -8311,6 +8312,12 @@ function loadCampaignState(s) {
           [front.source, front.target].some((index) => index === mission.source || index === mission.target)))
           rivalMissions.set(mission.source, mission);
       }
+    }
+    dismissAllyInvite();
+    if (activeAllyInvite(s.allyOffensiveInvite)) {
+      const { source, target, expires } = s.allyOffensiveInvite;
+      allyOffensiveInvite = { source, target, expires };
+      renderAllyInvite();
     }
     if (Number.isFinite(s.nextRivalCheck)) nextRivalCheck = Math.min(s.nextRivalCheck, time + 55);
     allianceOffer = Number.isInteger(s.allianceOffer) && cities[s.allianceOffer] ? s.allianceOffer : null;
@@ -9067,28 +9074,43 @@ function dismissAllyInvite() {
   const el = $("#allyinvite");
   if (el) el.hidden = true;
 }
-function showAllyInvite(sourceIdx, targetIdx) {
-  allyOffensiveInvite = { source: sourceIdx, target: targetIdx, expires: time + 35 };
+function activeAllyInvite(invite) {
+  if (!invite) return false;
+  const { source, target, expires } = invite;
+  if (!Number.isInteger(source) || !Number.isInteger(target) ||
+      !Number.isFinite(expires) || expires <= time || expires > time + ALLY_INVITE_SECONDS) return false;
+  const sponsor = cities[source], destination = cities[target];
+  if (!playerAllied(sponsor) || !destination || destination.owned ||
+      playerAllied(destination) || citiesAllied(sponsor, destination)) return false;
+  const mission = rivalMissions.get(source);
+  return mission?.target === target && mission.phase === "attack" && mission.alliedJoint === true;
+}
+function renderAllyInvite() {
   const el = $("#allyinvite");
   if (!el) return;
-  $("#allyinvitetitle").textContent = `盟軍聯合作戰邀請：${cities[sourceIdx].name}`;
-  $("#allyinvitedesc").textContent = `${cities[sourceIdx].name}（盟友）正主動發起對 ${cities[targetIdx].name} 的進攻，邀請我軍派兵支援。`;
+  const { source, target } = allyOffensiveInvite;
+  $("#allyinvitetitle").textContent = `盟軍聯合作戰邀請：${cities[source].name}`;
+  $("#allyinvitedesc").textContent = `${cities[source].name}（盟友）正主動發起對 ${cities[target].name} 的進攻，邀請我軍派兵支援。`;
   el.hidden = false;
-  logBattle(`${cities[sourceIdx].name} 邀請我軍聯合進攻 ${cities[targetIdx].name}`, "ally", cities[targetIdx]);
+}
+function showAllyInvite(source, target) {
+  allyOffensiveInvite = { source, target, expires: time + ALLY_INVITE_SECONDS };
+  renderAllyInvite();
+  logBattle(`${cities[source].name} 邀請我軍聯合進攻 ${cities[target].name}`, "ally", cities[target]);
 }
 if ($("#allyjoin")) {
   $("#allyjoin").onclick = () => {
     if (!allyOffensiveInvite) return;
-    const { source, target, expires } = allyOffensiveInvite;
+    const invite = allyOffensiveInvite;
     dismissAllyInvite();
     if (campaignDefeated()) return showDefeat();
-    const sponsor = cities[source];
-    const destination = cities[target];
-    if (time >= expires || !sponsor || sponsor.owned || !playerAllied(sponsor) ||
-        !destination || destination.owned || playerAllied(destination)) {
+    if (!activeAllyInvite(invite)) {
+      save();
       notify("這項盟軍邀請已失效，沒有下達進攻命令。");
       return;
     }
+    const { source, target } = invite;
+    const sponsor = cities[source], destination = cities[target];
     selectCity(target);
     queueAttackOrder(target, true);
     logBattle(`已響應 ${sponsor.name} 邀請，加入聯合進攻 ${destination.name}！`, "ally", destination);
@@ -9100,10 +9122,13 @@ if ($("#allyjoin")) {
 if ($("#allydecline")) {
   $("#allydecline").onclick = () => {
     if (!allyOffensiveInvite) return;
-    const { source, target } = allyOffensiveInvite;
+    const invite = allyOffensiveInvite;
+    dismissAllyInvite();
+    save();
+    if (!activeAllyInvite(invite)) return notify("這項盟軍邀請已失效。");
+    const { source, target } = invite;
     logBattle(`已婉拒 ${cities[source].name} 的參戰邀請，盟軍將獨立進攻 ${cities[target].name}。`, "info");
     notify("已婉拒本次聯合作戰邀請。");
-    dismissAllyInvite();
   };
 }
 
@@ -9684,7 +9709,7 @@ function updateSpecialIslandsAndSalvage() {
 }
 
 function updateResourceIslandsAndAlliedOffensives() {
-  if (allyOffensiveInvite && time >= allyOffensiveInvite.expires) dismissAllyInvite();
+  if (allyOffensiveInvite && !activeAllyInvite(allyOffensiveInvite)) dismissAllyInvite();
   updateSpecialIslandsAndSalvage();
 
   if (time >= nextResourceCheck) {
@@ -10203,7 +10228,8 @@ function updateAttackOrders(preparationAllowed = !paused) {
       continue;
     }
     const overseas = cityIsland(city) !== cityIsland(base);
-    const ferryEnRoute = units.some((unit) => !unit.dead && unit.ferryDestination === target &&
+    const ferryEnRoute = units.some((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
+      isFerry(unit) && unit.ferryDestination === target &&
       ["boarding", "outbound", "crossing", "arrival"].includes(unit.ferryStage));
     const readyAtFront = units.filter((unit) => readyToFight(unit) && unit.target === target &&
       ["attack", "suppress"].includes(unit.mode)).length;
@@ -14172,7 +14198,11 @@ if (
     buildSpecs,
     simulate: simulation,
     joinPlayerAlliance,
-    showAllyInvite,
+    offerAllySupportForTest(source, target) {
+      rivalMissions.set(source, { source, target, phase: "attack", startedAt: time,
+        deadline: time + 80, alliedJoint: true });
+      showAllyInvite(source, target);
+    },
     startPlayerVote: (type, options) => startAllianceVote(playerAlliance, type, "player", options),
     openAllianceVoteDialog,
     advanceVoteClock(seconds) {
