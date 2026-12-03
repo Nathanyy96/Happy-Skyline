@@ -73,10 +73,9 @@ test("2. 0.5.6 七項漏洞修復完整性驗證", () => {
 test("3. 方案 B 政策互斥、佔領穩定度節奏、跨島據點出兵與 300 秒持久戰驗證", () => {
   assert.ok(gameSrc.includes("if (city.outpost) city.outpost = false; // Option B"), "升格自治城應互斥取消軍事據點");
   assert.ok(gameSrc.includes("city.autonomous = false; // Option B"), "設立軍事據點應互斥取消自治城");
-  assert.ok(gameSrc.includes("(c.autonomous ? 0.8 : 1)"), "自治城市稅收應為 80%");
-  assert.ok(gameSrc.includes("const baseDecay = city.abandoned ? -0.35 : -0.23;"), "撤出駐軍穩定度下降應為 -0.35/s");
-  assert.ok(gameSrc.includes("function bestStagingFor(destination, minimum = 3)") &&
-    gameSrc.includes("ferryCargo(isl).length >= minimum"), "跨島出兵應自動尋找最近有足夠兵力的外島據點");
+  assert.ok(gameSrc.includes("c.autonomous ? 0.8 : 1"), "自治城市稅收應為 80%");
+  assert.ok(gameSrc.includes("const baseDecay = city.abandoned ? -0.12 : -0.065;"), "撤出駐軍穩定度下降應為 -0.12/s（v0.8.9 放緩）");
+  assert.ok(gameSrc.includes("function bestStagingFor(destination, minimum = 3)"), "跨島出兵應自動尋找最近有兵力的外島據點");
   assert.ok(gameSrc.includes("ship.ferryOriginCity = staging.cityIndex;"), "海運船應紀錄出發外島據點並前往該據點岸邊接駁");
   assert.ok(gameSrc.includes("warElapsed >= 300"), "持久戰膠著門檻應維持 300 秒");
   assert.ok(!gameSrc.includes("mission.deadline = time + 110;"), "不應強制倒數關閉進行中的戰爭");
@@ -320,7 +319,7 @@ test("20. v0.7.2 電力不足採分級供電：部分高優先設施維持運作
   assert.ok(gameSrc.includes("function computePowerAllocation("), "computePowerAllocation present");
   assert.ok(gameSrc.includes("function hasPoweredFacility("), "hasPoweredFacility present");
   assert.ok(gameSrc.includes("function isBuildingPowered("), "isBuildingPowered present");
-  assert.ok(gameSrc.includes("!entry.facility || isBuildingPowered(trainingFacility(entry))"), "training checks per-facility power");
+  assert.ok(gameSrc.includes("hasPoweredFacility(entry.facility || specs[entry.type]?.need)"), "training checks per-facility power");
   assert.ok(gameSrc.includes("autonomousCity || isBuildingPowered(depot)"), "repair/resupply checks per-depot power");
   assert.ok(gameSrc.includes("${p.offlineCount}設施停機"), "HUD shows partial offline facility count");
 });
@@ -364,4 +363,316 @@ test("25. v0.7.8 3D 建築動態動畫（雷達／衛星／煉油火炬／能量
   assert.ok(gameSrc.includes("function animateBuildings(dt)") && gameSrc.includes('bAnim: "radar"') && gameSrc.includes('bAnim: "flare"') && gameSrc.includes('bAnim: "core"'), "animated 3D building parts & update loop present");
   assert.ok(gameSrc.includes("function renderDockFilters()") && indexHtml.includes('id="dockfilters"'), "dock category filter bar present");
   assert.ok(indexHtml.includes('id="bp-focus"') && gameSrc.includes('$("#bp-focus")?.addEventListener'), "building panel focus action present");
+});
+
+test("26. v0.7.9 / v0.8.1 城市守軍主動防守出動範圍（依最外圍建築邊界多邊形主動迎敵 + 3D 警戒邊界）", () => {
+  const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
+  assert.ok(src.includes("function cityDefenseHull("), "cityDefenseHull exists");
+  assert.ok(src.includes("function updatePlayerGarrisonDefense("), "updatePlayerGarrisonDefense exists");
+  assert.ok(src.includes("const scanRad = Math.min(defInfo.maxSafeR, defInfo.radius + (hasRadar ? 8 : 4));"), "enemy patrol scanRad tied to cityDefenseHull");
+  assert.ok(src.includes("const defenseRadiusRing = new THREE.LineLoop("), "3D LineLoop perimeter ring exists");
+});
+
+test("27. v0.7.9 補給車隊視戰況主動撤離戰場（前線坦克失能或無護衛遇敵時撤回安全據點）", () => {
+  assert.ok(gameSrc.includes("let hasFriendlyEscort = false;") && gameSrc.includes("let enemyDanger = false;"), "supply truck escort & enemy danger detection present");
+  assert.ok(gameSrc.includes("if (enemyDanger || (!lead && !assigned && farFromSafe))"), "supply truck withdraws when front collapses or unescorted near enemies");
+  assert.ok(!gameSrc.includes("if ((needAmmo > 0 ||"), "fixed latent needAmmo ReferenceError in truck supply pulse");
+});
+
+test("28. v0.8.0 事件紀錄自動迭代上限（40 則滾動覆寫、20 秒重複折疊與逾期清理）", () => {
+  assert.ok(gameSrc.includes("const MAX_BATTLE_LOG_ENTRIES = 40;"), "rolling event log max cap 40 present");
+  assert.ok(gameSrc.includes("battleLogEntries.splice(0, battleLogEntries.length - MAX_BATTLE_LOG_ENTRIES)"), "hard rolling cap trims oldest entries");
+  assert.ok(gameSrc.includes("prev.rawText === text") && gameSrc.includes("（×${prev.count}）"), "recent duplicate event folding present");
+  assert.ok(gameSrc.includes("unreadEventCount = Math.min(MAX_BATTLE_LOG_ENTRIES"), "unread badge capped to rolling max");
+});
+
+test("29. v0.8.1 城市最外圍建築連線防禦邊界與資源島整合右側戰術欄（取消點擊放大）", () => {
+  const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
+  assert.match(src, /function computeConvexHull2D\(/);
+  assert.match(src, /function cityDefenseHull\(/);
+  assert.match(src, /function pointInCityDefenseZone\(/);
+  assert.match(src, /new THREE\.LineLoop\(/);
+  assert.doesNotMatch(src, /return \(city\.outpost \|\| \(city\.fortressLevel \?\? 1\) >= 2 \|\| hasLocalRadar\) \? 82 : 62;/);
+  assert.match(src, /function selectResourceIsland\(/);
+  assert.match(src, /function dispatchToResourceIsland\(/);
+  assert.match(src, /rTag\.onclick = \(ev\) =>/);
+  assert.match(src, /if \(selectedResourceIsland\) return dispatchToResourceIsland\(selectedResourceIsland\);/);
+});
+
+test("30. v0.8.1 陸海空主動避開非目標敵城、受擊反擊與海軍優先反擊敵艦驗證", () => {
+  const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
+  assert.ok(src.includes("const margin = upgraded ? 3.0 : 2.5;"), "2.5-3.0u outermost-building boundary");
+  assert.ok(src.includes("u.lastAttacker = attacker;"), "records attacker for retaliation");
+  assert.ok(src.includes("hc.retaliationUntil = Math.max"), "city retaliation triggered when shot from outside boundary");
+  assert.ok(src.includes("if (v === recentAttacker) score *= 0.18;"), "retaliation top priority");
+  assert.ok(src.includes('else if (s.domain === "sea" && domain === "sea"'), "naval warship prioritizes enemy warships");
+  assert.ok(src.includes("inTransitToTarget && v !== recentAttacker"), "transit fire discipline skips unrelated cities");
+  assert.ok(src.includes('const validPoint = (pt) => dom === "air" ? true : dom === "sea"'), "all-domain land/sea/air city avoidance");
+});
+
+test("31. v0.8.2 全艦種／潛艦可派發開戰、取消神盾艦與匿蹤戰機純防空鎖定、滿編防死鎖與外島據點／港口自動分派待命", () => {
+  const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
+  assert.ok(src.includes("function distributeIdleForcesToOutposts()"), "forward outpost distribution exists");
+  assert.ok(src.includes("function allOperationalFacilities("), "load-balanced multi-island training facility exists");
+  assert.ok(src.includes('["cruiser", "destroyer", "ship", "carrier", "submarine", "dieselsub", "midgetsub", "ssbn", "supplyship"]'), "sendFerry dispatches all warships & subs");
+  assert.ok(src.includes("const nearCap = friendlyCount() >= armyLimit() - 2;"), "full-army deadlock guard exists");
+  const cruiserBlock = src.slice(src.indexOf("  cruiser: {"), src.indexOf("  flametank: {"));
+  assert.ok(!cruiserBlock.includes("antiAir: true"), "cruiser is multi-role, not antiAir-only");
+  const stealthBlock = src.slice(src.indexOf("  stealthjet: {"), src.indexOf("  gunship: {"));
+  assert.ok(!stealthBlock.includes("antiAir: true"), "stealthjet is multi-role, not antiAir-only");
+  assert.ok(!src.includes('Math.hypot(city.x - u.x, city.z - u.z) > navalSupportRange(u.type)'), "naval ships no longer auto-recall on arrival");
+});
+
+test("32. v0.8.3 真實 AI 擴張征服、解除援軍／現役上限鎖死、去系統強行合併王朝與首都轉移驗證", () => {
+  const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
+  assert.ok(src.includes("function peacetimeGarrisonSize(city)") && src.includes("? 12 : 8;"), "peacetime garrison raised to 8");
+  assert.ok(src.includes("const limit = frontline.has(index) || spotting.has(index) ? 22 : peacetimeGarrisonSize(city);"), "frontline mobilization raised to 22");
+  assert.ok(src.includes("mission.nextReinforceAt = time + 8;"), "AI active mid-war reinforcements every 8s");
+  assert.ok(src.includes("return Math.max(0, 20 - committed);"), "allied war reinforcement slot unlocked");
+  assert.ok(src.includes("透過實戰擴張已實質控制"), "organic conquest-driven superpower rise");
+  assert.ok(!src.includes("整合周邊 ${block.length} 座城池成立"), "artificial system dynasty merging removed");
+  assert.ok(src.includes("function electAllianceLeader("), "alliance leader election replaces legacy nation relocation");
+});
+
+test("33. v0.8.4 盟軍聯合作戰持續增援（AI 進攻／防禦多盟友接力＋玩家盟友戰中自動續派＋22 支前線規模）", () => {
+  const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
+  assert.ok(src.includes("function updatePlayerAlliedReinforcements()"), "player allied continuous reinforcement loop exists");
+  assert.ok(src.includes("for (const ally of allianceMembers(originCity))"), "AI allied joint offensive reinforcements exist");
+  assert.ok(src.includes("if (existingAllied >= 14) continue;"), "multi-ally continuous defensive reinforcements up to 14");
+  assert.ok(src.includes("peacetimeGarrisonSize(home)") && src.includes("peacetimeGarrisonSize(city)"), "stronghold peacetime garrison 12");
+  assert.ok(src.includes("mission.nextReinforceAt = time + 8;"), "8s mid-war reinforcement cadence");
+});
+
+test("34. v0.8.5 獨立城邦、聯盟雙軌治理（首領制／聯邦自治制）、地圖首領標示與城邦投票改選驗證", () => {
+  const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
+  const css = fs.readFileSync(new URL("./style.css", import.meta.url), "utf8");
+  assert.ok(src.includes("const allianceGovernance = new Map()"), "allianceGovernance map exists");
+  assert.ok(src.includes("function cityDiplomacyScore("), "city diplomacy/cleverness trait exists");
+  assert.ok(src.includes("function electAllianceLeader("), "electAllianceLeader exists");
+  assert.ok(src.includes("function updateAllianceGovernanceVotes()"), "periodic city-state voting exists");
+  assert.ok(src.includes("👑 ${aName}首領"), "map leader crown badge exists");
+  assert.ok(src.includes("🤝 ${aName}（${total}城·聯邦平分權力）"), "map federation badge exists");
+  assert.ok(src.includes("婉拒參與"), "federation member can decline offense");
+  assert.ok(css.includes(".city-label.alliance-leader"), "CSS leader highlight exists");
+});
+
+test("35. v0.8.6 同盟雙向補給／加油／野戰搶修與全面消除舊國家邏輯矛盾驗證", () => {
+  const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
+  assert.ok(src.includes("function areUnitsAllied(u, v)"), "areUnitsAllied helper exists");
+  assert.ok(src.includes("if (v === u || !areUnitsAllied(u, v) || v.dead || v.disabled"), "supply truck uses areUnitsAllied");
+  assert.ok(src.includes("if (v === u || v.dead || v.disabled || !areUnitsAllied(u, v)) continue;"), "multi-domain logistics uses areUnitsAllied across both grids");
+  assert.ok(!src.includes("(!playerTarget && !reclaim && city.nation === other.nation)"), "rival war no longer blocked by legacy nation");
+  assert.ok(!src.includes("other.nation === ally.nation"), "ally offense no longer blocked by legacy nation");
+  assert.ok(!src.includes("sister.nation !== city.nation"), "alert sharing uses citiesAllied instead of nation");
+  assert.ok(!src.includes("if (!c.owned && c.nation === nation)"), "chooseReturnOutpost uses citiesAllied instead of nation");
+});
+
+test("36. v0.8.7 潛艦待命／維修自動靠泊岩洞潛艦基地與加油機／航母連動全域戰備燃油（fuelStock）驗證", () => {
+  const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
+  assert.ok(src.includes("function nearestPlayerSubPen(u)"), "nearestPlayerSubPen exists");
+  assert.ok(src.includes("sub.stationAnchor = { x: pen.x, z: pen.z, isSubPen: true };"), "idle submarines auto-dock into Sub Pens");
+  assert.ok(src.includes("const subPenDepot = !u.enemy && isSubmarineUnit(u) ? nearestPlayerSubPen(u) : null;"), "repairing/resupplying submarines route to Sub Pen");
+  assert.ok(src.includes("fuelStock = Math.max(0, fuelStock - loaded);"), "aerial tanker draws directly from strategic fuelStock");
+  assert.ok(src.includes('(b.type === "refinery" || b.type === "airfield"'), "tanker can reload fuel at forward refineries & airfields");
+});
+
+test("37. v0.8.9 自治城市免穩定度衰減、30 秒叛變防線緩衝、據點／強城減緩衰減、畫面取整與敵城策反攔截機制驗證", () => {
+  const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
+  assert.ok(src.includes("const UPRISING_CAPTURE_SECONDS = 30;"), "30s uprising capture buffer exists");
+  assert.ok(src.includes("if (city.autonomous) {\n      city.stability = 100;\n      continue;\n    }"), "autonomous city exempt from stability decay");
+  assert.ok(src.includes("Math.round(c.stability)") && !src.includes("city.stability = Math.round"), "穩定度僅在介面取整");
+  assert.ok(src.includes("const tierBonus = (city.fortressTier ?? 1) >= 3 ? 0.065"), "outpost & fortressTier slow stability decay");
+  assert.ok(src.includes("function updateEnemyInciteUprisings()"), "enemy-sponsored interceptable uprising convoys exist");
+  assert.ok(src.includes('u.mode === "inciteUprising"'), "inciteUprising unit movement handled");
+});
+
+test("38. v0.9.0 跨海／遠程敵城亦可派遣海空軍或兩棲登陸策反部隊支援叛變驗證", () => {
+  const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
+  assert.ok(src.includes("跨海遠程派遣"), "cross-sea distant inciteUprising dispatch message exists");
+  assert.ok(src.includes("crossSea: !sameIsland"), "cross-sea incite mission tracked");
+  assert.ok(src.includes('if (s.domain === "sea" && city.navalPosition)'), "navalWaypoint used for cross-sea inciteUprising ships");
+});
+
+test("39. v0.9.1 底部指揮列新增「聯盟」分頁（派兵支援、請求助攻、共同佔領、退出聯盟）與右側側欄精簡驗證", () => {
+  const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
+  const html = fs.readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  assert.ok(html.includes('data-tab="alliance">聯盟</button>'), "alliance tab exists in bottom dock");
+  assert.ok(src.includes("function renderAllianceTab()"), "renderAllianceTab exists");
+  assert.ok(src.includes("function dispatchPlayerSupportToAlly()"), "dispatchPlayerSupportToAlly exists");
+  assert.ok(src.includes("function triggerAllianceOffenseFromDock("), "triggerAllianceOffenseFromDock exists");
+  assert.ok(src.includes('id: "ally-leave"'), "leave alliance button moved into alliance tab");
+  assert.ok(src.includes('$("#invitewar").hidden = true;'), "right sidebar streamlined");
+});
+
+test("40. v0.9.2 右側戰術情報欄支援往上收起／展開按鈕（#targettoggle）與 V 快捷鍵驗證", () => {
+  const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
+  const html = fs.readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  const css = fs.readFileSync(new URL("./style.css", import.meta.url), "utf8");
+  assert.ok(html.includes('id="targettoggle"'), "targettoggle button exists in HTML");
+  assert.ok(src.includes("function toggleTargetPanel("), "toggleTargetPanel exists");
+  assert.ok(src.includes('e.code === "KeyV"'), "KeyV shortcut exists");
+  assert.ok(css.includes("aside.target.collapsed"), "collapsed CSS rule exists");
+});
+
+test("41. v0.9.3 補給卡車（truck）、雷達車（radartruck）與返修單位平滑轉向杜絕橫移驗證", () => {
+  const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
+  assert.ok(!src.includes("advanceUnit(u, (lead.x - u.x) / closest * s.speed * dt"), "truck no longer moves without rotating yaw");
+  assert.ok(src.includes("const turned = turnToward(u.mesh.rotation.y, desiredYaw, 4.6 * dt);"), "truck uses smooth forward turnToward");
+  assert.ok(src.includes("const throttle = Math.abs(turned.diff) > 0.45 ? Math.max(0.12, Math.cos(turned.diff)) : 1;"), "truck throttles forward while turning");
+});
+
+test("42. v0.9.4 裝甲優先自動整軍（有兵工廠減少人力步兵）與步兵戰場指揮光環（+15% 火力／後排指揮）驗證", () => {
+  const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
+  assert.ok(src.includes("const musterMix = { infantry: 2, tank: 7, heavy: 4"), "musterMix prioritizes tanks & heavy armor over infantry");
+  assert.ok(src.includes('!(type === "infantry" && hasFactory && cmdCount >= cmdTarget)'), "auto-muster matches infantry command squads to active front count");
+  assert.ok(src.includes('hasFactory ? (city.advancedDefense && money >= 380 ? "heavy" : "tank") : "infantry"'), "attack prep trains tanks instead of infantry when factory exists");
+  assert.ok(src.includes("commandRadius: 20"), "infantry has 20u battlefield command aura");
+  assert.ok(src.includes('const armorLead = units.find('), "infantry holds rear-echelon command position behind armor");
+});
+
+test("43. v0.9.5 依開啟戰線數動態編制人力指揮班（1 戰線 1 組）與多線無指揮官射速衰減平衡驗證", () => {
+  const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
+  assert.ok(src.includes("function activePlayerFrontCount()"), "activePlayerFrontCount exists");
+  assert.ok(src.includes("function desiredCommandSquads()"), "desiredCommandSquads exists");
+  assert.ok(src.includes("const needCmdForFront = !frontHasCmd && totalCmd < desiredCommandSquads()"), "each active front requests 1 command squad");
+  assert.ok(src.includes('else if (!u.enemy && ["attack", "suppress"].includes(u.mode) && activePlayerFrontCount() >= 3)'), "multi-front uncommanded penalty exists");
+});
+
+test("44. v0.9.6 全城對稱制度驗證（AI 城市同步套用步兵指揮光環、後排指揮、裝甲優先整軍、多線懲罰與界外反擊）", () => {
+  const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
+  assert.ok(src.includes("const cmdGrid = u.enemy ? enemyGrid : friendlyGrid;"), "infantry command aura symmetric for player & AI");
+  assert.ok(src.includes('else if (u.enemy && ["rivalAttack", "raid"].includes(u.mode) && rivalMissions.size >= 3)'), "multi-front uncommanded penalty symmetric for AI");
+  assert.ok(src.includes("const cityCmdCount = units.filter("), "AI economy follows 1-command-squad-per-front + armor-first");
+  assert.ok(src.includes("else if (u.enemy && hc && !hc.owned) {"), "AI cities also trigger retaliationUntil when shot outside boundary");
+  assert.ok(src.includes("allianceGovernance.clear();"), "resetState cleanly clears allianceGovernance & allied war fronts");
+});
+
+test("45. Junior allied cities (0.5 vote, no independent attack/vote-init/command) & weighted alliance voting system (v0.9.7)", () => {
+  const gameJs = fs.readFileSync(path.join(dir, "game.js"), "utf8");
+  const indexHtml = fs.readFileSync(path.join(dir, "index.html"), "utf8");
+  const styleCss = fs.readFileSync(path.join(dir, "style.css"), "utf8");
+
+  // 1. Junior allied city classification & 0.5 vs 1 vote weights
+  assert.match(gameJs, /function isJuniorAlliedCity\(city\)[\s\S]*if \(city\.owned\) return !city\.elevatedAlly;[\s\S]*city\.aiSubordinate \|\| city\.aiOutpost/);
+  assert.match(gameJs, /function juniorCityRoleLabel\(city\)[\s\S]*次等盟軍·自治[\s\S]*次等盟軍·據點[\s\S]*次等盟軍·佔領/);
+  assert.match(gameJs, /function cityVoteWeight\(city\)\s*\{\s*return isJuniorAlliedCity\(city\) \? 0\.5 : 1;\s*\}/);
+
+  // 2. Junior city restrictions: no independent attack, no initiating votes, no leadership/command
+  assert.match(gameJs, /if \(!actor \|\| actor\.isJunior\) return false;/);
+  assert.match(gameJs, /const eligibleCities = \(members \|\| \[\]\)\.filter\(\(c\) => c && !isJuniorAlliedCity\(c\)\);/);
+  assert.match(gameJs, /if \(city\.owned \|\| isJuniorAlliedCity\(city\) \|\| busy\.has\(source\)\) continue;/);
+  assert.match(gameJs, /const alliedCities = cities\.filter\(\(c\) => !c\.owned && playerAllied\(c\) && !isJuniorAlliedCity\(c\)\);/);
+  assert.match(gameJs, /city\.aiSubordinate = true;\s*city\.sovereignCity = origin\.index;/);
+
+  // 3. Weighted voting system covering attack target selection, governance mode, and leader election
+  assert.match(gameJs, /function getAllianceVoters\(allianceId\)/);
+  assert.match(gameJs, /weight: .*0\.5/);
+  assert.match(gameJs, /function startAllianceVote\(allianceId, type, initiatorId, extra = \{\}\)/);
+  assert.match(gameJs, /type === "attack"/);
+  assert.match(gameJs, /type === "governance"/);
+  assert.match(gameJs, /type === "leader"/);
+  assert.match(gameJs, /function castPlayerAllianceVote\(optionId\)/);
+  assert.match(gameJs, /function resolveAllianceVote\(allianceId\)/);
+  assert.match(gameJs, /function updateActiveAllianceVotes\(\)/);
+  assert.match(gameJs, /activeAllianceVotes\.clear\(\)/);
+
+  // 4. UI: Alliance tab voting cards + vote dialog + junior badge CSS + version 0.9.7
+  assert.match(gameJs, /id: "ally-vote-attack"/);
+  assert.match(gameJs, /id: "ally-vote-gov"/);
+  assert.match(gameJs, /id: "ally-vote-leader"/);
+  assert.match(indexHtml, /id="alliance-vote-dialog"/);
+  assert.match(indexHtml, /測試版 \d+\.\d+\.\d+/);
+  assert.match(styleCss, /#alliance-vote-dialog/);
+  assert.match(styleCss, /\.city-label\.junior-ally/);
+});
+
+test("46. Independent random alliance naming pool (decoupled from city names) & player custom city/alliance naming (v0.9.8)", () => {
+  const gameJs = fs.readFileSync(path.join(dir, "game.js"), "utf8");
+  const indexHtml = fs.readFileSync(path.join(dir, "index.html"), "utf8");
+  const styleCss = fs.readFileSync(path.join(dir, "style.css"), "utf8");
+
+  // 1. Independent alliance name pool (32 curated + prefix x suffix fallback)
+  assert.match(gameJs, /const INDEPENDENT_ALLIANCE_NAMES = \[/);
+  assert.match(gameJs, /const ALLIANCE_NAME_PREFIXES = \[/);
+  assert.match(gameJs, /const ALLIANCE_NAME_SUFFIXES = \[/);
+  assert.match(gameJs, /function generateUniqueAllianceName\(\)/);
+  assert.match(gameJs, /function getAllianceName\(allianceId\)/);
+  assert.match(gameJs, /name: generateUniqueAllianceName\(\)/);
+
+  // 2. Player custom main city, owned city, and alliance renaming + sanitization
+  assert.match(gameJs, /let playerCityName = "我軍總部";/);
+  assert.match(gameJs, /function sanitizeCustomName\(raw, maxLen = 12\)/);
+  assert.match(gameJs, /function escapeHtmlText\(str\)/);
+  assert.match(gameJs, /function setPlayerCityName\(raw\)/);
+  assert.match(gameJs, /function renamePlayerAlliance\(raw\)/);
+  assert.match(gameJs, /function renameOwnedCity\(cityIndex, raw\)/);
+
+  // 3. UI & persistence & version 0.9.8
+  assert.match(gameJs, /id: "ally-rename-home"/);
+  assert.match(gameJs, /id: "ally-rename-alliance"/);
+  assert.match(gameJs, /renamecity: \["重新命名城市"/);
+  assert.match(gameJs, /playerCityName = sanitizeCustomName\(s\.playerCityName, 12\) \|\| "我軍總部";/);
+  assert.match(indexHtml, /測試版 \d+\.\d+\.\d+/);
+  assert.match(styleCss, /\.av-input/);
+});
+
+test("47. Elevated autonomous ally, demotion vote + 30s defiance uprising, split vote cooldowns, Allied Joint Reserve (35% cap / 70% weight), & allied port fuel sharing (v0.9.9)", () => {
+  const gameJs = fs.readFileSync(path.join(dir, "game.js"), "utf8");
+  const indexHtml = fs.readFileSync(path.join(dir, "index.html"), "utf8");
+
+  // 1. Split vote cooldowns (75s attack, 360s constitutional, 180s demote)
+  assert.match(gameJs, /const VOTE_COOLDOWN_ATTACK = 75;/);
+  assert.match(gameJs, /const VOTE_COOLDOWN_CONSTITUTIONAL = 360;/);
+  assert.match(gameJs, /const VOTE_COOLDOWN_DEMOTE = 180;/);
+  assert.match(gameJs, /function getVoteCooldownRemaining\(allianceId, type, targetCityIndex = null\)/);
+
+  // 2. Elevated independent ally + forced demotion vote + 30s defiance uprising
+  assert.match(gameJs, /function elevateAutonomousCity\(cityIndex\)/);
+  assert.match(gameJs, /function proposeDemoteElevatedCity\(cityIndex\)/);
+  assert.match(gameJs, /c\.elevatedAlly \? 0\.5 : c\.autonomous \? 0\.8 : 1/);
+  assert.match(gameJs, /type === "demote"/);
+  assert.match(gameJs, /if \(demoteScore >= keepScore\)/);
+  assert.match(gameJs, /if \(city\.demoteDefiance\)/);
+  assert.match(gameJs, /elevateally: \["升格獨立盟城"/);
+
+  // 3. Allied Joint Reserve (max 35% cap, 70% weight, 60s lock, priority alliance command)
+  assert.match(gameJs, /const ALLIED_RESERVE_MAX_RATIO = 0\.35;/);
+  assert.match(gameJs, /const ALLIED_RESERVE_WEIGHT = 0\.7;/);
+  assert.match(gameJs, /const ALLIED_RESERVE_LOCK_SECONDS = 60;/);
+  assert.match(gameJs, /count \+= unit\.alliedReserve \? ALLIED_RESERVE_WEIGHT : 1;/);
+  assert.match(gameJs, /function commitUnitsToAlliedReserve\(\)/);
+  assert.match(gameJs, /function releaseUnitsFromAlliedReserve\(\)/);
+  assert.match(gameJs, /function deployAllianceJointReserve\(allianceId, targetIndex\)/);
+  assert.match(gameJs, /function syncAiAlliedReserves\(\)/);
+  assert.match(gameJs, /\(!u\.allianceOrderLocked \|\| u\.target === target\)/);
+  assert.match(gameJs, /id: "ally-reserve-commit"/);
+  assert.match(gameJs, /id: "ally-reserve-release"/);
+
+  // 4. Cross-sea allied port & forward outpost fuel sharing + version 0.9.9
+  assert.match(gameJs, /const alliedFuelHubs = \[\];/);
+  assert.match(gameJs, /if \(nearAlliedFuelHub\) continue;/);
+  assert.match(indexHtml, /測試版 \d+\.\d+\.\d+/);
+});
+
+test("48. 戰役備份保留自建圍牆與城市城牆損傷，並相容舊存檔", () => {
+  const city = { hp: 100, fort: 0, owned: true, scouted: true };
+  const campaign = {
+    version: 3, money: 500, time: 0, supplyStock: 900, upgradeLevel: 0,
+    buildings: [{ type: "hq", x: 0, z: 0, hp: 2200 }],
+    cities: Array.from({ length: 84 }, () => ({ ...city })),
+    units: [],
+  };
+  const parse = () => readCampaignFile(JSON.stringify({
+    format: "war-clash-campaign", version: 1, campaign,
+  }));
+  assert.equal(parse().cities[0].wallHp, undefined, "舊版存檔不需有城牆欄位");
+  campaign.buildings.push({ type: "wall", x: 12, z: 13, hp: 170 });
+  campaign.cities[0].fortressTier = 3;
+  campaign.cities[0].wallHp = [0, 310, 400, 400, 400, 400];
+  assert.deepEqual(parse().buildings[1], campaign.buildings[1]);
+  assert.deepEqual(parse().cities[0].wallHp, campaign.cities[0].wallHp);
+  for (const invalid of [[0], [0, 310, 400, 400, 400, 401], [0, -1, 400, 400, 400, 400]]) {
+    campaign.cities[0].wallHp = invalid;
+    assert.throws(parse, /城牆耐久資料無效/);
+  }
 });

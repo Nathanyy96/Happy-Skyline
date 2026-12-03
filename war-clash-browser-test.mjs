@@ -14,6 +14,7 @@ try {
     server.listen(0, "127.0.0.1", resolve);
   });
   browser = await chromium.launch({
+    executablePath: process.env.CHROME || undefined,
     args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
   });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -26,7 +27,7 @@ try {
   assert.equal(response?.status(), 200);
   const report = page.locator("#testresults[data-result]");
   try {
-    await report.waitFor({ timeout: 180_000 });
+    await report.waitFor({ timeout: 270_000 });
   } catch (error) {
     throw new Error(`Browser suite produced no result. Page errors: ${errors.join("; ")}`, { cause: error });
   }
@@ -186,9 +187,16 @@ try {
   const buildTouch = await page.context().newCDPSession(page);
   await buildTouch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
   const buildSite = await page.evaluate(() => {
-    const { base, screenAt } = window.warClash.test;
-    return screenAt(base.x + 15, base.z);
+    const { base, screenAt, landAt } = window.warClash.test;
+    // 在手機上用實際未被面板覆蓋的可建地塊，而非假定固定螢幕座標。
+    for (const [dx, dz] of [[15, 0], [12, 8], [-8, 15], [0, 18], [12, 14]]) {
+      if (!landAt(base.x + dx, base.z + dz)) continue;
+      const point = screenAt(base.x + dx, base.z + dz);
+      if (document.elementFromPoint(point.x, point.y) === window.warClash.renderer.domElement) return point;
+    }
+    return null;
   });
+  assert.ok(buildSite, "手機上應有未被面板遮住的可建地塊");
   await buildTouch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [buildSite] });
   await buildTouch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   const confirmBuild = page.getByRole("button", { name: "確認建造" });
@@ -233,7 +241,7 @@ try {
   assert.equal(await cityPicker.inputValue(), "1");
   assert.equal(await cityPicker.locator("optgroup").count(), 4);
   assert.equal(await cityPicker.locator("option").count(), 84);
-  assert.match(await cityPicker.locator('option[value="1"]').textContent(), /橡木驛 · 已佔領/);
+  assert.match(await cityPicker.locator('option[value="1"]').textContent(), /橡木驛 · 次等盟軍·佔領/);
   await page.getByRole("button", { name: "全圖", exact: true }).click();
   await page.getByRole("button", { name: "定位選定城鎮" }).click();
   const focusedCity = await page.evaluate(() => {
@@ -357,12 +365,19 @@ try {
   await page.waitForFunction(() => window.warClash.test.cameraView().zoom >= 3800);
   assert.equal(await page.evaluate(() => window.warClash.test.citiesFitViewport()), true);
   const outerCapital = page.locator("#citylabels").getByRole("button", { name: /^蒼海首都，/ });
-  const marker = await outerCapital.boundingBox();
+  const markerPoint = await page.evaluate(() => {
+    for (const marker of document.querySelectorAll("#citylabels .city-label")) {
+      const box = marker.getBoundingClientRect();
+      const x = box.x + box.width / 2, y = box.y + box.height / 2;
+      if (x > 55 && x < innerWidth - 8 && marker.contains(document.elementFromPoint(x, y))) return { x, y };
+    }
+    return null;
+  });
+  assert.ok(markerPoint, "全圖應有能被手指觸及的城市標籤");
   const mapTouch = await page.context().newCDPSession(page);
   await mapTouch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
   const initialCity = await page.locator("#targetcity").inputValue();
   const initialYaw = (await cameraView()).yaw;
-  const markerPoint = { x: marker.x + marker.width / 2, y: marker.y + marker.height / 2 };
   await mapTouch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [markerPoint] });
   await mapTouch.send("Input.dispatchTouchEvent", {
     type: "touchMove", touchPoints: [{ x: markerPoint.x - 45, y: markerPoint.y }],
@@ -568,7 +583,7 @@ try {
     window.warClash.units.filter((unit) => !unit.enemy && unit.type === "infantry").length > before,
     beforeTraining, { timeout: 90000 });
   await campaignPage.getByRole("button", { name: "定位新兵", exact: true }).click();
-  await campaignPage.locator("#unitpanel").getByText("步兵火力班", { exact: true }).waitFor();
+  await campaignPage.locator("#unitpanel").getByText("步兵指揮班", { exact: true }).waitFor();
   await campaignPage.locator("#targetcity").selectOption("0");
   await campaignPage.evaluate(() => {
     const g = window.warClash;

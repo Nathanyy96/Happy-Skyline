@@ -176,6 +176,10 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       { attackOrders: [{ target: 28, limit: 6 }] },
       { cities: state.cities.map((city, index) => index === 0
         ? { ...city, reserveRoster: [["tank", -1, 15]] } : city) },
+      { cities: state.cities.map((city, index) => index === 0
+        ? { ...city, wallHp: [0, 401, 400, 400, 400, 400] } : city) },
+      { cities: state.cities.map((city, index) => index === 0
+        ? { ...city, owned: true, uprising: true, uprisingCapture: 31 } : city) },
       { rivalMissions: [{ source: 0, target: 1, phase: "scout", deadline: 50 },
         { source: 2, target: 1, phase: "scout", deadline: 50 }] },
     ]) {
@@ -201,8 +205,10 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
     );
     const current = {
       ...staffing,
-      cities: [...staffing.cities, ...Array.from({ length: 24 }, () => ({ ...state.cities[0] }))],
-      buildings: [...state.buildings, ...Array.from({ length: 119 }, () => ({
+      cities: [...staffing.cities, ...Array.from({ length: 24 }, (_, i) => ({
+        ...state.cities[0], ...(i === 0 ? { fortressTier: 3, wallHp: [0, 310, 400, 400, 400, 400], owned: true, uprising: true, uprisingCapture: 19.4 } : {}),
+      }))],
+      buildings: [...state.buildings, { type: "wall", x: 10, z: 12, hp: 170 }, ...Array.from({ length: 118 }, () => ({
         type: "camp", x: 2300, z: -1500, hp: 400,
       }))],
       units: [

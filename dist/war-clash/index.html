@@ -24,7 +24,7 @@
           <div id="hud-supply" title="前線作戰、修補與持久戰消耗的後勤補給存量">
             <i class="dot cyan"></i>補給 <strong id="hudsupply">900</strong>
           </div>
-          <div id="hud-fuel" title="機械化部隊、艦艇與空軍作戰消耗的戰備燃油（煉油廠 +6/秒、海底輸油管 +4/秒）">
+          <div id="hud-fuel" title="機械化部隊、艦艇、航母與加油機消耗的戰備燃油（建造「戰備煉油廠」+6/秒、海底輸油管 +4/秒；低於 40 減速 25%）">
             <i class="dot amber"></i>燃油 <strong id="hudfuel">600</strong>
           </div>
           <div id="hud-recruits" title="可用於訓練部隊的預備役人數">
@@ -38,7 +38,7 @@
         <button id="lightingtoggle" class="square" aria-label="切換戰場天光氛圍" title="切換日間 / 黃昏 / 星夜氛圍（快捷鍵 M）">☀</button><button id="speedtoggle" class="square" aria-label="切換戰場倍速" title="切換 1x / 2x / 3x 倍速（快捷鍵 1/2/3）">1x</button><button id="pause" class="square" aria-label="暫停遊戲">Ⅱ</button>
       </header>
       <aside class="mission">
-        <div class="live"><span></span> 單人戰役 · 測試版 0.7.8</div>
+        <div class="live"><span></span> 單人戰役 · 測試版 1.0.13</div>
         <h1>群島爭霸</h1>
         <p>建造你的基地。擴張你的版圖。</p>
         <div class="progress-label">
@@ -49,12 +49,17 @@
         <div id="objective">首要目標：佔領鄰近的「灰石鎮」</div>
         <button id="warstatus" class="war-status" type="button" hidden title="點選跳轉至目前活躍戰線"></button>
         <button id="help">操作指南 ↗</button>
+        <button id="eventtab" class="eventtab" type="button" aria-controls="battlelog" aria-expanded="false" title="快捷鍵 L">事件紀錄 <span id="eventbadge" class="eventbadge" hidden>0</span></button>
       </aside>
       <div class="map-label">北境群島 <span>作戰沙盤 / 3D</span></div>
       <div id="citylabels"></div>
       <aside class="target">
         <div class="target-title">
-          戰術情報 <span id="allegiance">敵方領土</span>
+          <span>戰術情報 <b id="targetmini" hidden></b></span>
+          <div class="target-title-actions">
+            <span id="allegiance">敵方領土</span>
+            <button id="targettoggle" type="button" aria-expanded="true" title="往上收起或展開戰術情報欄（快捷鍵 V）">▲</button>
+          </div>
         </div>
         <h2 id="targetname">灰石鎮</h2>
         <div class="city-picker">
@@ -75,13 +80,10 @@
         </div>
         <button id="attack" class="primary">開戰 · 派遣部隊 <span>→</span></button
         ><small id="attackhint">點選地圖城鎮以切換目標</small>
+        <div id="islandlanding" hidden>
+          <button id="landonisland" type="button">派遣登陸部隊</button>
+        </div>
       </aside>
-      <aside id="islandlanding" class="island-landing" hidden aria-labelledby="islandlandingname">
-        <strong id="islandlandingname"></strong>
-        <button id="landonisland" type="button">派遣登陸部隊</button>
-        <button id="closeislandlanding" type="button" aria-label="關閉小島面板">×</button>
-      </aside>
-      <button id="eventtab" class="eventtab" type="button" aria-controls="battlelog" aria-expanded="false" title="快捷鍵 L">事件紀錄 <span id="eventbadge" class="eventbadge" hidden>0</span></button>
       <aside id="battlelog" class="battlelog" hidden aria-label="事件與戰況紀錄"><div class="battlelog-head"><b>事件紀錄</b><span id="battlestats">擊毀 0 · 佔領 0</span><button id="clearlog" type="button" title="清空事件列表">清空</button><button id="closelog" type="button" aria-label="關閉事件紀錄">×</button></div><div class="battlelog-filters" role="tablist" aria-label="事件分類"><button type="button" data-logfilter="all" class="active">全部</button><button type="button" data-logfilter="warn">戰況</button><button type="button" data-logfilter="ally">外交</button><button type="button" data-logfilter="resource">資源</button></div><ul id="battleloglist"></ul></aside>
             <aside id="buildingpanel" class="building-panel" hidden aria-label="建築管理面板">
         <div class="bp-head">
@@ -108,11 +110,21 @@
           <button id="confirm-demolish">確認拆除</button>
         </div>
       </dialog>
+      <dialog id="alliance-vote-dialog" aria-labelledby="alliance-vote-title">
+        <div class="av-head">
+          <h2 id="alliance-vote-title">聯盟投票議會</h2>
+          <button type="button" id="alliance-vote-close" class="av-close" aria-label="關閉">✕</button>
+        </div>
+        <p id="alliance-vote-subtitle" class="av-sub"></p>
+        <div id="alliance-vote-body" class="av-body"></div>
+        <div id="alliance-vote-actions" class="av-actions"></div>
+      </dialog>
       <section class="dock">
         <div class="dock-top">
           <nav>
             <button class="tab active" data-tab="build">基地建設</button
-            ><button class="tab" data-tab="units">部隊生產</button>
+            ><button class="tab" data-tab="units">部隊生產</button
+            ><button class="tab" data-tab="alliance">聯盟</button>
           </nav>
           <div id="dockfilters" class="dock-filters" role="tablist" aria-label="分類篩選"></div>
           <span id="dockhint">選擇建築，再點選基地附近的陸地</span

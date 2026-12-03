@@ -55,6 +55,7 @@ const BUILDINGS = new Set([
   "arms",
   "supply",
   "repair",
+  "wall",
 ]);
 function validate(state) {
   if (
@@ -192,7 +193,10 @@ function validate(state) {
       Number.isFinite(entry[1]) && entry[1] > 0 && entry[1] <= 5000 &&
       Number.isFinite(entry[2]) && entry[2] >= 0 && entry[2] <= 200;
   };
-  for (const c of state.cities)
+  for (const c of state.cities) {
+    if (c?.wallHp !== undefined && (!Array.isArray(c.wallHp) || c.wallHp.length !== 6 ||
+      c.wallHp.some((hp) => !Number.isFinite(hp) || hp < 0 || hp > 400)))
+      throw Error("城牆耐久資料無效");
     if (
       !Number.isFinite(c.hp) ||
       c.hp < 0 ||
@@ -200,6 +204,8 @@ function validate(state) {
       c.fort < 0 ||
       typeof c.owned !== "boolean" ||
       typeof c.scouted !== "boolean" ||
+      (c.uprisingCapture !== undefined && (!Number.isFinite(c.uprisingCapture) ||
+        c.uprisingCapture < 0 || c.uprisingCapture > 30 || !c.owned || c.uprising !== true)) ||
       (c.outpost != null && typeof c.outpost !== "boolean") ||
       (c.outpostRecruitAt != null && !Number.isFinite(c.outpostRecruitAt)) ||
       (c.requiresRescout != null && typeof c.requiresRescout !== "boolean") ||
@@ -220,6 +226,7 @@ function validate(state) {
         c.allianceId < 0 || c.allianceId >= state.cities.length))
     )
       throw Error("城鎮資料無效");
+  }
   return state;
 }
 
@@ -266,16 +273,27 @@ export function readCampaignFile(json) {
     throw Error("這不是支援的 War Clash 備份檔。");
   const state = validate(file.campaign);
   return {
-    ...fields(state, ["version", "money", "time", "supplyStock", "fuelStock", "upgradeLevel", "lastEnemy", "recruits", "recruitTimer", "recoveryUntil", "raidActive", "allowRaids", "garrisonRoster", "nextRivalCheck", "playerAlliance", "allianceOffer", "nextPlayerOffer", "playerNukeSubUnlocked", "playerDieselSubAutoDeployed", "pirateBribedByPlayer", "playerWarDuration", "emergentCount", "dynastyCount"]),
+    ...fields(state, ["version", "money", "time", "supplyStock", "fuelStock", "upgradeLevel", "lastEnemy", "recruits", "recruitTimer", "recoveryUntil", "raidActive", "allowRaids", "garrisonRoster", "nextRivalCheck", "playerAlliance", "allianceOffer", "nextPlayerOffer", "playerNukeSubUnlocked", "playerDieselSubAutoDeployed", "pirateBribedByPlayer", "pirateBribeUntil", "playerCityName", "playerWarDuration", "emergentCount", "dynastyCount"]),
     ...(state.basePos && typeof state.basePos === "object" && Number.isFinite(state.basePos.x) && Number.isFinite(state.basePos.z) && {
       basePos: { x: state.basePos.x, z: state.basePos.z },
     }),
     ...(Array.isArray(state.extinctNations) && {
       extinctNations: state.extinctNations.filter((n) => typeof n === "string").slice(0, 32),
     }),
+    ...(Array.isArray(state.allianceGovernance) && {
+      allianceGovernance: state.allianceGovernance.slice(0, 84).map((g) => ({
+        id: Number.isInteger(g?.id) ? g.id : 0,
+        mode: g?.mode === "federation" ? "federation" : "hegemony",
+        leaderIndex: Number.isInteger(g?.leaderIndex) ? g.leaderIndex : null,
+        ...(typeof g?.name === "string" && { name: g.name }),
+        ...(g?.leaderId === "player" || Number.isInteger(g?.leaderId) ? { leaderId: g.leaderId } : {}),
+        ...(Number.isFinite(g?.lastAttackVoteAt) && { lastAttackVoteAt: g.lastAttackVoteAt }),
+        ...(Number.isFinite(g?.lastConstitutionalVoteAt) && { lastConstitutionalVoteAt: g.lastConstitutionalVoteAt }),
+      })),
+    }),
     ...(Array.isArray(state.resourceIslandsState) && {
       resourceIslandsState: state.resourceIslandsState.slice(0, 12).map((isl) =>
-        isl && typeof isl === "object" ? fields(isl, ["name", "inhabitant", "controller", "loyalty", "bribed"]) : null),
+        isl && typeof isl === "object" ? fields(isl, ["name", "inhabitant", "controller", "loyalty", "bribed", "bribeUntil", "outpost"]) : null),
     }),
     ...(state.view && typeof state.view === "object" && {
       view: fields(state.view, ["x", "z", "yaw", "zoom", "selected", "overview"]),
@@ -302,9 +320,11 @@ export function readCampaignFile(json) {
     ...(Array.isArray(state.training) && { training: state.training.filter(Boolean).slice(0, 96).map((entry) =>
       fields(entry, ["type", "remaining", "facility", "facilityCity"])) }),
     cities: state.cities.map((city) => ({
-      ...fields(city, ["hp", "fort", "owned", "scouted", "stock", "stability", "uprising", "allyIndex",
+      ...fields(city, ["hp", "fort", "owned", "scouted", "stock", "stability", "uprising", "uprisingCapture", "allyIndex",
         "allianceId", "rebuildDelay", "reserveRoster", "requiresRescout", "outpost", "outpostRecruitAt",
-        "formerAllianceId", "sharedBy", "abandoned", "autonomous", "nation", "aiOutpost", "isRelocatedCapital", "nukeSubUnlocked", "fortressTier", "dynastyName", "maritimePower"]),
+        "formerAllianceId", "sharedBy", "abandoned", "autonomous", "nation", "aiOutpost", "isRelocatedCapital", "nukeSubUnlocked", "fortressTier", "dynastyName", "maritimePower",
+        "customName", "elevatedAlly", "demoteDefiance", "aiSubordinate", "aiElevatedAlly", "sovereignCity"]),
+      ...(Array.isArray(city.wallHp) && { wallHp: [...city.wallHp] }),
       ...(Array.isArray(city.facilities) && { facilities: city.facilities.map((facility) =>
         fields(facility, ["type", "hp", "ammo"])) }),
     })),
@@ -314,7 +334,8 @@ export function readCampaignFile(json) {
         "disabled", "reserve", "unloaded", "formation", "resumeTarget", "raidGroup", "guardCity",
         "allyTroop", "allyHome", "jointOccupation", "recoveryTransport", "recoveryMission", "rescueTruckIndex", "rescueVictimIndex", "rescuePickup", "rally", "rallyX", "rallyZ", "towIndex", "towAttached", "ferryIndex", "ferryStage",
         "ferryDestination", "ferryIsland", "ferryOriginCity", "reserveCity", "originCity", "autonomousHome",
-        "sharedAlliedNukeSub", "originNation", "kills", "vetLevel"]);
+        "sharedAlliedNukeSub", "originNation", "kills", "vetLevel",
+        "alliedReserve", "alliedReserveLockedUntil", "allianceOrderLocked"]);
       if (result.resumeTarget != null && (!Number.isInteger(result.resumeTarget) || result.resumeTarget < 0 || result.resumeTarget >= state.cities.length))
         throw Error("部隊的返回目標無效。");
       return result;

@@ -14,8 +14,8 @@ jobs:
           node-version: '24'
       - name: Model geometry, storage, HTTP routes and account regressions
         run: node --test war-clash-model-test.mjs war-clash-http-test.cjs password-auth-test.cjs save-service-test.cjs
-      - name: Standalone preview and 0.7.4 release verification
-        run: node --test dist/war-clash/static-server-test.mjs dist/war-clash/war-clash-model-test.mjs dist/war-clash/regression-verify.mjs
+      - name: Standalone preview, regression and engine verification
+        run: node --test dist/war-clash/static-server-test.mjs dist/war-clash/war-clash-model-test.mjs dist/war-clash/regression-verify.mjs dist/war-clash/runtime-e2e.mjs
       - name: JavaScript syntax
         run: |
           node --check server.cjs

@@ -56,6 +56,7 @@ const BUILDINGS = new Set([
   "arms",
   "supply",
   "repair",
+  "wall",
 ]);
 function validate(state) {
   if (
@@ -183,7 +184,10 @@ function validate(state) {
       Number.isFinite(entry[1]) && entry[1] > 0 && entry[1] <= 2000 &&
       Number.isFinite(entry[2]) && entry[2] >= 0 && entry[2] <= 200;
   };
-  for (const c of state.cities)
+  for (const c of state.cities) {
+    if (c?.wallHp !== undefined && (!Array.isArray(c.wallHp) || c.wallHp.length !== 6 ||
+      c.wallHp.some((hp) => !Number.isFinite(hp) || hp < 0 || hp > 400)))
+      throw Error("城牆耐久資料無效");
     if (
       !Number.isFinite(c.hp) ||
       c.hp < 0 ||
@@ -191,6 +195,8 @@ function validate(state) {
       c.fort < 0 ||
       typeof c.owned !== "boolean" ||
       typeof c.scouted !== "boolean" ||
+      (c.uprisingCapture !== undefined && (!Number.isFinite(c.uprisingCapture) ||
+        c.uprisingCapture < 0 || c.uprisingCapture > 30 || !c.owned || c.uprising !== true)) ||
       (c.outpost != null && typeof c.outpost !== "boolean") ||
       (c.autonomous != null && (typeof c.autonomous !== "boolean" || c.autonomous && !c.owned)) ||
       (c.facilities != null && (!Array.isArray(c.facilities) || c.facilities.length > 11 ||
@@ -207,6 +213,7 @@ function validate(state) {
         c.allianceId < 0 || c.allianceId >= state.cities.length))
     )
       throw Error("城鎮資料無效");
+  }
   return state;
 }
 function createWarClashApi(store) {

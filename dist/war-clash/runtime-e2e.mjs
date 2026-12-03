@@ -1,0 +1,847 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+import * as THREE from "./vendor/three.module.js";
+import * as modelsMod from "./models.js";
+import * as navMod from "./navigation.js";
+import * as cloudMod from "./cloud.js";
+import * as audioMod from "./audio.js";
+import * as storageMod from "./storage.js";
+import * as campMod from "./campaign-file.js";
+
+const dir = path.dirname(fileURLToPath(import.meta.url));
+const indexHtml = fs.readFileSync(path.join(dir, "index.html"), "utf8");
+const htmlIds = new Set([...indexHtml.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+
+function bootRealEngine(initialCampaign) {
+  class MockClassList {
+    constructor(el) { this.el = el; this.set = new Set(); }
+    add(...cs) { cs.forEach((c) => c && this.set.add(c)); }
+    remove(...cs) { cs.forEach((c) => this.set.delete(c)); }
+    toggle(c, force) {
+      if (force === undefined) { this.set.has(c) ? this.set.delete(c) : this.set.add(c); }
+      else if (force) this.set.add(c); else this.set.delete(c);
+      return this.set.has(c);
+    }
+    contains(c) { return this.set.has(c); }
+  }
+
+  class MockElement {
+    constructor(tag = "div", id = "") {
+      this.tagName = tag.toUpperCase();
+      this.id = id;
+      this.classList = new MockClassList(this);
+      this.style = { setProperty() {}, removeProperty() {} };
+      this.dataset = {};
+      this.attributes = {};
+      this.children = [];
+      this.childNodes = [];
+      this._innerHTML = "";
+      this._textContent = "";
+      this.value = "";
+      this.checked = false;
+      this.disabled = false;
+      this.hidden = false;
+      this.open = false;
+      this.listeners = new Map();
+      this.width = 1440;
+      this.height = 900;
+      this.clientWidth = 1440;
+      this.clientHeight = 900;
+      this.scrollLeft = 0;
+      this.parentElement = null;
+      this.parentNode = null;
+    }
+    set className(v) { this.classList.set = new Set(String(v || "").split(/\s+/).filter(Boolean)); }
+    get className() { return [...this.classList.set].join(" "); }
+    set textContent(v) { this._textContent = String(v ?? ""); }
+    get textContent() { return this._textContent || this.children.map((c) => c.textContent).join(" "); }
+    set innerHTML(v) {
+      this._innerHTML = String(v ?? "");
+      this._textContent = this._innerHTML.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      this.children = [];
+      this.childNodes = [];
+      const tagRe = /<(button|input|select|label|span|div|small|strong|b|option)([^>]*)>([\s\S]*?)<\/\1>|<(input)([^>]*)\/?>/gi;
+      let m;
+      while ((m = tagRe.exec(this._innerHTML)) !== null) {
+        const tag = (m[1] || m[4] || "div").toLowerCase();
+        const attrs = m[2] || m[5] || "";
+        const inner = m[3] || "";
+        const child = new MockElement(tag);
+        const idM = attrs.match(/\bid="([^"]+)"/);
+        if (idM) { child.id = idM[1]; mockDoc._byId.set(child.id, child); }
+        const clsM = attrs.match(/\bclass="([^"]+)"/);
+        if (clsM) child.className = clsM[1];
+        const valM = attrs.match(/\bvalue="([^"]*)"/);
+        if (valM) child.value = valM[1];
+        if (/\bdisabled\b/.test(attrs)) child.disabled = true;
+        if (/\bchecked\b/.test(attrs)) child.checked = true;
+        for (const dm of attrs.matchAll(/\bdata-([a-z0-9-]+)="([^"]*)"/gi)) {
+          const camel = dm[1].replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+          child.dataset[camel] = dm[2];
+          child.attributes["data-" + dm[1]] = dm[2];
+        }
+        if (inner.includes("<")) child.innerHTML = inner; else child._textContent = inner.trim();
+        this.append(child);
+      }
+    }
+    get innerHTML() { return this._innerHTML; }
+    append(...nodes) {
+      for (const n of nodes) {
+        if (typeof n === "string") {
+          this.childNodes.push({ nodeType: 3, textContent: n });
+          this._textContent += n;
+        } else if (n) {
+          n.parentElement = this;
+          n.parentNode = this;
+          this.children.push(n);
+          this.childNodes.push(n);
+          if (n.id) mockDoc._byId.set(n.id, n);
+        }
+      }
+    }
+    appendChild(n) { this.append(n); return n; }
+    prepend(...nodes) { this.append(...nodes); }
+    insertBefore(n) { this.append(n); return n; }
+    after(...nodes) { (this.parentElement || mockDoc.body).append(...nodes); }
+    before(...nodes) { (this.parentElement || mockDoc.body).append(...nodes); }
+    remove() {
+      if (this.parentElement) {
+        this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
+      }
+    }
+    setAttribute(k, v) { this.attributes[k] = String(v); if (k === "id") { this.id = String(v); mockDoc._byId.set(this.id, this); } }
+    getAttribute(k) { return this.attributes[k] ?? null; }
+    addEventListener(ev, fn) {
+      if (!this.listeners.has(ev)) this.listeners.set(ev, []);
+      this.listeners.get(ev).push(fn);
+    }
+    removeEventListener() {}
+    dispatchEvent(ev) {
+      const type = typeof ev === "string" ? ev : ev.type;
+      const handler = this["on" + type];
+      if (typeof handler === "function") handler(ev);
+      for (const fn of (this.listeners.get(type) || [])) fn(ev);
+    }
+    click() {
+      if (this.disabled) return;
+      this.dispatchEvent({ type: "click", target: this, currentTarget: this, preventDefault() {}, stopPropagation() {} });
+    }
+    showModal() { this.open = true; }
+    close() { this.open = false; }
+    focus() {}
+    getBoundingClientRect() { return { left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900 }; }
+    getClientRects() { return [this.getBoundingClientRect()]; }
+    getContext() {
+      return {
+        clearRect() {}, fillRect() {}, strokeRect() {}, beginPath() {}, closePath() {},
+        moveTo() {}, lineTo() {}, arc() {}, fill() {}, stroke() {}, save() {}, restore() {},
+        translate() {}, rotate() {}, scale() {}, fillText() {}, measureText: () => ({ width: 20 }),
+        createLinearGradient: () => ({ addColorStop() {} }),
+        createRadialGradient: () => ({ addColorStop() {} }),
+        drawImage() {}, setLineDash() {},
+        getImageData: () => ({ data: new Uint8ClampedArray(16) }),
+        putImageData() {},
+      };
+    }
+    _matches(sel) {
+      sel = sel.trim();
+      if (sel.startsWith("#")) return this.id === sel.slice(1);
+      if (sel.startsWith(".")) return this.classList.contains(sel.slice(1));
+      const attrM = sel.match(/^\[([a-z0-9-]+)(?:="([^"]*)")?\]$/i);
+      if (attrM) {
+        const k = attrM[1], v = attrM[2];
+        return v === undefined ? k in this.attributes : this.attributes[k] === v;
+      }
+      if (sel.includes(".")) {
+        const [t, ...cs] = sel.split(".");
+        return (!t || this.tagName === t.toUpperCase()) && cs.every((c) => this.classList.contains(c));
+      }
+      return this.tagName === sel.toUpperCase();
+    }
+    querySelectorAll(sel) {
+      const parts = sel.split(",").map((s) => s.trim());
+      const out = [];
+      const walk = (node) => {
+        for (const c of node.children) {
+          if (parts.some((p) => c._matches(p))) out.push(c);
+          walk(c);
+        }
+      };
+      walk(this);
+      return out;
+    }
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+    closest(sel) {
+      let cur = this;
+      while (cur) { if (cur._matches(sel)) return cur; cur = cur.parentElement; }
+      return null;
+    }
+  }
+
+  class MockOption extends MockElement {
+    constructor(text = "", value = "") { super("option"); this.textContent = text; this.value = value; }
+  }
+
+  const mockDoc = {
+    _byId: new Map(),
+    head: new MockElement("head"),
+    body: new MockElement("body"),
+    documentElement: new MockElement("html"),
+    createElement(tag) { return new MockElement(tag); },
+    createTextNode(t) { return { nodeType: 3, textContent: String(t) }; },
+    getElementById(id) { return this._byId.get(id) || null; },
+    querySelector(sel) {
+      if (sel.startsWith("#") && !sel.includes(" ")) return this._byId.get(sel.slice(1)) || null;
+      if (sel === "aside.target" || sel === ".target") return this._byId.get("__aside_target__");
+      if (sel === "canvas") return this._byId.get("__canvas__");
+      if (sel === ".dock") return this._byId.get("__dock__");
+      if (sel === ".dock nav") return this._byId.get("__dock_nav__");
+      if (sel === ".dock-top") return this._byId.get("__dock_top__");
+      if (sel === ".tactics") return this._byId.get("__tactics__");
+      if (sel === ".map-label") return this._byId.get("__map_label__");
+      if (sel === ".live") return this._byId.get("__live__");
+      if (sel === "header") return this._byId.get("__header__");
+      if (sel === "footer") return this._byId.get("__footer__");
+      if (sel === ".mission") return this._byId.get("__mission__");
+      if (sel === ".target-actions") return this._byId.get("__target_actions__");
+      return this.body.querySelector(sel);
+    },
+    querySelectorAll(sel) {
+      if (sel === ".tab") return this._tabs || [];
+      return this.body.querySelectorAll(sel);
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  for (const id of htmlIds) {
+    const el = new MockElement(id.includes("dialog") ? "dialog" : id === "targetcity" ? "select" : "div", id);
+    mockDoc._byId.set(id, el);
+    mockDoc.body.append(el);
+  }
+  const asideTarget = new MockElement("aside"); asideTarget.className = "target";
+  const targetActions = new MockElement("div"); targetActions.className = "target-actions";
+  asideTarget.append(targetActions);
+  const dockEl = new MockElement("div"); dockEl.className = "dock";
+  const dockTop = new MockElement("div"); dockTop.className = "dock-top";
+  const tacticsEl = new MockElement("div"); tacticsEl.className = "tactics";
+  const mapLabelEl = new MockElement("div"); mapLabelEl.className = "map-label";
+  const dockNav = new MockElement("nav");
+  mockDoc._tabs = ["build", "unit", "alliance"].map((t) => {
+    const b = new MockElement("button");
+    b.className = "tab";
+    b.dataset.tab = t;
+    b.attributes["data-tab"] = t;
+    dockNav.append(b);
+    return b;
+  });
+  dockEl.append(dockNav);
+  const liveEl = new MockElement("div"); liveEl.className = "live"; liveEl.textContent = "單人戰役 · 測試版 0.9.9";
+  const canvasEl = new MockElement("canvas");
+  const headerEl = new MockElement("header");
+  const footerEl = new MockElement("footer");
+  const missionEl = new MockElement("div"); missionEl.className = "mission";
+
+  for (const [k, el] of [
+    ["__aside_target__", asideTarget], ["__target_actions__", targetActions],
+    ["__dock__", dockEl], ["__dock_nav__", dockNav], ["__dock_top__", dockTop], ["__tactics__", tacticsEl], ["__map_label__", mapLabelEl], ["__live__", liveEl],
+    ["__canvas__", canvasEl], ["__header__", headerEl], ["__footer__", footerEl], ["__mission__", missionEl],
+  ]) { mockDoc._byId.set(k, el); mockDoc.body.append(el); }
+
+  const PatchedTHREE = {
+    ...THREE,
+    WebGLRenderer: class MockWebGLRenderer {
+      constructor() {
+        this.domElement = canvasEl;
+        this.shadowMap = { enabled: false, type: 0 };
+        this.toneMapping = 0;
+        this.toneMappingExposure = 1;
+      }
+      setPixelRatio() {} getPixelRatio() { return 1; } setSize() {} getSize(t) { return t?.set?.(1440, 900); } setClearColor() {} render() {} dispose() {}
+    },
+    CanvasTexture: class MockCanvasTexture extends THREE.Texture {
+      constructor(c) { super(c); this.needsUpdate = true; }
+    },
+  };
+
+  const memStorage = new Map(initialCampaign ? [["warclash-save", JSON.stringify(initialCampaign)]] : []);
+  const localStorageMock = {
+    getItem: (k) => (memStorage.has(k) ? memStorage.get(k) : null),
+    setItem: (k, v) => memStorage.set(k, String(v)),
+    removeItem: (k) => memStorage.delete(k),
+    clear: () => memStorage.clear(),
+  };
+
+  let gameSrc = fs.readFileSync(path.join(dir, "game.js"), "utf8");
+  gameSrc = gameSrc.replace(/^\s*import\s+[\s\S]*?from\s+["'][^"']+["'];?\s*$/gm, "");
+  gameSrc += `
+;globalThis.__WC__ = {
+  get time() { return time; }, set time(v) { time = v; },
+  get money() { return money; }, set money(v) { money = v; },
+  get fuelStock() { return fuelStock; }, set fuelStock(v) { fuelStock = v; },
+  get playerAlliance() { return playerAlliance; },
+  get playerCityName() { return playerCityName; },
+  cities, units, buildings, resourceIslands, waterRouteClear, ferryDock, groundCanMove, isSolidIslandLand, cityIsland, navalWaypoint, seaHullClear, retreatDestination,
+  allianceGovernance, activeAllianceVotes, allianceJointTargets,
+  battleLogEntries,
+  friendlyCount, armyLimit, income,
+  joinPlayerAlliance, setPlayerCityName, renamePlayerAlliance, renameOwnedCity,
+  getAllianceName, getAllianceVoters, getAllianceGovernance, isJuniorAlliedCity,
+  startAllianceVote, castPlayerAllianceVote, resolveAllianceVote, getVoteCooldownRemaining,
+  elevateAutonomousCity, proposeDemoteElevatedCity,
+  commitUnitsToAlliedReserve, releaseUnitsFromAlliedReserve, deployAllianceJointReserve,
+  updateAllianceJointReserves, syncAiAlliedReserves,
+  updateFuelEconomy, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab,
+  addUnit, order, save, loadCampaignState, selectCity,
+  ALLIED_RESERVE_MAX_RATIO, ALLIED_RESERVE_WEIGHT, UPRISING_CAPTURE_SECONDS, simulation, addBuilding, base, updateSmallIslandLabel, animateSmallIslandInhabitants, updateSmallIslandInhabitantActions, bribePirateStronghold, isPirateBribeActive, salvageDrops, shots, get pirateBribedByPlayer() { return pirateBribedByPlayer; }, set pirateBribedByPlayer(v) { pirateBribedByPlayer = v; }, get pirateBribeUntil() { return pirateBribeUntil; }, set pirateBribeUntil(v) { pirateBribeUntil = v; }, PIRATE_BRIBE_DURATION, isLandPointBlocked, damageCityWall, repairCityWalls, updateCityWallSiege, updateCityWallAutoRepair, syncCityUpgradeVisuals, buildSpecs,
+};`;
+
+  const sandbox = {
+    THREE: PatchedTHREE,
+    ...modelsMod, ...navMod, ...cloudMod, ...audioMod, ...storageMod, ...campMod,
+    Option: MockOption, ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+    document: mockDoc, window: null, globalThis: null,
+    navigator: { userAgent: "NodeE2E", clipboard: { writeText: async () => {} } },
+    location: { search: "", href: "http://localhost/", protocol: "http:" },
+    localStorage: localStorageMock,
+    innerWidth: 1440, innerHeight: 900, devicePixelRatio: 1,
+    performance: { now: () => Date.now() },
+    addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }), confirm: () => true, alert() {}, prompt: () => "", requestAnimationFrame: () => 1, cancelAnimationFrame: () => {},
+    setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {},
+    URL, Blob,
+    Event: class Event { constructor(t) { this.type = t; } },
+    CustomEvent: class CustomEvent { constructor(t, d) { this.type = t; this.detail = d?.detail; } },
+    Audio: class Audio { play() { return Promise.resolve(); } pause() {} },
+    console, Math, Date, JSON, Map, Set, Array, Object, Number, String, Boolean, RegExp, Error, Promise,
+    Float32Array, Uint8Array, Uint16Array, Uint32Array, Int32Array,
+    Infinity, NaN, isNaN, isFinite, parseInt, parseFloat, encodeURIComponent, decodeURIComponent,
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  const _origSetInterval = globalThis.setInterval; globalThis.setInterval = (...a) => { const id = _origSetInterval(...a); id?.unref?.(); return id; }; Object.assign(globalThis, { document: mockDoc, window: sandbox, innerWidth: 1440, innerHeight: 900, addEventListener() {}, removeEventListener() {} }); vm.runInNewContext(gameSrc, sandbox, { filename: "game.js" });
+  return { wc: sandbox.__WC__, mockDoc, asideTarget, localStorageMock };
+}
+
+test("E2E-G1. 真實引擎啟動、84城初始化、無啟動期崩潰與右側戰術欄收合展開", () => {
+  const { wc, mockDoc, asideTarget } = bootRealEngine();
+  assert.equal(wc.cities.length, 84, "應初始化 84 座城市");
+  assert.ok(htmlIds.has("alliance-vote-dialog") && htmlIds.has("targettoggle"), "index.html 必須具備投票視窗與收合按鈕");
+  const toggleBtn = mockDoc.getElementById("targettoggle");
+  toggleBtn.click();
+  assert.equal(asideTarget.classList.contains("collapsed"), true, "點擊後應往上收起");
+  toggleBtn.click();
+  assert.equal(asideTarget.classList.contains("collapsed"), false, "再點一次應展開");
+});
+
+test("E2E-G2. 主城自訂命名、正式結盟、獨立隨機聯盟名號（與城鎮名脫鉤）與聯盟更名", () => {
+  const { wc, mockDoc } = bootRealEngine();
+  assert.equal(wc.setPlayerCityName("星辰總部"), true);
+  assert.equal(wc.playerCityName, "星辰總部");
+
+  const ally1 = wc.cities.find((c) => !c.owned);
+  const ally2 = wc.cities.find((c) => !c.owned && c !== ally1);
+  wc.joinPlayerAlliance(ally1);
+  wc.joinPlayerAlliance(ally2);
+  const aName = wc.getAllianceName(wc.playerAlliance);
+  const allCityNames = new Set(wc.cities.map((c) => c.name));
+  assert.ok(aName.length >= 3 && !allCityNames.has(aName), `聯盟名號「${aName}」應與城鎮名脫鉤`);
+
+  wc.renamePlayerAlliance("銀海防衛同盟");
+  assert.equal(wc.getAllianceName(wc.playerAlliance), "銀海防衛同盟");
+  mockDoc._tabs[2].click(); // 點擊底部「聯盟」分頁
+  const filterText = mockDoc.getElementById("dockfilters").textContent;
+  assert.ok(filterText.includes("銀海防衛同盟") && filterText.includes("星辰總部"), `聯盟摘要列應實際顯示新名稱: ${filterText}`);
+});
+
+test("E2E-G3. 加權聯盟投票（獨立1票／次等0.5票）、三大表決與分流冷卻（75s／360s）實機驗證", () => {
+  const { wc } = bootRealEngine();
+  const ally1 = wc.cities.find((c) => !c.owned);
+  const ally2 = wc.cities.find((c) => !c.owned && c !== ally1);
+  wc.joinPlayerAlliance(ally1);
+  wc.joinPlayerAlliance(ally2);
+
+  const c0 = wc.cities[0];
+  Object.assign(c0, { owned: true, abandoned: false, uprising: false, autonomous: false, elevatedAlly: false, stability: 85, allianceId: undefined });
+  const voters = wc.getAllianceVoters(wc.playerAlliance);
+  assert.equal(voters.find((v) => v.id === "player")?.weight, 1);
+  assert.equal(voters.find((v) => v.id === 0)?.weight, 0.5);
+
+  const enemies = wc.cities.filter((c) => !c.owned && c.allianceId !== wc.playerAlliance).slice(0, 3);
+  const atkVote = wc.startAllianceVote(wc.playerAlliance, "attack", "player", {
+    candidateIndices: enemies.map((e) => e.index),
+    playerChoice: `city_${enemies[0].index}`,
+  });
+  assert.ok(atkVote && atkVote.options.length === 3);
+  const atkRes = wc.resolveAllianceVote(wc.playerAlliance);
+  assert.ok(atkRes?.winner);
+  assert.ok(wc.getVoteCooldownRemaining(wc.playerAlliance, "attack") > 60, "進攻投票應進入 75s 冷卻");
+  assert.equal(wc.getVoteCooldownRemaining(wc.playerAlliance, "governance"), 0, "進攻冷卻不應鎖定憲政投票");
+
+  const govVote = wc.startAllianceVote(wc.playerAlliance, "governance", "player", { playerChoice: "federation" });
+  assert.ok(govVote);
+  wc.resolveAllianceVote(wc.playerAlliance);
+  assert.ok(wc.getVoteCooldownRemaining(wc.playerAlliance, "governance") > 300, "運作方式投票應進入 360s 憲政冷卻");
+  assert.ok(wc.getVoteCooldownRemaining(wc.playerAlliance, "leader") > 300, "首領改選同步進入 360s 憲政冷卻");
+});
+
+test("E2E-G4. 佔領城更名→自治(80%)→升格獨立盟城(1票/50%)→表決強制降格→30秒抗命起義雙結局", () => {
+  const { wc } = bootRealEngine();
+  const ally1 = wc.cities.find((c) => !c.owned);
+  wc.joinPlayerAlliance(ally1);
+  const c0 = wc.cities[0];
+  Object.assign(c0, { owned: true, abandoned: false, uprising: false, autonomous: false, elevatedAlly: false, stability: 85, allianceId: undefined });
+
+  wc.renameOwnedCity(0, "新光港");
+  assert.equal(c0.name, "新光港");
+
+  const incOcc = wc.income();
+  c0.autonomous = true;
+  const incAuto = wc.income();
+  wc.elevateAutonomousCity(0);
+  const incElev = wc.income();
+  assert.ok(incOcc > incAuto && incAuto > incElev, `稅收應遞減: ${incOcc} > ${incAuto} > ${incElev}`);
+  const vElev = wc.getAllianceVoters(wc.playerAlliance).find((v) => v.id === 0);
+  assert.equal(vElev?.weight, 1);
+  assert.equal(vElev?.isJunior, false);
+
+  const demoteVote = wc.startAllianceVote(wc.playerAlliance, "demote", "player", { targetCityIndex: 0, playerChoice: "demote" });
+  assert.equal(demoteVote?.votes[0], "keep", "被提議降格的升格城應自投 1 票反對");
+  wc.resolveAllianceVote(wc.playerAlliance);
+
+  // 結局 A：抗命起義守滿 30 秒 -> 維持 1 票升格獨立盟城
+  Object.assign(c0, { owned: true, autonomous: true, elevatedAlly: true, demoteDefiance: true, uprising: true, uprisingCapture: 29.8 });
+  const rebel = wc.addUnit("infantry", true, c0.x, c0.z, true);
+  Object.assign(rebel, { mode: "uprising", target: 0 });
+  wc.updateOccupation(0.5, true);
+  assert.equal(c0.owned, true);
+  assert.equal(c0.elevatedAlly, true, "抗命成功應保住 1 票升格地位");
+  assert.equal(c0.uprising, false);
+
+  // 結局 B：30 秒內壓制抗命起義 -> 強制降格生效回 0.5 票
+  Object.assign(c0, { elevatedAlly: true, demoteDefiance: true, uprising: true, uprisingCapture: 5 });
+  for (const u of wc.units) if (u.enemy && u.mode === "uprising" && u.target === 0) u.dead = true;
+  wc.updateOccupation(0.5, true);
+  assert.equal(c0.elevatedAlly, false, "壓制成功應完成強制降格");
+  assert.equal(wc.isJuniorAlliedCity(c0), true);
+});
+
+test("E2E-G5. 盟軍備戰共管軍（35%上限、70%編制權重實減、60s鎖定、聯盟作戰強制優先防挪用）", () => {
+  const { wc } = bootRealEngine();
+  const ally1 = wc.cities.find((c) => !c.owned);
+  wc.joinPlayerAlliance(ally1);
+  for (let k = 0; k < 10; k++) {
+    const t = wc.addUnit("tank", false, 5 + k, 5, true);
+    t.mode = "idle"; t.guardCity = null;
+  }
+  const fcBefore = wc.friendlyCount();
+  wc.commitUnitsToAlliedReserve();
+  const reserved = wc.units.filter((u) => !u.enemy && !u.dead && u.alliedReserve);
+  const totalCombat = wc.units.filter((u) => !u.enemy && !u.dead && !u.allyTroop && u.autonomousHome == null).length;
+  assert.ok(reserved.length >= 1 && reserved.length <= Math.max(1, Math.floor(totalCombat * 0.35)), "編入數須在 35% 上限內");
+  const fcAfter = wc.friendlyCount();
+  const expectedDrop = Math.round(reserved.length * 0.3 * 10) / 10;
+  assert.ok(Math.abs((fcBefore - fcAfter) - expectedDrop) < 0.15, `權重 70% 應減少 ${expectedDrop}，實際減少 ${fcBefore - fcAfter}`);
+
+  // 60 秒內不可撤出
+  wc.releaseUnitsFromAlliedReserve();
+  assert.equal(wc.units.filter((u) => !u.enemy && !u.dead && u.alliedReserve).length, reserved.length, "60s 鎖定期不可撤出");
+
+  // 聯盟作戰鎖定防挪用
+  const enemies = wc.cities.filter((c) => !c.owned && c.allianceId !== wc.playerAlliance);
+  const targetA = enemies[0].index, targetB = enemies[1].index;
+  for (const u of reserved) { u.x = enemies[0].x - 10; u.z = enemies[0].z - 10; }
+  const dispatched = wc.deployAllianceJointReserve(wc.playerAlliance, targetA);
+  assert.ok(dispatched >= 1);
+  wc.order("attack", targetB, 20);
+  assert.ok(reserved.every((u) => u.target === targetA && u.allianceOrderLocked), "聯盟作戰鎖定期間不得被挪用改打他城");
+});
+
+test("E2E-G6. 跨海盟軍港口共享補油與完整存檔還原驗證", () => {
+  const { wc, localStorageMock } = bootRealEngine();
+  wc.setPlayerCityName("星辰總部");
+  const c0 = wc.cities[0];
+  const ally1 = wc.cities.find((c) => !c.owned && c !== c0);
+  wc.joinPlayerAlliance(ally1);
+  wc.renamePlayerAlliance("蒼穹公約");
+  c0.owned = true;
+  wc.renameOwnedCity(0, "新光港");
+
+  const ship = wc.addUnit("destroyer", false, ally1.navalPosition.x + 3, ally1.navalPosition.z + 3, true);
+  ship.mode = "attack";
+  wc.fuelStock = 500;
+  wc.updateFuelEconomy(1.0);
+  assert.ok(wc.fuelStock > 500, `盟港 28u 內應共享補油免油耗，實際 fuel=${wc.fuelStock}`);
+
+  wc.save();
+  const saved = JSON.parse(localStorageMock.getItem("warclash-save"));
+  assert.equal(saved.playerCityName, "星辰總部");
+  assert.ok(saved.allianceGovernance.some((g) => g.name === "蒼穹公約"));
+  assert.equal(saved.cities[0].customName, "新光港");
+});
+
+test("E2E-G7. 真實主迴圈高壓模擬（30秒數百單位聯合作戰、陸地繞障 worldFacilities、AI 經濟與零 NaN）", () => {
+  const { wc } = bootRealEngine();
+  wc.money = 12000;
+  wc.addBuilding("power", wc.base.x + 12, wc.base.z);
+  wc.addBuilding("factory", wc.base.x - 12, wc.base.z);
+  wc.addBuilding("refinery", wc.base.x + 14, wc.base.z + 10);
+  const ally1 = wc.cities[1];
+  wc.joinPlayerAlliance(ally1);
+  for (let i = 0; i < 6; i++) wc.addUnit("tank", false, wc.base.x + 4 + i, wc.base.z + 4, true);
+  wc.addUnit("infantry", false, wc.base.x + 2, wc.base.z + 2, true);
+  wc.addUnit("truck", false, wc.base.x + 6, wc.base.z + 2, true);
+  wc.commitUnitsToAlliedReserve();
+  const enemy = wc.cities.find((c) => !c.owned && c.allianceId !== wc.playerAlliance);
+  wc.order("attack", enemy.index, 6);
+
+  for (let step = 0; step < 300; step++) {
+    wc.simulation(0.1); // 30 full seconds of real simulation ticks
+  }
+  assert.ok(wc.time >= 29.9, `模擬時間應推進至 30s，實際 ${wc.time}`);
+  assert.ok(Number.isFinite(wc.money) && Number.isFinite(wc.fuelStock), "金錢與燃油不可出現 NaN");
+  for (const u of wc.units) {
+    assert.ok(Number.isFinite(u.x) && Number.isFinite(u.z) && Number.isFinite(u.hp), "所有單位座標與血量不得出現 NaN");
+  }
+});
+
+test("E2E-G8. 存檔／讀檔共管軍完整保留與退出聯盟釋放鎖定驗證", () => {
+  const { wc, mockDoc, localStorageMock } = bootRealEngine();
+  const c0 = wc.cities[0];
+  const ally1 = wc.cities[1];
+  wc.setPlayerCityName("極星司令部");
+  wc.joinPlayerAlliance(ally1);
+  wc.renamePlayerAlliance("曙光戰略公約");
+  c0.owned = true;
+  wc.renameOwnedCity(0, "東灣港");
+  for (let i = 0; i < 6; i++) {
+    const t = wc.addUnit("tank", false, wc.base.x + 4 + i, wc.base.z + 4, true);
+    t.mode = "idle"; t.guardCity = null;
+  }
+  wc.commitUnitsToAlliedReserve();
+  const resCount = wc.units.filter((u) => !u.enemy && !u.dead && u.alliedReserve).length;
+  assert.ok(resCount >= 1);
+
+  // Save -> verify alliedReserve persisted in save payload -> reload into same engine via loadCampaignState
+  wc.save();
+  const saved = JSON.parse(localStorageMock.getItem("warclash-save"));
+  assert.ok(saved.units.some((u) => u.alliedReserve === true), "存檔應完整保留盟軍備戰旗標");
+  wc.loadCampaignState(saved);
+  assert.equal(wc.playerCityName, "極星司令部");
+  assert.equal(wc.cities[0].name, "東灣港");
+  assert.ok(wc.units.filter((u) => !u.enemy && !u.dead && u.alliedReserve).length >= 1, "讀檔後盟軍備戰部隊應完整還原");
+
+  // Leave alliance -> verify all player alliedReserve & allianceOrderLocked flags are cleanly released!
+  mockDoc.getElementById("leavealliance").click();
+  assert.equal(wc.playerAlliance, null);
+  assert.equal(wc.units.filter((u) => !u.enemy && !u.dead && (u.alliedReserve || u.allianceOrderLocked)).length, 0, "退出聯盟後不得殘留共管軍或作戰鎖定");
+});
+
+test("E2E-G9. 海盜據點（哨塔／海盜旗／巡邏海盜／海盜快艇）與原住民聚落（茅草屋／營火圖騰／住民／獨木舟）3D 實體顯示與動態切換驗證", () => {
+  const { wc } = bootRealEngine();
+  const pirateIsl = wc.resourceIslands.find((isl) => isl.inhabitant === "pirate");
+  const indigIsl = wc.resourceIslands.find((isl) => isl.inhabitant === "indigenous");
+  assert.ok(pirateIsl && pirateIsl.inhabitantGroup, "開局應保證有至少一座具 3D 實體的海盜資源島");
+  assert.ok(indigIsl && indigIsl.inhabitantGroup, "開局應保證有至少一座具 3D 實體的原住民資源島");
+  assert.equal(pirateIsl.inhabitantGroup.userData.inhabitantType, "pirate");
+  assert.equal(pirateIsl.inhabitantGroup.userData.anim.walkers.length, 4, "海盜島應有 4 名實體巡邏海盜");
+  assert.equal(pirateIsl.inhabitantGroup.userData.anim.boats.length, 2, "海盜島應有 2 艘實體巡邏海盜快艇");
+  assert.equal(indigIsl.inhabitantGroup.userData.inhabitantType, "indigenous");
+  assert.equal(indigIsl.inhabitantGroup.userData.anim.walkers.length, 5, "原住民島應有 5 名實體島上住民");
+  assert.equal(indigIsl.inhabitantGroup.userData.anim.boats.length, 2, "原住民島應有 2 艘實體獨木舟");
+  assert.ok(indigIsl.inhabitantGroup.userData.anim.fire, "原住民聚落應有實體發光營火");
+
+  // 驗證動態巡邏動畫會真實移動海盜快艇與住民座標
+  const boatBefore = pirateIsl.inhabitantGroup.userData.anim.boats[0].mesh.position.x;
+  wc.animateSmallIslandInhabitants(5.5);
+  const boatAfter = pirateIsl.inhabitantGroup.userData.anim.boats[0].mesh.position.x;
+  assert.notEqual(boatBefore, boatAfter, "海盜巡邏快艇應隨時間繞島移動");
+
+  // 驗證海盜歸順轉為原住民時，3D 實體即時切換為原住民聚落
+  pirateIsl.inhabitant = "indigenous";
+  wc.updateSmallIslandLabel(pirateIsl);
+  assert.equal(pirateIsl.inhabitantGroup.userData.inhabitantType, "indigenous", "歸順後 3D 模型應即時切換為原住民聚落");
+});
+
+test("E2E-G10. 海盜限時收買到期恢復攔截（非永久）與原住民平時居陸地、下水搶物資高速逃回岸邊驗證", () => {
+  const { wc } = bootRealEngine();
+  const pirateIsl = wc.resourceIslands.find((isl) => isl.inhabitant === "pirate");
+  const indigIsl = wc.resourceIslands.find((isl) => isl.inhabitant === "indigenous");
+  assert.ok(pirateIsl && indigIsl);
+
+  // 1. 海盜快艇未收買時對靠近我方船艦開火扣血
+  wc.animateSmallIslandInhabitants(wc.time);
+  const bt = pirateIsl.inhabitantGroup.userData.anim.boats[0].mesh;
+  const bx = pirateIsl.x + bt.position.x;
+  const bz = pirateIsl.z + bt.position.z;
+  const myShip = wc.addUnit("destroyer", false, bx + 10, bz + 10, true);
+  const myHpBefore = myShip.hp;
+  wc.simulation(0.05);
+  for (let s = 0; s < 6; s++) wc.simulation(0.1);
+  assert.ok(myShip.hp < myHpBefore, "未收買海盜快艇應開火攔截路過船艦");
+
+  // 2. 收買海盜僅有效 180 秒（期間停火免打我軍）
+  wc.money = 1000;
+  wc.bribePirateStronghold();
+  assert.equal(wc.isPirateBribeActive(pirateIsl), true, "收買後應進入有效停火期");
+  pirateIsl._nextPirateShot = 0;
+  wc.shots.length = 0;
+  wc.updateSmallIslandInhabitantActions(0.05);
+  assert.equal(wc.shots.length, 0, "停火期內不應攻擊玩家船艦");
+
+  // 3. 超過 180 秒後停火自動到期，需重新交易且海盜快艇恢復攔截玩家船艦！
+  wc.time = wc.pirateBribeUntil + 5;
+  pirateIsl._nextPirateShot = 0;
+  wc.updateSmallIslandInhabitantActions(0.05);
+  assert.equal(wc.isPirateBribeActive(pirateIsl), false, "超過收買期限後協議應自動到期");
+  assert.equal(pirateIsl.bribed, false, "到期後島嶼 bribed 旗標應重置以便重新交易");
+  assert.ok(wc.shots.length >= 1, "協議到期後海盜快艇應恢復開火攔截玩家船艦");
+
+  // 4. 原住民平時居陸地（獨木舟停在岸邊），出現海上物資時才下水搶奪並高速逃回岸上！
+  const canoe = indigIsl.inhabitantGroup.userData.anim.boats[0];
+  assert.equal(canoe.state, "shore", "無目標時原住民獨木舟應停泊岸邊");
+  const drop = { x: indigIsl.x + canoe.shoreX + 12, z: indigIsl.z + canoe.shoreZ + 8, claimed: false };
+  wc.salvageDrops.push(drop);
+  wc.updateSmallIslandInhabitantActions(0.2);
+  assert.equal(canoe.state, "raid", "發現海上物資後原住民獨木舟應下水前往搶奪");
+  for (let k = 0; k < 25; k++) wc.updateSmallIslandInhabitantActions(0.2);
+  assert.equal(drop.claimed, true, "原住民獨木舟應成功搶走海上物資");
+  assert.ok(canoe.state === "flee" || canoe.state === "shore", `搶到物資後應立刻逃回岸上，目前 state=${canoe.state}`);
+  for (let k = 0; k < 30; k++) wc.updateSmallIslandInhabitantActions(0.2);
+  assert.equal(canoe.state, "shore", "逃回岸邊後獨木舟應重新停泊回陸地岸邊");
+});
+
+test("E2E-G11. 城市美化與可破壞防禦城牆（阻擋敵軍路線、友軍通行、血條顯示、擊毀消失與可建造防禦城牆）", () => {
+  const { wc } = bootRealEngine();
+  assert.ok(wc.buildSpecs.wall && wc.buildSpecs.wall.cost === 90, "基地建設應新增防禦城牆");
+  const builtWall = wc.addBuilding("wall", wc.base.x + 15, wc.base.z + 15);
+  assert.equal(builtWall.hp, 260, "玩家自建防禦城牆應具備 260 血量");
+
+  const enemyCity = wc.cities.find((c) => !c.owned);
+  assert.ok(enemyCity.wallSegments && enemyCity.wallSegments.length === 6, "城市應具備 6 段可破壞 3D 城牆");
+  const seg = enemyCity.wallSegments[0];
+  assert.equal(seg.intact, true);
+  assert.equal(seg.mesh.visible, true);
+
+  // 1. 完好敵方城牆應阻擋進攻陸軍路線；但友方守軍可自由通行
+  const myTank = wc.addUnit("tank", false, seg.x - 5, seg.z, true);
+  myTank.mode = "attack"; myTank.target = enemyCity.index; myTank.cooldown = 0;
+  const enemyGuard = wc.addUnit("tank", true, seg.x - 5, seg.z, true);
+  enemyGuard.guardCity = enemyCity.index;
+  assert.equal(wc.isLandPointBlocked(myTank, seg.x, seg.z, 1, 0), true, "完好敵方城牆應物理阻擋我方進攻陸軍路線");
+  assert.equal(wc.isLandPointBlocked(enemyGuard, seg.x, seg.z, 1, 0), false, "本城友軍守軍應可自由進出自家城牆");
+
+  // 2. 攻城單位受阻時自動砲擊城牆，血條顯示並扣血；打爆後城牆消失且不再阻擋路線！
+  wc.damageCityWall(enemyCity, seg, 60);
+  assert.equal(seg.hpBarBg.visible, true, "受損城牆應顯示獨立 3D 血條");
+  assert.ok(seg.hp < seg.maxHp && seg.intact === true);
+
+  wc.damageCityWall(enemyCity, seg, seg.hp + 10);
+  assert.equal(seg.intact, false, "血量歸零後城牆應被擊破");
+  assert.equal(seg.mesh.visible, false, "被擊破的城牆 3D 模型應立即消失");
+  assert.equal(wc.isLandPointBlocked(myTank, seg.x, seg.z, 1, 0), false, "城牆消失後進攻路線缺口應完全暢通");
+});
+
+test("E2E-G12. 城市美化（廣場噴泉／方尖碑／綠樹路燈）、Lv.2/3 要塞地標進化、和平自動修牆與一鍵修復城牆驗證", () => {
+  const { wc, mockDoc } = bootRealEngine();
+  const c0 = wc.cities[0];
+  assert.ok(c0.beautificationGroup && c0.beautificationGroup.children.length >= 6, "城市應具備中央廣場美化與行道樹路燈 3D 模型");
+
+  // 升級至 Lv.2 / Lv.3 -> 應長出要塞地標模型並提升城牆耐久上限
+  c0.owned = true; c0.abandoned = false; c0.uprising = false; c0.stability = 90;
+  c0.fortressTier = 2;
+  wc.repairCityWalls(c0, true);
+  assert.ok(c0.tierLandmarkGroup && c0.tierLandmarkGroup.userData.tier === 2, "Lv.2 區域重鎮應顯示升級地標建築");
+  assert.equal(c0.wallSegments[0].maxHp, 280, "Lv.2 城牆上限應升級至 280 HP");
+
+  c0.fortressTier = 3;
+  wc.repairCityWalls(c0, true);
+  assert.ok(c0.tierLandmarkGroup && c0.tierLandmarkGroup.userData.tier === 3, "Lv.3 要塞都城應升級為宏偉指揮主塔地標");
+  assert.equal(c0.wallSegments[0].maxHp, 400, "Lv.3 城牆上限應升級至 400 HP");
+
+  // 和平期受損城牆自動緩慢回血
+  const seg0 = c0.wallSegments[0];
+  wc.damageCityWall(c0, seg0, 100);
+  const hpDamaged = seg0.hp;
+  wc.updateCityWallAutoRepair(2.0);
+  assert.ok(seg0.hp > hpDamaged, `和平期受損城牆應自動回血: ${hpDamaged} -> ${seg0.hp}`);
+
+  // 擊毀一段城牆後，點擊右側欄「修復城牆 $120」應一鍵重建消失的城牆！
+  wc.damageCityWall(c0, seg0, seg0.hp + 20);
+  assert.equal(seg0.intact, false);
+  wc.selectCity(0);
+  wc.money = 500;
+  mockDoc.getElementById("repairwalls").click();
+  assert.equal(seg0.intact, true, "修復城牆後被擊毀的缺口應重新建立");
+  assert.equal(seg0.hp, seg0.maxHp, "修復城牆後血量應恢復全滿");
+});
+
+test("E2E-G13. 全新引擎讀檔還原要塞等級、城牆缺口與自建圍牆", () => {
+  const { wc, localStorageMock } = bootRealEngine();
+  const city = wc.cities.find((c) => c.wallSegments[0].maxHp === 180);
+  city.fortressTier = 3;
+  wc.repairCityWalls(city, true);
+  wc.damageCityWall(city, city.wallSegments[0], 450);
+  wc.damageCityWall(city, city.wallSegments[1], 90);
+  wc.addBuilding("wall", wc.base.x + 15, wc.base.z + 15).hp = 170;
+  wc.save();
+  const saved = JSON.parse(localStorageMock.getItem("warclash-save"));
+  const { wc: restored } = bootRealEngine(saved);
+  const loaded = restored.cities[city.index];
+  assert.equal(loaded.tierLandmarkGroup.userData.tier, 3);
+  assert.deepEqual(Array.from(loaded.wallSegments, (seg) => seg.maxHp), [400, 400, 400, 400, 400, 400]);
+  assert.deepEqual(Array.from(loaded.wallSegments, (seg) => seg.hp), [0, 310, 400, 400, 400, 400]);
+  assert.equal(loaded.wallSegments[0].mesh.visible, false);
+  assert.equal(loaded.wallSegments[1].hpBarBg.visible, true);
+  assert.equal(restored.buildings.find((b) => b.type === "wall")?.hp, 170);
+
+  // 切回無城牆欄位的舊存檔，不應沿用上次戰役的等級、損傷或缺口。
+  saved.cities[city.index].fortressTier = 1;
+  delete saved.cities[city.index].wallHp;
+  restored.loadCampaignState(saved);
+  assert.deepEqual(Array.from(loaded.wallSegments, (seg) => seg.hp), [180, 180, 180, 180, 180, 180]);
+  assert.equal(loaded.wallSegments[0].mesh.visible, true);
+});
+
+
+test("E2E-G14. 主基地、84 座城市與資源島的泊位可航行且陸端位於同島", () => {
+  const { wc } = bootRealEngine();
+  const ports = [
+    { anchor: wc.base, berth: wc.ferryDock },
+    ...[...wc.cities, ...wc.resourceIslands].map((anchor) => ({ anchor, berth: anchor.landingPosition })),
+  ];
+  for (const { anchor, berth } of ports) {
+    const label = anchor.name ?? "主基地";
+    assert.equal(wc.waterRouteClear(berth, berth), true, `${label} 泊位必須可通航`);
+    assert.ok(wc.cityIsland(anchor), `${label} 必須位於一座島嶼`);
+    assert.equal(wc.cityIsland(berth.inland), wc.cityIsland(anchor), `${label} 的陸端必須與目標在同一座島`);
+    for (const dx of [-5, 0, 5]) {
+      const x = berth.inland.x + dx, z = berth.inland.z + 2;
+      assert.ok(wc.isSolidIslandLand(x, z) && wc.groundCanMove(berth.inland, x, z),
+        `${label} 必須有足夠陸地讓部隊卸載 (${JSON.stringify(berth)}, ${x}, ${z})`);
+    }
+  }
+  assert.equal(wc.resourceIslands.at(-1).harborOutpost, true, "新增外海小島不得改變舊存檔的資源島順序");
+});
+
+test("E2E-G15. 戰役檔往返保留名稱、自治狀態、聯盟命令與島嶼停火", () => {
+  const { wc, localStorageMock } = bootRealEngine();
+  const pirateIndex = wc.resourceIslands.findIndex((island) => island.inhabitant === "pirate");
+  wc.save();
+  const state = JSON.parse(localStorageMock.getItem("warclash-save"));
+  state.time = 100;
+  state.playerCityName = "海灣總部";
+  state.cities[0] = { ...state.cities[0], owned: true, autonomous: true, elevatedAlly: true, customName: "新灰石鎮" };
+  state.playerAlliance = 1;
+  state.cities[1] = { ...state.cities[1], owned: false, allianceId: 1 };
+  state.allianceGovernance = [{ id: 1, name: "北灣協定", mode: "hegemony", leaderId: "player", leaderIndex: null, lastAttackVoteAt: 95, lastConstitutionalVoteAt: 90 }];
+  state.pirateBribedByPlayer = true;
+  state.pirateBribeUntil = 140;
+  Object.assign(state.resourceIslandsState[pirateIndex], { bribed: true, bribeUntil: 140 });
+  const outpostIndex = state.resourceIslandsState.findIndex((_, i) => i !== pirateIndex);
+  Object.assign(state.resourceIslandsState[outpostIndex], { outpost: true, controller: "player" });
+  state.units.push({ type: "tank", enemy: false, x: wc.base.x, z: wc.base.z, hp: 30, ammo: 5, target: null, mode: "idle", alliedReserve: true, alliedReserveLockedUntil: 165, allianceOrderLocked: true });
+  const imported = campMod.readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign: state }));
+  const { wc: restored } = bootRealEngine(imported);
+  assert.equal(restored.playerCityName, "海灣總部");
+  assert.equal(restored.cities[0].name, "新灰石鎮");
+  assert.equal(restored.cities[0].elevatedAlly, true);
+  assert.equal(restored.allianceGovernance.get(1).name, "北灣協定");
+  assert.equal(restored.allianceGovernance.get(1).leaderId, "player");
+  assert.equal(restored.allianceGovernance.get(1).lastAttackVoteAt, 95);
+  assert.equal(restored.resourceIslands[pirateIndex].bribeUntil, 140);
+  assert.equal(restored.resourceIslands[outpostIndex].outpost, true);
+  assert.ok(restored.units.some((unit) => unit.alliedReserve && unit.alliedReserveLockedUntil === 165 && unit.allianceOrderLocked));
+  restored.time = 141;
+  assert.equal(restored.isPirateBribeActive(restored.resourceIslands[pirateIndex]), false);
+});
+
+test("E2E-G16. 戰艦不在陸地出廠，舊戰役的陸上船艦可恢復航行", () => {
+  const { wc } = bootRealEngine();
+  const home = wc.cities[13], target = wc.cities[19];
+  const ship = wc.addUnit("carrier", false, home.x, home.z);
+  assert.ok(wc.seaHullClear(ship.x, ship.z, 6.2), "內陸座標應改用安全下水點");
+  Object.assign(ship, { x: home.x, z: home.z, target: target.index, mode: "attack" });
+  assert.ok(wc.isSolidIslandLand(ship.x, ship.z), "模擬舊存檔不合法的停船位置");
+  assert.ok(wc.navalWaypoint(ship, target.navalPosition), "移出陸地後應能建立航線");
+  assert.ok(wc.seaHullClear(ship.x, ship.z, 6.2), "恢復航線時須避免大型艦體卡岸");
+});
+
+test("E2E-G17. 每幀累計穩定度變化，叛亂佔領進度可跨備份延續", () => {
+  const { wc, localStorageMock } = bootRealEngine();
+  const city = wc.cities[1];
+  Object.assign(city, { owned: true, abandoned: true, autonomous: false, outpost: false,
+    fortressTier: 1, civicBuildings: [], stability: 70, uprising: false });
+  for (let i = 0; i < 300; i++) wc.updateOccupation(1 / 30, false);
+  assert.ok(Math.abs(city.stability - 68.8) < 1e-8, "十分之一以下的每幀變化不可被捨去");
+  Object.assign(city, { uprising: true, uprisingCapture: 21.75 });
+  wc.addUnit("infantry", true, city.x, city.z).mode = "uprising";
+  wc.units.at(-1).target = city.index;
+  wc.save();
+  const state = JSON.parse(localStorageMock.getItem("warclash-save"));
+  const imported = campMod.readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign: state }));
+  const { wc: restored } = bootRealEngine(imported);
+  const restoredCity = restored.cities[city.index];
+  assert.equal(restoredCity.uprisingCapture, 21.75, "不能靠讀檔重置 30 秒緩衝");
+  restored.updateOccupation(8, false);
+  assert.equal(restoredCity.owned, true, "叛軍不足 30 秒不得佔領");
+  restored.updateOccupation(0.5, false);
+  assert.equal(restoredCity.owned, false, "恢復之後繼續計算佔領進度");
+  delete imported.cities[city.index].uprisingCapture;
+  restored.loadCampaignState(imported);
+  assert.equal(restoredCity.uprisingCapture, 0, "舊存檔缺少欄位時須清除殘留的進度");
+});
+
+test("E2E-G18. 陸軍不能撤往不同島嶼，未設據點的己方城市也可接收撤退部隊", () => {
+  const { wc } = bootRealEngine();
+  const city = wc.cities[19];
+  for (const c of wc.cities) c.owned = false;
+  Object.assign(city, { owned: true, outpost: false, autonomous: false, uprising: false });
+  const tank = wc.addUnit("tank", false, city.x, city.z);
+  tank.returnHub = wc.base;
+  assert.equal(wc.retreatDestination(tank), city, "同島佔領城應優先於隔海基地");
+  city.owned = false;
+  assert.equal(wc.retreatDestination(tank), null, "沒有同島友方據點時不得嘗試徒步渡海");
+});
+
+test("E2E-G19. 城牆砲擊消耗彈藥，彈藥耗盡不再向城牆射擊", () => {
+  const { wc } = bootRealEngine();
+  const city = wc.cities[0];
+  city.owned = false;
+  const wall = city.wallSegments[0];
+  const tank = wc.addUnit("tank", false, wall.x - 3, wall.z);
+  Object.assign(tank, { mode: "attack", target: city.index, ammo: 1, cooldown: 0 });
+  const start = wc.shots.length;
+  wc.updateCityWallSiege(1 / 30);
+  assert.equal(tank.ammo, 0, "攻城不能無限使用最後一發彈藥");
+  assert.equal(wc.shots.length, start + 1);
+  tank.cooldown = 0;
+  wc.updateCityWallSiege(1 / 30);
+  assert.equal(tank.ammo, 0);
+  assert.equal(wc.shots.length, start + 1, "沒有彈藥不可再射擊");
+});
+
+test("E2E-G20. 要塞和平駐軍維持 12 支，前線動員與遣返不會消耗名冊", () => {
+  const { wc } = bootRealEngine();
+  const home = wc.cities[0];
+  Object.assign(home, { owned: false, fortressTier: 2, reserveRoster: Array(25).fill("tank") });
+  for (const unit of wc.units) if (unit.guardCity === home.index) unit.dead = true;
+  const guards = () => wc.units.filter((u) => !u.dead && u.reserveCity === home.index);
+  for (let i = 0; i < 10; i++) { wc.time += 0.5; wc.updateReserveGarrisons(); }
+  assert.equal(guards().length, 12);
+  assert.equal(home.reserveRoster.length, 13);
+  const intruder = wc.addUnit("tank", false, home.x + 30, home.z);
+  Object.assign(intruder, { mode: "attack", target: home.index });
+  for (let i = 0; i < 5; i++) { wc.time += 0.5; wc.updateReserveGarrisons(); }
+  assert.equal(guards().length, 22);
+  guards()[0].hp = 20;
+  intruder.dead = true;
+  wc.time += 0.5;
+  wc.updateReserveGarrisons();
+  assert.equal(guards().length, 12);
+  assert.equal(home.reserveRoster.length, 13);
+  assert.ok(home.reserveRoster.some((entry) => Array.isArray(entry) && entry[1] === 20));
+});

@@ -1,6 +1,6 @@
 # War Clash — 陸海空聯合作戰
 
-公開測試版。繁體中文、瀏覽器 WebGL 2 單人即時策略遊戲。現有幾何仍有原型／玩具感；寫實軍事美術是後續方向，尚未達到商業完成品質。
+**v1.0.13 公開測試候選版（未部署）**。繁體中文、瀏覽器 WebGL 2 單人即時策略遊戲。現有幾何仍有原型／玩具感；寫實軍事美術是後續方向，尚未達到商業完成品質。
 
 ## 本機安裝與啟動
 
@@ -12,12 +12,12 @@ node server.js
 
 開啟 [本機遊戲](http://localhost:5173)。亦可用 `npm start`。需要支援 WebGL 2 且啟用硬體加速的瀏覽器。
 
-瀏覽器模擬回歸測試：[本機自測](http://localhost:5173/?selftest)。自測使用隔離儲存。另可執行 `node --check game.js` 與 `node --test static-server-test.mjs`。
+瀏覽器模擬回歸測試：[本機自測](http://localhost:5173/?selftest)。自測使用隔離儲存。完整結果見 [瀏覽器測試紀錄](docs/simulation-test-results.txt)。另可依序執行 `node --check game.js`、`node --test`、`node --test regression-verify.mjs`、`node --test runtime-e2e.mjs`。
 
 ## 遊玩內容
 
 - 40 型獨立建模陸海空與後勤單位、4 組陣營配色；約 4,280 × 3,120 作戰範圍、29 塊陸地、4 個虛構國家及 84 座城鎮（四國各 21 城）。
-- 14 型建築（含指揮中心）；預設手動選點、$650 先遣隊、3 階全軍升級與部隊分組。
+- 13 型建築（含指揮中心）；預設自動配置、$650 先遣隊、3 階全軍升級與部隊分組。
 - 偵查與戰爭迷霧、可破壞工事、敵軍襲擊、運輸步兵卸載、航母艦載機。
 - 有限彈藥、自動撤退補給與維修、失能載具救援；本機持久存檔及獨立帳號雲端戰役。
 - 佔領城市即可接管保存完好的訓練營、兵工廠、維修中心等設施。城市訓練可加速，軍備廠補充當地庫存，軍用維修消耗當地物資。
@@ -30,10 +30,12 @@ node server.js
 
 我方基礎上限 56 支，可隨升級與據點提高至 92 支（建築上限提升至 120 座）。各城市兵力與玩家編制獨立計算。彈體與粒子各 100。模擬使用 30 Hz 固定步長與每影格最多 3 次追趕。
 
+v1.0.13 在 Chromium 另驗證地圖操作、戰役備份、舊存檔遷移、跨島運輸與手機版介面。這些檢查不涵蓋所有實體裝置、長時真人遊玩或正式伺服器磁碟。詳見 [發行說明](docs/RELEASE_NOTES.md) 與 [發行清單](docs/RELEASE_CHECKLIST.md)。
+
 ## 整合與限制
 
-正式帳號與持久磁碟仍待驗證。 [GitHub](https://github.com/Nathanyy96/Happy-Skyline) · [公開測試入口](https://happy-skyline.onrender.com/war-clash/)
+線上入口與部署驗證範圍記錄於發行說明。正式帳號與持久磁碟仍待驗證。 [GitHub](https://github.com/Nathanyy96/Happy-Skyline) · [公開測試入口](https://happy-skyline.onrender.com/war-clash/)
 
 目前沒有多人模式；路徑、城市掩護、彈道與損傷規則均有簡化。上市前仍需更寫實美術、跨 GPU／瀏覽器／觸控驗證、長時穩定性、真人新手全戰役平衡、伺服器持久磁碟與備份證據、最終授權及無障礙審查。
 
-Three.js 0.170.0（MIT）位於 `vendor`，Barlow Condensed Bold（OFL）位於 `assets`；模型、材質與音效由程式產生。授權文件見 `THIRD-PARTY.md`。發行標記為 0.7.4 PUBLIC TEST。
+Three.js 0.170.0（MIT）位於 `vendor`，Barlow Condensed Bold（OFL）位於 `assets`；模型、材質與音效由程式產生。授權文件見 `THIRD-PARTY.md`。此候選版保留 5 個 WAV 戰鬥音效。
