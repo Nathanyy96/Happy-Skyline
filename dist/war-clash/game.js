@@ -6571,14 +6571,19 @@ function sendToOwnedCity(unit, captured = null) {
   unit.formation = null;
   unit.rally = false;
 }
+function queueAttackOrder(target, preserveExisting = false) {
+  if (!preserveExisting || !attackOrders.has(target)) {
+    attackOrders.set(target, { limit: Number(squadSize.value), expedite: true });
+  }
+  updateAttackOrders();
+  updateTarget();
+  save();
+}
 $("#attack").onclick = () => {
   if (campaignDefeated()) return showDefeat();
   if (selectedResourceIsland) return dispatchToResourceIsland(selectedResourceIsland);
   if (cities[selected].owned) return assignGarrison();
-  attackOrders.set(selected, { limit: Number(squadSize.value), expedite: true });
-  updateAttackOrders();
-  updateTarget();
-  save();
+  queueAttackOrder(selected);
 };
 $("#suppress").onclick = () => order("suppress");
 function unitFront(unit) {
@@ -9074,11 +9079,22 @@ function showAllyInvite(sourceIdx, targetIdx) {
 if ($("#allyjoin")) {
   $("#allyjoin").onclick = () => {
     if (!allyOffensiveInvite) return;
-    const { source, target } = allyOffensiveInvite;
-    attackOrders.add(target);
-    logBattle(`已響應 ${cities[source].name} 邀請，加入聯合進攻 ${cities[target].name}！`, "info");
-    notify(`已加入盟軍聯合進攻：${cities[target].name}`);
+    const { source, target, expires } = allyOffensiveInvite;
     dismissAllyInvite();
+    if (campaignDefeated()) return showDefeat();
+    const sponsor = cities[source];
+    const destination = cities[target];
+    if (time >= expires || !sponsor || sponsor.owned || !playerAllied(sponsor) ||
+        !destination || destination.owned || playerAllied(destination)) {
+      notify("這項盟軍邀請已失效，沒有下達進攻命令。");
+      return;
+    }
+    selectCity(target);
+    queueAttackOrder(target, true);
+    logBattle(`已響應 ${sponsor.name} 邀請，加入聯合進攻 ${destination.name}！`, "ally", destination);
+    const status = attackOrders.get(target)?.status;
+    notify(status ? `已接受盟軍邀請：${destination.name} · ${status}`
+      : `已接受盟軍邀請，支援命令已下達：${destination.name}`);
   };
 }
 if ($("#allydecline")) {
@@ -9668,7 +9684,7 @@ function updateSpecialIslandsAndSalvage() {
 }
 
 function updateResourceIslandsAndAlliedOffensives() {
-  if (allyOffensiveInvite && time > allyOffensiveInvite.expires) dismissAllyInvite();
+  if (allyOffensiveInvite && time >= allyOffensiveInvite.expires) dismissAllyInvite();
   updateSpecialIslandsAndSalvage();
 
   if (time >= nextResourceCheck) {
@@ -14147,6 +14163,7 @@ if (
     buildSpecs,
     simulate: simulation,
     joinPlayerAlliance,
+    showAllyInvite,
     startPlayerVote: (type, options) => startAllianceVote(playerAlliance, type, "player", options),
     openAllianceVoteDialog,
     advanceVoteClock(seconds) {

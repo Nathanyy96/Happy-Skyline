@@ -288,7 +288,7 @@ function bootRealEngine(initialCampaign, world = false) {
   get playerAlliance() { return playerAlliance; },
   get playerCityName() { return playerCityName; },
   campaignLayout, islands, cities, units, buildings, navalRoute, updateFerries, placementIssue, developedIncome, cityStockCap, resourceIslands, waterRouteClear, ferryDock, groundCanMove, isSolidIslandLand, cityIsland, navalWaypoint, seaHullClear, retreatDestination,
-  allianceGovernance, activeAllianceVotes, allianceJointTargets,
+  allianceGovernance, activeAllianceVotes, allianceJointTargets, attackOrders, showAllyInvite,
   battleLogEntries,
   friendlyCount, armyLimit, income,
   joinPlayerAlliance, setPlayerCityName, renamePlayerAlliance, renameOwnedCity,
@@ -1072,4 +1072,50 @@ test("新世界跨洋實際登船、航行並卸載，而非只產生靜態路�
     assert.equal(unit.target, target.index);
     assert.equal(wc.cityIsland(unit), target._island);
   }
+});
+
+test("盟軍邀請的派兵支援按鈕會下達並儲存真正的進攻命令", () => {
+  const { wc, mockDoc, localStorageMock } = bootRealEngine(undefined, true);
+  wc.joinPlayerAlliance(wc.cities[0]);
+  const destination = wc.cities[1];
+  for (const unit of wc.units) if (!unit.enemy) unit.dead = true;
+  const assigned = [0, 1, 2].map((n) => wc.addUnit("tank", false, wc.base.x + n * 3, wc.base.z + 8));
+  mockDoc.getElementById("squad-size").value = "3";
+  wc.selectCity(2);
+  wc.showAllyInvite(0, destination.index);
+  assert.equal(mockDoc.getElementById("allyinvite").hidden, false);
+  mockDoc.getElementById("allyjoin").click();
+  assert.equal(mockDoc.getElementById("allyinvite").hidden, true);
+  assert.equal(mockDoc.getElementById("targetcity").value, String(destination.index));
+  assert.equal(wc.attackOrders.get(destination.index)?.limit, 3);
+  for (const u of assigned) assert.equal(u.target, destination.index);
+  const record = JSON.parse(localStorageMock.getItem("warclash-save"));
+  assert.ok(record.attackOrders.some((order) => order.target === destination.index && order.limit === 3));
+  assert.equal(bootRealEngine(record).wc.attackOrders.get(destination.index)?.limit, 3);
+});
+
+test("盟軍邀請婉拒或過期不會新增命令，接受也不改寫既有戰線設定", () => {
+  const { wc, mockDoc } = bootRealEngine();
+  wc.joinPlayerAlliance(wc.cities[0]);
+  const panel = mockDoc.getElementById("allyinvite");
+  wc.showAllyInvite(0, 1);
+  mockDoc.getElementById("allydecline").click();
+  assert.equal(panel.hidden, true);
+  assert.equal(wc.attackOrders.has(1), false);
+  wc.showAllyInvite(0, 1);
+  wc.time += 35;
+  mockDoc.getElementById("allyjoin").click();
+  assert.equal(panel.hidden, true);
+  assert.equal(wc.attackOrders.has(1), false);
+  wc.attackOrders.set(1, { limit: 6, expedite: false });
+  mockDoc.getElementById("squad-size").value = "3";
+  wc.showAllyInvite(0, 1);
+  mockDoc.getElementById("allyjoin").click();
+  assert.equal(panel.hidden, true);
+  assert.equal(wc.attackOrders.get(1)?.limit, 6);
+  wc.showAllyInvite(0, 2);
+  wc.joinPlayerAlliance(wc.cities[2]);
+  mockDoc.getElementById("allyjoin").click();
+  assert.equal(panel.hidden, true);
+  assert.equal(wc.attackOrders.has(2), false);
 });

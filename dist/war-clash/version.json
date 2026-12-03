@@ -1,20 +1,20 @@
 {
-  "version": "1.1.0",
+  "version": "1.1.1",
   "status": "public-test",
   "sourceRepository": "https://github.com/Nathanyy96/Happy-Skyline",
   "cityCount": 84,
   "landCount": 21,
   "validationDate": "2026-12-03",
   "releaseDate": "2026-12-03",
-  "sourceCommit": "8a04a4a6b5dee75eff4865b0f71e42434c7c4f39",
+  "sourceCommit": "d960f058b04f3e465ead6d25d696b0728d5e4859",
   "deploymentVerification": "candidate-pending-deploy",
   "commercialReady": false,
   "deploymentUrl": "https://happy-skyline.onrender.com/war-clash/",
   "productionSavePersistenceVerified": false,
   "previousPublicRelease": {
-    "version": "1.0.15",
-    "sourceCommit": "07c5f71ace83544663311da46897075789ced3da",
+    "version": "1.1.0",
+    "sourceCommit": "d960f058b04f3e465ead6d25d696b0728d5e4859",
     "releaseDate": "2026-12-03"
   },
-  "notes": "新戰役世界地圖：三塊大陸、十八座島嶼及八十四城。舊戰役保留原地圖。"
+  "notes": "修正盟軍邀請的派兵支援按鈕；下達並保存指定戰線的命令。"
 }
