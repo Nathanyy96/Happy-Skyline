@@ -10277,11 +10277,13 @@ function rebuildFacilitySpatialGrid(list) {
 function isLandPointBlocked(u, x, z, vx, vz) {
   if (!land(x, z)) return true;
   if (cityBuildingAt(x, z, 0.42)) return true;
-  const cgx = Math.floor(x / facilityGridCell);
-  const cgz = Math.floor(z / facilityGridCell);
-  for (let ox = -1; ox <= 1; ox++) {
-    for (let oz = -1; oz <= 1; oz++) {
-      const bucket = facilitySpatialGrid.get((cgx + ox + 512) * 1024 + (cgz + oz + 512));
+  // 阻擋半徑小於 4；只搜尋與查詢範圍相交的網格。
+  const gx0 = Math.floor((x-4) / facilityGridCell), gx1 = Math.floor((x+4) / facilityGridCell);
+  const gz0 = Math.floor((z-4) / facilityGridCell), gz1 = Math.floor((z+4) / facilityGridCell);
+  for (let gx = gx0; gx <= gx1; gx++) {
+    const rowBase = (gx + 512) * 1024;
+    for (let gz = gz0; gz <= gz1; gz++) {
+      const bucket = facilitySpatialGrid.get(rowBase + gz + 512);
       if (!bucket) continue;
       for (let i = 0; i < bucket.length; i++) {
         const b = bucket[i];
@@ -10713,6 +10715,39 @@ function repairDuringBattle(dt, hasPower) {
   }
 }
 let nextPatrolScan = 0;
+// 相鄰城鎮以連線中點劃出緩衝；站位、返駐或路過不等於宣戰。
+const ADJACENT_CITY_RANGE_SQ = 64 ** 2;
+const CITY_BORDER_GRACE = 5;
+function unitBorderHome(unit) {
+  return cities[unit.guardCity ?? unit.autonomousHome ?? unit.allyHome ?? unit.originCity];
+}
+function orderedAgainstCity(unit, city) {
+  return unit.target === city.index && (unit.mode === "attack" || unit.mode === "suppress" ||
+    unit.mode === "raid" || unit.mode === "rivalAttack" ||
+    unit.mode === "uprising" || unit.mode === "inciteUprising");
+}
+function pointOnNeighborSide(city, neighbor, x, z) {
+  if (!city || !neighbor || city === neighbor) return false;
+  const dx = neighbor.x - city.x, dz = neighbor.z - city.z;
+  const d2 = dx * dx + dz * dz;
+  if (d2 < 1 || d2 > ADJACENT_CITY_RANGE_SQ) return false;
+  return (x - city.x) * dx + (z - city.z) * dz >= d2 * 0.5 - CITY_BORDER_GRACE * Math.sqrt(d2);
+}
+function isProtectedNeighborContact(city, unit) {
+  const neighbor = unitBorderHome(unit);
+  if (!neighbor || !city || neighbor === city || orderedAgainstCity(unit, city)) return false;
+  if ((city.retaliationUntil ?? 0) > time && (city.defenseTarget === unit || city.patrolContact === unit)) return false;
+  return pointOnNeighborSide(city, neighbor, unit.x, unit.z);
+}
+function isProtectedNeighborPair(unit, other, home) {
+  const neighbor = unitBorderHome(other);
+  if (!home || !neighbor || home === neighbor || orderedAgainstCity(unit, neighbor) || orderedAgainstCity(other, home)) return false;
+  // 只對真正造成過傷害的單位放行還擊，不讓旁邊無關守軍一起開火。
+  if ((unit.lastAttacker === other && time - (unit.lastAttackedAt ?? -Infinity) <= 7) ||
+      (other.lastAttacker === unit && time - (other.lastAttackedAt ?? -Infinity) <= 7)) return false;
+  return pointOnNeighborSide(home, neighbor, other.x, other.z) &&
+    pointOnNeighborSide(neighbor, home, unit.x, unit.z);
+}
 function cityHostileActive(city) {
   if (!city) return false;
   return attackOrders.has(city.index) ||
@@ -10978,7 +11013,7 @@ function updatePlayerGarrisonDefense() {
       const e = _playerDefCandidates[k];
       if (!e || e.dead || e.disabled || e.allyTroop) continue;
       if (Number.isInteger(e.guardCity) && playerAllied(cities[e.guardCity])) continue;
-      if (!pointInCityDefenseZone(city, e.x, e.z)) continue;
+      if (isProtectedNeighborContact(city, e) || !pointInCityDefenseZone(city, e.x, e.z)) continue;
       const d2 = (e.x - city.x) ** 2 + (e.z - city.z) ** 2;
       const priorityBias = e.target === i ? 0.55 : 1.0;
       const score = d2 * priorityBias;
@@ -10993,7 +11028,7 @@ function updatePlayerGarrisonDefense() {
     } else if (city.defenseTarget) {
       const retActive = (city.retaliationUntil ?? 0) > time;
       const keepDist = retActive ? defRad + 26 : defRad + 6;
-      if (city.defenseTarget.dead || city.defenseTarget.disabled ||
+      if (city.defenseTarget.dead || city.defenseTarget.disabled || isProtectedNeighborContact(city, city.defenseTarget) ||
           Math.hypot(city.defenseTarget.x - city.x, city.defenseTarget.z - city.z) > keepDist) {
         city.defenseTarget = null;
       }
@@ -11030,7 +11065,7 @@ function updateEnemyPatrols() {
       const unit = _patrolCandidates[i];
       const dx = unit.x - city.x, dz = unit.z - city.z;
       const d2 = dx * dx + dz * dz;
-      if (d2 >= radiusSq) continue;
+      if (d2 >= radiusSq || (unit.mode !== "rivalScout" && isProtectedNeighborContact(city, unit))) continue;
       if (!unit.enemy && d2 < 28 * 28 && specs[unit.type].damage > 0) nearThreatCount++;
       let spotted = hasRadar;
       if (!spotted) {
@@ -11063,14 +11098,16 @@ function updateEnemyPatrols() {
           const sdx = sister.x - city.x, sdz = sister.z - city.z;
           if (sdx * sdx + sdz * sdz < 120 * 120) {
             sister.alertUntil = Math.max(sister.alertUntil ?? 0, time + 12);
-            if (!sister.patrolContact) sister.patrolContact = contact;
+            // 盟城可收到警訊，但不得因此向緩衝帶中的鄰城守軍開火。
+            if (!sister.patrolContact && !isProtectedNeighborContact(sister, contact)) sister.patrolContact = contact;
           }
         }
       } else {
         city.patrolContact = null;
         city.alertUntil = Math.max(city.alertUntil ?? 0, time + 6);
       }
-    } else {
+    } else if (!(city.retaliationUntil > time && city.patrolContact &&
+        !city.patrolContact.dead && !city.patrolContact.disabled)) {
       city.patrolContact = null;
     }
   }
@@ -11108,13 +11145,12 @@ function populateCombatGrids() {
 }
 function queryCombatGrid(grid, x, z, radius, out = _gridQueryBuf) {
   out.length = 0;
-  const span = Math.ceil(radius / COMBAT_GRID_CELL);
-  const cx = Math.floor(x / COMBAT_GRID_CELL);
-  const cz = Math.floor(z / COMBAT_GRID_CELL);
+  const gx0 = Math.floor((x-radius) / COMBAT_GRID_CELL), gx1 = Math.floor((x+radius) / COMBAT_GRID_CELL);
+  const gz0 = Math.floor((z-radius) / COMBAT_GRID_CELL), gz1 = Math.floor((z+radius) / COMBAT_GRID_CELL);
   const r2 = radius * radius;
-  for (let gx = cx - span; gx <= cx + span; gx++) {
+  for (let gx = gx0; gx <= gx1; gx++) {
     const rowBase = (gx + 512) * 1024;
-    for (let gz = cz - span; gz <= cz + span; gz++) {
+    for (let gz = gz0; gz <= gz1; gz++) {
       const bucket = grid.get(rowBase + (gz + 512));
       if (!bucket) continue;
       for (let i = 0; i < bucket.length; i++) {
@@ -11851,16 +11887,16 @@ function simulation(dt) {
     const inTransitToTarget = !u.enemy && ["attack", "suppress"].includes(u.mode) &&
       u.target != null && cities[u.target] &&
       Math.hypot(cities[u.target].x - u.x, cities[u.target].z - u.z) > Math.max(s.range + 12, cityDefenseRadius(cities[u.target]) + 14);
+    const borderHome = unitBorderHome(u);
     const cannotHitAir = u.type === "tank" || u.type === "heavy" ||
       u.type === "artillery" || u.type === "longmissile";
     if (s.damage > 0 && u.mode !== "rivalScout") {
-      const span = Math.ceil(s.range / cellSize);
-      const cx = Math.floor(u.x / cellSize);
-      const cz = Math.floor(u.z / cellSize);
+      const gx0 = Math.floor((u.x-s.range) / cellSize), gx1 = Math.floor((u.x+s.range) / cellSize);
+      const gz0 = Math.floor((u.z-s.range) / cellSize), gz1 = Math.floor((u.z+s.range) / cellSize);
       const checkGrid = (grid) => {
-        for (let gx = cx - span; gx <= cx + span; gx++) {
+        for (let gx = gx0; gx <= gx1; gx++) {
           const rowBase = (gx + 512) * 1024;
-          for (let gz = cz - span; gz <= cz + span; gz++) {
+          for (let gz = gz0; gz <= gz1; gz++) {
             const bucket = grid.get(rowBase + (gz + 512));
             if (!bucket) continue;
             for (let k = 0; k < bucket.length; k++) {
@@ -11870,7 +11906,9 @@ function simulation(dt) {
               if (distance >= maxRangeSq) continue;
               const domain = specs[v.type].domain;
               if (s.antiAir && domain !== "air" || cannotHitAir && domain === "air") continue;
-              if (u.enemy !== v.enemy && playerAllied(cities[(u.enemy ? u : v).guardCity])) continue;
+              if (u.enemy !== v.enemy &&
+                  (playerAllied(cities[(u.enemy ? u : v).guardCity]) ||
+                    (borderHome && isProtectedNeighborPair(u, v, borderHome)))) continue;
               if ((u.allyTroop && v.enemy && v.guardCity === u.allyHome) ||
                   (v.allyTroop && u.enemy && u.guardCity === v.allyHome)) continue;
               if (v.enemy === u.enemy && !rivalsInCombat(u, v) &&
@@ -12668,6 +12706,7 @@ function simulation(dt) {
           .filter((b) => b.hp > 0 && (b.cityIndex == null || cities[b.cityIndex]?.owned) &&
             Math.hypot(b.x - u.x, b.z - u.z) < s.range &&
             (raid || (defendedCity && !defendedCity.owned &&
+              !pointOnNeighborSide(defendedCity, cities[b.cityIndex], b.x, b.z) &&
               Math.hypot(b.x - defendedCity.x, b.z - defendedCity.z) < 34 &&
               Math.hypot(b.x - base.x, b.z - base.z) > 26 && !protectsFacility(b))))
           .sort(
@@ -12764,7 +12803,7 @@ function simulation(dt) {
     const nearFriendly35 = c.advancedDefense && c.fort < c.maxfort
       ? queryCombatGrid(friendlyGrid, c.x, c.z, 35)
       : null;
-    const underPressure = !!(nearFriendly35 && nearFriendly35.length > 0);
+    const underPressure = !!nearFriendly35?.some((unit) => !isProtectedNeighborContact(c, unit));
     if (underPressure && c.fort > 0) {
       const nearGuards = queryCombatGrid(enemyGrid, c.x, c.z, 18);
       let hasGuard = false;
@@ -12801,7 +12840,7 @@ function simulation(dt) {
       const nearTargets = queryCombatGrid(friendlyGrid, c.x, c.z, maxRange);
       for (let ti = 0; ti < nearTargets.length; ti++) {
         const u = nearTargets[ti];
-        if (isProtectedBySafePassage(u)) continue;
+        if (isProtectedBySafePassage(u) || isProtectedNeighborContact(c, u)) continue;
         const dx = c.x - u.x, dz = c.z - u.z;
         const d2 = dx * dx + dz * dz;
         const range = c.advancedDefense ? (specs[u.type].domain === "air" ? 30 : 20) : 16;
@@ -12870,13 +12909,15 @@ function simulation(dt) {
     let primaryTarget = null;
     for (let ti = 0; ti < nearUnits.length; ti++) {
       const cand = nearUnits[ti];
-      if (!cand.dead && !isProtectedBySafePassage(cand) && !playerAllied(cities[cand.guardCity])) { primaryTarget = cand; break; }
+      if (!cand.dead && !isProtectedBySafePassage(cand) && !playerAllied(cities[cand.guardCity]) &&
+          (!cityOwner || !isProtectedNeighborContact(cityOwner, cand))) { primaryTarget = cand; break; }
     }
     if (primaryTarget && b.cooldown <= 0) {
       if (b.type === "mine") {
         for (let ti = 0; ti < nearUnits.length; ti++) {
           const u = nearUnits[ti];
-          if (!u.dead && !playerAllied(cities[u.guardCity])) damageUnit(u, 240);
+          if (!u.dead && !isProtectedBySafePassage(u) && !playerAllied(cities[u.guardCity]) &&
+              (!cityOwner || !isProtectedNeighborContact(cityOwner, u))) damageUnit(u, 240);
         }
         explode(b.x, 1, b.z);
         b.hp = 0;

@@ -296,7 +296,7 @@ function bootRealEngine(initialCampaign) {
   commitUnitsToAlliedReserve, releaseUnitsFromAlliedReserve, deployAllianceJointReserve,
   updateAllianceJointReserves, syncAiAlliedReserves,
   updateFuelEconomy, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab,
-  addUnit, order, save, loadCampaignState, selectCity,
+  addUnit, order, save, loadCampaignState, selectCity, damageUnit, queryCombatGrid, COMBAT_GRID_CELL,
   ALLIED_RESERVE_MAX_RATIO, ALLIED_RESERVE_WEIGHT, UPRISING_CAPTURE_SECONDS, simulation, addBuilding, base, updateSmallIslandLabel, animateSmallIslandInhabitants, updateSmallIslandInhabitantActions, bribePirateStronghold, isPirateBribeActive, salvageDrops, shots, get pirateBribedByPlayer() { return pirateBribedByPlayer; }, set pirateBribedByPlayer(v) { pirateBribedByPlayer = v; }, get pirateBribeUntil() { return pirateBribeUntil; }, set pirateBribeUntil(v) { pirateBribeUntil = v; }, PIRATE_BRIBE_DURATION, isLandPointBlocked, syncCityUpgradeVisuals, buildSpecs,
 };`;
 
@@ -852,6 +852,88 @@ test("E2E-G22. 友軍與敵軍平時原地駐守，交戰移動不會覆蓋存�
   assert.notEqual(stored.x, stored.guardPostX);
   const { wc: reopened } = bootRealEngine(record);
   assert.equal(reopened.units.find((u) => !u.enemy && u.guardCity === 1 && u.type === "tank")?.guardAnchor?.x, before[1][0]);
+});
+
+function neighborGuardFixture() {
+  const { wc } = bootRealEngine();
+  const enemy = wc.cities[0], player = wc.cities[1];
+  Object.assign(enemy, { owned: false, fort: 0, provokedUntil: 0, patrolContact: null });
+  Object.assign(player, { owned: true, abandoned: false, uprising: false, defenseTarget: null });
+  const distance = Math.hypot(player.x-enemy.x,player.z-enemy.z);
+  const midpoint = { x:(enemy.x+player.x)/2, z:(enemy.z+player.z)/2 };
+  const dx=(player.x-enemy.x)/distance,dz=(player.z-enemy.z)/distance;
+  for (const u of wc.units) u.dead = true;
+  const homeGuard = wc.addUnit("tank", false, midpoint.x-dx*1.5, midpoint.z-dz*1.5, true);
+  const neighborGuard = wc.addUnit("tank", true, midpoint.x+dx*1.5, midpoint.z+dz*1.5, true);
+  Object.assign(homeGuard,{mode:"guard",guardCity:1,cooldown:0,guardAnchor:{home:player,x:homeGuard.x,z:homeGuard.z}});
+  Object.assign(neighborGuard,{mode:"guard",guardCity:0,cooldown:0,guardAnchor:{home:enemy,x:neighborGuard.x,z:neighborGuard.z}});
+  return { wc, enemy, player, homeGuard, neighborGuard };
+}
+test("E2E-G24. 相鄰守軍小幅越過中線不互射，正式出兵仍可交戰", () => {
+  const { wc, enemy, player, homeGuard, neighborGuard } = neighborGuardFixture();
+  const step = (s) => { for(let i=0;i<s*30;i++) wc.simulation(1/30); };
+  step(3);
+  assert.equal(homeGuard.hp, homeGuard.max, "玩家守軍不得因邊界站位被攻擊");
+  assert.equal(neighborGuard.hp, neighborGuard.max, "鄰城守軍不得因邊界站位被攻擊");
+  assert.equal(enemy.patrolContact, null);
+  assert.equal(player.defenseTarget, null);
+  Object.assign(homeGuard,{mode:"attack",target:0,cooldown:0});
+  step(2);
+  assert.ok(neighborGuard.hp < neighborGuard.max, "正式出兵進攻鄰城時必須仍能命中");
+});
+test("E2E-G25. 鄰城邊界受實際攻擊時仍可還擊", () => {
+  const { wc, homeGuard, neighborGuard } = neighborGuardFixture();
+  wc.damageUnit(homeGuard, 12, neighborGuard);
+  for(let i=0;i<45;i++) wc.simulation(1/30);
+  assert.ok(neighborGuard.hp < neighborGuard.max, "守軍實際受擊後可向同一攻擊者還擊");
+});
+
+test("E2E-G26. 邊界緩衝對城防炮塔與下屬設施同樣生效", () => {
+  const {wc, enemy, player, homeGuard, neighborGuard} = neighborGuardFixture();
+  const d = Math.hypot(player.x-enemy.x,player.z-enemy.z);
+  const dx=(player.x-enemy.x)/d,dz=(player.z-enemy.z)/d;
+  // 進入炮塔 20 單位射程，但仍在中線 5 單位緩衝內。
+  homeGuard.x -= dx*2.5; homeGuard.z -= dz*2.5;
+  Object.assign(homeGuard.guardAnchor,{x:homeGuard.x,z:homeGuard.z});
+  Object.assign(enemy,{advancedDefense:true,fort:80,maxfort:80,cooldown:0});
+  const battery=wc.addBuilding("missile",neighborGuard.x+dx*4,neighborGuard.z+dz*4);
+  battery.cityIndex=1;
+  for(let i=0;i<60;i++) wc.simulation(1/30);
+  assert.equal(homeGuard.hp,homeGuard.max,"城市炮塔不得向緩衝帶內的鄰城部隊開火");
+  assert.equal(neighborGuard.hp,neighborGuard.max,"屬於鄰城的設施不得向緩衝帶開火");
+  assert.equal(battery.ammo,30);
+});
+test("E2E-G27. 鄰城部隊深入城市時不能利用緩衝區免受防衛", () => {
+  const {wc, enemy, player, homeGuard, neighborGuard} = neighborGuardFixture();
+  const distance = Math.hypot(player.x-enemy.x,player.z-enemy.z);
+  const dx=(player.x-enemy.x)/distance,dz=(player.z-enemy.z)/distance;
+  const place = (u,off)=>{
+    u.x=(enemy.x+player.x)/2+dx*off;
+    u.z=(enemy.z+player.z)/2+dz*off;
+    Object.assign(u.guardAnchor,{x:u.x,z:u.z});
+  };
+  place(homeGuard,-9);place(neighborGuard,-13);
+  for(let i=0;i<45;i++) wc.simulation(1/30);
+  assert.ok(homeGuard.hp<homeGuard.max,"越過緩衝而深入敵城時守軍仍可開火");
+});
+
+test("E2E-G28. 縮小空間網格查詢仍能找到跨格、負座標及非整數半徑目標", () => {
+  const { wc } = bootRealEngine();
+  const c = wc.COMBAT_GRID_CELL;
+  const points = [{x:-c-1,z:-1},{x:-c+1,z:1},{x:-c+5,z:5},{x:-c-4,z:0},
+    {x:c-1,z:c-1},{x:c+1,z:c+1},{x:0,z:0}];
+  const grid=new Map();
+  for (const p of points) {
+    const key=(Math.floor(p.x/c)+512)*1024+(Math.floor(p.z/c)+512);
+    if(!grid.has(key))grid.set(key,[]);
+    grid.get(key).push(p);
+  }
+  for(const [x,z,r] of [[-c,0,4.5],[-c,0,4],[c,c,3],[0,0,2],[-c,0,c+1]]) {
+    const expected=points.filter(p=>(p.x-x)**2+(p.z-z)**2<r*r);
+    const actual=wc.queryCombatGrid(grid,x,z,r,[]);
+    assert.equal(actual.length,expected.length);
+    assert.ok(expected.every(p=>actual.includes(p)));
+  }
 });
 
 test("E2E-G23. 降格表決的單城冷卻可從戰役備份還原", () => {

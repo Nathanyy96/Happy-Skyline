@@ -2073,6 +2073,22 @@ await test("鏡頭外城鎮和遠景街景離開繪圖樹，移回鏡頭後回�
     t.syncCityView();
   }
 });
+await test("相鄰城鎮的守軍跨過中線一點不會誤開戰，攻城命令仍可交火", () => {
+  const [enemy,player] = g.cities;
+  const d = Math.hypot(player.x-enemy.x,player.z-enemy.z);
+  const dx=(player.x-enemy.x)/d,dz=(player.z-enemy.z)/d;
+  const x=(enemy.x+player.x)/2,z=(enemy.z+player.z)/2;
+  const a=Object.assign(g.addUnit("tank",false,x-dx*2,z-dz*2),{mode:"guard",guardCity:1,cooldown:0});
+  const b=Object.assign(g.addUnit("tank",true,x+dx*2,z+dz*2),{mode:"guard",guardCity:0,cooldown:0});
+  a.guardAnchor={home:player,x:a.x,z:a.z};
+  b.guardAnchor={home:enemy,x:b.x,z:b.z};
+  step(3);
+  assert(a.hp===a.max && b.hp===b.max && !enemy.patrolContact && !player.defenseTarget,
+    "鄰城守軍短暫越界維持和平，不消耗彈藥或扣血");
+  Object.assign(a,{mode:"attack",target:0,cooldown:0});
+  step(2);
+  assert(b.hp<b.max,"給出攻城命令後仍會和守軍交火");
+});
 await test("庫存不足時補給受實際製造量約束", () => {
   useBaseEconomyFixture();
   t.resources({ stock: 0 });

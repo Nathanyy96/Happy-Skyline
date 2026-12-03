@@ -1,12 +1,12 @@
 {
-  "version": "1.0.16",
+  "version": "1.0.17",
   "status": "public-test",
   "sourceRepository": "https://github.com/Nathanyy96/Happy-Skyline",
   "cityCount": 84,
   "landCount": 29,
   "validationDate": "2026-12-03",
   "releaseDate": "2026-12-03",
-  "sourceCommit": "07c5f71ace83544663311da46897075789ced3da",
+  "sourceCommit": "65eb1c7010db67c9b6c15e4fca1ac4fa3e859534",
   "deploymentVerification": "candidate-pending-deploy",
   "commercialReady": false,
   "deploymentUrl": "https://happy-skyline.onrender.com/war-clash/",
@@ -16,5 +16,5 @@
     "sourceCommit": "07c5f71ace83544663311da46897075789ced3da",
     "releaseDate": "2026-12-03"
   },
-  "notes": "減少鏡頭外城鎮與遠景街景的模型更新；修正重讀存檔後降格投票冷卻消失。"
+  "notes": "相鄰城鎮新增邊界緩衝，避免守軍、城防及所屬設施因短暫越界誤開火。"
 }
