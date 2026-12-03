@@ -426,7 +426,7 @@ await test("交戰只動員前線預備隊，同聯盟後方城市保持駐軍�
     Object.assign(city, { owned: false, allianceId: 0, reserveRoster: Array(25).fill("tank") });
   const target = coalition[0];
   Object.assign(g.addUnit("tank", false, target.x + 30, target.z),
-    { mode: "attack", target: 0, offsetX: 0, offsetZ: 0, cooldown: 100 });
+    { mode: "attack", target: 0, offsetX: 0, offsetZ: 0, cooldown: 100, hp: 5000, max: 5000 });
   step(2.6);
   const mobilized = (index) => g.units.filter((unit) => !unit.dead && unit.type === "tank" &&
     unit.reserveCity === index).length;
@@ -724,7 +724,7 @@ await test("敵方聯盟偵查並攻擊玩家城市，守軍可攔截且失守�
       "the occupied city becomes an enemy outpost with a seeded reserve");
   }
 });
-await test("反攻須經玩家同意，城市駐軍在本地巡邏", () => {
+await test("反攻須經玩家同意，和平守軍原地待命", () => {
   const city = g.cities[0];
   const guard = g.addUnit("tank", true, city.x, city.z);
   guard.mode = "guard";
@@ -739,7 +739,7 @@ await test("反攻須經玩家同意，城市駐軍在本地巡邏", () => {
   step(2);
   assert(g.units.every((unit) => unit.mode === "guard"), "enemy raids are off by default");
   const distance = Math.hypot(guard.x - city.x, guard.z - city.z);
-  assert(distance > 1 && distance <= 12, "garrison patrol remains in its city");
+  assert(distance < 0.05, "和平守軍應留在原地，不耗費巡邏移動");
   document.querySelector("#allowraids").click();
   step(1);
   assert(guard.mode === "guard", "enabling raids starts a preparation window");
@@ -1524,8 +1524,8 @@ await test("過期的反攻命令會回收守軍，不會留在失效目標旁",
     "a stale attack without a live mission returns to the normal garrison state");
   const x = unit.x, z = unit.z;
   step(1);
-  assert(Math.hypot(unit.x - x, unit.z - z) > 0.1,
-    "the recovered unit resumes its patrol instead of staying frozen");
+  assert(Math.hypot(unit.x - x, unit.z - z) < 0.05,
+    "回復守備且無威脅時應留在駐點");
 });
 await test("撤出駐軍保留城市權屬與收入，叛變實際奪城後才失去", () => {
   t.setAutoGarrison(true);
@@ -1559,7 +1559,7 @@ await test("撤出駐軍保留城市權屬與收入，叛變實際奪城後才�
   step(1);
   assert(!city.owned && !city.abandoned, "ownership changes only after rebels occupy the city center");
 });
-await test("攻陷敵城後多餘部隊返回己方城市並投入駐防巡邏", () => {
+await test("攻陷敵城後多餘部隊返回己方城市並原地駐守", () => {
   t.setAutoGarrison(true);
   const city = g.cities[0];
   city.hp = 1;
@@ -1574,32 +1574,45 @@ await test("攻陷敵城後多餘部隊返回己方城市並投入駐防巡邏",
   for (let i = 0; i < 35 && returning.mode === "redeploy"; i++) step(1);
   const post = g.cities[returning.guardCity];
   assert(returning.mode === "guard" && post.owned, "the unit arrives and takes over patrol duty");
-  const before = { x: returning.x, z: returning.z };
-  let moved = false;
-  for (let i = 0; i < 6 && !moved; i++) {
-    step(1);
-    moved = Math.hypot(returning.x - before.x, returning.z - before.z) > 1;
-  }
-  assert(moved && returning.mode === "guard",
-    "駐軍應在到位及轉向後，實際沿著可通行路線巡邏");
+  // 這個案例驗證和平駐守；整補另有獨立測試。
+  returning.ammo = t.specs[returning.type].ammo;
+  returning.hp = returning.max;
+  step(1);
+  const before = { x: returning.x, z: returning.z, yaw: returning.mesh.rotation.y };
+  step(5);
+  assert(Math.hypot(returning.x - before.x, returning.z - before.z) < 0.05 &&
+    returning.mesh.rotation.y === before.yaw && returning.mode === "guard",
+    "駐軍到位後應原地待命，也不應持續轉向");
 });
-await test("敵城巡邏隊會在市區外發現與攔截接近部隊", () => {
+await test("敵城守軍會在市郊發現接近部隊，解除警戒後返回駐點", () => {
   const city = g.cities[0];
   const guard = g.addUnit("tank", true, city.x - 9, city.z);
   Object.assign(guard, { mode: "guard", guardCity: 0 });
+  step(0.7);
+  const anchor = {x:guard.x,z:guard.z};
   const visitor = g.addUnit("tank", false, city.x - 18, city.z);
-  const start = guard.x;
-  step(1);
-  assert(city.patrolContact === visitor && guard.x < start - 0.3,
-    "the garrison detects and moves toward a unit outside the city center");
+  const initialGap = Math.hypot(guard.x - visitor.x, guard.z - visitor.z);
+  const previousRange = t.specs.tank.range;
+  // 用固定短射程驗證移動，不讓原本只有 0.02 單位的臨界差造成脆弱案例。
+  t.specs.tank.range = 7;
+  let spotted = false, moved = false;
+  try {
+    for (let i = 0; i < 75 && !(spotted && moved); i++) {
+      t.simulate(1 / 30);
+      spotted ||= city.patrolContact === visitor;
+      moved ||= Math.hypot(guard.x - visitor.x, guard.z - visitor.z) < initialGap - 0.25;
+    }
+  } finally { t.specs.tank.range = previousRange; }
+  assert(spotted && moved, `守軍應識別來軍並走向威脅（偵測 ${spotted}、移動 ${moved}）`);
   t.selectCity(0);
   assert(document.querySelector("#targetdesc").textContent.includes("警戒中"),
     "scouted cities show their alert status");
-  visitor.x = city.x - 100;
+  visitor.dead = true;
   step(15);
   t.selectCity(0);
-  assert(!city.patrolContact && document.querySelector("#targetdesc").textContent.includes("日常巡邏"),
-    "a departing visitor releases the patrol and the warning expires");
+  assert(!city.patrolContact && document.querySelector("#targetdesc").textContent.includes("原地待命") &&
+    Math.hypot(guard.x - anchor.x, guard.z - anchor.z) < 1.1,
+    "解除警戒後守軍應回原駐點，而非開始繞圈");
 });
 await test("外城偵察隊在交戰前觸發目的地警戒", () => {
   const city = g.cities[0];
@@ -1890,6 +1903,7 @@ await test("艦艇撤退和整補可使用就近的己方外島軍港", () => {
 await test("偵查保留兵力情報，只有交戰敵軍顯示模型及生命條", () => {
   const friendly = g.addUnit("tank", false, 0, 0);
   friendly.mode = "guard";
+  friendly.lastCombatAt = t.saveState().time;
   const nearby = g.addUnit("tank", true, 10, 0);
   const hidden = g.addUnit("tank", true, 40, 0);
   for (const city of g.cities) city.scouted = false;
@@ -1935,7 +1949,7 @@ await test("戰場繁忙時收起閒置模型，省效能模式保留交戰與�
     const selected = g.addUnit("tank");
     const post = g.cities[1];
     const traveling = Object.assign(g.addUnit("tank", false, post.x - 25, post.z),
-      { mode: "guard", guardCity: 1 });
+      { mode: "redeploy", guardCity: 1 });
     t.inspectUnit(selected);
     t.updateHealthBars();
     const [automaticBars] = t.updateHealthBars();
@@ -1954,6 +1968,80 @@ await test("戰場繁忙時收起閒置模型，省效能模式保留交戰與�
     idleSetting.checked = oldIdle;
     idleSetting.dispatchEvent(new Event("change"));
   }
+});
+await test("和平待命與巡邏移出繪圖場景，受威脅、下令與整補會立即顯示", () => {
+  const checkbox = document.querySelector("#showidleunits");
+  const previous = checkbox.checked;
+  const setDisplay = (enabled) => {
+    checkbox.checked = enabled;
+    checkbox.dispatchEvent(new Event("change"));
+  };
+  try {
+    setDisplay(false);
+    const city = g.cities[1];
+    const patrol = Object.assign(g.addUnit("tank", false, city.x + 25, city.z),
+      { mode: "guard", guardCity: 1 });
+    const idleScout = g.addUnit("recon");
+    const enemy = Object.assign(g.addUnit("tank", true, city.x + 32, city.z),
+      { mode: "guard", guardCity: 1 });
+    const repair = Object.assign(g.addUnit("tank"), { mode: "repair" });
+    const [bars] = t.updateHealthBars();
+    assert(bars.count === 1 && repair.mesh.parent === g.scene,
+      "補修部隊從一開始就顯示");
+    assert([patrol, idleScout, enemy].every(u => !u.mesh.visible && !u.mesh.parent &&
+      !u.dead && g.units.includes(u)), "待命偵查車與和平巡邏不佔場景、沒有血條、仍在名冊");
+    assert(JSON.parse(t.serializedCampaign()).units.length === 4, "隱藏不會省略存檔部隊");
+    city.defenseTarget = enemy;
+    t.updateHealthBars();
+    assert(patrol.mesh.parent === g.scene && patrol.mesh.visible && !enemy.mesh.visible,
+      "受威脅守軍現身，但不以此揭露戰爭迷霧中的靜止敵軍");
+    city.defenseTarget = null;
+    idleScout.mode = "attack";
+    idleScout.target = 0;
+    t.updateHealthBars();
+    assert(idleScout.mesh.parent === g.scene && idleScout.mesh.visible && !patrol.mesh.parent,
+      "收到進攻命令就重新加入場景，和平巡邏可再次隱藏");
+    setDisplay(true);
+    t.updateHealthBars();
+    assert(patrol.mesh.parent === g.scene && patrol.mesh.visible && !enemy.mesh.visible,
+      "開啟和平部隊顯示後仍保留敵軍迷霧規則");
+  } finally {
+    g.cities[1].defenseTarget = null;
+    setDisplay(previous);
+  }
+});
+await test("聯盟視窗顯示分批計票、棄權、未投票與五分鐘倒數", () => {
+  const ally = g.cities[1];
+  Object.assign(ally, { owned: false, allianceId: undefined });
+  assert(t.joinPlayerAlliance(ally), "應能與測試盟城結盟");
+  const vote = t.startPlayerVote("governance");
+  const dialog = document.querySelector("#alliance-vote-dialog");
+  try {
+    assert(vote && Object.keys(vote.votes).length === 0, "發起不會替玩家或盟城立刻投票");
+    vote.pending = [{ voterId: 1, at: vote.startedAt + 90, abstain: true }];
+    t.openAllianceVoteDialog("governance");
+    assert(dialog.open && /5:00/.test(document.querySelector("#alliance-vote-subtitle").textContent),
+      "實際投票視窗顯示五分鐘");
+    assert(!document.querySelector("#av-resolve-now"), "不提供提前結算的捷徑");
+    document.querySelector('[data-vote-opt="abstain"]').click();
+    assert(document.querySelector('[data-vote-opt="abstain"]').classList.contains("voted"), "棄權有自己的選項");
+    document.querySelector("#av-withdraw").click();
+    assert(!Object.hasOwn(vote.votes, "player"), "收回選票回到未投狀態");
+    t.advanceVoteClock(90);
+    assert(/3:30/.test(document.querySelector("#alliance-vote-subtitle").textContent) &&
+      document.querySelector('[data-vote-opt="abstain"]').textContent.includes(ally.name) &&
+      document.querySelector("#alliance-vote-body").textContent.includes("尚未投票"),
+      "中途更新票數、倒數與尚未投票人數");
+    t.advanceVoteClock(210);
+    assert(!dialog.open && vote.resolved, "即使玩家沒投，截止仍會結算");
+  } finally {
+    if (dialog.open) dialog.close();
+  }
+});
+await test("城市不再繪製城牆或顯示修復按鈕", () => {
+  for (const city of g.cities) assert(!city.wallGroup && !city.wallSegments, "城市不存在自帶圍牆模型");
+  assert(!document.querySelector("#repairwalls"), "不應顯示或建立修復城市城牆功能");
+  assert(t.buildSpecs.wall.cost === 90, "自建防禦圍牆仍可用");
 });
 await test("庫存不足時補給受實際製造量約束", () => {
   useBaseEconomyFixture();
@@ -2204,9 +2292,11 @@ await test("駐軍會在附近的補給站整補並返回原城", () => {
   const city = g.cities[1];
   t.addBuilding("supply", t.base.x + 12, t.base.z);
   t.addBuilding("supply", city.x - 10, city.z);
-  const guard = g.addUnit("tank", false, city.x - 10, city.z);
+  const guard = g.addUnit("tank", false, city.x - 6, city.z);
   guard.mode = "guard";
   guard.guardCity = 1;
+  step(0.1);
+  guard.x = city.x - 10;
   guard.ammo = 0;
   step(0.5);
   assert(guard.mode === "resupply" && guard.ammo > 0 && guard.x === city.x - 10,

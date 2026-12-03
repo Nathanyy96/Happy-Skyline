@@ -291,13 +291,13 @@ function bootRealEngine(initialCampaign) {
   friendlyCount, armyLimit, income,
   joinPlayerAlliance, setPlayerCityName, renamePlayerAlliance, renameOwnedCity,
   getAllianceName, getAllianceVoters, getAllianceGovernance, isJuniorAlliedCity,
-  startAllianceVote, castPlayerAllianceVote, resolveAllianceVote, getVoteCooldownRemaining,
+  startAllianceVote, castPlayerAllianceVote, resolveAllianceVote, advanceAllianceBallots, updateActiveAllianceVotes, computeVoteTally, getVoteCooldownRemaining,
   elevateAutonomousCity, proposeDemoteElevatedCity,
   commitUnitsToAlliedReserve, releaseUnitsFromAlliedReserve, deployAllianceJointReserve,
   updateAllianceJointReserves, syncAiAlliedReserves,
   updateFuelEconomy, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab,
   addUnit, order, save, loadCampaignState, selectCity,
-  ALLIED_RESERVE_MAX_RATIO, ALLIED_RESERVE_WEIGHT, UPRISING_CAPTURE_SECONDS, simulation, addBuilding, base, updateSmallIslandLabel, animateSmallIslandInhabitants, updateSmallIslandInhabitantActions, bribePirateStronghold, isPirateBribeActive, salvageDrops, shots, get pirateBribedByPlayer() { return pirateBribedByPlayer; }, set pirateBribedByPlayer(v) { pirateBribedByPlayer = v; }, get pirateBribeUntil() { return pirateBribeUntil; }, set pirateBribeUntil(v) { pirateBribeUntil = v; }, PIRATE_BRIBE_DURATION, isLandPointBlocked, damageCityWall, repairCityWalls, updateCityWallSiege, updateCityWallAutoRepair, syncCityUpgradeVisuals, buildSpecs,
+  ALLIED_RESERVE_MAX_RATIO, ALLIED_RESERVE_WEIGHT, UPRISING_CAPTURE_SECONDS, simulation, addBuilding, base, updateSmallIslandLabel, animateSmallIslandInhabitants, updateSmallIslandInhabitantActions, bribePirateStronghold, isPirateBribeActive, salvageDrops, shots, get pirateBribedByPlayer() { return pirateBribedByPlayer; }, set pirateBribedByPlayer(v) { pirateBribedByPlayer = v; }, get pirateBribeUntil() { return pirateBribeUntil; }, set pirateBribeUntil(v) { pirateBribeUntil = v; }, PIRATE_BRIBE_DURATION, isLandPointBlocked, syncCityUpgradeVisuals, buildSpecs,
 };`;
 
   const sandbox = {
@@ -375,7 +375,10 @@ test("E2E-G3. 加權聯盟投票（獨立1票／次等0.5票）、三大表決�
     candidateIndices: enemies.map((e) => e.index),
     playerChoice: `city_${enemies[0].index}`,
   });
-  assert.ok(atkVote && atkVote.options.length === 3);
+  assert.ok(atkVote && atkVote.options.length === 4);
+  assert.equal(wc.resolveAllianceVote(wc.playerAlliance), null, "不可提前結算");
+  atkVote.pending = [];
+  wc.time = atkVote.deadline;
   const atkRes = wc.resolveAllianceVote(wc.playerAlliance);
   assert.ok(atkRes?.winner);
   assert.ok(wc.getVoteCooldownRemaining(wc.playerAlliance, "attack") > 60, "進攻投票應進入 75s 冷卻");
@@ -383,6 +386,8 @@ test("E2E-G3. 加權聯盟投票（獨立1票／次等0.5票）、三大表決�
 
   const govVote = wc.startAllianceVote(wc.playerAlliance, "governance", "player", { playerChoice: "federation" });
   assert.ok(govVote);
+  govVote.pending = [];
+  wc.time = govVote.deadline;
   wc.resolveAllianceVote(wc.playerAlliance);
   assert.ok(wc.getVoteCooldownRemaining(wc.playerAlliance, "governance") > 300, "運作方式投票應進入 360s 憲政冷卻");
   assert.ok(wc.getVoteCooldownRemaining(wc.playerAlliance, "leader") > 300, "首領改選同步進入 360s 憲政冷卻");
@@ -409,8 +414,20 @@ test("E2E-G4. 佔領城更名→自治(80%)→升格獨立盟城(1票/50%)→表
   assert.equal(vElev?.isJunior, false);
 
   const demoteVote = wc.startAllianceVote(wc.playerAlliance, "demote", "player", { targetCityIndex: 0, playerChoice: "demote" });
-  assert.equal(demoteVote?.votes[0], "keep", "被提議降格的升格城應自投 1 票反對");
-  wc.resolveAllianceVote(wc.playerAlliance);
+  assert.equal(demoteVote?.votes[0], undefined, "開票時不能立即代投");
+  demoteVote.pending = demoteVote.pending.filter((p) => p.voterId === 0);
+  wc.time = demoteVote.pending[0].at;
+  wc.advanceAllianceBallots(demoteVote);
+  assert.equal(demoteVote.votes[0], "keep", "被提議降格的升格城應在排定時間反對");
+  wc.time = demoteVote.deadline;
+  const result = wc.resolveAllianceVote(wc.playerAlliance);
+  assert.equal(result.totals.demote, 1, "玩家投下的完整票計入結算");
+  assert.equal(result.totals.keep, 1, "升格城依法有完整反對票");
+  // 隔離表決引發的援兵/叛軍與開局駐軍，分別驗證兩種結局。
+  for (const u of wc.units) {
+    if ((u.mode === "uprising" && u.target === 0) ||
+        (!u.enemy && Math.hypot(u.x - c0.x, u.z - c0.z) < 20)) u.dead = true;
+  }
 
   // 結局 A：抗命起義守滿 30 秒 -> 維持 1 票升格獨立盟城
   Object.assign(c0, { owned: true, autonomous: true, elevatedAlly: true, demoteDefiance: true, uprising: true, uprisingCapture: 29.8 });
@@ -614,98 +631,44 @@ test("E2E-G10. 海盜限時收買到期恢復攔截（非永久）與原住民�
   assert.equal(canoe.state, "shore", "逃回岸邊後獨木舟應重新停泊回陸地岸邊");
 });
 
-test("E2E-G11. 城市美化與可破壞防禦城牆（阻擋敵軍路線、友軍通行、血條顯示、擊毀消失與可建造防禦城牆）", () => {
+test("E2E-G11. 84 座城市不再建立自帶城牆，仍可手動自建基地圍牆", () => {
   const { wc } = bootRealEngine();
-  assert.ok(wc.buildSpecs.wall && wc.buildSpecs.wall.cost === 90, "基地建設應新增防禦城牆");
-  const builtWall = wc.addBuilding("wall", wc.base.x + 15, wc.base.z + 15);
-  assert.equal(builtWall.hp, 260, "玩家自建防禦城牆應具備 260 血量");
-
-  const enemyCity = wc.cities.find((c) => !c.owned);
-  assert.ok(enemyCity.wallSegments && enemyCity.wallSegments.length === 6, "城市應具備 6 段可破壞 3D 城牆");
-  const seg = enemyCity.wallSegments[0];
-  assert.equal(seg.intact, true);
-  assert.equal(seg.mesh.visible, true);
-
-  // 1. 完好敵方城牆應阻擋進攻陸軍路線；但友方守軍可自由通行
-  const myTank = wc.addUnit("tank", false, seg.x - 5, seg.z, true);
-  myTank.mode = "attack"; myTank.target = enemyCity.index; myTank.cooldown = 0;
-  const enemyGuard = wc.addUnit("tank", true, seg.x - 5, seg.z, true);
-  enemyGuard.guardCity = enemyCity.index;
-  assert.equal(wc.isLandPointBlocked(myTank, seg.x, seg.z, 1, 0), true, "完好敵方城牆應物理阻擋我方進攻陸軍路線");
-  assert.equal(wc.isLandPointBlocked(enemyGuard, seg.x, seg.z, 1, 0), false, "本城友軍守軍應可自由進出自家城牆");
-
-  // 2. 攻城單位受阻時自動砲擊城牆，血條顯示並扣血；打爆後城牆消失且不再阻擋路線！
-  wc.damageCityWall(enemyCity, seg, 60);
-  assert.equal(seg.hpBarBg.visible, true, "受損城牆應顯示獨立 3D 血條");
-  assert.ok(seg.hp < seg.maxHp && seg.intact === true);
-
-  wc.damageCityWall(enemyCity, seg, seg.hp + 10);
-  assert.equal(seg.intact, false, "血量歸零後城牆應被擊破");
-  assert.equal(seg.mesh.visible, false, "被擊破的城牆 3D 模型應立即消失");
-  assert.equal(wc.isLandPointBlocked(myTank, seg.x, seg.z, 1, 0), false, "城牆消失後進攻路線缺口應完全暢通");
+  assert.equal(wc.cities.length, 84);
+  assert.ok(wc.cities.every((c) => !c.wallGroup && !c.wallSegments));
+  assert.equal(wc.buildSpecs.wall.cost, 90);
+  assert.equal(wc.addBuilding("wall", wc.base.x + 15, wc.base.z + 15).hp, 260);
 });
 
-test("E2E-G12. 城市美化（廣場噴泉／方尖碑／綠樹路燈）、Lv.2/3 要塞地標進化、和平自動修牆與一鍵修復城牆驗證", () => {
-  const { wc, mockDoc } = bootRealEngine();
+test("E2E-G12. 拿掉自帶城牆不影響廣場與 Lv.2/3 要塞地標", () => {
+  const { wc } = bootRealEngine();
   const c0 = wc.cities[0];
-  assert.ok(c0.beautificationGroup && c0.beautificationGroup.children.length >= 6, "城市應具備中央廣場美化與行道樹路燈 3D 模型");
-
-  // 升級至 Lv.2 / Lv.3 -> 應長出要塞地標模型並提升城牆耐久上限
-  c0.owned = true; c0.abandoned = false; c0.uprising = false; c0.stability = 90;
+  assert.ok(c0.beautificationGroup.children.length >= 6);
   c0.fortressTier = 2;
-  wc.repairCityWalls(c0, true);
-  assert.ok(c0.tierLandmarkGroup && c0.tierLandmarkGroup.userData.tier === 2, "Lv.2 區域重鎮應顯示升級地標建築");
-  assert.equal(c0.wallSegments[0].maxHp, 280, "Lv.2 城牆上限應升級至 280 HP");
-
+  wc.syncCityUpgradeVisuals(c0);
+  assert.equal(c0.tierLandmarkGroup.userData.tier, 2);
   c0.fortressTier = 3;
-  wc.repairCityWalls(c0, true);
-  assert.ok(c0.tierLandmarkGroup && c0.tierLandmarkGroup.userData.tier === 3, "Lv.3 要塞都城應升級為宏偉指揮主塔地標");
-  assert.equal(c0.wallSegments[0].maxHp, 400, "Lv.3 城牆上限應升級至 400 HP");
-
-  // 和平期受損城牆自動緩慢回血
-  const seg0 = c0.wallSegments[0];
-  wc.damageCityWall(c0, seg0, 100);
-  const hpDamaged = seg0.hp;
-  wc.updateCityWallAutoRepair(2.0);
-  assert.ok(seg0.hp > hpDamaged, `和平期受損城牆應自動回血: ${hpDamaged} -> ${seg0.hp}`);
-
-  // 擊毀一段城牆後，點擊右側欄「修復城牆 $120」應一鍵重建消失的城牆！
-  wc.damageCityWall(c0, seg0, seg0.hp + 20);
-  assert.equal(seg0.intact, false);
-  wc.selectCity(0);
-  wc.money = 500;
-  mockDoc.getElementById("repairwalls").click();
-  assert.equal(seg0.intact, true, "修復城牆後被擊毀的缺口應重新建立");
-  assert.equal(seg0.hp, seg0.maxHp, "修復城牆後血量應恢復全滿");
+  wc.syncCityUpgradeVisuals(c0);
+  assert.equal(c0.tierLandmarkGroup.userData.tier, 3);
+  assert.equal(c0.wallGroup, undefined);
 });
 
-test("E2E-G13. 全新引擎讀檔還原要塞等級、城牆缺口與自建圍牆", () => {
+test("E2E-G13. 舊自帶城牆資料可讀，城市等級與自建圍牆原樣保留", () => {
   const { wc, localStorageMock } = bootRealEngine();
-  const city = wc.cities.find((c) => c.wallSegments[0].maxHp === 180);
+  const city = wc.cities[0];
   city.fortressTier = 3;
-  wc.repairCityWalls(city, true);
-  wc.damageCityWall(city, city.wallSegments[0], 450);
-  wc.damageCityWall(city, city.wallSegments[1], 90);
   wc.addBuilding("wall", wc.base.x + 15, wc.base.z + 15).hp = 170;
   wc.save();
   const saved = JSON.parse(localStorageMock.getItem("warclash-save"));
-  const { wc: restored } = bootRealEngine(saved);
+  assert.equal(saved.cities[city.index].wallHp, undefined);
+  saved.cities[city.index].wallHp = [0, 310, 400, 400, 400, 400];
+  const { wc: restored, localStorageMock: restoredStorage } = bootRealEngine(saved);
   const loaded = restored.cities[city.index];
   assert.equal(loaded.tierLandmarkGroup.userData.tier, 3);
-  assert.deepEqual(Array.from(loaded.wallSegments, (seg) => seg.maxHp), [400, 400, 400, 400, 400, 400]);
-  assert.deepEqual(Array.from(loaded.wallSegments, (seg) => seg.hp), [0, 310, 400, 400, 400, 400]);
-  assert.equal(loaded.wallSegments[0].mesh.visible, false);
-  assert.equal(loaded.wallSegments[1].hpBarBg.visible, true);
+  assert.equal(loaded.wallSegments, undefined);
   assert.equal(restored.buildings.find((b) => b.type === "wall")?.hp, 170);
-
-  // 切回無城牆欄位的舊存檔，不應沿用上次戰役的等級、損傷或缺口。
-  saved.cities[city.index].fortressTier = 1;
-  delete saved.cities[city.index].wallHp;
-  restored.loadCampaignState(saved);
-  assert.deepEqual(Array.from(loaded.wallSegments, (seg) => seg.hp), [180, 180, 180, 180, 180, 180]);
-  assert.equal(loaded.wallSegments[0].mesh.visible, true);
+  restored.save();
+  assert.equal(JSON.parse(restoredStorage.getItem("warclash-save")).cities[city.index].wallHp, undefined);
 });
-
 
 test("E2E-G14. 主基地、84 座城市與資源島的泊位可航行且陸端位於同島", () => {
   const { wc } = bootRealEngine();
@@ -807,21 +770,88 @@ test("E2E-G18. 陸軍不能撤往不同島嶼，未設據點的己方城市也�
   assert.equal(wc.retreatDestination(tank), null, "沒有同島友方據點時不得嘗試徒步渡海");
 });
 
-test("E2E-G19. 城牆砲擊消耗彈藥，彈藥耗盡不再向城牆射擊", () => {
+test("E2E-G19. 聯盟表決分批回覆、明確棄權、不投票與存讀檔", () => {
+  const { wc, localStorageMock } = bootRealEngine();
+  const [ally1, ally2, ally3] = wc.cities.filter((c) => c.index !== 0 && !c.owned);
+  wc.joinPlayerAlliance(ally1);
+  wc.joinPlayerAlliance(ally2);
+  wc.joinPlayerAlliance(ally3);
+  const aid = wc.playerAlliance;
+  const v = wc.startAllianceVote(aid, "governance", "player");
+  assert.equal(v.deadline - v.startedAt, 300);
+  assert.equal(Object.keys(v.votes).length, 0);
+  assert.ok(v.pending.every((p) => p.at >= v.startedAt + 30 && p.at < v.deadline));
+  v.pending = [{ voterId: ally1.index, at: v.startedAt + 70, abstain: true },
+    { voterId: ally2.index, at: v.startedAt + 180, abstain: false }];
+  wc.time = v.startedAt + 69;
+  wc.updateActiveAllianceVotes();
+  assert.equal(Object.keys(v.votes).length, 0);
+  assert.ok(wc.castPlayerAllianceVote("abstain"));
+  assert.ok(wc.castPlayerAllianceVote(null));
+  assert.ok(!Object.hasOwn(v.votes, "player"), "收回票後屬於未投");
+  wc.time += 1;
+  wc.updateActiveAllianceVotes();
+  assert.equal(v.votes[ally1.index], "abstain");
+  assert.equal(v.votes[ally2.index], undefined);
+  wc.save();
+  const saved = JSON.parse(localStorageMock.getItem("warclash-save"));
+  const { wc: restored } = bootRealEngine(saved);
+  const loaded = restored.activeAllianceVotes.get(aid);
+  assert.equal(loaded.deadline, v.deadline);
+  assert.equal(loaded.votes[ally1.index], "abstain");
+  assert.equal(loaded.pending.length, 1);
+  restored.time = v.startedAt + 180;
+  restored.updateActiveAllianceVotes();
+  assert.ok(["hegemony", "federation"].includes(loaded.votes[ally2.index]));
+  assert.equal(loaded.votes[ally3.index], undefined);
+  assert.equal(restored.computeVoteTally(loaded).notVoted.length >= 2, true);
+  assert.equal(restored.resolveAllianceVote(aid), null);
+  restored.time = loaded.deadline;
+  assert.equal(restored.castPlayerAllianceVote("federation"), false, "過了期限不能補投");
+  restored.updateActiveAllianceVotes();
+  assert.equal(restored.activeAllianceVotes.has(aid), false);
+});
+
+test("E2E-G21. AI 聯盟也等到期限；零有效票不觸發出兵", () => {
   const { wc } = bootRealEngine();
-  const city = wc.cities[0];
-  city.owned = false;
-  const wall = city.wallSegments[0];
-  const tank = wc.addUnit("tank", false, wall.x - 3, wall.z);
-  Object.assign(tank, { mode: "attack", target: city.index, ammo: 1, cooldown: 0 });
-  const start = wc.shots.length;
-  wc.updateCityWallSiege(1 / 30);
-  assert.equal(tank.ammo, 0, "攻城不能無限使用最後一發彈藥");
-  assert.equal(wc.shots.length, start + 1);
-  tank.cooldown = 0;
-  wc.updateCityWallSiege(1 / 30);
-  assert.equal(tank.ammo, 0);
-  assert.equal(wc.shots.length, start + 1, "沒有彈藥不可再射擊");
+  const [city, ally, enemy] = wc.cities.filter((c) => !c.owned);
+  city.allianceId = ally.allianceId = city.index;
+  enemy.allianceId = undefined;
+  wc.allianceGovernance.set(city.index,{ mode: "federation", leaderId: null, name: "測試議會" });
+  const vote = wc.startAllianceVote(city.index, "attack", city.index, {candidateIndices:[enemy.index],bypassCooldown:true});
+  assert.ok(vote?.pending.length > 0, "AI 專屬聯盟同樣分時投票");
+  vote.pending = [];
+  vote.votes[city.index] = "abstain";
+  wc.time = vote.deadline - 1;
+  assert.equal(wc.resolveAllianceVote(city.index), null);
+  wc.time = vote.deadline;
+  const result = wc.resolveAllianceVote(city.index);
+  assert.equal(result.winner, null, "僅有棄權不會決定進攻目標");
+  assert.equal(wc.allianceJointTargets.has(city.index), false);
+});
+
+test("E2E-G22. 友軍與敵軍平時原地駐守，交戰移動不會覆蓋存檔駐點", () => {
+  const { wc, localStorageMock } = bootRealEngine();
+  const enemy = wc.cities[0], friendly = wc.cities[1];
+  Object.assign(enemy, { owned: false, provokedUntil: 0 });
+  Object.assign(friendly, { owned: true, abandoned: false, uprising: false });
+  const defender = wc.addUnit("tank", true, enemy.x, enemy.z, true);
+  const guard = wc.addUnit("tank", false, friendly.x, friendly.z, true);
+  Object.assign(defender, { mode: "guard", guardCity: 0, cooldown: 500 });
+  Object.assign(guard, { mode: "guard", guardCity: 1, cooldown: 500 });
+  const before = [defender, guard].map((u) => [u.x,u.z,u.mesh.rotation.y]);
+  for(let i=0;i<90;i++) wc.simulation(1/30);
+  assert.deepEqual([defender,guard].map((u) => [u.x,u.z,u.mesh.rotation.y]),before,
+    "和平雙方守軍不走動也不旋轉");
+  guard.x += 8;
+  wc.save();
+  const record = JSON.parse(localStorageMock.getItem("warclash-save"));
+  const stored = record.units.find((u) => !u.enemy && u.guardCity === 1 && u.type === "tank");
+  assert.equal(stored.guardPostX, before[1][0]);
+  assert.equal(stored.guardPostZ, before[1][1]);
+  assert.notEqual(stored.x, stored.guardPostX);
+  const { wc: reopened } = bootRealEngine(record);
+  assert.equal(reopened.units.find((u) => !u.enemy && u.guardCity === 1 && u.type === "tank")?.guardAnchor?.x, before[1][0]);
 });
 
 test("E2E-G20. 要塞和平駐軍維持 12 支，前線動員與遣返不會消耗名冊", () => {

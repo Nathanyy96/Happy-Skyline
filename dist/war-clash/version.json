@@ -1,20 +1,20 @@
 {
-  "version": "1.0.13",
+  "version": "1.0.15",
   "status": "public-test",
   "sourceRepository": "https://github.com/Nathanyy96/Happy-Skyline",
   "cityCount": 84,
   "landCount": 29,
   "validationDate": "2026-12-03",
-  "releaseDate": "2026-12-01",
-  "sourceCommit": "60b7e4329b6fce17969acbc67b18e3ec01360a6f",
+  "releaseDate": "2026-12-03",
+  "sourceCommit": "a02425297f46963d6f8cce7e52df2385dcf87d5b",
   "deploymentVerification": "candidate-pending-deploy",
   "commercialReady": false,
   "deploymentUrl": "https://happy-skyline.onrender.com/war-clash/",
   "productionSavePersistenceVerified": false,
   "previousPublicRelease": {
-    "version": "0.2.3",
-    "sourceCommit": "60b7e4329b6fce17969acbc67b18e3ec01360a6f",
-    "releaseDate": "2026-11-30"
+    "version": "1.0.13",
+    "sourceCommit": "a02425297f46963d6f8cce7e52df2385dcf87d5b",
+    "releaseDate": "2026-12-03"
   },
-  "notes": "修正聯盟邀請資格、並行偵查配對與城市巡邏路徑。完整發行驗收仍在進行。"
+  "notes": "減少和平部隊的繪圖，守軍平時原地待命，移除城市自帶城牆，聯盟改採分批投票與到期結算。"
 }

@@ -265,6 +265,32 @@ const fields = (value, keys) => Object.fromEntries(
   keys.filter((key) => Object.hasOwn(value, key)).map((key) => [key, value[key]]),
 );
 
+// 投票備份僅保留可驗證的索引、選項代號、時鐘與回覆排程；名稱由戰役重新產生。
+export function cleanAllianceVoteRecords(value) {
+  if (!Array.isArray(value)) return [];
+  const cityId = (id) => Number.isInteger(id) && id >= 0 && id < 84;
+  const voterId = (id) => id === "player" || cityId(id);
+  const asId = (id) => id === "player" ? id : /^\d{1,2}$/.test(id) ? Number(id) : null;
+  const optionId = (id) => typeof id === "string" &&
+    /^(?:abstain|reject_attack|demote|keep|hegemony|federation|player|city_\d{1,2}|\d{1,2})$/.test(id);
+  return value.slice(0, 85).filter((v) => v && (v.allianceId === "player-local" || cityId(v.allianceId)) &&
+    ["attack", "governance", "leader", "demote"].includes(v.type) &&
+    voterId(v.initiatorId) && Number.isFinite(v.startedAt) && v.startedAt >= 0 &&
+    Number.isFinite(v.deadline) && v.deadline > v.startedAt && v.deadline - v.startedAt <= 301)
+    .map((v) => ({
+      allianceId: v.allianceId, type: v.type, initiatorId: v.initiatorId,
+      startedAt: v.startedAt, deadline: v.deadline,
+      targetCityIndex: cityId(v.targetCityIndex) ? v.targetCityIndex : null,
+      candidateIndices: Array.isArray(v.candidateIndices) ? [...new Set(v.candidateIndices.filter(cityId))].slice(0, 4) : [],
+      roster: Array.isArray(v.roster) ? v.roster.slice(0, 85).filter((r) =>
+        r && voterId(r.id) && (r.weight === 0.5 || r.weight === 1)).map(({id, weight}) => ({id, weight})) : [],
+      votes: Object.fromEntries(Object.entries(v.votes && typeof v.votes === "object" ? v.votes : {})
+        .slice(0, 85).filter(([id, choice]) => voterId(asId(id)) && optionId(choice))),
+      pending: (Array.isArray(v.pending) ? v.pending : []).slice(0, 84).filter((r) =>
+        r && cityId(r.voterId) && Number.isFinite(r.at) && r.at >= v.startedAt && r.at <= v.deadline)
+        .map(({voterId, at, abstain}) => ({voterId, at, abstain: abstain === true})).sort((a,b) => a.at - b.at),
+    }));
+}
 export function readCampaignFile(json) {
   if (new TextEncoder().encode(json).length > MAX_CAMPAIGN_BYTES)
     throw Error("備份檔超過 2 MiB。");
@@ -280,6 +306,7 @@ export function readCampaignFile(json) {
     ...(Array.isArray(state.extinctNations) && {
       extinctNations: state.extinctNations.filter((n) => typeof n === "string").slice(0, 32),
     }),
+    ...(Array.isArray(state.activeAllianceVotes) && { activeAllianceVotes: cleanAllianceVoteRecords(state.activeAllianceVotes) }),
     ...(Array.isArray(state.allianceGovernance) && {
       allianceGovernance: state.allianceGovernance.slice(0, 84).map((g) => ({
         id: Number.isInteger(g?.id) ? g.id : 0,
@@ -331,7 +358,7 @@ export function readCampaignFile(json) {
     buildings: state.buildings.map((building) => fields(building, ["type", "x", "z", "hp", "ammo"])),
     units: state.units.map((unit) => {
       const result = fields(unit, ["type", "enemy", "x", "z", "hp", "ammo", "target", "mode",
-        "disabled", "reserve", "unloaded", "formation", "resumeTarget", "raidGroup", "guardCity",
+        "disabled", "reserve", "unloaded", "formation", "resumeTarget", "raidGroup", "guardCity", "guardPostX", "guardPostZ",
         "allyTroop", "allyHome", "jointOccupation", "recoveryTransport", "recoveryMission", "rescueTruckIndex", "rescueVictimIndex", "rescuePickup", "rally", "rallyX", "rallyZ", "towIndex", "towAttached", "ferryIndex", "ferryStage",
         "ferryDestination", "ferryIsland", "ferryOriginCity", "reserveCity", "originCity", "autonomousHome",
         "sharedAlliedNukeSub", "originNation", "kills", "vetLevel",
