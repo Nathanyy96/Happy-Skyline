@@ -720,3 +720,13 @@ test("51. 聯軍決議、外交、海運結局可經可攜備份匯入", () => {
   assert.equal(state.allianceDiplomacy.player.rejoinUntil, 180);
   assert.deepEqual(state.playerVoyageReports, [["city:1","已安全卸載 3 支"]]);
 });
+
+test("52. 遊戲內指南三章與聯盟入口，說明口徑與引擎一致", () => {
+  for (const section of ["play","systems","alliance"])
+    assert.ok(indexHtml.includes(`data-help-section="${section}" aria-controls="help-${section}"`));
+  assert.match(indexHtml, /升格再多城也不會自動結盟/);
+  assert.match(indexHtml, /次等盟城 0.5 票/);
+  assert.match(indexHtml, /反對平票就不出兵/);
+  assert.match(gameSrc, /totals\[REJECT_ATTACK\] >= \(totals\[winner\?\.id\] \?\? 0\)/);
+  assert.match(gameSrc, /id: "ally-guide"[\s\S]+?onClick: \(\) => openHelpGuide\("alliance"\)/);
+});

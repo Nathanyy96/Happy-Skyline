@@ -2698,3 +2698,56 @@ aside.target.collapsed .target-title {
   margin: .5rem 0 1rem;
   padding-inline-start: 1.25rem;
 }
+
+/* 戰役指南：標題、章節與返回鍵固定，只有文字內容捲動。 */
+#overlay { z-index: 80 !important; }
+#overlay article {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 54rem);
+  max-width: none;
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
+  padding: clamp(14px, 3.5vw, 32px);
+  box-sizing: border-box;
+}
+#overlaytitle { padding-inline-end: 36px; }
+#overlaytext { margin: 0 0 10px; }
+#help-nav, #help-content { min-width: 0; }
+#help-nav:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 0 0 8px;
+  flex: 0 0 auto;
+}
+#help-nav button, #closehelp, #begin { min-height: 44px; }
+#help-nav button { white-space: normal; padding-inline: 4px; }
+#help-nav button[aria-pressed="true"] { background: var(--accent); color: #142424; }
+#help-content {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  padding: 0 .35rem .5rem;
+  border-top: 1px solid #b9c9ab30;
+}
+.help-section { color: var(--muted); font-size: 14px; line-height: 1.6; }
+.help-section h3, .help-section h4, .help-facts dt { color: var(--accent); }
+.help-section h3 { margin: .7rem 0; font-size: 17px; }
+.help-section h4 { margin: 0 0 .4rem; font-size: 15px; }
+.help-section ol { margin: .65rem 0; }
+.help-section li span { font-size: 14px; line-height: 1.6; }
+.help-section .note { font-size: 12px !important; }
+.help-paths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.help-paths > div { border: 1px solid #a6cfaa4a; border-radius: 8px; padding: 10px; }
+.help-paths p { margin: 0; }
+.help-facts dt { font-weight: 700; margin-top: .7rem; }
+.help-facts dd { margin: .2rem 0 .7rem; }
+@media (max-width: 560px) {
+  #overlay { padding: 10px; }
+  #overlay article { max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
+  #overlaytitle { font-size: 22px; margin-bottom: 6px; }
+  .help-paths { grid-template-columns: minmax(0, 1fr); }
+  .mission.expanded #help { display: block; min-height: 44px; }
+}

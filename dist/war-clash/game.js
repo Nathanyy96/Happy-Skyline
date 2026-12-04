@@ -5962,7 +5962,16 @@ function renderAllianceTab() {
     : localOnly && voters.length > 1
       ? "不對外結盟也能管理本地議會；正式聯軍、外部協防與共管軍仍須對外結盟。"
       : "點選地圖上的獨立城邦並在右側欄點擊「邀請結盟」即可組建聯盟";
-  const cards = [];
+  const cards = [{
+    id: "ally-guide",
+    badge: "指南",
+    title: "聯盟玩法與規則",
+    desc: "比較本地議會與正式聯盟，查票權、聯軍、入盟和退盟條件",
+    status: localOnly ? "目前：未對外結盟" : playerDiplomacy.exitAt ? "目前：退盟撤離中" : "目前：正式聯盟",
+    cls: "domain-alliance",
+    disabled: false,
+    onClick: () => openHelpGuide("alliance"),
+  }];
   if (localOnly && voters.length > 1) {
     cards.push({
       id: "ally-local-council",
@@ -8124,6 +8133,7 @@ renderer.domElement.addEventListener(
 );
 const keys = new Set();
 addEventListener("keydown", (e) => {
+  if (!$("#overlay")?.hidden) return;
   if (e.key === "Escape") cancel();
   if (e.code === "KeyM" && !e.ctrlKey && !e.metaKey && !e.altKey) applyAtmosphere(atmosphereIdx + 1, true);
   if (e.defaultPrevented || e.target.closest?.(
@@ -8194,8 +8204,7 @@ addEventListener("keydown", (e) => {
   } else if (e.code === "KeyT" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     focusSelectedCity();
   } else if (e.code === "Slash" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    if ($("#overlay")?.hidden) showHelp();
-    else closeHelp();
+    openHelpGuide();
   }
 });
 addEventListener("keyup", (e) => keys.delete(e.code));
@@ -8446,19 +8455,38 @@ function restartCampaign() {
 function showDefeat() {
   if (placement) cancel();
   paused = true;
-  showHelp();
+  showHelp(false, false);
   $("#overlaytitle").textContent = "基地已失守。";
   $("#overlaytext").textContent = "敵軍摧毀了指揮中心。你可以重新部署，或關閉此視窗以備份戰役。";
   $("#begin").textContent = "重新部署";
   $("#begin").onclick = restartCampaign;
 }
-function showHelp(victory = false) {
+function setHelpSection(section = "play") {
+  for (const key of ["play", "systems", "alliance"]) {
+    $(`#help-${key}`).hidden = key !== section;
+    $(`[data-help-section="${key}"]`)?.setAttribute("aria-pressed", String(key === section));
+  }
+  $("#help-content").scrollTop = 0;
+}
+function openHelpGuide(section = "play") {
+  $("#overlaytitle").textContent = "戰役玩法指南";
+  $("#overlaytext").textContent = "從開局操作到聯盟權限，依章節查閱。開啟指南會暫停戰場。";
+  $("#begin").textContent = "返回戰場 →";
+  $("#begin").onclick = closeHelp;
+  showHelp();
+  setHelpSection(section);
+}
+function showHelp(victory = false, showGuide = !victory) {
   const overlay = $("#overlay");
   if (overlay.hidden) {
     helpWasPaused = paused;
     helpReturnFocus = document.activeElement;
   }
   paused = true;
+  resetCameraInput();
+  $("#help-nav").hidden = !showGuide;
+  $("#help-content").hidden = !showGuide;
+  if (showGuide) setHelpSection("play");
   overlay.hidden = false;
   $("#closehelp").focus();
   if (victory) {
@@ -8476,27 +8504,29 @@ function closeHelp() {
   else $("#help").focus();
   helpReturnFocus = null;
 }
+for (const button of $("#help-nav").querySelectorAll("button"))
+  button.onclick = () => setHelpSection(button.dataset.helpSection);
 $("#overlay").addEventListener("keydown", (event) => {
-  if (event.key === "Escape") {
+  if (event.key === "Escape" || (event.code === "Slash" && !event.ctrlKey && !event.metaKey && !event.altKey)) {
+    event.preventDefault();
     event.stopPropagation();
     closeHelp();
   } else if (event.key === "Tab") {
     event.preventDefault();
-    (document.activeElement === $("#closehelp") ? $("#begin") : $("#closehelp")).focus();
+    const controls = [$("#closehelp"), ...$("#help-nav").querySelectorAll("button"), $("#help-content"), $("#begin")]
+      .filter((control) => control && !control.closest("[hidden]"));
+    if (!controls.length) return;
+    const current = controls.indexOf(document.activeElement);
+    const index = current < 0 ? (event.shiftKey ? controls.length - 1 : 0) :
+      (current + (event.shiftKey ? -1 : 1) + controls.length) % controls.length;
+    controls[index].focus();
   }
 });
-$("#help").onclick = () => {
-  document.querySelector("#overlaytitle").textContent = "歡迎，指揮官。";
-  document.querySelector("#overlaytext").textContent =
-    "集結部隊、保持補給，再向敵軍防線推進。";
-  document.querySelector("#begin").textContent = "返回戰場 →";
-  document.querySelector("#begin").onclick = closeHelp;
-  showHelp();
-};
+$("#help").onclick = () => openHelpGuide();
 $("#closehelp").onclick = closeHelp;
 $("#begin").onclick = closeHelp;
 $("#reset").onclick = () => {
-  showHelp();
+  showHelp(false, false);
   $("#overlaytitle").textContent = "重新開始戰役？";
   $("#overlaytext").textContent = "這會清除本機存檔，重新建立基地與軍隊。";
   $("#begin").textContent = "確認重新開始";
