@@ -46,7 +46,8 @@ try {
   const newName = await page.evaluate(() => {
     const g=window.warClash, t=g.test;
     t.advanceVoteClock(60);
-    t.joinPlayerAlliance(g.cities[1]);
+    Object.assign(g.cities[1], {owned:false, autonomous:false, outpost:false, allianceId:undefined});
+    if (!t.joinPlayerAlliance(g.cities[1])) throw new Error("測試城未實際加入聯盟");
     return g.cities[1].name;
   });
   assert.match(await active.textContent(), /4:00/);

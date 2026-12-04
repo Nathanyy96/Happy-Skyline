@@ -57,7 +57,7 @@ test("2. 0.5.6 七項漏洞修復完整性驗證", () => {
   assert.ok(gameSrc.includes("if (!u.originNation) u.originNation = prevNation;"), "流亡檢查應標記單位 originNation");
   assert.ok(gameSrc.includes("u.originNation === reviving"), "復國檢查應比對 u.originNation");
   // Fix 4: Player capture triggers AI capital shift / exile
-  assert.ok(gameSrc.includes("const prevNation = c.nation;\n  c.formerAllianceId = c.allianceId;\n  c.owned = true;\n  if (prevNation) handleAICapitalShiftAndExile(c, prevNation);"), "玩家攻城應觸發 AI 遷都／政權覆滅檢查");
+  assert.ok(gameSrc.includes("const prevNation = c.nation;\n  c.formerAllianceId = c.allianceId;\n  c.owned = true;\n  c.elevatedAlly = false;\n  c.demoteDefiance = false;\n  if (prevNation) handleAICapitalShiftAndExile(c, prevNation);"), "玩家攻城應觸發 AI 遷都／政權覆滅檢查");
   // Fix 5: Auto-dissolve scraps shared allied nuclear subs
   assert.ok(gameSrc.includes('scrapSharedAlliedNuclearSubs("聯盟瓦解");'), "聯盟自然瓦解應廢棄共用核潛艦");
   // Fix 6: Save/Load includes 0.5.x fields
@@ -555,9 +555,9 @@ test("45. Junior allied cities (0.5 vote, no independent attack/vote-init/comman
   const styleCss = fs.readFileSync(path.join(dir, "style.css"), "utf8");
 
   // 1. Junior allied city classification & 0.5 vs 1 vote weights
-  assert.match(gameJs, /function isJuniorAlliedCity\(city\)[\s\S]*if \(city\.owned\) return !city\.elevatedAlly;[\s\S]*city\.aiSubordinate \|\| city\.aiOutpost/);
-  assert.match(gameJs, /function juniorCityRoleLabel\(city\)[\s\S]*次等盟軍·自治[\s\S]*次等盟軍·據點[\s\S]*次等盟軍·佔領/);
-  assert.match(gameJs, /function cityVoteWeight\(city\)\s*\{\s*return isJuniorAlliedCity\(city\) \? 0\.5 : 1;\s*\}/);
+  assert.match(gameJs, /function isJuniorAlliedCity\(city\)[\s\S]*if \(city\.owned\) return true;[\s\S]*city\.aiSubordinate \|\| city\.aiOutpost/);
+  assert.match(gameJs, /function juniorCityRoleLabel\(city\)[\s\S]*自治城市[\s\S]*軍事據點[\s\S]*佔領城市/);
+  assert.match(gameJs, /function cityVoteWeight\(city\)[\s\S]*if \(city\.owned\) return city\.autonomous && !city\.outpost \? 0\.5 : 0;/);
 
   // 2. Junior city restrictions: no independent attack, no initiating votes, no leadership/command
   assert.match(gameJs, /if \(!actor \|\| actor\.isJunior\) return false;/);
@@ -631,11 +631,11 @@ test("47. Elevated autonomous ally, demotion vote + 30s defiance uprising, split
   // 2. Elevated independent ally + forced demotion vote + 30s defiance uprising
   assert.match(gameJs, /function elevateAutonomousCity\(cityIndex\)/);
   assert.match(gameJs, /function proposeDemoteElevatedCity\(cityIndex\)/);
-  assert.match(gameJs, /city\.elevatedAlly \? 0\.5 : city\.autonomous \? 0\.8 : 1/);
+  assert.match(gameJs, /city\.autonomous \? 0\.8 : 1/);
   assert.match(gameJs, /type === "demote"/);
   assert.match(gameJs, /if \(demoteScore >= keepScore\)/);
   assert.match(gameJs, /if \(city\.demoteDefiance\)/);
-  assert.match(gameJs, /elevateally: \["升格獨立盟城"/);
+  assert.match(gameJs, /elevateally: \["升格附屬獨立城市"/);
 
   // 3. Allied Joint Reserve (max 35% cap, 70% weight, 60s lock, priority alliance command)
   assert.match(gameJs, /const ALLIED_RESERVE_MAX_RATIO = 0\.35;/);
@@ -724,8 +724,8 @@ test("51. 聯軍決議、外交、海運結局可經可攜備份匯入", () => {
 test("52. 遊戲內指南三章與聯盟入口，說明口徑與引擎一致", () => {
   for (const section of ["play","systems","alliance"])
     assert.ok(indexHtml.includes(`data-help-section="${section}" aria-controls="help-${section}"`));
-  assert.match(indexHtml, /升格再多城也不會自動結盟/);
-  assert.match(indexHtml, /次等盟城 0.5 票/);
+  assert.match(indexHtml, /升格為附屬獨立城市後，自動成立或加入你的正式聯盟/);
+  assert.match(indexHtml, /自治城各 0.5 票；佔領城與據點不投票/);
   assert.match(indexHtml, /反對平票就不出兵/);
   assert.match(gameSrc, /totals\[REJECT_ATTACK\] >= \(totals\[winner\?\.id\] \?\? 0\)/);
   assert.match(gameSrc, /id: "ally-guide"[\s\S]+?onClick: \(\) => openHelpGuide\("alliance"\)/);

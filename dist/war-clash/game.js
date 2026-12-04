@@ -1745,21 +1745,21 @@ const playerAllied = (city) => !!city && !city.owned &&
 
 function isJuniorAlliedCity(city) {
   if (!city) return false;
-  if (city.owned) return !city.elevatedAlly; // 佔領／據點／自治為次等盟城；升格為獨立盟城後恢復 1 票與指揮權
+  if (city.owned) return true; // 自治有半票，佔領與據點無票，都不能發起正式議案。
   return !!((city.aiSubordinate || city.aiOutpost) && !city.aiElevatedAlly);
 }
 function juniorCityRoleLabel(city) {
   if (!city) return "";
-  if (city.owned && city.elevatedAlly) return "升格獨立盟城";
+  if (city.elevatedAlly && !city.owned) return "附屬獨立城市";
   if (!city.owned && city.aiElevatedAlly) return "升格獨立盟城";
   if (!isJuniorAlliedCity(city)) return "";
   if (city.owned) {
-    if (city.autonomous) return "次等盟軍·自治";
-    if (city.outpost) return "次等盟軍·據點";
-    return "次等盟軍·佔領";
+    if (city.autonomous && !city.outpost) return "自治城市";
+    if (city.outpost) return "軍事據點";
+    return "佔領城市";
   }
   if (city.aiOutpost) return "次等盟軍·據點";
-  return "次等盟軍·佔領";
+  return city.autonomous ? "次等盟軍·自治" : "次等盟軍·佔領";
 }
 function getVoteCooldownRemaining(allianceId, type, targetCityIndex = null) {
   if (type === "demote" && Number.isInteger(targetCityIndex)) {
@@ -1780,7 +1780,10 @@ function getVoteCooldownRemaining(allianceId, type, targetCityIndex = null) {
   return 0;
 }
 function cityVoteWeight(city) {
-  return isJuniorAlliedCity(city) ? 0.5 : 1;
+  if (!city || city.abandoned || city.uprising) return 0;
+  if (city.owned) return city.autonomous && !city.outpost ? 0.5 : 0;
+  if (isJuniorAlliedCity(city)) return city.autonomous && !city.aiOutpost ? 0.5 : 0;
+  return 1;
 }
 function cityDiplomacyScore(city) {
   if (!city) return 40;
@@ -1810,15 +1813,14 @@ function getAllianceVoters(allianceId) {
     });
     for (let i = 0; i < cities.length; i++) {
       const c = cities[i];
-      if (!c.owned || c.abandoned || c.uprising) continue;
-      const elevated = !!c.elevatedAlly;
+      if (!c.owned || !cityVoteWeight(c)) continue;
       voters.push({
         id: i,
         name: c.name,
         isPlayer: false,
-        isJunior: !elevated,
+        isJunior: true,
         role: juniorCityRoleLabel(c),
-        weight: elevated ? 1 : 0.5,
+        weight: 0.5,
         diplomacyScore: cityDiplomacyScore(c),
         sovereignId: "player",
         city: c,
@@ -1830,13 +1832,15 @@ function getAllianceVoters(allianceId) {
     const c = cities[i];
     if (c.owned || c.allianceId !== allianceId || cityDiplomacy(c).exitAt) continue;
     const junior = isJuniorAlliedCity(c);
+    const weight = cityVoteWeight(c);
+    if (!weight) continue;
     voters.push({
       id: i,
       name: c.name,
       isPlayer: false,
       isJunior: junior,
-      role: junior ? juniorCityRoleLabel(c) : "獨立城邦",
-      weight: junior ? 0.5 : 1,
+      role: junior || c.elevatedAlly || c.aiElevatedAlly ? juniorCityRoleLabel(c) : "獨立城邦",
+      weight,
       diplomacyScore: cityDiplomacyScore(c),
       sovereignId: junior ? (Number.isInteger(c.sovereignCity) ? c.sovereignCity : null) : null,
       city: c,
@@ -1936,8 +1940,7 @@ function allianceLabel(city, members = allianceMembers(city)) {
   if (!city) return "";
   if (city.owned) {
     const role = juniorCityRoleLabel(city);
-    const wTxt = city.elevatedAlly ? "1票" : "0.5票";
-    if (playerAlliance != null) return `${role} · ${getAllianceName(playerAlliance)}（${wTxt}）`;
+    const wTxt = city.autonomous && !city.outpost ? "0.5 票" : "無票權";
     return `${role}（${wTxt}）`;
   }
   if (!members.length && !playerAllied(city)) {
@@ -1947,7 +1950,7 @@ function allianceLabel(city, members = allianceMembers(city)) {
   const aName = gov?.name || getAllianceName(city.allianceId) || "自由同盟";
   const total = getAllianceVoters(city.allianceId).length || (members.length + 1);
   if (isJuniorAlliedCity(city)) {
-    return `${juniorCityRoleLabel(city)} · ${aName}（0.5票）`;
+    return `${juniorCityRoleLabel(city)} · ${aName}（${city.autonomous && !city.aiOutpost ? "0.5 票" : "無票權"}）`;
   }
   if (gov?.mode === "federation") {
     return `🤝 ${aName}（${total}城·聯邦平分權力）`;
@@ -2033,7 +2036,7 @@ function acceptPlayerAllianceOffer(index) {
   if (!window.confirm(`接受 ${cities[index].name} 的結盟邀請？${fee ? `將支付 $${fee} 入盟費。` : "由對方支付入盟費。"}`)) return false;
   return commitPlayerAllianceProposal(cities[index]);
 }
-function joinPlayerAlliance(city) {
+function joinPlayerAlliance(city, silent = false) {
   if (!city || city.owned || isJuniorAlliedCity(city) || (playerAlliance != null && city.allianceId != null &&
       city.allianceId !== playerAlliance)) return false;
   const free = cities.findIndex((_, index) => !cities.some((member) => member.allianceId === index));
@@ -2057,9 +2060,11 @@ function joinPlayerAlliance(city) {
   if (activeVote && time < activeVote.deadline && syncAllianceVoterRoster(activeVote)) {
     renderAllianceVoteDialogContent();
   }
-  syncAiAlliedReserves(alliance);
-  updateUI();
-  save();
+  if (!silent) {
+    syncAiAlliedReserves(alliance);
+    updateUI();
+    save();
+  }
   return true;
 }
 
@@ -2082,7 +2087,7 @@ function allianceBallotOptionEligible(vote, option) {
 function councilVoterRole(voter) {
   if (voter.isPlayer) return "主城";
   if (voter.isJunior) return voter.role;
-  return voter.role === "升格獨立盟城" ? "升格盟城" : "獨立城邦";
+  return ["附屬獨立城市", "升格獨立盟城"].includes(voter.role) ? voter.role : "獨立城邦";
 }
 function voteTimeLabel(seconds) {
   const n = Math.max(0, Math.ceil(seconds));
@@ -2166,9 +2171,13 @@ function pickAiVoteOption(voter, vote) {
 function syncAllianceVoterRoster(vote, allowNew = time < vote.deadline) {
   const current = new Map(getAllianceVoters(vote.allianceId).map((v) => [v.id, v]));
   const previous = new Map(vote.voterRoster.map((v) => [v.id, v]));
-  const kept = vote.voterRoster.filter((v) => current.has(v.id));
+  const kept = vote.voterRoster.filter((v) => current.has(v.id)).map((v) => {
+    const live = current.get(v.id);
+    return live.weight !== v.weight || live.role !== v.role || live.name !== v.name ? live : v;
+  });
   const added = allowNew ? [...current.values()].filter((v) => !previous.has(v.id)) : [];
-  if (kept.length === vote.voterRoster.length && !added.length) return false;
+  if (kept.length === vote.voterRoster.length && !added.length &&
+      kept.every((v,i) => v === vote.voterRoster[i])) return false;
   const ids = new Set(kept.map((v) => String(v.id)));
   for (const id of Object.keys(vote.votes)) if (!ids.has(id)) delete vote.votes[id];
   vote.pending = vote.pending.filter(({voterId}) => ids.has(String(voterId)));
@@ -2245,9 +2254,11 @@ function startAllianceVote(allianceId, type, initiatorId, extra = {}) {
     title = "聯盟首領選舉投票";
   } else if (type === "demote") {
     const targetCity = cities[extra.targetCityIndex];
-    if (!targetCity || (!targetCity.elevatedAlly && !targetCity.aiElevatedAlly)) return null;
+    if (!targetCity || !isDemotableAllianceCity(targetCity, allianceId, initiatorId)) return null;
+    if (!extra.restored && [...activeAllianceVotes.values()].some((v) => v.type === "demote" &&
+        !v.resolved && v.targetCityIndex === targetCity.index)) return null;
     options = [
-      { id: "demote", label: `同意將 ${targetCity.name} 強制降格（恢復 0.5 票）` },
+      { id: "demote", label: `同意將 ${targetCity.name} 強制降格（回到自治城市，0.5 票）` },
       { id: "keep", label: `反對降格，維持 ${targetCity.name} 升格獨立盟城（1 票）` },
     ];
     title = `強制降格表決：${targetCity.name}`;
@@ -2397,17 +2408,26 @@ function resolveAllianceVote(allianceId) {
 
   if (vote.type === "demote") {
     const tc = cities[vote.targetCityIndex];
+    if (!isDemotableAllianceCity(tc, allianceId, vote.initiatorId)) {
+      logBattle(`降格表決中止：${tc?.name ?? "目標城市"}已失去原本的盟城資格。`, "info", tc ?? base);
+      if (tab === "alliance") renderAllianceTab();
+      save();
+      return { winner: null, totals, tallySummary };
+    }
     if (tc) {
       tc.lastDemoteVoteAt = time;
       const demoteScore = totals["demote"] ?? 0;
       const keepScore = totals["keep"] ?? 0;
       if (demoteScore >= keepScore) {
         // 過半或平票通過強制降格，但有一定機率觸發 30 秒抗命起義
-        if (tc.owned && rand() < 0.45) {
+        const playerAffiliate = tc.elevatedAlly && activePlayerAlly(tc) && allianceId === playerAlliance;
+        if (playerAffiliate && rand() < 0.45) {
+          restoreAffiliateAutonomy(tc);
           tc.demoteDefiance = true;
           triggerCityUprising(tc.index, null, true);
           logBattle(`抗命起義：聯盟表決通過降格 ${tc.name}（${tallySummary}），但該城拒絕交權並舉兵抗命！30 秒內壓制即可降格，否則將保住 1 票升格地位！`, "warn", tc);
         } else {
+          if (playerAffiliate) restoreAffiliateAutonomy(tc);
           tc.elevatedAlly = false;
           tc.aiElevatedAlly = false;
           tc.demoteDefiance = false;
@@ -2847,23 +2867,61 @@ function syncAiAlliedReserves(alliance = null) {
     }
   }
 }
+function activateAffiliateCity(city, joinAlliance = true) {
+  if (!city.owned || !city.autonomous || city.outpost || city.abandoned || city.uprising) return false;
+  // 轉成真正由城市自行管理的盟城，與普通盟城共用外交、軍事與經濟流程。
+  if (joinAlliance && playerAlliance == null && !cities.some((_, i) => !cities.some((c) => c.allianceId === i))) return false;
+  demobilizeAutonomousGarrison(city.index);
+  Object.assign(city, {owned:false, autonomous:false, outpost:false, elevatedAlly:true,
+    aiOutpost:false, aiSubordinate:false, aiElevatedAlly:false, sharedBy:undefined, allianceId:undefined,
+    sovereignCity:undefined, scouted:true, stability:undefined});
+  city.flag.material = mat("#b96855");
+  operationalFacilityKey = "";
+  return !joinAlliance || joinPlayerAlliance(city, true);
+}
+function restoreAffiliateAutonomy(city) {
+  // 先召回原盟城外派部隊；只把所屬正規守軍併入自治名冊，不重複增加兵力。
+  stopOutgoingAllianceAssignments(city);
+  city.reserveRoster ??= [];
+  for (const unit of units) {
+    if (unit.dead || !(unit.enemy && (unit.reserveCity ?? unit.guardCity) === city.index)) continue;
+    if (!unit.ferry && !unit.ferryStage && specs[unit.type].domain !== "sea") {
+      if (city.reserveRoster.length < 50)
+        city.reserveRoster.push([unit.type, Math.max(0.01, unit.hp), Math.max(0, unit.ammo)]);
+      unit.dead = true;
+    }
+  }
+  Object.assign(city, {owned:true, autonomous:true, outpost:false, elevatedAlly:false, allianceId:undefined,
+    aiOutpost:false, aiSubordinate:false, aiElevatedAlly:false, stability:100, uprising:false});
+  aiDiplomacy.delete(city.index);
+  city.flag.material = mat("#d9ee91");
+  operationalFacilityKey = "";
+  replenishAutonomousGarrison(city.index);
+}
+function isDemotableAllianceCity(city, allianceId, actor) {
+  if (!city || city.owned || city.uprising || cityDiplomacy(city).exitAt || city.allianceId !== allianceId) return false;
+  if (actor === "player") return city.elevatedAlly && activePlayerAlly(city);
+  return !!city.aiElevatedAlly;
+}
 function elevateAutonomousCity(cityIndex) {
-  const c = cities[cityIndex];
-  if (!c || !c.owned || !c.autonomous || c.elevatedAlly || c.uprising || c.abandoned) return false;
-  c.elevatedAlly = true;
-  replenishAutonomousGarrison(cityIndex);
-  logBattle(`升格獨立盟城：我方同意 ${c.name} 升格為附庸獨立盟城（恢復 1 票與指揮參選權，稅收降至 50%，日後強制降格須經聯盟表決）！`, "ally", c);
-  notify(`${c.name} 已升格為獨立盟城（1 票 · 稅收 50% · 具獨立出兵與投票意志）。`);
+  const city = cities[cityIndex];
+  if (playerDiplomacy.exitAt || (playerDiplomacy.rejoinUntil ?? 0) > time) {
+    notify("退盟撤離或入盟冷卻期間，不能升格為正式盟城。");
+    return false;
+  }
+  if (!city || !activateAffiliateCity(city)) return false;
+  logBattle(`城市升格：${city.name} 成為附屬獨立城市，直接加入玩家聯盟，擁有完整 1 票。`, "ally", city);
+  notify(`${city.name} 已是正式盟城（1 票），由城邦自行治理與派兵。`);
   updateUI();
   save();
   return true;
 }
 function proposeDemoteElevatedCity(cityIndex) {
-  const c = cities[cityIndex];
-  if (!c || !c.owned || !c.elevatedAlly || c.uprising) return false;
-  const aid = playerAlliance ?? "player-local";
-  if (activeAllianceVotes.has(aid)) {
-    openAllianceVoteDialog(activeAllianceVotes.get(aid).type);
+  const c = cities[cityIndex], aid = playerAlliance;
+  if (aid == null || !isDemotableAllianceCity(c, aid, "player")) return false;
+  const current = activeAllianceVotes.get(aid);
+  if (current) {
+    openAllianceVoteDialog(current.type);
     return false;
   }
   const vote = startAllianceVote(aid, "demote", "player", { targetCityIndex: cityIndex });
@@ -4480,7 +4538,7 @@ function cityTaxIncome(city, projected = false, detailed = true) {
   const baseTax = developedIncome(city);
   const tier = city.fortressTier ?? 1;
   const tierFactor = tier === 3 ? 1.75 : tier === 2 ? 1.35 : 1;
-  const governmentFactor = projected ? 1 : city.elevatedAlly ? 0.5 : city.autonomous ? 0.8 : 1;
+  const governmentFactor = projected ? 1 : city.autonomous ? 0.8 : 1;
   const shared = !projected && city.sharedBy != null && units.some((unit) =>
     !unit.enemy && !unit.dead && !unit.disabled && unit.allyTroop && unit.jointOccupation &&
     unit.allyHome === city.sharedBy && unit.mode === "guard" && unit.guardCity === city.index);
@@ -4511,7 +4569,7 @@ function displayTargetIncome(subject, isIsland = false) {
     const parts = [`基礎 $${subject.reward}`];
     if (info.baseTax !== subject.reward) parts.push(`城市開發 +$${info.baseTax - subject.reward}`);
     if (info.tier > 1) parts.push(`要塞 Lv.${info.tier} +${Math.round((info.tierFactor - 1) * 100)}%`);
-    if (info.governmentFactor !== 1) parts.push(subject.elevatedAlly ? "獨立盟城 50%" : "自治 80%");
+    if (info.governmentFactor !== 1) parts.push("自治 80%");
     if (info.shared) parts.push("盟友共同駐守分成 50%");
     if (info.refinery) parts.push(`煉油廠 +$${info.refinery}`);
     if (!subject.owned) parts.push("按一般佔領、不分成估算");
@@ -5160,6 +5218,7 @@ function selectCity(i) {
     resourceIslands[k].label?.classList.remove("selected");
   }
   updateTarget();
+  if (tab === "alliance") renderAllianceTab();
 }
 function selectResourceIsland(isl) {
   if (!isl) return;
@@ -5168,6 +5227,7 @@ function selectResourceIsland(isl) {
     resourceIslands[k].label?.classList.toggle("selected", resourceIslands[k] === isl);
   }
   updateTarget();
+  if (tab === "alliance") renderAllianceTab();
 }
 function dispatchToResourceIsland(isl) {
   if (!isl) return;
@@ -5296,9 +5356,9 @@ function updateTarget() {
   const govInfo = !c.owned && c.allianceId != null ? getAllianceGovernance(c.allianceId) : null;
   cityDiplomacyScore(c);
   const polityPrefix = c.owned
-    ? c.elevatedAlly ? "升格獨立盟城（1票）" : `${juniorCityRoleLabel(c)}（0.5票 · 無獨立進攻／發起投票／指揮權）`
+    ? `${juniorCityRoleLabel(c)}（${c.autonomous && !c.outpost ? "0.5 票" : "無投票權"}）`
     : isJuniorAlliedCity(c)
-      ? `${juniorCityRoleLabel(c)}（0.5票 · 無獨立進攻／發起投票／指揮權）`
+      ? `${juniorCityRoleLabel(c)}（${c.autonomous && !c.aiOutpost ? "0.5 票" : "無投票權"} · 無進攻提案權）`
       : govInfo?.mode === "federation" ? `獨立城邦（1票 · 聯邦平分權力 · ${c.leadershipTrait}）`
       : govInfo?.mode === "hegemony"
         ? (govInfo.leaderId === selected
@@ -5313,7 +5373,8 @@ function updateTarget() {
   if (c.owned && !c.autonomous && Number.isFinite(c.stability)) {
     $("#targetdesc").textContent += ` · 穩定 ${Math.round(c.stability)}%`;
   }
-  if (c.owned && c.elevatedAlly) $("#targetdesc").textContent += " · 升格獨立盟城（1票 · 稅收 50% · 具獨立出兵與投票意志，強制降格須表決）";
+  if (!c.owned && c.elevatedAlly) $("#targetdesc").textContent += playerAllied(c)
+    ? " · 附屬獨立城市（正式盟城，1 票 · 可提案降格）" : " · 附屬獨立城市（目前不在玩家聯盟）";
   else if (c.owned && c.autonomous) $("#targetdesc").textContent += " · 自治城市（免穩定度衰減、自動民兵協防、稅收 80%）";
   if (c.owned && c.uprising) {
     const remSec = Math.max(0, Math.ceil(UPRISING_CAPTURE_SECONDS - (c.uprisingCapture ?? 0)));
@@ -5373,9 +5434,10 @@ function updateTarget() {
   $("#outpost").hidden = !c.owned;
   $("#autonomous").hidden = !c.owned;
   if ($("#elevateally")) {
-    $("#elevateally").hidden = !c.owned || !c.autonomous || c.abandoned;
-    $("#elevateally").disabled = c.uprising;
-    $("#elevateally").textContent = c.elevatedAlly ? "提議強制降格（須表決）" : "升格獨立盟城（1票·稅收50%）";
+    const canDemote = isDemotableAllianceCity(c, playerAlliance, "player");
+    $("#elevateally").hidden = !canDemote && (!c.owned || !c.autonomous || c.abandoned);
+    $("#elevateally").disabled = !!(c.uprising || playerDiplomacy.exitAt || (playerDiplomacy.rejoinUntil ?? 0) > time);
+    $("#elevateally").textContent = canDemote ? "提議降格為自治城市（須表決）" : "升格附屬獨立城市（直接結盟，1 票）";
   }
   if ($("#renamecity")) $("#renamecity").hidden = !c.owned;
   $("#autonomous").disabled = c.uprising || c.abandoned;
@@ -5758,39 +5820,13 @@ function renderAllianceVoteDialogContent() {
   delete bodyEl.dataset.activeBallot;
   if (isLocalCouncil) {
     titleEl.textContent = "本地議會";
-    subEl.textContent = "升格盟城各 1 票、次等盟城各 0.5 票。內政表決不會建立正式聯盟。";
-    const previous = $("#av-local-city")?.value;
-    const promoted = voters.filter((v) => v.city?.elevatedAlly);
-    const currentVote = activeAllianceVotes.get("player-local");
-    const picked = promoted.some((v) => String(v.id) === previous) ? previous : "";
-    bodyEl.innerHTML = `<div class="av-roster">可表決總票數：<b>${formatVoteScore(totalWeight)}</b> 票</div>
+    subEl.textContent = "自治城市各 0.5 票；佔領城市和軍事據點沒有投票權。升格會直接成立或加入正式聯盟。";
+    bodyEl.innerHTML = `<div class="av-roster">名冊票數：<b>${formatVoteScore(totalWeight)}</b> 票</div>
       <ul class="av-local-roster">${voters.map((v) =>
-        `<li>${escapeHtmlText(v.name)}：${escapeHtmlText(councilVoterRole(v))}（${formatVoteScore(v.weight)} 票）</li>`).join("")}</ul>` +
-      (currentVote ? "" : promoted.length
-        ? `<label for="av-local-city">選擇要提出降格表決的升格盟城</label>
-           <select id="av-local-city" class="av-input"><option value="">請選擇城市</option>${promoted.map((v) => {
-             const cd = getVoteCooldownRemaining("player-local", "demote", v.id);
-             return `<option value="${v.id}"${cd ? " disabled" : ""}>${escapeHtmlText(v.name)}${cd ? `（冷卻 ${cd} 秒）` : ""}</option>`;
-           }).join("")}</select>`
-        : '<p>升格至少一座自治城後，即可發起降格表決。</p>');
-    actEl.innerHTML = '<button type="button" id="av-cancel">返回</button>' + (currentVote
-      ? '<button type="button" id="av-local-open" class="primary">查看進行中的內政表決</button>'
-      : promoted.length ? '<button type="button" id="av-local-open" class="primary" disabled>發起降格表決</button>' : '');
+        `<li>${escapeHtmlText(v.name)}：${escapeHtmlText(councilVoterRole(v))}（${formatVoteScore(v.weight)} 票）</li>`).join("")}</ul>
+      <p>降格是正式聯盟表決。選中附屬獨立城市，從右側戰術欄提出。</p>`;
+    actEl.innerHTML = '<button type="button" id="av-cancel">返回</button>';
     $("#av-cancel").onclick = () => dlg.close();
-    const open = $("#av-local-open");
-    const citySelect = $("#av-local-city");
-    if (currentVote) open.onclick = () => openAllianceVoteDialog(currentVote.type);
-    else if (open && citySelect) {
-      const ready = (id) => id !== "" && promoted.some((v) => String(v.id) === id) &&
-        getVoteCooldownRemaining("player-local", "demote", Number(id)) === 0;
-      citySelect.value = picked;
-      open.disabled = !ready(picked);
-      citySelect.onchange = () => { open.disabled = !ready(citySelect.value); };
-      open.onclick = () => {
-        if (campaignDefeated()) return showDefeat();
-        if (playerAlliance == null && ready(citySelect.value)) proposeDemoteElevatedCity(Number(citySelect.value));
-      };
-    }
     return;
   }
   // 發起新投票畫面
@@ -5930,7 +5966,8 @@ function renderAllianceTab() {
   const allies = cities.filter(activePlayerAlly);
   const localOnly = playerAlliance == null;
   const voters = getAllianceVoters(localOnly ? "player-local" : playerAlliance);
-  const localElevated = localOnly ? voters.filter((v) => !v.isPlayer && !v.isJunior).length : 0;
+  const affiliateCount = voters.filter((v) => v.city?.elevatedAlly && !v.city.owned).length;
+  const noVoteOwned = cities.filter((c) => c.owned && (!c.autonomous || c.outpost)).length;
   const fullCount = voters.filter((v) => !v.isJunior).length;
   const juniorCount = voters.filter((v) => v.isJunior).length;
   const totalWeight = Math.round(voters.reduce((s, v) => s + v.weight, 0) * 10) / 10;
@@ -5949,10 +5986,10 @@ function renderAllianceTab() {
       const modePill = gov?.mode === "federation"
         ? `🤝 ${aName}（聯邦平分權力）`
         : `👑 ${aName}（首領：${lName}）`;
-      filterBar.innerHTML = `<span class="ally-summary-pill">${modePill} · 獨立 <b>${fullCount}</b>（1票）· 次等 <b>${juniorCount}</b>（0.5票）· 共 <b>${formatVoteScore(totalWeight)}</b> 票 · 🛡 盟軍備戰 <b>${reserveStats.reserved}/${reserveStats.maxAllowed}</b>（權重70%） · ${escapeHtmlText(jointLabel)}</span>`;
+      filterBar.innerHTML = `<span class="ally-summary-pill">${modePill} · 完整票 <b>${fullCount}</b>（含附屬獨立 ${affiliateCount}）· 自治 <b>${juniorCount}</b>（各 0.5 票）· 佔領／據點 ${noVoteOwned}（無票）· 共 <b>${formatVoteScore(totalWeight)}</b> 票 · 🛡 盟軍備戰 <b>${reserveStats.reserved}/${reserveStats.maxAllowed}</b>（權重70%） · ${escapeHtmlText(jointLabel)}</span>`;
     } else {
       const localOverview = localOnly
-        ? ` · 本地議會：升格盟城 <b>${localElevated}</b> 座（各 1 票）· 次等盟城 <b>${juniorCount}</b> 座（各 0.5 票）· 共 <b>${formatVoteScore(totalWeight)}</b> 票（含主城 1 票）`
+        ? ` · 本地名冊：自治城市 <b>${juniorCount}</b> 座（各 0.5 票）· 佔領／據點 ${noVoteOwned}（無票）· 共 <b>${formatVoteScore(totalWeight)}</b> 票（含主城 1 票）`
         : " · 暫無可用的外部盟友";
       filterBar.innerHTML = `<span class="ally-summary-pill muted">主城：<b>${escapeHtmlText(playerCityName)}</b> · ${localOnly ? "尚未加入聯盟" : escapeHtmlText(getAllianceName(playerAlliance))}${localOverview}</span>`;
     }
@@ -5960,7 +5997,7 @@ function renderAllianceTab() {
   $("#dockhint").textContent = allies.length
     ? "直接從此處發起聯盟投票（進攻目標／運作方式／首領選舉）、調度同盟協防與管理聯盟"
     : localOnly && voters.length > 1
-      ? "不對外結盟也能管理本地議會；正式聯軍、外部協防與共管軍仍須對外結盟。"
+      ? "自治城可升格為正式盟城，不需另外邀請城邦；升格前可查看本地票權。"
       : "點選地圖上的獨立城邦並在右側欄點擊「邀請結盟」即可組建聯盟";
   const cards = [{
     id: "ally-guide",
@@ -5977,8 +6014,8 @@ function renderAllianceTab() {
       id: "ally-local-council",
       badge: "內政",
       title: "本地議會",
-      desc: "查看主城、升格盟城與次等盟城的票權；可對升格盟城發起降格表決",
-      status: `升格 ${localElevated} 座 · 次等 ${juniorCount} 座 · 共 ${formatVoteScore(totalWeight)} 票`,
+      desc: "查看主城和自治城市的票權；可在城市戰術欄升格，直接成立或加入正式聯盟",
+      status: `自治 ${juniorCount} 座 · 佔領／據點 ${noVoteOwned} 座無票 · 名冊 ${formatVoteScore(totalWeight)} 票`,
       cls: "domain-alliance",
       disabled: false,
       onClick: () => openAllianceVoteDialog("local-council"),
@@ -7007,11 +7044,13 @@ const cityActions = {
     notify(`${subject.name}提供 ${rule.count} 名預備役，可用於部隊訓練。此據點冷卻 90 秒。`);
   }],
   inviteally: ["邀請結盟", () => requestPlayerAlliance(cities[selected])],
-  elevateally: ["升格獨立盟城", () => {
+  elevateally: ["升格附屬獨立城市", () => {
     const c = cities[selected];
-    if (!c || !c.owned || !c.autonomous) return;
-    if (c.elevatedAlly) proposeDemoteElevatedCity(selected);
-    else elevateAutonomousCity(selected);
+    if (!c) return;
+    if (isDemotableAllianceCity(c, playerAlliance, "player")) proposeDemoteElevatedCity(selected);
+    else if (c.owned && c.autonomous && !c.uprising && !c.abandoned &&
+      window.confirm(`升格 ${c.name}？城市將改由自己的政府與守軍管理，和一般正式盟城一樣，不再按直轄自治城收稅。`))
+      elevateAutonomousCity(selected);
   }],
   renamecity: ["重新命名城市", () => openAllianceVoteDialog("rename-city")],
   invitewar: ["邀請聯盟參戰", () => openAlliedWarInvite(selected)],
@@ -7819,6 +7858,8 @@ function capture(c) {
   const prevNation = c.nation;
   c.formerAllianceId = c.allianceId;
   c.owned = true;
+  c.elevatedAlly = false;
+  c.demoteDefiance = false;
   if (prevNation) handleAICapitalShiftAndExile(c, prevNation);
   alliedDefenseCalls.delete(c.index);
   manualDefenseCalls.delete(c.index);
@@ -9042,7 +9083,7 @@ function loadCampaignState(s) {
       c.rebuildDelay = Number.isFinite(c.rebuildDelay) ? clamp(c.rebuildDelay, 0, 12) : 0;
       c.stability = c.owned ? (Number.isFinite(c.stability) ? clamp(c.stability, 0, 100) : 70) : undefined;
       c.autonomous = c.owned && c.autonomous === true;
-      c.elevatedAlly = c.owned && c.autonomous && s.cities[i]?.elevatedAlly === true;
+      c.elevatedAlly = (!c.owned || c.autonomous) && s.cities[i]?.elevatedAlly === true;
       c.demoteDefiance = c.owned && s.cities[i]?.demoteDefiance === true;
       const demoteAt = s.cities[i]?.lastDemoteVoteAt;
       c.lastDemoteVoteAt = Number.isFinite(demoteAt) && demoteAt >= 0 && demoteAt <= time ? demoteAt : -9999;
@@ -9258,6 +9299,8 @@ function loadCampaignState(s) {
     aiDiplomacy = new Map(savedDiplomacy.ai);
     nextDiplomacyReview = savedDiplomacy.reviewAt;
     nextDiplomacyTick = time;
+    for (const c of cities) if (c.owned && c.elevatedAlly && !c.demoteDefiance)
+      activateAffiliateCity(c, playerAlliance != null || (playerDiplomacy.rejoinUntil ?? 0) <= time);
     allianceJointTargets.clear();
     for (const {allianceId, targetIndex, startedAt, lastProgressAt} of cleanAllianceJointOrders(s.allianceJointOrders, s.cities.length, time)) {
       if (!allianceAttackTargetEligible(allianceId, targetIndex) || !getAllianceGovernance(allianceId)) continue;
@@ -9267,7 +9310,11 @@ function loadCampaignState(s) {
     // 舊版只存部隊旗標，不存決議，不能讓讀檔後有永久鎖定。
     for (const u of units) if (u.allianceOrderLocked && !activeJointUnitOrder(u)) clearJointUnitLock(u);
     activeAllianceVotes.clear();
-    for (const record of cleanAllianceVoteRecords(s.activeAllianceVotes)) {
+    const savedVotes = cleanAllianceVoteRecords(s.activeAllianceVotes)
+      .sort((a,b) => Number(a.allianceId === "player-local") - Number(b.allianceId === "player-local"));
+    for (const raw of savedVotes) {
+      const record = raw.allianceId === "player-local" && raw.type === "demote" && playerAlliance != null
+        ? {...raw, allianceId:playerAlliance} : raw;
       if (record.startedAt > time || record.deadline < time - ALLIANCE_VOTE_SECONDS ||
           (record.initiatorId === "player" && record.allianceId !== playerAlliance && record.allianceId !== "player-local")) continue;
       startAllianceVote(record.allianceId, record.type, record.initiatorId, {
@@ -9620,8 +9667,16 @@ function updateCityAlliances() {
   if (time < nextAllianceCheck) return;
   nextAllianceCheck = time + 10;
   if (playerAlliance != null && !playerDiplomacy.exitAt && !cities.some(playerAllied)) {
+    finishAllianceJointOrder(playerAlliance, "聯盟已無成員");
     scrapSharedAlliedNuclearSubs("聯盟瓦解");
+    for (const unit of units) if (isPlayerReserveCombatUnit(unit) && unit.alliedReserve) {
+      unit.alliedReserve = false;
+      unit.alliedReserveLockedUntil = 0;
+      clearJointUnitLock(unit);
+    }
     playerAlliance = null;
+    updateUI();
+    save();
   }
   const canInvitePlayer = (city) => !!city?.scouted && playerAllianceProposalEligible(city) &&
     (!Number.isInteger(playerAlliance) ? city.allianceId != null : city.stock >= allianceJoiningFee(city)) &&
@@ -10007,6 +10062,8 @@ function occupyForCity(target, attacker) {
     city.sovereignCity = undefined;
   }
   city.owned = false;
+  city.elevatedAlly = false;
+  city.demoteDefiance = false;
   city.abandoned = false;
   city.autonomous = false;
   city.outpost = false;
@@ -11278,6 +11335,7 @@ function updateOccupation(dt, hasPower) {
               scene.add(unit.mesh);
               Object.assign(unit, { mode: "guard", guardCity: index, autonomousHome: index, target: null });
             }
+            activateAffiliateCity(city);
             logBattle(`抗命成功：${city.name} 守住防線超過 ${UPRISING_CAPTURE_SECONDS} 秒，迫使宗主承認其「升格獨立盟城（1 票）」地位！`, "warn", city);
             notify(`${city.name} 抗命成功，維持 1 票升格獨立盟城地位！`);
             continue;

@@ -33,46 +33,46 @@ try {
     return chosen.map((city)=>({index:city.index,name:city.name}));
   });
   assert.equal(occupied.length,10);
-  for(const city of occupied) {
+  page.on("dialog", (dialog)=>dialog.accept());
+  const [first, outpost, ...promoted] = occupied;
+  await page.evaluate((index)=>window.warClash.selectCity(index),first.index);
+  await page.locator("#autonomous").click();
+  await page.evaluate((index)=>window.warClash.selectCity(index),outpost.index);
+  await page.locator("#outpost").click();
+  await page.locator('[data-tab="alliance"]').click();
+  assert.match(await page.locator("#dockfilters").textContent(),/自治城市 1 座（各 0.5 票）/);
+  assert.match(await page.locator("#dockfilters").textContent(),/佔領／據點 \d+（無票）/);
+  await page.locator('[data-ally-action="ally-local-council"]').click();
+  const local=page.locator("#alliance-vote-dialog");
+  assert.equal(await local.locator("#alliance-vote-title").textContent(),"本地議會");
+  assert.match(await local.locator("#alliance-vote-body").textContent(), /名冊票數：1.5 票/);
+  await local.locator("#av-cancel").click();
+  for(const city of promoted) {
     await page.evaluate((index)=>window.warClash.selectCity(index),city.index);
-    await page.locator("#upgradecity").click();
     await page.locator("#autonomous").click();
     await page.locator("#elevateally").click();
     assert.equal(await page.evaluate((index)=>{
-      const city=window.warClash.cities[index];
-      return city.owned && city.elevatedAlly && city.autonomous && city.fortressTier===2;
+      const c=window.warClash.cities[index];
+      return !c.owned && !c.autonomous && c.elevatedAlly && c.allianceId!=null;
     },city.index),true);
   }
-  await page.locator('[data-tab="alliance"]').click();
-  for(const key of ["ally-vote-attack","ally-vote-gov","ally-vote-leader","ally-request-defense",
-      "ally-reserve-commit","ally-assist","ally-joint"]) {
-    assert.equal(await page.locator(`[data-ally-action="${key}"]`).isDisabled(),true,key);
+  assert.equal(await page.locator('[data-ally-action="ally-local-council"]').count(),0);
+  assert.match(await page.locator("#dockfilters").textContent(), /含附屬獨立 8/);
+  await page.evaluate((index)=>window.warClash.selectCity(index),first.index);
+  for (const key of ["ally-vote-attack","ally-vote-gov","ally-vote-leader","ally-request-defense","ally-assist","ally-joint"]) {
+    assert.equal(await page.locator(`[data-ally-action="${key}"]`).isDisabled(),false,key);
   }
-  const summary = page.locator("#dockfilters");
-  assert.match(await summary.textContent(),/尚未加入聯盟/);
-  assert.match(await summary.textContent(),/升格盟城 10 座（各 1 票）/);
-  const council = page.locator('[data-ally-action="ally-local-council"]');
-  await council.click();
-  const local=page.locator("#alliance-vote-dialog");
-  await local.waitFor();
-  assert.equal(await local.locator("#alliance-vote-title").textContent(),"本地議會");
-  assert.match(await local.locator("#alliance-vote-body").textContent(), /升格盟城（1 票）/);
-  assert.ok(await local.locator("#av-local-open").isDisabled());
-  await local.locator("#av-local-city").selectOption(String(occupied[4].index));
-  await local.locator("#av-local-open").click();
-  assert.ok((await local.locator("#alliance-vote-title").textContent()).includes(occupied[4].name));
+  await page.evaluate((index)=>window.warClash.selectCity(index),promoted.at(-1).index);
+  await page.locator("#elevateally").click();
   assert.match(await local.locator("#alliance-vote-title").textContent(),/強制降格/);
-  for(const city of occupied) assert.ok((await local.locator("#alliance-vote-body").textContent()).includes(city.name));
   await local.locator('[data-vote-opt="keep"]').click();
   assert.match(await local.locator('[data-vote-opt="keep"]').textContent(),/1 票/);
-  assert.deepEqual(errors,[]);
   await local.locator("#av-cancel").click();
   await page.setViewportSize({width:390,height:844});
-  await council.click();
-  assert.equal(await local.locator("#alliance-vote-title").textContent(),"本地議會");
-  await local.getByRole("button",{name:"查看進行中的內政表決"}).click();
+  await page.locator('[data-ally-action="ally-active-vote"]').click();
   assert.match(await local.locator('[data-vote-opt="keep"]').textContent(),/1 票/);
-  console.log("PASS Chromium：十城升格、票權名冊與降格選城；手機寬度可重新開啟進行中表決。");
+  assert.deepEqual(errors,[]);
+  console.log("PASS Chromium：佔領／據點零票、自治半票、八座附屬獨立城市直接結盟，並從手機尺寸重開降格投票。");
 } finally {
   await browser?.close();
   await new Promise((resolve)=>server.close(resolve));

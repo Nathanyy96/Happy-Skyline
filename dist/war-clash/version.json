@@ -1,12 +1,12 @@
 {
-  "version": "1.1.12",
+  "version": "1.1.13",
   "status": "public-test",
   "sourceRepository": "https://github.com/Nathanyy96/Happy-Skyline",
   "cityCount": 84,
   "landCount": 21,
   "validationDate": "2026-12-04",
   "releaseDate": "2026-12-04",
-  "sourceCommit": "447fd4c9a90ecf812e1d061c41f0d16986e84697",
+  "sourceCommit": "853bdb2f5bbc1eb407d6bc8b8a331c4eee040d14",
   "deploymentVerification": "candidate-pending-deploy",
   "commercialReady": false,
   "deploymentUrl": "https://happy-skyline.onrender.com/war-clash/",
@@ -16,5 +16,5 @@
     "sourceCommit": "0d3ed2891f021ed410d388a779b6b78e5ae27dc7",
     "releaseDate": "2026-12-04"
   },
-  "notes": "遊戲內指南分為遊玩方式、運作方式、聯盟玩法；不變更遊戲規則。"
+  "notes": "佔領／據點無票、自治城半票，升格為附屬獨立城市會直接成為正式盟城。"
 }

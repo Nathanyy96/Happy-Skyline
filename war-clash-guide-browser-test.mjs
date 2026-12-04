@@ -46,7 +46,7 @@ try {
     await guide.click();
     assert.ok(await page.locator("#help-alliance").isVisible());
     const text = await page.locator("#help-alliance").textContent();
-    for (const s of ["升格再多城也不會自動結盟","次等盟城 0.5 票","反對平票就不出兵","沒有退盟費"])
+    for (const s of ["自動成立或加入你的正式聯盟","自治城各 0.5 票","反對平票就不出兵","沒有退盟費"])
       assert.ok(text.includes(s),s);
     const dimensions = await page.locator("#help-content").evaluate(el=>[el.scrollHeight,el.clientHeight]);
     assert.ok(dimensions[0] >= dimensions[1]);

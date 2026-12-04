@@ -377,8 +377,11 @@ test("E2E-G3. 加權聯盟投票（獨立1票／次等0.5票）、三大表決�
 
   const c0 = wc.cities[0];
   Object.assign(c0, { owned: true, abandoned: false, uprising: false, autonomous: false, elevatedAlly: false, stability: 85, allianceId: undefined });
-  const voters = wc.getAllianceVoters(wc.playerAlliance);
+  let voters = wc.getAllianceVoters(wc.playerAlliance);
   assert.equal(voters.find((v) => v.id === "player")?.weight, 1);
+  assert.equal(voters.find((v) => v.id === 0), undefined, "佔領城無投票權");
+  c0.autonomous = true;
+  voters = wc.getAllianceVoters(wc.playerAlliance);
   assert.equal(voters.find((v) => v.id === 0)?.weight, 0.5);
 
   const enemies = wc.cities.filter((c) => !c.owned && c.allianceId !== wc.playerAlliance).slice(0, 3);
@@ -404,7 +407,7 @@ test("E2E-G3. 加權聯盟投票（獨立1票／次等0.5票）、三大表決�
   assert.ok(wc.getVoteCooldownRemaining(wc.playerAlliance, "leader") > 300, "首領改選同步進入 360s 憲政冷卻");
 });
 
-test("E2E-G4. 佔領城更名→自治(80%)→升格獨立盟城(1票/50%)→表決強制降格→30秒抗命起義雙結局", () => {
+test("E2E-G4. 佔領城更名→自治(80%)→升格附屬獨立盟城(1票)→表決強制降格→30秒抗命起義雙結局", () => {
   const { wc } = bootRealEngine();
   const ally1 = wc.cities.find((c) => !c.owned);
   wc.joinPlayerAlliance(ally1);
@@ -419,7 +422,9 @@ test("E2E-G4. 佔領城更名→自治(80%)→升格獨立盟城(1票/50%)→表
   const incAuto = wc.income();
   wc.elevateAutonomousCity(0);
   const incElev = wc.income();
-  assert.ok(incOcc > incAuto && incAuto > incElev, `稅收應遞減: ${incOcc} > ${incAuto} > ${incElev}`);
+  assert.ok(incOcc > incAuto);
+  assert.equal(c0.owned,false);
+  assert.equal(incElev, incOcc - wc.developedIncome(c0) + 8, "升格後改用一般正式盟友的共享收益");
   const vElev = wc.getAllianceVoters(wc.playerAlliance).find((v) => v.id === 0);
   assert.equal(vElev?.weight, 1);
   assert.equal(vElev?.isJunior, false);
@@ -445,12 +450,12 @@ test("E2E-G4. 佔領城更名→自治(80%)→升格獨立盟城(1票/50%)→表
   const rebel = wc.addUnit("infantry", true, c0.x, c0.z, true);
   Object.assign(rebel, { mode: "uprising", target: 0 });
   wc.updateOccupation(0.5, true);
-  assert.equal(c0.owned, true);
+  assert.equal(c0.owned, false);
   assert.equal(c0.elevatedAlly, true, "抗命成功應保住 1 票升格地位");
   assert.equal(c0.uprising, false);
 
   // 結局 B：30 秒內壓制抗命起義 -> 強制降格生效回 0.5 票
-  Object.assign(c0, { elevatedAlly: true, demoteDefiance: true, uprising: true, uprisingCapture: 5 });
+  Object.assign(c0, { owned:true, autonomous:true, elevatedAlly: false, demoteDefiance: true, uprising: true, uprisingCapture: 5 });
   for (const u of wc.units) if (u.enemy && u.mode === "uprising" && u.target === 0) u.dead = true;
   wc.updateOccupation(0.5, true);
   assert.equal(c0.elevatedAlly, false, "壓制成功應完成強制降格");
@@ -726,6 +731,8 @@ test("E2E-G15. 戰役檔往返保留名稱、自治狀態、聯盟命令與島�
   assert.equal(restored.playerCityName, "海灣總部");
   assert.equal(restored.cities[0].name, "新灰石鎮");
   assert.equal(restored.cities[0].elevatedAlly, true);
+  assert.equal(restored.cities[0].owned,false);
+  assert.equal(restored.cities[0].allianceId,1);
   assert.equal(restored.allianceGovernance.get(1).name, "北灣協定");
   assert.equal(restored.allianceGovernance.get(1).leaderId, "player");
   assert.equal(restored.allianceGovernance.get(1).lastAttackVoteAt, 95);
@@ -955,7 +962,8 @@ test("E2E-G23. 降格表決的單城冷卻可從戰役備份還原", () => {
   const { wc, localStorageMock } = bootRealEngine();
   const ally = wc.cities.find((c) => c.index !== 0 && !c.owned);
   wc.joinPlayerAlliance(ally);
-  Object.assign(wc.cities[0], { owned: true, autonomous: true, elevatedAlly: true, abandoned: false, uprising: false });
+  Object.assign(wc.cities[0], { owned: true, autonomous: true, elevatedAlly: false, abandoned: false, uprising: false });
+  assert.ok(wc.elevateAutonomousCity(0));
   const aid = wc.playerAlliance;
   const vote = wc.startAllianceVote(aid, "demote", "player", { targetCityIndex: 0 });
   assert.ok(vote);
@@ -2234,131 +2242,90 @@ test("玩家通過跨海決議，只為指定共管軍登船且全軍撤回不�
   assert.ok(joint.every((unit) => unit.mode === "attack" && unit.target === target.index && unit.allianceOrderLocked));
 });
 
-test("不結盟流派：真實佔領後升格十城，內政表決、民兵增援、外交卡與戰役備份對照", () => {
+test("只靠佔領與升格十城即可直接成立正式聯盟，外盟權限與降格資格分開", () => {
   const ctx = bootRealEngine(undefined, true);
   const {wc, mockDoc, localStorageMock} = ctx;
   const home = wc.cityIsland(wc.base);
-  const candidate = wc.cities.filter((city) => !city.owned && wc.cityIsland(city) === home);
-  const [defend, basic, ...remain] = candidate;
-  const elevated = remain.slice(0, 10);
-  const enemy = remain[10];
-  const external = remain[11];
-  assert.ok(external, "主陸充足，保留一座敵城與一座外部盟友作對照");
-  for (const unit of wc.units) unit.dead = true;
+  const [ordinary, outpost, subject, ...remaining] = wc.cities.filter((city) => !city.owned && wc.cityIsland(city) === home);
+  const independent = remaining.slice(0,10), regular = remaining[10];
+  assert.ok(regular);
+  for (const u of wc.units) u.dead = true;
   wc.money = 24000;
-  const operationSummary = (context, id) => context.mockDoc.getElementById("cards").children
-    .find((node) => node.dataset.allyAction === id);
-  const gated = ["ally-vote-attack","ally-vote-gov","ally-vote-leader","ally-reinforce","ally-assist",
-    "ally-joint","ally-request-defense","ally-reserve-commit","ally-reserve-release"];
-  const regularArmy = wc.friendlyCount();
-  for (const city of [...elevated, defend, basic]) {
-    // 佈置守軍已清空、工事與耐久歸零的戰鬥終局；以實際勝利處理器佔城，不直接改所有權。
-    Object.assign(city, {hp:0, fort:0, stock:500});
+  const card = (ctx,id) => ctx.mockDoc.getElementById("cards").children.find(n=>n.dataset.allyAction===id);
+  for (const city of [ordinary,outpost,subject,...independent]) {
+    Object.assign(city,{hp:0,fort:0,stock:500});
     wc.capture(city);
-    assert.equal(city.owned, true);
   }
-  for (const city of elevated) {
-    wc.selectCity(city.index);
-    mockDoc.getElementById("upgradecity").click();
-    assert.equal(city.fortressTier, 2);
-    const before = wc.income();
-    mockDoc.getElementById("autonomous").click();
-    assert.equal(city.autonomous, true);
-    const autonomousIncome = wc.income();
-    assert.ok(Math.abs(before - autonomousIncome - wc.developedIncome(city)*1.35*.2) < 0.001);
-    mockDoc.getElementById("elevateally").click();
-    assert.equal(city.elevatedAlly, true);
-    assert.ok(Math.abs(autonomousIncome - wc.income() - wc.developedIncome(city)*1.35*.3) < 0.001);
-    const deployed = wc.units.filter((u) => u.autonomousHome === city.index && !u.dead);
-    assert.ok(deployed.length >= 2, "仍有實際自治駐軍");
-  }
-  assert.equal(wc.friendlyCount(), regularArmy, "自治駐軍不占玩家常規兵力");
-  assert.equal(wc.playerAlliance, null, "升格沒有暗中建立或加入正式聯盟");
-  assert.equal(elevated.filter(wc.activePlayerAlly).length, 0, "附庸與外部盟城判斷不同");
-  assert.equal(wc.getAllianceGovernance(null), null);
+  wc.selectCity(outpost.index);
+  mockDoc.getElementById("outpost").click();
+  assert.equal(outpost.outpost,true);
+  wc.selectCity(subject.index);
+  mockDoc.getElementById("autonomous").click();
+  assert.equal(wc.playerAlliance,null);
+  assert.equal(wc.getAllianceVoters("player-local").find(v=>v.id===subject.index)?.weight,.5);
+  assert.equal(wc.getAllianceVoters("player-local").find(v=>v.id===ordinary.index),undefined);
+  assert.equal(wc.getAllianceVoters("player-local").find(v=>v.id===outpost.index),undefined);
   wc.renderAllianceTab();
-  for (const key of gated) assert.ok(operationSummary(ctx,key)?.disabled, key);
-  const development = operationSummary(ctx,"ally-nukesub");
-  assert.match(development.textContent,/至少 2 座 AI 盟城/);
-  const beforeResearch = wc.money;
-  development.click();
-  assert.equal(wc.money,beforeResearch,"未結盟時可看限制，但不會開發或扣款");
-  assert.match(mockDoc.getElementById("dockfilters").textContent,/尚未加入聯盟/);
-  assert.match(mockDoc.getElementById("dockfilters").textContent,/升格盟城 10 座（各 1 票）/);
-  assert.match(mockDoc.getElementById("dockfilters").textContent,/次等盟城 2 座（各 0.5 票）/);
-  assert.match(mockDoc.getElementById("dockfilters").textContent,/共 12 票/);
-  operationSummary(ctx,"ally-local-council").click();
-  assert.equal(mockDoc.getElementById("alliance-vote-title").textContent,"本地議會");
-  assert.ok(mockDoc.getElementById("av-local-open").disabled);
-  assert.equal(wc.activeAllianceVotes.size,0,"查看議會不會自動發起降格表決");
-  mockDoc.getElementById("av-cancel").click();
-  wc.selectCity(defend.index);
-  assert.ok(mockDoc.getElementById("requestdefense").hidden || mockDoc.getElementById("requestdefense").disabled,
-    "不接受命名外部協防不代表沒有自治守軍");
-  defend.alliedDefenseDamageUntil = 60;
-  wc.updateAutonomousSupport();
-  const defensive = wc.units.filter((u)=>u.mode==="autonomousSupport" && u.target===defend.index && !u.dead);
-  assert.equal(defensive.length,4,"未結盟仍自動派自治守軍防禦同陸城市");
-  for (const city of elevated) assert.ok(wc.units.some((u)=>!u.dead && u.autonomousHome===city.index && u.mode==="guard"),
-    "自動協防仍有留守");
-  assert.equal(wc.updateAllianceDefense(true),0);
-  delete defend.alliedDefenseDamageUntil;
-  for (const unit of defensive) Object.assign(unit,{mode:"guard",target:null});
-  for (let i=0;i<3;i++) wc.addUnit("tank",false,enemy.x-10+i,enemy.z-10,true);
-  wc.selectCity(enemy.index);
-  mockDoc.getElementById("squad-size").value = "4"; // 模擬真實 HTML 的預設選項
-  mockDoc.getElementById("attack").click();
-  wc.time = 2;
-  wc.updateAutonomousSupport();
-  assert.ok(wc.units.some((u)=>u.mode==="autonomousSupport" && u.target===enemy.index && !u.dead),
-    "未結盟仍可自行開戰，自治軍會增援現有戰線");
-  wc.selectCity(elevated[0].index);
+  assert.match(mockDoc.getElementById("dockfilters").textContent,/自治城市 1 座/);
+  assert.ok(card(ctx,"ally-vote-attack").disabled);
+  const friendlyBefore = wc.friendlyCount();
+  for (const city of independent) {
+    wc.selectCity(city.index);
+    mockDoc.getElementById("autonomous").click();
+    mockDoc.getElementById("elevateally").click();
+    assert.ok(!city.owned && !city.autonomous && city.elevatedAlly && wc.activePlayerAlly(city));
+    assert.equal(wc.getAllianceVoters(wc.playerAlliance).find(v=>v.id===city.index)?.weight,1);
+  }
+  assert.equal(wc.friendlyCount(),friendlyBefore);
+  wc.selectCity(ordinary.index);
+  wc.renderAllianceTab();
+  for (const key of ["ally-vote-attack","ally-vote-gov","ally-vote-leader","ally-assist","ally-joint","ally-request-defense"])
+    assert.equal(card(ctx,key)?.disabled,false,key);
+  assert.equal(card(ctx,"ally-local-council"),undefined);
+  const partner=independent[0];
+  const air=wc.addUnit("attackheli",false,wc.base.x,wc.base.z,true);
+  partner.alliedDefenseDamageUntil=80;
+  wc.updateAllianceDefense(true);
+  assert.ok(wc.alliedDefenseCalls.has(partner.index));
+  wc.dispatchPlayerSupportToAlly(partner.index);
+  assert.equal(air.guardCity,partner.index);
+  assert.ok(wc.joinPlayerAlliance(regular));
+  wc.selectCity(regular.index);
+  assert.equal(mockDoc.getElementById("elevateally").hidden,true,"正常外交盟友沒有降格按鈕");
+  wc.selectCity(independent[1].index);
+  assert.equal(mockDoc.getElementById("elevateally").hidden,false);
   mockDoc.getElementById("elevateally").click();
-  const demote = wc.activeAllianceVotes.get("player-local");
-  assert.ok(demote,"未加入聯盟也能提出本地降格表決");
-  assert.equal(demote.voterRoster.filter((v)=>v.weight===1).length,11,"總部及十座升格盟城各 1 票");
-  assert.equal(demote.voterRoster.filter((v)=>v.weight===0.5).length,2);
-  assert.ok(mockDoc.getElementById("alliance-vote-dialog").open);
-  const voteKeepButton = mockDoc.getElementById("alliance-vote-body").children
-    .find((node)=>node.getAttribute("data-vote-opt")==="keep");
-  voteKeepButton.click();
-  assert.equal(demote.votes.player,"keep");
+  const vote = wc.activeAllianceVotes.get(wc.playerAlliance);
+  assert.equal(vote?.type,"demote");
+  assert.equal(vote.targetCityIndex,independent[1].index);
+  assert.equal(wc.activeAllianceVotes.has("player-local"),false);
   wc.save();
   const portable = campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,
     campaign:JSON.parse(localStorageMock.getItem("warclash-save"))}));
-  const second = bootRealEngine(portable);
-  const restored = second.wc;
-  assert.equal(restored.playerAlliance,null);
-  assert.equal(restored.campaignLayout, wc.campaignLayout);
-  for(const city of elevated) {
-    const loaded=restored.cities[city.index];
-    assert.equal(loaded.elevatedAlly,true);
-    assert.equal(loaded.autonomous,true);
-    assert.equal(loaded.fortressTier,2);
-    assert.ok(restored.units.some((u)=>!u.dead && u.autonomousHome===city.index));
-  }
-  assert.equal(restored.activeAllianceVotes.get("player-local")?.votes.player,"keep");
-  const ballot = restored.activeAllianceVotes.get("player-local");
-  restored.time = ballot.deadline;
-  assert.equal(restored.resolveAllianceVote("player-local")?.winner?.id,"keep");
-  assert.equal(restored.playerAlliance,null);
-  // 將同一份戰役另開對照，透過真實側欄結盟流程加入一名外部盟友。
-  const counterpart = restored.cities[external.index];
-  Object.assign(counterpart,{scouted:true,stock:1000,allianceId:undefined});
-  restored.selectCity(counterpart.index);
-  second.mockDoc.getElementById("inviteally").click();
-  restored.time += 13;
-  restored.updateDiplomaticCommitments();
-  assert.ok(restored.activePlayerAlly(counterpart));
-  restored.selectCity(defend.index);
-  restored.renderAllianceTab();
-  assert.equal(operationSummary(second,"ally-local-council"),undefined,"正式結盟不混用本地議會");
-  for (const key of ["ally-vote-attack","ally-vote-gov","ally-vote-leader","ally-assist","ally-joint",
-      "ally-request-defense"]) assert.equal(operationSummary(second,key)?.disabled,false,key);
-  assert.ok(restored.getAllianceVoters(restored.playerAlliance).some((v)=>v.id===counterpart.index));
-  assert.ok(restored.getAllianceVoters(restored.playerAlliance).find((v)=>v.id===elevated[0].index)?.weight===1);
-  for (let i=0;i<3;i++) restored.addUnit("tank",false,restored.base.x+i,restored.base.z+12,true);
-  const counted = restored.friendlyCount();
-  restored.commitUnitsToAlliedReserve(1);
-  assert.equal(restored.friendlyCount(),counted-0.3,"聯盟對照中共管軍才解鎖");
+  const restored = bootRealEngine(portable).wc;
+  assert.equal(restored.getAllianceVoters(restored.playerAlliance).filter(v=>v.city?.elevatedAlly).length,10);
+  assert.equal(restored.activeAllianceVotes.get(restored.playerAlliance)?.targetCityIndex,vote.targetCityIndex);
+  const savedVote=restored.activeAllianceVotes.get(restored.playerAlliance);
+  savedVote.pending.length=0; savedVote.votes.player="demote";
+  restored.seedVoteRandom(100000);
+  restored.time=savedVote.deadline;
+  restored.resolveAllianceVote(restored.playerAlliance);
+  const downgraded=restored.cities[independent[1].index];
+  assert.ok(downgraded.owned && downgraded.autonomous);
+  assert.equal(restored.getAllianceVoters(restored.playerAlliance).find(v=>v.id===downgraded.index)?.weight,.5);
+});
+
+test("表決進行中升格，同一張票立即改為 1 票而不重複計算", () => {
+  const {wc}=bootRealEngine();
+  const [outside, autonomous]=wc.cities;
+  assert.ok(wc.joinPlayerAlliance(outside));
+  Object.assign(autonomous,{owned:true,autonomous:true,outpost:false,uprising:false,abandoned:false,allianceId:undefined});
+  const vote=wc.startAllianceVote(wc.playerAlliance,"governance","player");
+  assert.ok(vote);
+  vote.pending.length=0;
+  vote.votes[autonomous.index]="federation";
+  assert.equal(wc.computeVoteTally(vote).totals.federation,0.5);
+  assert.ok(wc.elevateAutonomousCity(autonomous.index));
+  assert.equal(wc.computeVoteTally(vote).totals.federation,1);
+  assert.equal(vote.voterRoster.filter(v=>v.id===autonomous.index).length,1);
 });
