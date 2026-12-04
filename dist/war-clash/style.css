@@ -2686,3 +2686,5 @@ aside.target.collapsed .target-title {
 #allydefenseinvite .allyinvite-actions { flex-wrap: wrap; }
 
 #allydefense-next:not([hidden]) { flex: 1 0 100%; }
+
+.target-detail:not([hidden]) { display: block; margin: 4px 2px 8px; font-size: 11px; line-height: 1.4; }

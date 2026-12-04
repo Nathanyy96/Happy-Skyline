@@ -125,7 +125,8 @@ function validate(state) {
     new Set(state.attackOrders.map((order) => order?.target)).size !== state.attackOrders.length ||
     state.attackOrders.some((order) => !Number.isInteger(order?.target) ||
       order.target < 0 || order.target >= state.cities.length || ![3, 4, 6].includes(order.limit) ||
-      (order.expedite !== undefined && typeof order.expedite !== "boolean"))
+      (order.expedite !== undefined && typeof order.expedite !== "boolean") ||
+      (order.voyageFailed !== undefined && typeof order.voyageFailed !== "boolean"))
   )) throw Error("進攻整備命令無效");
 
   if ([state.playerAlliance, state.allianceOffer].some((index) => index != null &&
@@ -162,7 +163,11 @@ function validate(state) {
       (u.ferryIsland != null && (u.enemy || u.ferryDestination != null ||
         !Number.isInteger(u.ferryIsland) || u.ferryIsland < 0 || u.ferryIsland >= 7 ||
         !isFerryType(u.type) ||
-        !["boarding", "outbound", "pickup", "returnCoast", "returnDock"].includes(u.ferryStage))) ||
+        !["boarding", "outbound", "crossing", "arrival", "pickup", "returnCoast", "returnDock", "returnSea"].includes(u.ferryStage))) ||
+      (u.ferryManifestSize != null && (!isFerryType(u.type) || !Number.isInteger(u.ferryManifestSize) ||
+        u.ferryManifestSize < 1 || u.ferryManifestSize > 8)) ||
+      (u.resourceGuardIsland != null && (u.enemy || !Number.isInteger(u.resourceGuardIsland) ||
+        u.resourceGuardIsland < 0 || u.resourceGuardIsland >= 7)) ||
       (u.reserveCity != null && (!u.enemy || !Number.isInteger(u.reserveCity) ||
         u.reserveCity < 0 || u.reserveCity >= state.cities.length)) ||
       (u.guardCity != null && (!Number.isInteger(u.guardCity) ||
@@ -286,6 +291,26 @@ const fields = (value, keys) => Object.fromEntries(
 );
 
 // 投票備份僅保留可驗證的索引、選項代號、時鐘與回覆排程；名稱由戰役重新產生。
+export function cleanAllianceJointOrders(value, cityCount, time) {
+  if (!Array.isArray(value)) return [];
+  const cityIndex = (index) => Number.isInteger(index) && index >= 0 && index < cityCount;
+  const seen = new Set();
+  return value.slice(0, cityCount).flatMap((order) => {
+    const {allianceId, targetIndex, startedAt, lastProgressAt} = order ?? {};
+    if (!cityIndex(allianceId) || seen.has(allianceId) || !cityIndex(targetIndex) ||
+        !Number.isFinite(startedAt) || startedAt < 0 || startedAt > time ||
+        !Number.isFinite(lastProgressAt) || lastProgressAt < startedAt || lastProgressAt > time) return [];
+    seen.add(allianceId);
+    return [{allianceId, targetIndex, startedAt, lastProgressAt}];
+  });
+}
+export function cleanPlayerVoyageReports(value) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 92).filter((entry) => Array.isArray(entry) && entry.length === 2 &&
+    typeof entry[0] === "string" && /^(?:city:(?:[0-7]?\d|8[0-3])|island:[0-6])$/.test(entry[0]) &&
+    typeof entry[1] === "string" && entry[1].length > 0 && entry[1].length <= 140 &&
+    !/[\r\n<>]/.test(entry[1]));
+}
 export function cleanAllianceVoteRecords(value) {
   if (!Array.isArray(value)) return [];
   const cityId = (id) => Number.isInteger(id) && id >= 0 && id < 84;
@@ -314,6 +339,31 @@ export function cleanAllianceVoteRecords(value) {
         .map(({voterId, at, abstain}) => ({voterId, at, abstain: abstain === true})).sort((a,b) => a.at - b.at),
     }));
 }
+// 相容舊存檔，也限制可攜存檔裡的外交索引與計時器。
+export function cleanAllianceDiplomacy(value, time, cityCount) {
+  const cityId = (id) => Number.isInteger(id) && id >= 0 && id < cityCount;
+  const date = (t, max) => Number.isFinite(t) && t >= 0 && t <= time + max;
+  const read = (record, isPlayer) => {
+    if (!record || typeof record !== "object") return {};
+    return {
+      ...(cityId(record.formerAlliance) && {formerAlliance:record.formerAlliance}),
+      ...(cityId(record.formerAlliance) && date(record.exitAt, 30) && record.exitAt > 0 && {exitAt:record.exitAt}),
+      ...(date(record.rejoinUntil, 180) && record.rejoinUntil > time && {rejoinUntil:record.rejoinUntil}),
+      ...(date(record.trustUntil, 600) && record.trustUntil > time && {trustUntil:record.trustUntil}),
+      ...(!isPlayer && date(record.warningAt, 0) && {warningAt:record.warningAt}),
+      ...(!isPlayer && Number.isInteger(record.grievances) && record.grievances >= 0 &&
+        record.grievances <= 6 && {grievances:record.grievances}),
+      ...(isPlayer && date(record.applyAfter, 90) && record.applyAfter > time && {applyAfter:record.applyAfter}),
+      ...(isPlayer && cityId(record.application?.city) && date(record.application.at, 12) &&
+        {application:{city:record.application.city,at:record.application.at}}),
+    };
+  };
+  const ai = new Map();
+  for (const item of Array.isArray(value?.ai) ? value.ai.slice(0, cityCount) : []) {
+    if (Array.isArray(item) && cityId(item[0]) && !ai.has(item[0])) ai.set(item[0], read(item[1], false));
+  }
+  return {player:read(value?.player, true),ai:[...ai],reviewAt:date(value?.reviewAt, 30) ? value.reviewAt : time};
+}
 export function readCampaignFile(json) {
   if (new TextEncoder().encode(json).length > MAX_CAMPAIGN_BYTES)
     throw Error("備份檔超過 2 MiB。");
@@ -323,6 +373,9 @@ export function readCampaignFile(json) {
   const state = validate(file.campaign);
   return {
     ...fields(state, ["version", "campaignLayout", "money", "time", "supplyStock", "fuelStock", "upgradeLevel", "lastEnemy", "recruits", "recruitTimer", "recoveryUntil", "raidActive", "allowRaids", "garrisonRoster", "nextRivalCheck", "playerAlliance", "allianceOffer", "nextPlayerOffer", "playerNukeSubUnlocked", "playerDieselSubAutoDeployed", "pirateBribedByPlayer", "pirateBribeUntil", "playerCityName", "playerWarDuration", "emergentCount", "dynastyCount"]),
+    ...(state.allianceDiplomacy && {
+      allianceDiplomacy: cleanAllianceDiplomacy(state.allianceDiplomacy, state.time, state.cities.length),
+    }),
     ...(Number.isFinite(state.nextWorldAllianceFoundingAt) && state.nextWorldAllianceFoundingAt >= 0 &&
       state.nextWorldAllianceFoundingAt <= state.time + 45 && { nextWorldAllianceFoundingAt: state.nextWorldAllianceFoundingAt }),
     ...(Array.isArray(state.manualDefenseCalls) && {
@@ -345,6 +398,10 @@ export function readCampaignFile(json) {
       extinctNations: state.extinctNations.filter((n) => typeof n === "string").slice(0, 32),
     }),
     ...(Array.isArray(state.activeAllianceVotes) && { activeAllianceVotes: cleanAllianceVoteRecords(state.activeAllianceVotes) }),
+    ...(Array.isArray(state.allianceJointOrders) && {
+      allianceJointOrders: cleanAllianceJointOrders(state.allianceJointOrders, state.cities.length, state.time),
+    }),
+    ...(Array.isArray(state.playerVoyageReports) && { playerVoyageReports: cleanPlayerVoyageReports(state.playerVoyageReports) }),
     ...(Array.isArray(state.allianceGovernance) && {
       allianceGovernance: state.allianceGovernance.slice(0, 84).map((g) => ({
         id: Number.isInteger(g?.id) ? g.id : 0,
@@ -371,7 +428,7 @@ export function readCampaignFile(json) {
         fields(mission, ["source", "target", "phase", "deadline", "startedAt", "attritionSpent", "lastExchange", "playerTarget", "alliedJoint"])),
     }),
     ...(Array.isArray(state.attackOrders) && {
-      attackOrders: state.attackOrders.map((order) => fields(order, ["target", "limit", "expedite"])),
+      attackOrders: state.attackOrders.map((order) => fields(order, ["target", "limit", "expedite", "voyageFailed"])),
     }),
 
     ...(Array.isArray(state.scoutTimers) && {
@@ -400,11 +457,20 @@ export function readCampaignFile(json) {
       const result = fields(unit, ["type", "enemy", "x", "z", "hp", "ammo", "target", "mode",
         "disabled", "reserve", "unloaded", "formation", "resumeTarget", "raidGroup", "guardCity", "guardPostX", "guardPostZ",
         "allyTroop", "allyHome", "jointOccupation", "recoveryTransport", "recoveryMission", "rescueTruckIndex", "rescueVictimIndex", "rescuePickup", "rally", "rallyX", "rallyZ", "towIndex", "towAttached", "ferryIndex", "ferryStage", "ferrySupport", "fuel", "launchCarrierIndex",
-        "ferryDestination", "ferryIsland", "ferryOriginCity", "reserveCity", "originCity", "autonomousHome",
+        "ferryDestination", "ferryIsland", "ferryOriginCity", "ferryManifestSize", "resourceGuardIsland",
+        "reserveCity", "originCity", "autonomousHome",
         "sharedAlliedNukeSub", "originNation", "kills", "vetLevel",
         "alliedReserve", "alliedReserveLockedUntil", "allianceOrderLocked"]);
+      if (Number.isFinite(unit.safePassageUntil) && unit.safePassageUntil > state.time &&
+          unit.safePassageUntil <= state.time + 75) result.safePassageUntil = unit.safePassageUntil;
       if (result.resumeTarget != null && (!Number.isInteger(result.resumeTarget) || result.resumeTarget < 0 || result.resumeTarget >= state.cities.length))
         throw Error("部隊的返回目標無效。");
+      for (const key of ["allianceOrderId", "ferryJointOrderId"]) {
+        const id = unit[key];
+        if (Number.isInteger(id) && id >= 0 && id < state.cities.length &&
+            (key !== "ferryJointOrderId" || (isFerryType(unit.type) && Number.isInteger(unit.ferryDestination))))
+          result[key] = id;
+      }
       return result;
     }),
   };

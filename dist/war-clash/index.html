@@ -38,14 +38,14 @@
         <button id="lightingtoggle" class="square" aria-label="切換戰場天光氛圍" title="切換日間 / 黃昏 / 星夜氛圍（快捷鍵 M）">☀</button><button id="speedtoggle" class="square" aria-label="切換戰場倍速" title="切換 1x / 2x / 3x 倍速（快捷鍵 1/2/3）">1x</button><button id="pause" class="square" aria-label="暫停遊戲">Ⅱ</button>
       </header>
       <aside class="mission">
-        <div class="live"><span></span> 單人戰役 · 測試版 1.1.9</div>
+        <div class="live"><span></span> 單人戰役 · 測試版 1.1.10</div>
         <h1 id="campaign-title">群島爭霸</h1>
         <p>建造你的基地。擴張你的版圖。</p>
         <div class="progress-label">
           <span>戰役控制率</span><b id="progress">0 / 84</b>
         </div>
         <div class="track"><i id="progressbar"></i></div>
-        <div id="nationprogress" class="nation-progress" aria-label="四國佔領進度"></div>
+        <div id="nationprogress" class="nation-progress" aria-label="四個開局地區佔領進度" title="依開局地區統計；易主或獨立不會改變分區"></div>
         <div id="objective">首要目標：佔領鄰近的「灰石鎮」</div>
         <button id="warstatus" class="war-status" type="button" hidden title="點選跳轉至目前活躍戰線"></button>
         <button id="help">操作指南 ↗</button>
@@ -67,7 +67,7 @@
           <button id="focuscity" type="button" aria-label="定位選定城鎮">定位</button><button id="nextcity" type="button" aria-label="定位下一座未佔領城鎮" title="快捷鍵 N">下城</button><button id="nextresource" type="button" aria-label="巡檢戰略小島" title="快捷鍵 G">小島</button>
         </div>
         <div id="globalops" class="global-ops" aria-label="全域戰略行動">
-          <button id="nukesubdev" type="button" aria-label="聯盟聯合開發核潛艦" title="需 3 城以上聯盟，花 $900 合體開發核潛艦">核潛開發 $900</button>
+          <button id="nukesubdev" type="button" aria-label="聯盟聯合開發核潛艦" title="總部加 2 座 AI 盟城，$900 一次研發與交付">核潛開發 $900</button>
           <button id="piratebribe" type="button" aria-label="收買海盜據點" title="花 $450 收買海盜轉襲擾敵軍航線">收買海盜 $450</button>
         </div>
         <p id="targetdesc">赤岩聯邦 · 城鎮</p>
@@ -75,9 +75,11 @@
           <span>防禦強度</span><b id="defense">420</b>
         </div>
         <div class="track red"><i id="defensebar"></i></div>
+        <small id="fortdetail" class="target-detail" hidden></small>
         <div class="target-stat">
-          <span>佔領後收入</span><b id="reward">+12 / 秒</b>
+          <span id="rewardlabel">佔領後預估</span><b id="reward">+$12 / 秒</b>
         </div>
+        <small id="rewarddetail" class="target-detail"></small>
         <div class="global-ops" aria-label="城市支援">
           <button id="focusharbor" type="button" hidden>定位港口據點</button>
           <button id="requestdefense" type="button" hidden>請求盟軍協防</button>
