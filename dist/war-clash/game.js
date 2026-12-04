@@ -2079,6 +2079,11 @@ function allianceBallotOptionEligible(vote, option) {
   return vote.type !== "attack" || !Number.isInteger(option.targetIndex) ||
     allianceAttackTargetEligible(vote.allianceId, option.targetIndex);
 }
+function councilVoterRole(voter) {
+  if (voter.isPlayer) return "主城";
+  if (voter.isJunior) return voter.role;
+  return voter.role === "升格獨立盟城" ? "升格盟城" : "獨立城邦";
+}
 function voteTimeLabel(seconds) {
   const n = Math.max(0, Math.ceil(seconds));
   return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
@@ -5678,18 +5683,20 @@ function renderAllianceVoteDialogContent() {
   const bodyEl = $("#alliance-vote-body");
   const actEl = $("#alliance-vote-actions");
   const isAllianceRename = voteDialogDraftMode === "rename-alliance";
+  const isLocalCouncil = voteDialogDraftMode === "local-council";
+  if (isLocalCouncil && playerAlliance != null) { dlg.close(); return; }
   const isRenameFree = voteDialogDraftMode === "rename-home" || voteDialogDraftMode === "rename-city";
   if (isAllianceRename && playerAlliance == null) { dlg.close(); return; }
-  const voteKey = getPlayerActiveVoteKey();
+  const voteKey = isLocalCouncil ? "player-local" : getPlayerActiveVoteKey();
   const isLocalDemote = voteKey === "player-local";
   if (!isRenameFree && !isLocalDemote && playerAlliance == null) { dlg.close(); return; }
   const gov = playerAlliance != null ? getAllianceGovernance(playerAlliance) : null;
   const voters = voteKey != null ? getAllianceVoters(voteKey) : [];
-  const activeVote = !isRenameFree && !isAllianceRename && voteKey != null ? activeAllianceVotes.get(voteKey) : null;
+  const activeVote = !isRenameFree && !isAllianceRename && !isLocalCouncil && voteKey != null ? activeAllianceVotes.get(voteKey) : null;
   const totalWeight = (activeVote?.voterRoster ?? voters).reduce((sum, v) => sum + v.weight, 0);
   delete subEl.dataset.activeVoteId;
   const rosterHtml = `<div class="av-roster"><b>參與表決名單（總票數 ${formatVoteScore(totalWeight)}）</b>：${(activeVote?.voterRoster ?? voters).map((v) =>
-    `${escapeHtmlText(v.name)}（${v.isJunior ? escapeHtmlText(v.role) : "獨立"} · ${formatVoteScore(v.weight)}票）`).join("、")}</div>`;
+    `${escapeHtmlText(v.name)}（${escapeHtmlText(councilVoterRole(v))} · ${formatVoteScore(v.weight)}票）`).join("、")}</div>`;
 
   if (activeVote && !activeVote.resolved) {
     const { totals, votersByOpt, notVoted, excluded, excludedWeight } = computeVoteTally(activeVote);
@@ -5743,12 +5750,49 @@ function renderAllianceVoteDialogContent() {
     setText(bodyEl.children[choices.length], `尚未投票：${notVoted.length} 城。棄權與未投票都不計入決議；期限到就結算。` +
       (excludedWeight ? ` 另有 ${formatVoteScore(excludedWeight)} 票投給目前失效的目標。` : ""));
     setText(bodyEl.children[choices.length + 1], `參與表決名單（總票數 ${formatVoteScore(totalWeight)}）：` +
-      activeVote.voterRoster.map((v) => `${v.name}（${v.isJunior ? v.role : "獨立"} · ${formatVoteScore(v.weight)}票）`).join("、"));
+      activeVote.voterRoster.map((v) => `${v.name}（${councilVoterRole(v)} · ${formatVoteScore(v.weight)}票）`).join("、"));
     $("#av-withdraw").hidden = !Object.hasOwn(activeVote.votes, "player");
     return;
   }
 
   delete bodyEl.dataset.activeBallot;
+  if (isLocalCouncil) {
+    titleEl.textContent = "本地議會";
+    subEl.textContent = "升格盟城各 1 票、次等盟城各 0.5 票。內政表決不會建立正式聯盟。";
+    const previous = $("#av-local-city")?.value;
+    const promoted = voters.filter((v) => v.city?.elevatedAlly);
+    const currentVote = activeAllianceVotes.get("player-local");
+    const picked = promoted.some((v) => String(v.id) === previous) ? previous : "";
+    bodyEl.innerHTML = `<div class="av-roster">可表決總票數：<b>${formatVoteScore(totalWeight)}</b> 票</div>
+      <ul class="av-local-roster">${voters.map((v) =>
+        `<li>${escapeHtmlText(v.name)}：${escapeHtmlText(councilVoterRole(v))}（${formatVoteScore(v.weight)} 票）</li>`).join("")}</ul>` +
+      (currentVote ? "" : promoted.length
+        ? `<label for="av-local-city">選擇要提出降格表決的升格盟城</label>
+           <select id="av-local-city" class="av-input"><option value="">請選擇城市</option>${promoted.map((v) => {
+             const cd = getVoteCooldownRemaining("player-local", "demote", v.id);
+             return `<option value="${v.id}"${cd ? " disabled" : ""}>${escapeHtmlText(v.name)}${cd ? `（冷卻 ${cd} 秒）` : ""}</option>`;
+           }).join("")}</select>`
+        : '<p>升格至少一座自治城後，即可發起降格表決。</p>');
+    actEl.innerHTML = '<button type="button" id="av-cancel">返回</button>' + (currentVote
+      ? '<button type="button" id="av-local-open" class="primary">查看進行中的內政表決</button>'
+      : promoted.length ? '<button type="button" id="av-local-open" class="primary" disabled>發起降格表決</button>' : '');
+    $("#av-cancel").onclick = () => dlg.close();
+    const open = $("#av-local-open");
+    const citySelect = $("#av-local-city");
+    if (currentVote) open.onclick = () => openAllianceVoteDialog(currentVote.type);
+    else if (open && citySelect) {
+      const ready = (id) => id !== "" && promoted.some((v) => String(v.id) === id) &&
+        getVoteCooldownRemaining("player-local", "demote", Number(id)) === 0;
+      citySelect.value = picked;
+      open.disabled = !ready(picked);
+      citySelect.onchange = () => { open.disabled = !ready(citySelect.value); };
+      open.onclick = () => {
+        if (campaignDefeated()) return showDefeat();
+        if (playerAlliance == null && ready(citySelect.value)) proposeDemoteElevatedCity(Number(citySelect.value));
+      };
+    }
+    return;
+  }
   // 發起新投票畫面
   if (voteDialogDraftMode === "attack") {
     const enemies = cities.map((c, idx) => ({ c, idx })).filter(({ c }) => !c.owned && !playerAllied(c));
@@ -5867,7 +5911,7 @@ function renderAllianceVoteDialogContent() {
 }
 
 function openAllianceVoteDialog(mode = "attack") {
-  const isRenameFree = mode === "rename-home" || mode === "rename-city" || mode === "demote";
+  const isRenameFree = mode === "rename-home" || mode === "rename-city" || mode === "demote" || mode === "local-council";
   if (!isRenameFree && playerAlliance == null) return notify("需先加入聯盟才能發起或參與聯盟投票。");
   const dlg = $("#alliance-vote-dialog");
   if (!dlg) return;
@@ -5884,8 +5928,9 @@ if (avCloseBtn) avCloseBtn.onclick = () => $("#alliance-vote-dialog")?.close();
 function renderAllianceTab() {
   const filterBar = $("#dockfilters");
   const allies = cities.filter(activePlayerAlly);
-  const juniorOwned = cities.filter((c) => c.owned && !c.abandoned && !c.uprising);
-  const voters = playerAlliance != null ? getAllianceVoters(playerAlliance) : [];
+  const localOnly = playerAlliance == null;
+  const voters = getAllianceVoters(localOnly ? "player-local" : playerAlliance);
+  const localElevated = localOnly ? voters.filter((v) => !v.isPlayer && !v.isJunior).length : 0;
   const fullCount = voters.filter((v) => !v.isJunior).length;
   const juniorCount = voters.filter((v) => v.isJunior).length;
   const totalWeight = Math.round(voters.reduce((s, v) => s + v.weight, 0) * 10) / 10;
@@ -5906,13 +5951,30 @@ function renderAllianceTab() {
         : `👑 ${aName}（首領：${lName}）`;
       filterBar.innerHTML = `<span class="ally-summary-pill">${modePill} · 獨立 <b>${fullCount}</b>（1票）· 次等 <b>${juniorCount}</b>（0.5票）· 共 <b>${formatVoteScore(totalWeight)}</b> 票 · 🛡 盟軍備戰 <b>${reserveStats.reserved}/${reserveStats.maxAllowed}</b>（權重70%） · ${escapeHtmlText(jointLabel)}</span>`;
     } else {
-      filterBar.innerHTML = `<span class="ally-summary-pill muted">主城：<b>${escapeHtmlText(playerCityName)}</b> · 尚未加入聯盟${juniorOwned.length ? ` · 次等盟城 ${juniorOwned.length} 座（0.5票）` : ""}</span>`;
+      const localOverview = localOnly
+        ? ` · 本地議會：升格盟城 <b>${localElevated}</b> 座（各 1 票）· 次等盟城 <b>${juniorCount}</b> 座（各 0.5 票）· 共 <b>${formatVoteScore(totalWeight)}</b> 票（含主城 1 票）`
+        : " · 暫無可用的外部盟友";
+      filterBar.innerHTML = `<span class="ally-summary-pill muted">主城：<b>${escapeHtmlText(playerCityName)}</b> · ${localOnly ? "尚未加入聯盟" : escapeHtmlText(getAllianceName(playerAlliance))}${localOverview}</span>`;
     }
   }
   $("#dockhint").textContent = allies.length
     ? "直接從此處發起聯盟投票（進攻目標／運作方式／首領選舉）、調度同盟協防與管理聯盟"
-    : "點選地圖上的獨立城邦並在右側欄點擊「邀請結盟」即可組建聯盟";
+    : localOnly && voters.length > 1
+      ? "不對外結盟也能管理本地議會；正式聯軍、外部協防與共管軍仍須對外結盟。"
+      : "點選地圖上的獨立城邦並在右側欄點擊「邀請結盟」即可組建聯盟";
   const cards = [];
+  if (localOnly && voters.length > 1) {
+    cards.push({
+      id: "ally-local-council",
+      badge: "內政",
+      title: "本地議會",
+      desc: "查看主城、升格盟城與次等盟城的票權；可對升格盟城發起降格表決",
+      status: `升格 ${localElevated} 座 · 次等 ${juniorCount} 座 · 共 ${formatVoteScore(totalWeight)} 票`,
+      cls: "domain-alliance",
+      disabled: false,
+      onClick: () => openAllianceVoteDialog("local-council"),
+    });
+  }
   if (activeVote && !activeVote.resolved) {
     const rem = Math.max(0, Math.ceil(activeVote.deadline - time));
     cards.push({

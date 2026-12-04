@@ -2284,7 +2284,14 @@ test("不結盟流派：真實佔領後升格十城，內政表決、民兵增�
   development.click();
   assert.equal(wc.money,beforeResearch,"未結盟時可看限制，但不會開發或扣款");
   assert.match(mockDoc.getElementById("dockfilters").textContent,/尚未加入聯盟/);
-  assert.match(mockDoc.getElementById("dockfilters").textContent,/次等盟城/);
+  assert.match(mockDoc.getElementById("dockfilters").textContent,/升格盟城 10 座（各 1 票）/);
+  assert.match(mockDoc.getElementById("dockfilters").textContent,/次等盟城 2 座（各 0.5 票）/);
+  assert.match(mockDoc.getElementById("dockfilters").textContent,/共 12 票/);
+  operationSummary(ctx,"ally-local-council").click();
+  assert.equal(mockDoc.getElementById("alliance-vote-title").textContent,"本地議會");
+  assert.ok(mockDoc.getElementById("av-local-open").disabled);
+  assert.equal(wc.activeAllianceVotes.size,0,"查看議會不會自動發起降格表決");
+  mockDoc.getElementById("av-cancel").click();
   wc.selectCity(defend.index);
   assert.ok(mockDoc.getElementById("requestdefense").hidden || mockDoc.getElementById("requestdefense").disabled,
     "不接受命名外部協防不代表沒有自治守軍");
@@ -2345,6 +2352,7 @@ test("不結盟流派：真實佔領後升格十城，內政表決、民兵增�
   assert.ok(restored.activePlayerAlly(counterpart));
   restored.selectCity(defend.index);
   restored.renderAllianceTab();
+  assert.equal(operationSummary(second,"ally-local-council"),undefined,"正式結盟不混用本地議會");
   for (const key of ["ally-vote-attack","ally-vote-gov","ally-vote-leader","ally-assist","ally-joint",
       "ally-request-defense"]) assert.equal(operationSummary(second,key)?.disabled,false,key);
   assert.ok(restored.getAllianceVoters(restored.playerAlliance).some((v)=>v.id===counterpart.index));
