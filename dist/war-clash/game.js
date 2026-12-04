@@ -4482,6 +4482,54 @@ function hasRecruitmentCamp() {
   return operationalBuildings().some((building) => building.type === "camp" && building.hp > 0 &&
     !facilityCity(building)?.autonomous && !uprisingFacilityRestricted(null, building));
 }
+// 各城市的航空設施與工廠分離，不修改既有存檔或生產門檻。
+const mappedAirBases = [];
+for (const city of cities) {
+  const island = cityIsland(city);
+  let airport;
+  search: for (const half of [8, 4, 0]) {
+    for (const radius of [23, 30, 16, 38, 12, 8, 0]) {
+      for (let i = 0; i < 16; i++) {
+        const angle = (i + city.index * 3) * Math.PI / 8;
+        const x = city.x + radius * Math.cos(angle), z = city.z + radius * Math.sin(angle);
+        if (mappedAirBases.some((b) => Math.hypot(x - b.x, z - b.z) < b.half + half + 5)) continue;
+        const dx = -Math.sin(angle), dz = Math.cos(angle);
+        let clear = true;
+        for (let along = -half; along <= half && clear; along += 2) {
+          for (const across of [-2, 0, 2]) {
+            const sx = x + dx * along + dz * across, sz = z + dz * along - dx * across;
+            if (cityIsland({ x: sx, z: sz }) !== island || !land(sx, sz) ||
+                cityBuildingAt(sx, sz, 0.4) ||
+                city.facilities.some((f) => Math.hypot(sx - f.x, sz - f.z) < 4)) { clear = false; break; }
+          }
+        }
+        if (!clear) continue;
+        airport = { x, z, dx, dz, half, deckY: 0.65, cityIndex: city.index };
+        break search;
+      }
+    }
+  }
+  // 極小的舊版島嶼若無空地，使用城市中心的高架垂直起降坪。
+  city.airBase = airport ?? { x: city.x, z: city.z, dx: 0, dz: -1, half: 0, deckY: 3.5, cityIndex: city.index };
+  mappedAirBases.push(city.airBase);
+}
+const airMarker = new THREE.Object3D();
+for (const stripe of [false, true]) {
+  const mesh = new THREE.InstancedMesh(boxgeo, mat(stripe ? "#ffe8ad" : "#48556a"), cities.length);
+  mesh.name = stripe ? "城市空軍基地：中心線" : "城市空軍基地：起降道";
+  for (const city of cities) {
+    const strip = city.airBase;
+    airMarker.position.set(strip.x, strip.deckY - (stripe ? 0.43 : 0.57), strip.z);
+    airMarker.rotation.y = Math.atan2(strip.dx, strip.dz);
+    airMarker.scale.set(stripe ? 0.26 : 4.6, stripe ? 0.08 : 0.22,
+      strip.half ? strip.half * (stripe ? 1.65 : 2) : (stripe ? 2.2 : 4.6));
+    airMarker.updateMatrix();
+    mesh.setMatrixAt(city.index, airMarker.matrix);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.computeBoundingSphere();
+  scene.add(mesh);
+}
 const staticCityFacilities = cities.flatMap((city) => city.facilities ?? []);
 let worldFacilityCache = [];
 let worldFacilityBuildingsCount = -1;
@@ -5098,19 +5146,7 @@ function addUnit(type, enemy = false, x = null, z = null, restoring = false) {
     offsetX: (rand() - 0.5) * 9,
     offsetZ: (rand() - 0.5) * 9,
   };
-  if (s.domain === "air" && !enemy && x === null) {
-    const airport = buildings.find((b) => b.type === "airfield");
-    if (airport) {
-      unit.x = airport.x + 4;
-      unit.z = airport.z - 10;
-      unit.takeoff = 3;
-    }
-  }
-  mesh.position.set(
-    unit.x,
-    s.domain === "air" ? 8 : isSea ? -0.6 : 0.25,
-    unit.z,
-  );
+  mesh.position.set(unit.x, s.domain === "air" ? 10 : isSea ? -0.6 : 0.25, unit.z);
   scene.add(mesh);
   units.push(unit);
   return unit;
@@ -7061,38 +7097,154 @@ function triggerSafePassageExtrication(reasonLabel = "陣營變動") {
     logBattle(`停火護送協議（${reasonLabel}）：${airCount} 架戰機將完成補給後安全返航，${groundCount} 支搭載陸軍將由艦艇護送回原據點（期間雙方互不開火）。`, "ally");
   }
 }
+function canUseCityAirBase(u, city) {
+  if (!city || city.uprising || city.abandoned) return false;
+  const home = cities[u.guardCity ?? u.originCity ?? u.allyHome];
+  if (city.owned) return !u.enemy || u.allyTroop || playerAllied(home);
+  if (!u.enemy || u.allyTroop) return playerAllied(city);
+  return !!home && !home.owned && (home === city || citiesAllied(home, city));
+}
+function carrierAirBase(ship) {
+  return { x: ship.x, z: ship.z, deckY: 1.45, half: 5, isCarrier: true, ref: ship };
+}
+function constructionAirBase(b) {
+  return { x: b.x + 4, z: b.z - 1, deckY: 0.65, half: 10, dx: 0, dz: -1, ref: b };
+}
 function nearestAirBase(u) {
+  if (u.safePassageCarrier && sameSideOrAlliedCarrier(u, u.safePassageCarrier)) return carrierAirBase(u.safePassageCarrier);
+  if (u.launchCarrier && sameSideOrAlliedCarrier(u, u.launchCarrier)) return carrierAirBase(u.launchCarrier);
   let best = null, bestD2 = Infinity;
-  const canUsePlayerBases = !u.enemy || u.allyTroop || playerAllied(cities[u.guardCity]);
-  if (canUsePlayerBases) {
-    for (let i = 0; i < buildings.length; i++) {
-      const b = buildings[i];
-      if (b.hp > 0 && b.type === "airfield") {
-        const d2 = (b.x - u.x) ** 2 + (b.z - u.z) ** 2;
-        if (d2 < bestD2) { bestD2 = d2; best = { x: b.x, z: b.z, deckY: 0.65, isCarrier: false, ref: b }; }
-      }
-    }
-    for (let i = 0; i < cities.length; i++) {
-      const c = cities[i];
-      if (!c.owned || !c.facilities) continue;
-      for (let j = 0; j < c.facilities.length; j++) {
-        const f = c.facilities[j];
-        if (f.hp > 0 && f.type === "airfield") {
-          const d2 = (f.x - u.x) ** 2 + (f.z - u.z) ** 2;
-          if (d2 < bestD2) { bestD2 = d2; best = { x: f.x, z: f.z, deckY: 0.65, isCarrier: false, ref: f }; }
-        }
-      }
-    }
+  const consider = (base) => {
+    const d2 = (base.x - u.x) ** 2 + (base.z - u.z) ** 2;
+    if (d2 < bestD2) { bestD2 = d2; best = base; }
+  };
+  for (const city of cities) if (canUseCityAirBase(u, city)) consider(city.airBase);
+  if (!u.enemy || u.allyTroop || playerAllied(cities[u.guardCity ?? u.originCity])) {
+    for (const b of buildings) if (b.type === "airfield" && b.hp > 0) consider(constructionAirBase(b));
   }
-
-  for (let i = 0; i < units.length; i++) {
-    const ship = units[i];
-    if (sameSideOrAlliedCarrier(u, ship)) {
-      const d2 = (ship.x - u.x) ** 2 + (ship.z - u.z) ** 2;
-      if (d2 < bestD2) { bestD2 = d2; best = { x: ship.x, z: ship.z, deckY: 1.45, isCarrier: true, ref: ship }; }
-    }
-  }
+  for (const ship of units) if (sameSideOrAlliedCarrier(u, ship)) consider(carrierAirBase(ship));
   return best;
+}
+function airBaseAvailable(u, airport) {
+  return airport && (airport.isCarrier ? sameSideOrAlliedCarrier(u, airport.ref)
+    : airport.ref ? airport.ref.hp > 0 &&
+        (!u.enemy || u.allyTroop || playerAllied(cities[u.guardCity ?? u.originCity]))
+    : canUseCityAirBase(u, cities[airport.cityIndex]));
+}
+function airStripPose(airport) {
+  if (!airport.isCarrier) return airport;
+  const ship = airport.ref;
+  const angle = (ship.mesh.rotation.y ?? 0) + Math.PI;
+  return { x: ship.x, z: ship.z, dx: Math.sin(angle), dz: Math.cos(angle) };
+}
+function showAirportAircraft(u, dx, dz, pitch = 0) {
+  u.mesh.position.set(u.x, u.altitude, u.z);
+  u.mesh.rotation.x = pitch;
+  u.mesh.rotation.y = Math.atan2(dx, dz) + Math.PI;
+  u.mesh.rotation.z = 0;
+}
+function startAirportDeparture(u, airport) {
+  if (!u || specs[u.type].domain !== "air" || !airport) return;
+  const pose = airStripPose(airport);
+  const half = ["heli", "transportheli", "attackheli", "gunship"].includes(u.type) ? 0 : airport.half;
+  u.airOperation = { phase: "takeoff", airport, elapsed: 0, half };
+  u.flightState = "takeoff";
+  u.x = pose.x - pose.dx * half;
+  u.z = pose.z - pose.dz * half;
+  u.altitude = airport.deckY;
+  showAirportAircraft(u, pose.dx, pose.dz);
+}
+function updateAirportOperations(u, s, dt) {
+  const fuelMax = s.fuelMax ?? 100;
+  u.fuel ??= fuelMax;
+  u.flares ??= s.flares ?? 4;
+  u.altitude ??= 10;
+  // 清理舊版交給地面補給站的航空存檔，避免兩種移動互相抵消。
+  if (u.mode === "resupply" || u.mode === "repair") {
+    u.target = u.resumeTarget ?? null;
+    u.mode = u.target != null ? "attack" : Number.isInteger(u.guardCity) ? "guard" : "idle";
+    u.resumeTarget = null;
+    u.rtb = true;
+  }
+  let op = u.airOperation;
+  if (op && !airBaseAvailable(u, op.airport)) op = u.airOperation = null;
+  if (u.rtb && op?.phase === "takeoff" && u.safePassagePhase === "airReturn") op = u.airOperation = null;
+  if (!op) {
+    if ((u.rtb || u.fuel < fuelMax * 0.22 || u.hp < u.max * 0.28 || (s.damage > 0 && u.ammo < 1)) &&
+        time >= (u.nextAirportSearch ?? 0)) {
+      u.nextAirportSearch = time + 1;
+      const airport = nearestAirBase(u);
+      if (airport) {
+        const half = ["heli", "transportheli", "attackheli", "gunship"].includes(u.type) ? 0 : airport.half;
+        op = u.airOperation = { phase: "approach", airport, elapsed: 0, half };
+        u.rtb = true;
+      }
+    }
+    if (!op) {
+      u.flightState = "cruise";
+      u.altitude = Math.min(10, u.altitude + dt * 3.2);
+      u.fuel = Math.max(0, u.fuel - dt * 0.65);
+      u.mesh.rotation.x = 0;
+      return false;
+    }
+  }
+  const airport = op.airport, pose = airStripPose(airport);
+  op.elapsed += dt;
+  u.flightState = op.phase;
+  if (op.phase === "approach") {
+    const x = pose.x - pose.dx * (op.half + 8), z = pose.z - pose.dz * (op.half + 8);
+    const dx = x - u.x, dz = z - u.z, d = Math.hypot(dx, dz);
+    const step = Math.max(14, s.speed ?? 0) * dt;
+    if (d > step) {
+      u.x += dx * step / d; u.z += dz * step / d;
+      u.altitude = Math.min(10, u.altitude + dt * 3.2);
+      showAirportAircraft(u, dx, dz);
+      return true;
+    }
+    u.x = x; u.z = z;
+    op.phase = "landing"; op.elapsed = 0; op.initialAltitude = u.altitude;
+    u.flightState = "landing";
+  }
+  if (op.phase === "landing") {
+    const t = Math.min(1, op.elapsed / 2.2);
+    const d = -(op.half + 8) + (op.half + 8) * t;
+    u.x = pose.x + pose.dx * d; u.z = pose.z + pose.dz * d;
+    u.altitude = t === 1 ? airport.deckY : op.initialAltitude + (airport.deckY - op.initialAltitude) * t;
+    showAirportAircraft(u, pose.dx, pose.dz, -0.14 * (1 - t));
+    if (t === 1) { op.phase = "refuel"; op.elapsed = 0; u.flightState = "refuel"; }
+    return true;
+  }
+  if (op.phase === "refuel") {
+    u.x = pose.x; u.z = pose.z; u.altitude = airport.deckY;
+    showAirportAircraft(u, pose.dx, pose.dz);
+    u.fuel = Math.min(fuelMax, u.fuel + dt * 36);
+    if (s.ammo) u.ammo = Math.min(s.ammo, u.ammo + dt * 6);
+    u.flares = Math.min(s.flares ?? 4, u.flares + dt * 2);
+    u.hp = Math.min(u.max, u.hp + dt * 14);
+    if (op.elapsed >= 0.5 && u.fuel >= fuelMax * 0.96 && (!s.ammo || u.ammo >= s.ammo * 0.95)) {
+      // 補給後自停機位置起飛，避免瞬移至跑道另一端。
+      op.phase = "takeoff"; op.elapsed = 0; op.fromCenter = true;
+      u.rtb = false;
+      if (u.safePassagePhase === "airReturn") {
+        u.safePassageUntil = Math.max(u.safePassageUntil ?? 0, time + 14);
+        u.safePassagePhase = "departing";
+      }
+    }
+    return true;
+  }
+  const t = Math.min(1, op.elapsed / 2.6);
+  const roll = op.fromCenter ? 0 : -op.half;
+  const d = roll + (op.half + 6 - roll) * t;
+  const rise = op.half ? Math.max(0, (t - 0.25) / 0.75) : t;
+  u.x = pose.x + pose.dx * (op.half ? d : 0); u.z = pose.z + pose.dz * (op.half ? d : 0);
+  u.altitude = airport.deckY + (10 - airport.deckY) * rise;
+  showAirportAircraft(u, pose.dx, pose.dz, rise > 0 && op.half ? 0.2 : 0);
+  if (t === 1) {
+    u.airOperation = null;
+    u.flightState = "cruise";
+    u.safePassageCarrier = null;
+  }
+  return true;
 }
 function damageUnit(u, n, attacker = null) {
   if (u.dead || u.disabled) return;
@@ -8151,6 +8303,8 @@ function save() {
               raidGroup,
               reserveCity,
               originCity,
+              fuel,
+              launchCarrier,
               recoveryTransport,
               recoveryMission,
               rescueTruck,
@@ -8196,6 +8350,8 @@ function save() {
               raidGroup: raidGroup ?? null,
               reserveCity,
               originCity,
+              fuel: Number.isFinite(fuel) && specs[type].domain === "air" ? fuel : undefined,
+              launchCarrierIndex: savedUnitIndex.get(launchCarrier),
               sharedAlliedNukeSub: sharedAlliedNukeSub || undefined,
               originNation: originNation || undefined,
               kills: kills || 0,
@@ -8432,6 +8588,7 @@ function loadCampaignState(s) {
         reserveCity: u.enemy && Number.isInteger(u.reserveCity) && cities[u.reserveCity]
           ? u.reserveCity : undefined,
         recoveryTransport: u.recoveryTransport === true,
+        fuel: specs[u.type].domain === "air" && Number.isFinite(u.fuel) ? clamp(u.fuel, 0, specs[u.type].fuelMax ?? 100) : undefined,
         originCity: Number.isInteger(u.originCity) && cities[u.originCity] ? u.originCity : undefined,
         sharedAlliedNukeSub: u.sharedAlliedNukeSub === true,
         originNation: typeof u.originNation === "string" ? u.originNation : undefined,
@@ -8449,6 +8606,8 @@ function loadCampaignState(s) {
     });
     unitRecords.forEach((record, index) => {
       const truck = restoredUnits[index];
+      const carrier = restoredUnits[record?.launchCarrierIndex];
+      if (truck && specs[truck.type].domain === "air" && sameSideOrAlliedCarrier(truck, carrier)) truck.launchCarrier = carrier;
       if (!truck || truck.type !== "recovery" || truck.disabled ||
           !Number.isInteger(record.towIndex)) return;
       const victim = restoredUnits[record.towIndex];
@@ -9094,6 +9253,7 @@ function updateReserveGarrisons() {
       const unit = addUnit(type, true, city.x + (slot - 1) * 4, city.z + 5);
       if (!unit) break;
       Object.assign(unit, { mode: "guard", guardCity: index, reserveCity: index });
+      startAirportDeparture(unit, city.airBase);
       if (hp != null) unit.hp = Math.min(unit.max, hp);
       if (ammo != null) unit.ammo = Math.min(specs[type].ammo, ammo);
       city.reserveRoster.shift();
@@ -9145,6 +9305,7 @@ function occupyForCity(target, attacker) {
       const guard = addUnit(type, true, city.x + (slot ? 4 : -4), city.z + 6);
       if (!guard) break;
       Object.assign(guard, { mode: "guard", guardCity: target, reserveCity: target });
+      startAirportDeparture(guard, city.airBase);
       if (hp != null) guard.hp = Math.min(guard.max, hp);
       if (ammo != null) guard.ammo = Math.min(specs[type].ammo, ammo);
       city.stock -= 40;
@@ -11830,6 +11991,11 @@ function simulation(dt) {
           : productionFacility ? addUnit(entry.type, false, productionFacility.x, productionFacility.z) : addUnit(entry.type);
         if (unit) {
           unit.originCity = depot?.cityIndex ?? productionFacility?.cityIndex;
+          if (specs[unit.type].domain === "air") {
+            const airport = cities[unit.originCity]?.airBase ??
+              (productionFacility?.type === "airfield" ? constructionAirBase(productionFacility) : nearestAirBase(unit));
+            startAirportDeparture(unit, airport);
+          }
           training.splice(index, 1);
           if (entry.type === "infantry") {
             latestDeployedInfantry = unit;
@@ -11925,7 +12091,7 @@ function simulation(dt) {
         u.lastCombatAt = time;
         continue;
       }
-      if (u.ammo < 1) {
+      if (s.domain !== "air" && u.ammo < 1) {
         const localDepot = u.mode === "uprising" ? cities[u.target] :
           s.domain === "sea" && !cities[u.guardCity]?.owned ? cities[u.guardCity] : null;
         const dep = (s.domain === "sea" || localDepot?.stock > 0 ? localDepot : null) ?? cities
@@ -12036,7 +12202,7 @@ function simulation(dt) {
     const needsTruckRepair = u.type === "truck" && u.hp < u.max * 0.28 &&
       u.mode !== "repair" && u.mode !== "retreat";
     if (
-      !u.recoveryTransport && u.mode !== "embarking" && u.mode !== "aboard" && (
+      s.domain !== "air" && !u.recoveryTransport && u.mode !== "embarking" && u.mode !== "aboard" && (
         routineService || needsTruckRepair ||
         (s.damage > 0 && (u.ammo < 1 || u.hp < u.max * 0.28) &&
           !["resupply", "repair", "retreat"].includes(u.mode))
@@ -12047,7 +12213,7 @@ function simulation(dt) {
       u.target = null;
       u.rally = false;
     }
-    if (["resupply", "repair"].includes(u.mode)) {
+    if (s.domain !== "air" && ["resupply", "repair"].includes(u.mode)) {
       const facility = u.mode === "repair" ? "repair" : "supply";
       const autonomousCity = cities[u.autonomousHome];
       const subPenDepot = !u.enemy && isSubmarineUnit(u) ? nearestPlayerSubPen(u) : null;
@@ -12480,6 +12646,7 @@ function simulation(dt) {
       u.mesh.position.set(u.x, 0.25, u.z);
       continue;
     }
+    if (s.domain === "air" && updateAirportOperations(u, s, dt)) continue;
     u.bypass = Math.max(0, (u.bypass ?? 0) - dt);
     u.cooldown -= dt;
     let nearest = null, bestTargetScore = Infinity;
@@ -13071,55 +13238,6 @@ function simulation(dt) {
       u.stallClock = 0;
       u._turnDelta = 0;
     }
-    if (s.domain === "air") {
-      const fMax = s.fuelMax ?? 100;
-      if (u.fuel == null) u.fuel = fMax;
-      if (u.flares == null) u.flares = s.flares ?? 4;
-      if (u.altitude == null) u.altitude = u.takeoff > 0 ? 0.7 : 10;
-      const airBase = (!u.enemy || u.allyTroop || playerAllied(cities[u.guardCity]) || isProtectedBySafePassage(u)) ? nearestAirBase(u) : null;
-      const nearBase = airBase && ((airBase.x - u.x) ** 2 + (airBase.z - u.z) ** 2) < (airBase.isCarrier ? 15 * 15 : 14 * 14);
-      const lowFuel = u.fuel < fMax * 0.22;
-      const lowAmmo = s.damage > 0 && u.ammo <= 0;
-      if (!u.enemy && (lowFuel || lowAmmo) && airBase) u.rtb = true;
-      if (u.rtb && airBase) {
-        tx = airBase.x;
-        tz = airBase.z;
-        if (nearBase) {
-          u.flightState = u.altitude > airBase.deckY + 0.35 ? "landing" : "refuel";
-          u.altitude = Math.max(airBase.deckY, u.altitude - dt * 4.5);
-          if (u.flightState === "refuel") {
-            u.fuel = Math.min(fMax, u.fuel + dt * 36);
-            if (s.ammo) u.ammo = Math.min(s.ammo, u.ammo + dt * 6);
-            u.flares = Math.min(s.flares ?? 4, u.flares + dt * 2);
-            if (u.hp < u.max) u.hp = Math.min(u.max, u.hp + dt * 14);
-            if (u.fuel >= fMax * 0.96 && (!s.ammo || u.ammo >= s.ammo * 0.95)) {
-              u.rtb = false;
-              u.flightState = "takeoff";
-              u.takeoff = 2.6;
-              if (u.safePassagePhase === "airReturn") {
-                u.safePassageCarrier = null;
-                u.safePassageUntil = Math.max(u.safePassageUntil ?? 0, time + 14);
-                u.safePassagePhase = "departing";
-              }
-            }
-          }
-        } else {
-          u.flightState = "cruise";
-          u.altitude = Math.min(10, u.altitude + dt * 3.8);
-          u.fuel = Math.max(0, u.fuel - dt * 0.75);
-        }
-      } else if (u.takeoff > 0) {
-        u.flightState = "takeoff";
-        u.takeoff = Math.max(0, u.takeoff - dt);
-        u.altitude = Math.min(10, u.altitude + dt * 3.8);
-        if (["jet", "interceptor", "bomber", "drone", "tanker", "stealthjet", "gunship"].includes(u.type)) u.z -= dt * 5;
-      } else {
-        u.flightState = "cruise";
-        u.altitude = Math.min(10, u.altitude + dt * 3.2);
-        if (!u.enemy && !nearBase) u.fuel = Math.max(0, u.fuel - dt * 0.65);
-      }
-      u.mesh.rotation.x = u.flightState === "takeoff" ? 0.22 : u.flightState === "landing" ? -0.18 : 0;
-    }
     u.mesh.position.set(
       u.x,
       s.domain === "air"
@@ -13360,6 +13478,8 @@ function simulation(dt) {
           jet.mode = carrier.mode;
           jet.target = carrier.target;
           jet.formation = carrier.formation;
+          jet.launchCarrier = carrier;
+          startAirportDeparture(jet, carrierAirBase(carrier));
         }
       }
       notify("航母艦載機已升空，支援聯合作戰。");
@@ -14109,6 +14229,7 @@ if (!upgradedGarrisons || loadedCityCount < cities.length) {
       if (unit) {
         unit.mode = "guard";
         unit.guardCity = index;
+        startAirportDeparture(unit, city.airBase);
       }
     });
   }
@@ -14120,7 +14241,10 @@ for (const [index, city] of cities.entries()) {
   const type = city.name.includes("首") ? "heavy" : index % 4 === 0 ? "apc"
     : index % 4 === 1 ? "artillery" : index % 4 === 2 ? "tank" : "attackheli";
   const unit = addUnit(type, true, city.x + 5, city.z - 6);
-  if (unit) Object.assign(unit, { mode: "guard", guardCity: index });
+  if (unit) {
+    Object.assign(unit, { mode: "guard", guardCity: index });
+    startAirportDeparture(unit, city.airBase);
+  }
 }
 for (const [index, city] of cities.entries()) {
   if (city.owned || !(worldCampaign ? city.port : city.name.includes("港")) || (coastalFerriesProvisioned && index < loadedCityCount) ||
@@ -14389,7 +14513,7 @@ function updateBars() {
     // 只調整繪圖。待命與和平巡邏仍參與模擬、情報、下令與存檔。
     const quiet = (u.mode === "idle" || u.mode === "guard") && !inCombat &&
       !(threat && !threat.dead && !threat.disabled) &&
-      !u.disabled && !u.rally && !(u.mode === "guard" && u.guardReturning) && !(u.takeoff > 0) &&
+      !u.disabled && !u.rally && !(u.mode === "guard" && u.guardReturning) && !u.airOperation &&
       u.target == null && u.resumeTarget == null &&
       !u.tow && !u.ferry && !u.ferryStage && !u.recoveryTransport &&
       !u.recoveryMission && u !== inspected;
@@ -14397,6 +14521,7 @@ function updateBars() {
     const visible = !u.dead && u.mode !== "aboard" && (
       !u.enemy ||
       inCombat ||
+      (u.airOperation && (u.allyTroop || playerAllied(post))) ||
       u.mode === "uprising" ||
       u.mode === "alliedSupport" || u.ferryStage === "aidStandby" ||
       (u.type === "recovery" && !!u.tow) ||
@@ -14595,6 +14720,7 @@ if (
     specs,
     buildSpecs,
     simulate: simulation,
+    addUnit, startAirportDeparture, carrierAirBase, nearestAirBase,
     joinPlayerAlliance,
     updateAllianceDefense,
     stageDefenseAttackForTest(source, target) {

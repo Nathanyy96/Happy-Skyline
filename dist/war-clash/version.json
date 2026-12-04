@@ -1,12 +1,12 @@
 {
-  "version": "1.1.7",
+  "version": "1.1.8",
   "status": "public-test",
   "sourceRepository": "https://github.com/Nathanyy96/Happy-Skyline",
   "cityCount": 84,
   "landCount": 21,
   "validationDate": "2026-12-04",
   "releaseDate": "2026-12-04",
-  "sourceCommit": "0d3ed2891f021ed410d388a779b6b78e5ae27dc7",
+  "sourceCommit": "1186fcc33edbb821e02c7db4a10c546058685267",
   "deploymentVerification": "candidate-pending-deploy",
   "commercialReady": false,
   "deploymentUrl": "https://happy-skyline.onrender.com/war-clash/",
@@ -16,5 +16,5 @@
     "sourceCommit": "0d3ed2891f021ed410d388a779b6b78e5ae27dc7",
     "releaseDate": "2026-12-04"
   },
-  "notes": "恢復小地圖；助攻／共同佔領先選目標；協防通知可支援或婉拒；共管軍可選數量；84 城港口、避讓及選單捲動改善；AI 分批成立聯盟。"
+  "notes": "84 城空軍基地，飛機使用跑道及移動航母甲板完成進場、著陸、補給和再出動。"
 }

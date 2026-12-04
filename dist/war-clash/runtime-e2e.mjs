@@ -289,6 +289,7 @@ function bootRealEngine(initialCampaign, world = false) {
 ;globalThis.__WC__ = {
   get time() { return time; }, set time(v) { time = v; },
   seedVoteRandom: (value) => { seed = value; },
+  startAirportDeparture, nearestAirBase, carrierAirBase,
   get money() { return money; }, set money(v) { money = v; },
   get fuelStock() { return fuelStock; }, set fuelStock(v) { fuelStock = v; },
   get playerAlliance() { return playerAlliance; },
@@ -1600,4 +1601,94 @@ test("AI 新聯盟分批成立，世界外交冷卻可隨備份保留", () => {
   wc.time=75;
   wc.updateCityAlliances();
   assert.equal(groups(),2,"下一個外交窗口再允許另一個聯盟成立");
+});
+
+test("E2E-G29. 每座城市都有獨立且同島的機場；玩家與 AI 均可進場、落地補給並升空", () => {
+  const { wc } = bootRealEngine();
+  assert.equal(wc.cities.length, 84);
+  assert.equal(new Set(wc.cities.map(c => `${c.airBase.x},${c.airBase.z}`)).size, 84);
+  let padCount = 0;
+  for (const c of wc.cities) {
+    const b = c.airBase;
+    assert.equal(b.cityIndex, c.index);
+    if (!b.half) padCount++;
+    for (const k of [-b.half, 0, b.half]) {
+      assert.equal(wc.cityIsland({x:b.x + b.dx*k,z:b.z + b.dz*k}), wc.cityIsland(c));
+    }
+  }
+  assert.ok(padCount <= 3, `過多城市只能使用起降坪：${padCount}`);
+  wc.units.splice(0);
+  const player = wc.cities.find(c => c.airBase.half > 0);
+  const rival = wc.cities.find(c => Math.hypot(c.x-player.x,c.z-player.z)>120 && c.airBase.half>0);
+  player.owned = true;
+  wc.setDefenseRaids(false);
+  const air = [[player,false],[rival,true]].map(([city,enemy]) => {
+    const b = city.airBase;
+    const u = wc.addUnit("jet", enemy, b.x-60, b.z, true);
+    Object.assign(u,{guardCity:city.index, fuel:8, ammo:0});
+    assert.equal(wc.nearestAirBase(u),b);
+    return { b, u, phases: new Set(), x: u.x, min:Infinity, landed:false };
+  });
+  for(let i=0;i<390;i++) {
+    wc.simulation(1/30);
+    for(const a of air) {
+      a.phases.add(a.u.flightState);
+      a.min = Math.min(a.min,a.u.altitude);
+      if (a.u.flightState === "refuel") {
+        assert.ok(Math.hypot(a.u.x-a.b.x,a.u.z-a.b.z)<1e-6);
+        assert.equal(a.u.altitude,a.b.deckY);
+        a.landed = true;
+      }
+    }
+  }
+  for (const a of air) {
+    assert.deepEqual([...a.phases].slice(0,5), ["approach","landing","refuel","takeoff","cruise"], JSON.stringify({enemy:a.u.enemy,x:a.u.x,z:a.u.z,bx:a.b.x,bz:a.b.z,hp:a.u.hp,dead:a.u.dead,disabled:a.u.disabled,mode:a.u.mode}));
+    assert.ok(a.landed && a.u.fuel > 80 && a.u.ammo > 0);
+  }
+});
+
+test("E2E-G30. 航母甲板可起飛、進場、著艦、跟隨船艦補給並重新起飛", () => {
+  const { wc } = bootRealEngine();
+  wc.units.splice(0);
+  const shore = wc.cities[0].harborOutpost.berth;
+  const ship = wc.addUnit("carrier",false,shore.x,shore.z,true);
+  const u = wc.addUnit("jet",false,ship.x,ship.z,true);
+  u.launchCarrier = ship;
+  wc.startAirportDeparture(u,wc.carrierAirBase(ship));
+  assert.equal(u.flightState,"takeoff");
+  assert.equal(u.altitude,1.45);
+  for(let i=0;i<85;i++) wc.simulation(1/30);
+  assert.equal(u.flightState,"cruise");
+  assert.equal(u.altitude,10);
+  Object.assign(u,{x:ship.x+61,z:ship.z+20,fuel:6,ammo:0});
+  let landed = false, depart = false;
+  for(let i=0;i<430;i++){
+    if (u.flightState === "refuel") { ship.x+=0.02; }
+    wc.simulation(1/30);
+    if (u.flightState === "refuel") {
+      landed=true;
+      assert.ok(Math.hypot(u.x-ship.x,u.z-ship.z)<0.35);
+      assert.equal(u.altitude,1.45);
+    }
+    if (landed && u.flightState === "takeoff") depart=true;
+  }
+  assert.ok(landed && depart,JSON.stringify({landed,depart,x:u.x,z:u.z,sx:ship.x,sz:ship.z,hp:u.hp,dead:u.dead,phase:u.flightState,shipHP:ship.hp}));
+  assert.equal(u.flightState,"cruise");
+});
+
+test("艦載機油量與原航母可經可攜備份重讀", () => {
+  const {wc,localStorageMock} = bootRealEngine();
+  wc.units.splice(0);
+  const berth=wc.cities[0].harborOutpost.berth;
+  const carrier=wc.addUnit("carrier",false,berth.x,berth.z,true);
+  const plane=wc.addUnit("jet",false,berth.x+30,berth.z,true);
+  Object.assign(plane,{fuel:42,launchCarrier:carrier});
+  wc.save();
+  const state=JSON.parse(localStorageMock.getItem("warclash-save"));
+  const data=campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:state}));
+  const restored=bootRealEngine(data).wc;
+  const original=restored.units.find(u=>!u.enemy&&u.type==="jet");
+  assert.equal(original.fuel,42);
+  assert.ok(original.launchCarrier && original.launchCarrier.type === "carrier");
+  assert.equal(original.launchCarrier.x,carrier.x);
 });

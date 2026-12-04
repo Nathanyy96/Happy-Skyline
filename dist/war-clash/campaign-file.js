@@ -180,6 +180,9 @@ function validate(state) {
       (u.ferrySupport != null && (typeof u.ferrySupport !== "boolean" ||
         (u.ferrySupport && (u.enemy || !isFerryType(u.type) || !Number.isInteger(u.ferryDestination) ||
           u.ferryDestination < 0 || u.ferryDestination >= state.cities.length)))) ||
+      (u.fuel != null && (!Number.isFinite(u.fuel) || u.fuel < 0 || u.fuel > 2000)) ||
+      (u.launchCarrierIndex != null && (!Number.isInteger(u.launchCarrierIndex) ||
+        state.units[u.launchCarrierIndex]?.type !== "carrier")) ||
       (u.recoveryTransport != null && typeof u.recoveryTransport !== "boolean") ||
       (u.recoveryMission != null && (typeof u.recoveryMission !== "boolean" || !isFerryType(u.type))) ||
       (u.rescueTruckIndex != null && (!Number.isInteger(u.rescueTruckIndex) || u.rescueTruckIndex < 0 || u.rescueTruckIndex >= state.units.length)) ||
@@ -396,7 +399,7 @@ export function readCampaignFile(json) {
     units: state.units.map((unit) => {
       const result = fields(unit, ["type", "enemy", "x", "z", "hp", "ammo", "target", "mode",
         "disabled", "reserve", "unloaded", "formation", "resumeTarget", "raidGroup", "guardCity", "guardPostX", "guardPostZ",
-        "allyTroop", "allyHome", "jointOccupation", "recoveryTransport", "recoveryMission", "rescueTruckIndex", "rescueVictimIndex", "rescuePickup", "rally", "rallyX", "rallyZ", "towIndex", "towAttached", "ferryIndex", "ferryStage", "ferrySupport",
+        "allyTroop", "allyHome", "jointOccupation", "recoveryTransport", "recoveryMission", "rescueTruckIndex", "rescueVictimIndex", "rescuePickup", "rally", "rallyX", "rallyZ", "towIndex", "towAttached", "ferryIndex", "ferryStage", "ferrySupport", "fuel", "launchCarrierIndex",
         "ferryDestination", "ferryIsland", "ferryOriginCity", "reserveCity", "originCity", "autonomousHome",
         "sharedAlliedNukeSub", "originNation", "kills", "vetLevel",
         "alliedReserve", "alliedReserveLockedUntil", "allianceOrderLocked"]);
