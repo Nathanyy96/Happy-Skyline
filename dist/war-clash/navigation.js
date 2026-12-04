@@ -1,3 +1,120 @@
+// 底部卡片維持同一個捲動容器，保留既有點擊、觸控及滾輪操作。
+function installCardRail(strip, tabs) {
+  if (!strip || !tabs || typeof MutationObserver === "undefined") return;
+  const frame = document.createElement("div");
+  frame.className = "card-rail";
+  const shift = (direction) => {
+    const first = strip.firstElementChild;
+    const step = first ? first.getBoundingClientRect().width + 8 : 132;
+    const page = Math.max(step, Math.floor((strip.clientWidth - 32) / step) * step);
+    strip.scrollBy({ left: direction * page, behavior: "instant" });
+    sync();
+  };
+  const button = (direction, label, glyph) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "card-rail-arrow";
+    b.setAttribute("aria-controls", strip.id);
+    b.setAttribute("aria-label", label);
+    b.title = label;
+    b.textContent = glyph;
+    b.onclick = () => { if (b.getAttribute("aria-disabled") !== "true") shift(direction); };
+    return b;
+  };
+  const prior = button(-1, "向左捲動指揮選單", "‹");
+  const next = button(1, "向右捲動指揮選單", "›");
+  strip.before(frame);
+  frame.append(prior, strip, next);
+  strip.tabIndex = 0;
+  strip.setAttribute("role", "region");
+  strip.setAttribute("aria-label", "指揮選單卡片：使用左右方向鍵捲動");
+
+  const positions = new Map();
+  let activeTab = tabs.querySelector(".active")?.dataset.tab || "";
+  let drag = null;
+  let suppressClickUntil = 0;
+  function sync() {
+    const visible = frame.clientWidth > 0 && strip.scrollWidth > frame.clientWidth + 2;
+    frame.classList.toggle("has-overflow", visible);
+    const maximum = strip.scrollWidth - strip.clientWidth;
+    const atStart = !visible || strip.scrollLeft < 2;
+    const atEnd = !visible || strip.scrollLeft >= maximum - 2;
+    // 不禁用原生按鈕，以免滾到最前／最後一頁時丟失鍵盤焦點。
+    prior.setAttribute("aria-disabled", String(atStart));
+    next.setAttribute("aria-disabled", String(atEnd));
+  }
+  function refresh() {
+    const tab = tabs.querySelector(".active")?.dataset.tab || "";
+    if (tab !== activeTab) {
+      activeTab = tab;
+      strip.scrollLeft = positions.get(tab) ?? 0;
+    }
+    sync();
+  }
+  const updates = new MutationObserver(refresh);
+  updates.observe(strip, { childList: true });
+  updates.observe(tabs, { attributes: true, attributeFilter: ["class"], subtree: true });
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(sync).observe(frame);
+  strip.addEventListener("scroll", () => {
+    if ((tabs.querySelector(".active")?.dataset.tab || "") === activeTab) {
+      positions.set(activeTab, strip.scrollLeft);
+    }
+    sync();
+  }, { passive: true });
+  strip.addEventListener("keydown", (event) => {
+    if (event.key === "Tab") { event.stopPropagation(); return; }
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      const direction = event.key === "ArrowLeft" ? -1 : 1;
+      const cards = Array.from(strip.querySelectorAll("button:not(:disabled)"));
+      const at = cards.indexOf(event.target);
+      if (at >= 0 && cards[at + direction]) cards[at + direction].focus();
+      else shift(direction);
+    } else if (event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      strip.scrollLeft = event.key === "Home" ? 0 : strip.scrollWidth;
+      sync();
+    }
+  });
+  strip.addEventListener("pointerdown", (event) => {
+    if (event.pointerType !== "mouse" || event.button !== 0 || strip.scrollWidth <= strip.clientWidth) return;
+    if (event.target === strip && event.clientY >= strip.getBoundingClientRect().top + strip.clientHeight) return;
+    suppressClickUntil = 0;
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: strip.scrollLeft, moved: false };
+  });
+  strip.addEventListener("pointermove", (event) => {
+    if (!drag || event.pointerId !== drag.id) return;
+    if (!(event.buttons & 1)) { finishDrag(event); return; }
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    if (!drag.moved) {
+      if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(dy)) return;
+      drag.moved = true;
+      strip.setPointerCapture(event.pointerId);
+      strip.classList.add("is-card-dragging");
+    }
+    strip.scrollLeft = drag.left - dx;
+    event.preventDefault();
+  });
+  function finishDrag(event) {
+    if (!drag || event.pointerId !== drag.id) return;
+    if (drag.moved) suppressClickUntil = performance.now() + 250;
+    drag = null;
+    strip.classList.remove("is-card-dragging");
+  }
+  window.addEventListener("pointerup", finishDrag);
+  window.addEventListener("pointercancel", finishDrag);
+  strip.addEventListener("lostpointercapture", finishDrag);
+  strip.addEventListener("click", (event) => {
+    if (event.detail && suppressClickUntil > performance.now()) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      suppressClickUntil = 0;
+    }
+  }, true);
+  sync();
+}
+
 export function installNavigation({
   THREE,
   scene,
@@ -24,10 +141,11 @@ export function installNavigation({
   notify,
 }) {
   const $ = (s) => document.querySelector(s);
+  installCardRail($("#cards"), $(".dock nav"));
   const nav = document.createElement("div");
   nav.className = "worldnav";
   nav.innerHTML =
-    '<button id="homeview">返回基地</button><button id="overview">全圖</button><button id="zoomin" aria-label="放大戰場">+</button><button id="zoomout" aria-label="縮小戰場">−</button><button id="maptoggle" aria-controls="strategic-map" aria-expanded="false">小地圖</button><button id="gallery">裝備圖鑑</button><a href="/">返回大廳</a>';
+    '<button id="homeview">返回基地</button><button id="overview">全圖</button><button id="zoomin" aria-label="放大戰場">+</button><button id="zoomout" aria-label="縮小戰場">−</button><button id="maptoggle" aria-controls="strategic-map" aria-expanded="true">小地圖</button><button id="gallery">裝備圖鑑</button><a href="/">返回大廳</a>';
   $(".map-label").after(nav);
   const map = document.createElement("canvas");
   map.width = 300;
@@ -35,14 +153,19 @@ export function installNavigation({
   map.className = "minimap";
   map.id = "strategic-map";
   map.tabIndex = 0;
-  map.setAttribute("aria-label", "戰略小地圖：點選城市定位，或使用方向鍵移動鏡頭");
-  map.title = "點選城市定位，點選其他位置移動鏡頭";
-  $("#app").append(map);
+  map.setAttribute("aria-label", "戰略小地圖：青色圓點是目前視角，點選城市定位，或使用方向鍵移動鏡頭");
+  map.title = "青色圓點是目前視角；點選小地圖可移動鏡頭";
+  const app = $("#app");
+  app.append(map);
   const ctx = map.getContext("2d");
   const mapToggle = $("#maptoggle");
+  const isBattlefieldOnly = () => app.classList.contains("battlefield-only");
+  const isMapOpen = () => isBattlefieldOnly()
+    ? map.classList.contains("map-open") : !map.classList.contains("map-closed");
+  const syncMapToggle = () => mapToggle.setAttribute("aria-expanded", String(isMapOpen()));
   function setMapOpen(opened) {
-    map.classList.toggle("map-open", opened);
-    mapToggle.setAttribute("aria-expanded", String(opened));
+    map.classList.toggle(isBattlefieldOnly() ? "map-open" : "map-closed", isBattlefieldOnly() ? opened : !opened);
+    syncMapToggle();
     if (opened) {
       redraw();
       map.focus();
@@ -50,7 +173,11 @@ export function installNavigation({
       mapToggle.focus();
     }
   }
-  mapToggle.onclick = () => setMapOpen(!map.classList.contains("map-open"));
+  mapToggle.onclick = () => setMapOpen(!isMapOpen());
+  if (typeof MutationObserver !== "undefined") {
+    const observer = new MutationObserver(syncMapToggle);
+    observer.observe(app, { attributes: true, attributeFilter: ["class"] });
+  }
   const { minX, maxX, minZ, maxZ } = mapBounds;
   const mapWidth = maxX - minX, mapDepth = maxZ - minZ;
   const point = (x, z) => [((x - minX) / mapWidth) * map.width, ((z - minZ) / mapDepth) * map.height];
@@ -216,13 +343,30 @@ export function installNavigation({
     const [sx, sy] = point(selected.x, selected.z);
     ctx.strokeStyle = "#fff4be";
     ctx.strokeRect(Math.round(sx) - 5.5, Math.round(sy) - 5.5, 11, 11);
+    // 白框表示視野，青點持續標示鏡頭焦點；即使全圖拉遠也不會失去位置。
+    const view = getView();
+    const [vx, vy] = point(view.x, view.z).map((p, i) =>
+      Math.min((i === 0 ? map.width : map.height) - 6, Math.max(6, p)));
+    ctx.fillStyle = "#62eeff";
+    ctx.strokeStyle = "#102027";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(vx, vy, 4.5, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.font = "bold 16px sans-serif";
+    ctx.strokeStyle = "#102027";
+    ctx.lineWidth = 3;
+    ctx.strokeText?.("北 ↑", 8, 19);
     ctx.fillStyle = "#e0e7d3";
-    ctx.font = "10px sans-serif";
-    ctx.fillText(`作戰全圖 · ${cities.length}城 ${islands.length}陸塊`, 9, 14);
-    if (cities.some((city) => city.activeFront)) {
-      ctx.fillStyle = "#90d9ff";
-      ctx.fillText("◇ 我方戰線", map.width - 68, 14);
-    }
+    ctx.fillText("北 ↑", 8, 19);
+    ctx.lineWidth = 1;
+    ctx.font = "bold 15px sans-serif";
+    ctx.fillStyle = "#102027e8";
+    ctx.fillRect(map.width - 105, map.height - 24, 105, 24);
+    ctx.fillStyle = "#62eeff";
+    ctx.fillText("● 目前視角", map.width - 95, map.height - 7);
   }
   let last = 0;
   map.onclick = (e) => {
@@ -240,15 +384,15 @@ export function installNavigation({
       }
     }
     if (nearest >= 0) focusCity(nearest);
-    else setView({ x: x / r.width * mapWidth + minX, z: y / r.height * mapDepth + minZ });
+    else setView({ x: x / r.width * mapWidth + minX, z: y / r.height * mapDepth + minZ,
+      zoom: Math.min(getView().zoom, innerWidth < 560 ? 210 : 145) });
     redraw();
   };
   const directions = {
     ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
   };
   map.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && map.classList.contains("map-open") &&
-        $("#app").classList.contains("battlefield-only")) {
+    if (event.key === "Escape" && isMapOpen()) {
       event.stopPropagation();
       setMapOpen(false);
       return;
@@ -256,6 +400,7 @@ export function installNavigation({
     const direction = directions[event.key];
     if (!direction) return;
     event.preventDefault();
+    event.stopPropagation();
     const view = getView();
     setView({
       x: Math.max(minX, Math.min(maxX, view.x + direction[0] * 24)),

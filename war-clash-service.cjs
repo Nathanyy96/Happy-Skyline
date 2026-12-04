@@ -197,6 +197,8 @@ function validate(state) {
       c.fort < 0 ||
       typeof c.owned !== "boolean" ||
       typeof c.scouted !== "boolean" ||
+      (c.alliedDefenseDamageUntil !== undefined && (!Number.isFinite(c.alliedDefenseDamageUntil) ||
+        c.alliedDefenseDamageUntil < 0 || c.alliedDefenseDamageUntil > state.time + 15)) ||
       (c.uprisingCapture !== undefined && (!Number.isFinite(c.uprisingCapture) ||
         c.uprisingCapture < 0 || c.uprisingCapture > 30 || !c.owned || c.uprising !== true)) ||
       (c.outpost != null && typeof c.outpost !== "boolean") ||

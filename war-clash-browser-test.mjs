@@ -175,6 +175,8 @@ try {
   await page.keyboard.press("Escape");
   assert.equal(await page.locator(".minimap").isVisible(), true);
   assert.equal(await page.evaluate(() => document.activeElement.id), "gallery");
+  const buildTouch = await page.context().newCDPSession(page);
+  await buildTouch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => {
     window.warClash.test.clear();
@@ -184,23 +186,29 @@ try {
   const autoBuild = page.locator("#autobuild");
   if (await autoBuild.innerText() === "自動配置：開") await autoBuild.click();
   await page.locator('#cards [data-item="camp"]').click();
-  const buildTouch = await page.context().newCDPSession(page);
-  await buildTouch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
-  const buildSite = await page.evaluate(() => {
+  const buildSites = await page.evaluate(() => {
     const { base, screenAt, landAt } = window.warClash.test;
     // 在手機上用實際未被面板覆蓋的可建地塊，而非假定固定螢幕座標。
+    const sites = [];
     for (const [dx, dz] of [[15, 0], [12, 8], [-8, 15], [0, 18], [12, 14]]) {
       if (!landAt(base.x + dx, base.z + dz)) continue;
       const point = screenAt(base.x + dx, base.z + dz);
-      if (document.elementFromPoint(point.x, point.y) === window.warClash.renderer.domElement) return point;
+      if (document.elementFromPoint(point.x, point.y) === window.warClash.renderer.domElement) sites.push(point);
     }
-    return null;
+    return sites;
   });
-  assert.ok(buildSite, "手機上應有未被面板遮住的可建地塊");
-  await buildTouch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [buildSite] });
-  await buildTouch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  assert.ok(buildSites.length, "手機上應有未被面板遮住的可建地塊");
   const confirmBuild = page.getByRole("button", { name: "確認建造" });
-  assert.equal(await confirmBuild.isEnabled(), true);
+  let placementReady = false;
+  for (const point of buildSites) {
+    await buildTouch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    await buildTouch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    if (await confirmBuild.isVisible() && await confirmBuild.isEnabled()) {
+      placementReady = true;
+      break;
+    }
+  }
+  assert.ok(placementReady, "觸控可建地塊應顯示可操作的確認建造按鈕");
   assert.equal(await page.evaluate(() => window.warClash.buildings.length), 1);
   await confirmBuild.click();
   assert.equal(await page.evaluate(() =>
@@ -220,10 +228,11 @@ try {
   await page.keyboard.press("Space");
   assert.equal(await baseToggle.getAttribute("aria-expanded"), "false");
   assert.equal(await mobileTraining.isVisible(), false);
-  const helpButton = page.getByRole("button", { name: /操作指南/ });
+  await baseToggle.click();
+  const helpButton = page.getByRole("button", { name: /玩法指南/ });
   await helpButton.focus();
   await page.keyboard.press("Enter");
-  const guide = page.getByRole("dialog", { name: "歡迎，指揮官。" });
+  const guide = page.getByRole("dialog", { name: "戰役玩法指南" });
   assert.equal(await guide.isVisible(), true);
   assert.equal(await page.evaluate(() => document.activeElement.id), "closehelp");
   await page.keyboard.press("Shift+Tab");
@@ -233,6 +242,7 @@ try {
   await page.keyboard.press("Escape");
   assert.equal(await guide.isVisible(), false);
   assert.equal(await page.evaluate(() => document.activeElement.id), "help");
+  await baseToggle.click();
   const cityPicker = page.getByRole("combobox", { name: "選擇目標城鎮" });
   await cityPicker.focus();
   await page.keyboard.press("ArrowDown");
@@ -365,7 +375,7 @@ try {
   await page.waitForFunction(() => window.warClash.test.cameraView().zoom >= 3800);
   assert.equal(await page.evaluate(() => window.warClash.test.citiesFitViewport()), true);
   const outerCapital = page.locator("#citylabels").getByRole("button", { name: /^蒼海首都，/ });
-  const markerPoint = await page.evaluate(() => {
+  const marker = await page.waitForFunction(() => {
     for (const marker of document.querySelectorAll("#citylabels .city-label")) {
       const box = marker.getBoundingClientRect();
       const x = box.x + box.width / 2, y = box.y + box.height / 2;
@@ -373,7 +383,8 @@ try {
     }
     return null;
   });
-  assert.ok(markerPoint, "全圖應有能被手指觸及的城市標籤");
+  const markerPoint = await marker.jsonValue();
+  await marker.dispose();
   const mapTouch = await page.context().newCDPSession(page);
   await mapTouch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
   const initialCity = await page.locator("#targetcity").inputValue();
@@ -437,12 +448,17 @@ try {
   assert.equal((await cameraView()).x, mapCity.x);
   assert.equal((await cameraView()).z, mapCity.z);
   assert.equal(await page.locator("#targetcity").inputValue(), "19");
-  const selectionColor = await strategicMap.evaluate((canvas, city) => {
+  await page.waitForFunction((city) => {
+    const canvas = document.querySelector("#strategic-map");
+    const ctx = canvas.getContext("2d");
     const x = Math.round(city.mapX * canvas.width);
     const y = Math.round(city.mapY * canvas.height);
-    return Array.from(canvas.getContext("2d").getImageData(x, y - 6, 1, 1).data);
+    // 中心的青色鏡頭標記可能蓋住選取框，沿四邊找仍可辨識的框線。
+    const edges = [ctx.getImageData(x - 6, y - 6, 12, 1), ctx.getImageData(x - 6, y + 5, 12, 1),
+      ctx.getImageData(x - 6, y - 6, 1, 12), ctx.getImageData(x + 5, y - 6, 1, 12)];
+    return edges.filter(({ data }) => data.some((red, i) =>
+      i % 4 === 0 && red === 255 && data[i + 1] === 244 && data[i + 2] === 190 && data[i + 3] === 255)).length >= 2;
   }, mapCity);
-  assert.deepEqual(selectionColor, [255, 244, 190, 255]);
   await page.keyboard.press("Escape");
   assert.equal(await strategicMap.isVisible(), false);
   assert.equal(await page.evaluate(() => document.activeElement.id), "maptoggle");

@@ -30,6 +30,24 @@ function assert(v, m) {
 function step(seconds) {
   for (let i = 0; i < Math.ceil(seconds * 30); i++) t.simulate(1 / 30);
 }
+function confirmAction(selector) {
+  const original = window.confirm;
+  let asked = false;
+  try {
+    window.confirm = () => { asked = true; return true; };
+    document.querySelector(selector).click();
+  } finally {
+    window.confirm = original;
+  }
+  assert(asked, `${selector} 應要求確認`);
+}
+function applyForAlliance(index) {
+  t.selectCity(index);
+  confirmAction("#inviteally");
+  assert(document.querySelector("#inviteally").textContent === "結盟申請待回覆", "結盟申請應先等待回覆");
+  step(12.6);
+  assert(document.querySelector("#attack").disabled, "對方同意後應禁止攻擊盟城");
+}
 async function test(name, fn) {
   try {
     t.clear();
@@ -103,13 +121,23 @@ await test("可直接訓練步兵並從地圖拆除設施", () => {
   button.click();
   step(12.1);
   assert(g.units.some((unit) => unit.type === "infantry"), "training deploys a physical infantry unit");
+  document.querySelector("#homeview").click();
   const point = t.screenAt(camp.x, camp.z);
+  const surface = g.renderer.domElement;
   const pick = () => {
-    g.renderer.domElement.dispatchEvent(new PointerEvent("pointerup", {
-      pointerType: "mouse", clientX: point.x, clientY: point.y,
-    }));
+    const pointer = { pointerType: "mouse", button: 0, clientX: point.x, clientY: point.y };
+    const capture = surface.setPointerCapture;
+    try {
+      // 合成事件沒有瀏覽器登記的指標，仍照正常順序觸發按下與放開。
+      surface.setPointerCapture = () => {};
+      surface.dispatchEvent(new PointerEvent("pointerdown", pointer));
+      surface.dispatchEvent(new PointerEvent("pointerup", pointer));
+    } finally {
+      surface.setPointerCapture = capture;
+    }
     assert(!document.querySelector("#buildingpanel").hidden &&
-      !document.querySelector("#bp-move").disabled, "direct building click opens move/demolish panel");
+      !document.querySelector("#bp-move").disabled,
+      `點擊設施應開啟管理面板（螢幕 ${point.x},${point.y}，命中 ${JSON.stringify(t.groundAt(point.x, point.y))}，營區 ${camp.x},${camp.z}）`);
     document.querySelector("#bp-demolish").click();
   };
   try {
@@ -342,38 +370,42 @@ await test("據點降低叛變風險、增加編制，並可調用本地兵員",
 });
 await test("玩家可邀請結盟、阻止盟友互攻並退出聯盟", () => {
   const city = g.cities[0];
-  t.selectCity(0);
-  document.querySelector("#inviteally").click();
+  applyForAlliance(0);
   assert(document.querySelector("#attack").disabled && document.querySelector("#suppress").disabled &&
     document.querySelector("#targetdesc").textContent.includes("玩家盟友"), "allied attacks are disabled");
   const guard = Object.assign(g.addUnit("tank", true, city.x, city.z), { mode: "guard", guardCity: 0 });
   const player = g.addUnit("tank", false, city.x + 4, city.z);
   step(2);
   assert(player.hp === player.max && guard.hp === guard.max, "allied units do not fire on one another");
-  document.querySelector("#leavealliance").click();
+  confirmAction("#leavealliance");
+  assert(document.querySelector("#attack").disabled, "撤離期間維持停火");
+  step(30.6);
   assert(!document.querySelector("#attack").disabled, "leaving restores the attack control");
 });
-function openAlliedWarFromDock() {
+function openAlliedWarFromDock(joint = false) {
   document.querySelector('[data-tab="alliance"]').click();
-  const button = document.querySelector('[data-ally-action="ally-assist"]');
+  const button = document.querySelector(joint ? '[data-ally-action="ally-joint"]' : '[data-ally-action="ally-assist"]');
   assert(button && !button.disabled, "結盟後，可從聯盟指揮列邀請盟軍助攻");
   button.click();
+  const target = document.querySelector(".allied-war-dialog[open] select");
+  assert(target && !target.value, "打開邀請不會替玩家指定城市");
+  target.value = "1";
+  target.dispatchEvent(new Event("change"));
 }
-function prepareAlliedWar(guardCount = 8) {
+function prepareAlliedWar(guardCount = 8, joint = false) {
   const ally = g.cities[0], target = g.cities[1];
   target.owned = false;
   target.scouted = true;
   target.fort = 0;
   target.hp = 1;
-  t.selectCity(0);
-  document.querySelector("#inviteally").click();
+  applyForAlliance(0);
   const guards = ["heavy", "tank", "tank", "infantry", "infantry", "infantry", "tank", "apc"].slice(0, guardCount).map((type, index) =>
     Object.assign(g.addUnit(type, true, ally.x + index, ally.z), {
       mode: "guard", guardCity: 0, cooldown: 0, ammo: t.specs[type].ammo,
     }));
   t.selectCity(0);
-  openAlliedWarFromDock();
-  return { ally, target, guards, dialog: document.querySelector(".allied-war-dialog") };
+  openAlliedWarFromDock(joint);
+  return { ally, target, guards, dialog: document.querySelector(".allied-war-dialog[open]") };
 }
 await test("一次邀請通知整個聯盟，少量守軍由各城自行決定", () => {
   const { ally, guards, dialog } = prepareAlliedWar(2);
@@ -411,11 +443,11 @@ await test("十座盟城共用單一戰場援軍名額，重複邀請不會加�
   assert(document.querySelector("#toast").textContent.includes("留守（援軍已滿）"),
     "the invitation reports which cities are holding back");
   openAlliedWarFromDock();
-  document.querySelector(".allied-war-dialog [data-join]").click();
+  document.querySelector(".allied-war-dialog[open] [data-join]").click();
   assert(deployed().length === 20, "a repeated invitation respects existing deployments");
   deployed()[0].dead = true;
   openAlliedWarFromDock();
-  document.querySelector(".allied-war-dialog [data-join]").click();
+  document.querySelector(".allied-war-dialog[open] [data-join]").click();
   assert(deployed().length === 20, "原先留守且符合條件的盟城可補上空出的 1 個援軍名額");
 });
 await test("交戰只動員前線預備隊，同聯盟後方城市保持駐軍規模", () => {
@@ -487,7 +519,7 @@ await test("盟友接受參戰後可真實攻城並返回原城", () => {
     "surviving troops return to their original city garrison");
 });
 await test("接受共同佔領後盟軍留守並分享一半城市收入", () => {
-  const { target, dialog } = prepareAlliedWar();
+  const { target, dialog } = prepareAlliedWar(8, true);
   dialog.querySelector("[data-joint]").click();
   const squad = g.units.filter((unit) => unit.allyTroop);
   squad.forEach((unit, index) => Object.assign(unit, {
@@ -520,18 +552,18 @@ await test("接受共同佔領後盟軍留守並分享一半城市收入", () =>
     `regular campaign save persists joint garrison state too (shared=${persisted.cities[1].sharedBy}, units=${persisted.units.map((unit) => `${unit.mode}/${unit.allyTroop}/${unit.jointOccupation}/${unit.guardCity}`).join(",")})`);
 });
 await test("結盟城市會出兵保護正在遭襲的玩家領地", () => {
-  t.selectCity(0);
-  document.querySelector("#inviteally").click();
+  applyForAlliance(0);
   const target = g.cities[1];
   g.cities[2].owned = false;
   const guards = [0, 1, 2].map((i) => Object.assign(
-    g.addUnit("tank", true, target.x + 1, target.z + i), { mode: "guard", guardCity: 0, cooldown: 0 }));
+    g.addUnit(i === 0 ? "attackheli" : "tank", true, target.x + 1, target.z + i),
+    { mode: "guard", guardCity: 0, cooldown: 0 }));
   const raiders = [0, 1].map((i) => Object.assign(
     g.addUnit("tank", true, target.x - 5, target.z + i), { mode: "raid", target: 1, guardCity: 2, raidGroup: 99 }));
   t.setRaidsAllowed(true);
   t.setLastRaidTime(t.saveState().time);
   t.setAllianceCheckDelay(0);
-  step(1);
+  step(3);
   assert(guards.some((unit) => unit.mode === "alliedSupport" && unit.target === 1) &&
     raiders.some((unit) => unit.hp < unit.max),
     `player coalition: ${guards.map((unit) => [unit.mode, unit.target])}, raiders: ${raiders.map((unit) => [unit.mode, unit.hp])}`);
@@ -551,7 +583,7 @@ await test("玩家可拒絕或接受電腦城市送來的結盟邀請", () => {
   // 拒絕冷卻 120 秒，外交輪詢的下一個週期最多再等 10 秒。
   for (let i = 0; i < 145 && document.querySelector("#allianceoffer").hidden; i++) step(1);
   assert(!document.querySelector("#allianceoffer").hidden, "a later invitation can still arrive");
-  document.querySelector("#allianceoffer").click();
+  confirmAction("#allianceoffer");
   assert(document.querySelector("#attack").disabled, "accepting activates the pact");
 });
 await test("鄰近城市會結盟，並派現有駐軍支援盟友", () => {
@@ -577,15 +609,22 @@ await test("鄰近城市會結盟，並派現有駐軍支援盟友", () => {
   assert(support.mode === "guard" && support.guardCity === 1, "reinforcements return when the threat ends");
 });
 await test("聯盟可跨島擴張，城市標籤顯示目前的成員數", () => {
-  const [first, second, overseas] = [g.cities[0], g.cities[1], g.cities[26]];
+  const [first, second] = g.cities;
+  const distance = (city) => Math.min(...[first, second].map((home) => Math.hypot(city.x - home.x, city.z - home.z)));
+  const overseas = g.cities.filter((city) => t.cityIsland(city) !== t.cityIsland(first))
+    .sort((a, b) => distance(a) - distance(b))[0];
+  assert(overseas && distance(overseas) <= 560, "應有位於外交範圍內的跨島城邦");
   second.owned = false;
-  overseas.owned = false;
   step(45.2);
+  assert(first.allianceId != null && first.allianceId === second.allianceId, "鄰近兩城應先建立同盟");
+  overseas.owned = false;
+  overseas.hp = overseas.max * 0.5;
+  for (let i = 0; i < 8 && first.allianceId !== overseas.allianceId; i++) step(10);
   assert(first.allianceId === overseas.allianceId &&
     overseas.label.querySelector(".city-alliance").textContent.includes("（3城"),
     "a cross-island member joins and the on-map badge counts all three cities");
   second.owned = true;
-  t.selectCity(26);
+  t.selectCity(overseas.index);
   assert(overseas.label.querySelector(".city-alliance").textContent.includes("（2城"),
     "an occupied city drops out of the count immediately");
 });
@@ -1133,8 +1172,9 @@ await test("外島失能戰車由航母運送救援拖車，拖回本島維修",
   victim.mode = "disabled";
   const stages = new Set();
   let resumed = false;
-  for (let i = 0; i < 440 && (victim.disabled || ship.recoveryMission); i++) {
-    step(0.5);
+  // 回船階段有時只佔一幀，逐步採樣而不是每半秒採樣。
+  for (let i = 0; i < 9000 && (victim.disabled || ship.recoveryMission); i++) {
+    t.simulate(1 / 30);
     stages.add(ship.ferryStage);
     if (!resumed && ship.ferryStage === "rescueWaiting") {
       const campaign = JSON.parse(t.serializedCampaign());
@@ -1149,7 +1189,7 @@ await test("外島失能戰車由航母運送救援拖車，拖回本島維修",
     }
   }
   assert(["rescueDeparture", "rescueToIsland", "rescueWaiting", "rescueBoarding", "rescueReturn"]
-    .every((stage) => stages.has(stage)), "rescue physically boards, sails, tows and returns");
+    .every((stage) => stages.has(stage)), `救援應歷經登船、去程、拖運與返港，實際階段：${[...stages].join("、")}`);
   assert(!victim.disabled && ["repair", "idle"].includes(victim.mode) && !ship.recoveryMission,
     `ferry recovery finishes; stage ${ship.ferryStage}, truck ${truck.mode}/${truck.x.toFixed(1)} towing=${truck.tow===victim}, pickup=${JSON.stringify(truck.rescuePickup)}, victim ${victim.mode}/${victim.x.toFixed(1)}`);
   assert(Math.hypot(victim.x - t.base.x, victim.z - t.base.z) < 40,
@@ -1335,7 +1375,7 @@ await test("方案B政策互斥：自治城市與軍事據點互斥，匯出保�
   t.selectCity(1);
   document.querySelector("#outpost").click();
   assert(city.outpost && !city.autonomous, "outpost established exclusively");
-  document.querySelector("#autonomous").click();
+  confirmAction("#autonomous");
   assert(city.autonomous && !city.outpost && city.stability >= 70, "promotion establishes autonomy and clears outpost");
   const campaign = JSON.parse(t.serializedCampaign());
   const restored = readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign }));
@@ -1344,11 +1384,12 @@ await test("方案B政策互斥：自治城市與軍事據點互斥，匯出保�
   const recruits = t.saveState().recruits;
   const local = document.querySelector("#localrecruits");
   local.click();
-  assert(local.hidden && t.saveState().recruits === recruits, "autonomy blocks local conscription");
+  assert(local.disabled && local.textContent.includes("自治城市不徵調") &&
+    t.saveState().recruits === recruits, "autonomy blocks local conscription");
+  confirmAction("#outpost");
+  assert(city.outpost && !city.autonomous && !local.disabled, "re-establishing outpost clears autonomy and restores local recruitment");
   document.querySelector("#outpost").click();
-  assert(city.outpost && !city.autonomous && !local.hidden, "re-establishing outpost clears autonomy and restores local recruitment");
-  document.querySelector("#outpost").click();
-  assert(!city.outpost && local.hidden, "removal withdraws the outpost and recruitment");
+  assert(!city.outpost && local.disabled, "removal withdraws the outpost and recruitment");
 });
 await test("自治軍以本地預備隊立即支援，玩家駐軍不用被調走", () => {
   const home = g.cities[1], target = g.cities[0];
@@ -1750,8 +1791,9 @@ await test("八十四城保留可通行的主要道路與建築間隔", () => {
     }
   }
   const city = g.cities[1];
+  Object.assign(city,{owned:false,allianceId:undefined});
   const tank = g.addUnit("tank", false, city.x - 14, city.z);
-  Object.assign(tank, { target: 0, mode: "attack", rally: true,
+  Object.assign(tank, { target: city.index, mode: "attack", rally: true,
     rallyX: city.x + 14, rallyZ: city.z, offsetX: 0, offsetZ: 0 });
   step(4);
   assert(tank.x > city.x + 9 && Math.abs(tank.z - city.z) < 0.5 && !tank.bypass,

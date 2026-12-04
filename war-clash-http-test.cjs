@@ -210,6 +210,7 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       campaignLayout: "continents-v1",
       cities: [...staffing.cities, ...Array.from({ length: 24 }, (_, i) => ({
         ...state.cities[0], ...(i === 0 ? { fortressTier: 3, wallHp: [0, 310, 400, 400, 400, 400], owned: true, uprising: true, uprisingCapture: 19.4 } : {}),
+        ...(i === 1 ? { alliedDefenseDamageUntil: staffing.time + 12 } : {}),
       }))],
       buildings: [...state.buildings, { type: "wall", x: 10, z: 12, hp: 170 }, ...Array.from({ length: 118 }, () => ({
         type: "camp", x: 2300, z: -1500, hp: 400,
@@ -230,6 +231,7 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       { cities: current.cities.slice(0, 83) },
       { campaignLayout: "unknown-layout" },
       { cities: current.cities.slice(0, 60) },
+      { cities: [{ ...current.cities[0], alliedDefenseDamageUntil: current.time + 16 }, ...current.cities.slice(1)] },
       { fuelStock: 2001 },
       { buildings: [...current.buildings, current.buildings[1]] },
       { units: [...current.units, current.units[0]] },

@@ -1206,10 +1206,40 @@ footer button, footer a { pointer-events: auto; }
 }
 
 #maptoggle {
+  display: block;
+}
+#maptoggle[aria-expanded="true"] {
+  background: #22434d;
+  border-color: #62eeff96;
+}
+#app:not(.gallerymode):not(.battlefield-only) #strategic-map:not(.map-closed) {
+  display: block;
+  left: max(16px, env(safe-area-inset-left));
+  bottom: clamp(44px, calc(var(--dock-clearance, 250px) + 8px), 56dvh);
+  width: clamp(150px, 18vw, 244px);
+  height: auto;
+  z-index: 7;
+  touch-action: manipulation;
+}
+#strategic-map.map-closed {
   display: none;
 }
-.battlefield-only #maptoggle {
-  display: block;
+#strategic-map:focus-visible {
+  outline: 2px solid #62eeff;
+  outline-offset: 2px;
+}
+@media (max-width: 560px) {
+  #app:not(.gallerymode):not(.battlefield-only) #strategic-map:not(.map-closed) {
+    left: max(8px, env(safe-area-inset-left));
+    width: clamp(104px, 34vw, 154px);
+  }
+}
+@media (orientation: landscape) and (max-height: 470px) {
+  #app:not(.gallerymode):not(.battlefield-only) #strategic-map:not(.map-closed) {
+    left: max(8px, env(safe-area-inset-left));
+    width: 113px;
+    bottom: clamp(39px, calc(var(--dock-clearance, 160px) + 6px), 54dvh);
+  }
 }
 .battlefield-only #strategic-map.map-open {
   display: block !important;
@@ -2456,10 +2486,11 @@ aside.target.collapsed .target-title {
   flex-direction: column;
   gap: 5px;
 }
-.av-opt-btn:hover {
+.av-opt-btn:hover:not(:disabled) {
   border-color: rgba(56, 189, 248, 0.65);
   background: rgba(56, 189, 248, 0.12);
 }
+.av-opt-btn:disabled { cursor: default; opacity: 0.7; }
 .av-opt-btn.voted {
   border-color: #facc15;
   background: rgba(250, 204, 21, 0.14);
@@ -2593,4 +2624,130 @@ aside.target.collapsed .target-title {
   .dock #cards .card :is(h3, p) {
     margin-block: 2px;
   }
+}
+
+/* 指揮選單：用左右箭頭、滑鼠拖曳、原生觸控或滾輪瀏覽同一排卡片。 */
+.card-rail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  min-width: 0;
+}
+.card-rail.has-overflow {
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+}
+.card-rail #cards {
+  overscroll-behavior-inline: contain;
+  min-width: 0;
+  scrollbar-width: auto;
+  scroll-padding-inline: 10px;
+  overflow-anchor: none;
+}
+.card-rail #cards:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+.card-rail #cards.is-card-dragging,
+.card-rail #cards.is-card-dragging * {
+  cursor: grabbing;
+  user-select: none;
+}
+.card-rail-arrow {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 30px;
+  line-height: 1;
+  color: var(--accent);
+  background: #162c33;
+  border: 1px solid #a6d6a64d;
+  margin-block: 4px;
+}
+.card-rail.has-overflow .card-rail-arrow {
+  display: flex;
+}
+.card-rail-arrow:hover:not([aria-disabled="true"]) {
+  background: #23434b;
+}
+.card-rail-arrow[aria-disabled="true"] {
+  opacity: 0.42;
+  cursor: default;
+}
+.card-rail-arrow:focus-visible {
+  outline-offset: -4px;
+}
+
+#allydefenseinvite:not([hidden]) { border-color: #fbbf24aa; }
+#allydefenseinvite strong { color: #fcd34d; }
+#allyinvite:not([hidden]) + #allydefenseinvite { top: 207px; }
+#allydefenseinvite .allyinvite-actions { flex-wrap: wrap; }
+
+#allydefense-next:not([hidden]) { flex: 1 0 100%; }
+
+.target-detail:not([hidden]) { display: block; margin: 4px 2px 8px; font-size: 11px; line-height: 1.4; }
+
+.av-local-roster {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: .35rem 1rem;
+  max-height: min(35vh, 18rem);
+  overflow-y: auto;
+  margin: .5rem 0 1rem;
+  padding-inline-start: 1.25rem;
+}
+
+/* 戰役指南：標題、章節與返回鍵固定，只有文字內容捲動。 */
+#overlay { z-index: 80 !important; }
+#overlay article {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 54rem);
+  max-width: none;
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
+  padding: clamp(14px, 3.5vw, 32px);
+  box-sizing: border-box;
+}
+#overlaytitle { padding-inline-end: 36px; }
+#overlaytext { margin: 0 0 10px; }
+#help-nav, #help-content { min-width: 0; }
+#help-nav:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 0 0 8px;
+  flex: 0 0 auto;
+}
+#help-nav button, #closehelp, #begin { min-height: 44px; }
+#help-nav button { white-space: normal; padding-inline: 4px; }
+#help-nav button[aria-pressed="true"] { background: var(--accent); color: #142424; }
+#help-content {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  padding: 0 .35rem .5rem;
+  border-top: 1px solid #b9c9ab30;
+}
+.help-section { color: var(--muted); font-size: 14px; line-height: 1.6; }
+.help-section h3, .help-section h4, .help-facts dt { color: var(--accent); }
+.help-section h3 { margin: .7rem 0; font-size: 17px; }
+.help-section h4 { margin: 0 0 .4rem; font-size: 15px; }
+.help-section ol { margin: .65rem 0; }
+.help-section li span { font-size: 14px; line-height: 1.6; }
+.help-section .note { font-size: 12px !important; }
+.help-paths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.help-paths > div { border: 1px solid #a6cfaa4a; border-radius: 8px; padding: 10px; }
+.help-paths p { margin: 0; }
+.help-facts dt { font-weight: 700; margin-top: .7rem; }
+.help-facts dd { margin: .2rem 0 .7rem; }
+@media (max-width: 560px) {
+  #overlay { padding: 10px; }
+  #overlay article { max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
+  #overlaytitle { font-size: 22px; margin-bottom: 6px; }
+  .help-paths { grid-template-columns: minmax(0, 1fr); }
+  .mission.expanded #help { display: block; min-height: 44px; }
 }

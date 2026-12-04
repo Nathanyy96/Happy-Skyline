@@ -1,20 +1,14 @@
 {
-  "version": "1.1.6",
+  "version": "1.1.13",
   "status": "public-test",
   "sourceRepository": "https://github.com/Nathanyy96/Happy-Skyline",
   "cityCount": 84,
   "landCount": 21,
   "validationDate": "2026-12-04",
   "releaseDate": "2026-12-04",
-  "sourceCommit": "89d8091143bed814e8b1803d272e9067ebaeee29",
+  "sourceCommit": "853bdb2f5bbc1eb407d6bc8b8a331c4eee040d14",
   "deploymentVerification": "candidate-pending-deploy",
   "commercialReady": false,
   "deploymentUrl": "https://happy-skyline.onrender.com/war-clash/",
-  "productionSavePersistenceVerified": false,
-  "previousPublicRelease": {
-    "version": "1.1.5",
-    "sourceCommit": "89d8091143bed814e8b1803d272e9067ebaeee29",
-    "releaseDate": "2026-12-03"
-  },
-  "notes": "補登尚未截止的表決新盟城，並消除聯盟選單與進行中投票按鈕的刷新閃爍。"
+  "productionSavePersistenceVerified": false
 }

@@ -38,17 +38,17 @@
         <button id="lightingtoggle" class="square" aria-label="切換戰場天光氛圍" title="切換日間 / 黃昏 / 星夜氛圍（快捷鍵 M）">☀</button><button id="speedtoggle" class="square" aria-label="切換戰場倍速" title="切換 1x / 2x / 3x 倍速（快捷鍵 1/2/3）">1x</button><button id="pause" class="square" aria-label="暫停遊戲">Ⅱ</button>
       </header>
       <aside class="mission">
-        <div class="live"><span></span> 單人戰役 · 測試版 1.1.6</div>
+        <div class="live"><span></span> 單人戰役 · 測試版 1.1.13</div>
         <h1 id="campaign-title">群島爭霸</h1>
         <p>建造你的基地。擴張你的版圖。</p>
         <div class="progress-label">
           <span>戰役控制率</span><b id="progress">0 / 84</b>
         </div>
         <div class="track"><i id="progressbar"></i></div>
-        <div id="nationprogress" class="nation-progress" aria-label="四國佔領進度"></div>
+        <div id="nationprogress" class="nation-progress" aria-label="四個開局地區佔領進度" title="依開局地區統計；易主或獨立不會改變分區"></div>
         <div id="objective">首要目標：佔領鄰近的「灰石鎮」</div>
         <button id="warstatus" class="war-status" type="button" hidden title="點選跳轉至目前活躍戰線"></button>
-        <button id="help">操作指南 ↗</button>
+        <button id="help">玩法指南 ↗</button>
         <button id="eventtab" class="eventtab" type="button" aria-controls="battlelog" aria-expanded="false" title="快捷鍵 L">事件紀錄 <span id="eventbadge" class="eventbadge" hidden>0</span></button>
       </aside>
       <div class="map-label"><b id="campaign-map-name">北境群島</b> <span>作戰沙盤 / 3D</span></div>
@@ -67,7 +67,7 @@
           <button id="focuscity" type="button" aria-label="定位選定城鎮">定位</button><button id="nextcity" type="button" aria-label="定位下一座未佔領城鎮" title="快捷鍵 N">下城</button><button id="nextresource" type="button" aria-label="巡檢戰略小島" title="快捷鍵 G">小島</button>
         </div>
         <div id="globalops" class="global-ops" aria-label="全域戰略行動">
-          <button id="nukesubdev" type="button" aria-label="聯盟聯合開發核潛艦" title="需 3 城以上聯盟，花 $900 合體開發核潛艦">核潛開發 $900</button>
+          <button id="nukesubdev" type="button" aria-label="聯盟聯合開發核潛艦" title="總部加 2 座 AI 盟城，$900 一次研發與交付">核潛開發 $900</button>
           <button id="piratebribe" type="button" aria-label="收買海盜據點" title="花 $450 收買海盜轉襲擾敵軍航線">收買海盜 $450</button>
         </div>
         <p id="targetdesc">赤岩聯邦 · 城鎮</p>
@@ -75,8 +75,14 @@
           <span>防禦強度</span><b id="defense">420</b>
         </div>
         <div class="track red"><i id="defensebar"></i></div>
+        <small id="fortdetail" class="target-detail" hidden></small>
         <div class="target-stat">
-          <span>佔領後收入</span><b id="reward">+12 / 秒</b>
+          <span id="rewardlabel">佔領後預估</span><b id="reward">+$12 / 秒</b>
+        </div>
+        <small id="rewarddetail" class="target-detail"></small>
+        <div class="global-ops" aria-label="城市支援">
+          <button id="focusharbor" type="button" hidden>定位港口據點</button>
+          <button id="requestdefense" type="button" hidden>請求盟軍協防</button>
         </div>
         <button id="attack" class="primary">開戰 · 派遣部隊 <span>→</span></button
         ><small id="attackhint">點選地圖城鎮以切換目標</small>
@@ -139,41 +145,72 @@
           <button id="closehelp" aria-label="關閉">×</button>
           <h2 id="overlaytitle">歡迎，指揮官。</h2>
           <p id="overlaytext">從一座基地開始，建立屬於你的軍事版圖。</p>
-          <ol>
-            <li>
-              <b>建設基地</b
-              ><span
-                >若底部已收起，先按「展開建設列」，再按「建營並招募」。已有訓練營時，按「招募 6 人」補充預備役。手機可從「基地 / 存檔」查看訓練進度。用「總部升級」加快訓練並擴充兵力。</span
-              >
-            </li>
-            <li>
-              <b>生產陸海空部隊</b
-              ><span
-                >按「組建先遣隊」排入兩輛戰車、一輛運兵車和一輛補給車。訓練完成後，部隊會在基地部署。</span
-              >
-            </li>
-            <li>
-              <b>征服城鎮與國家</b
-              ><span
-                >選一座敵方城鎮並按「偵查」，再按「開戰 · 派遣部隊」。至少三支戰鬥部隊才會集結出發，缺彈或重傷時會返回補給。</span
-              >
-            </li>
-          </ol>
-          <p class="note">
-            <span id="campaign-geography">新戰役有 3 塊大陸、18 座島嶼與 84 座城市。</span> 準備好後，可在「基地 / 存檔」勾選「允許敵方攻擊」。敵方攻勢結束後有 90 秒整補期。
-          </p>
-          <p class="note">
-            <b>電腦版快捷鍵：</b>WASD／方向鍵移動（Shift 加速）· Q/E 旋轉 · 雙擊城鎮聚焦 · 按住 Shift 連續建造（右鍵／Esc 取消）· Enter 開戰／駐軍 · R 偵查 · N 下城 · Tab 我方重鎮 · G 小島 · F 戰線 · 1/2/3 倍速 · 空白鍵暫停 · B/U 建造與部隊 · C 收合底列 · V 全螢幕 · L 事件 · / 開關指南
-          </p>
+          <nav id="help-nav" aria-label="戰役指南章節">
+            <button type="button" data-help-section="play" aria-controls="help-play" aria-pressed="true">遊玩方式</button>
+            <button type="button" data-help-section="systems" aria-controls="help-systems" aria-pressed="false">運作方式</button>
+            <button type="button" data-help-section="alliance" aria-controls="help-alliance" aria-pressed="false">聯盟玩法</button>
+          </nav>
+          <div id="help-content" tabindex="0" aria-label="指南內容">
+            <section id="help-play" class="help-section" aria-labelledby="help-play-title">
+              <h3 id="help-play-title">遊玩方式：從基地到擴張</h3>
+              <ol>
+                <li><b>先建設，再訓練</b><span>展開底部指揮列，從「基地建設」設置訓練營，再招募預備役。「組建先遣隊」是訓練新部隊，需 4 個空餘編制名額；滿編仍可調遣既有合格部隊。</span></li>
+                <li><b>選敵城，確認能派多少兵</b><span>選城後從右側戰術欄偵查、壓制或開戰。出兵看「此目標可直接派遣」，不是全軍待命總數。缺彈、重傷、部隊已被鎖定、沒有可走路線，都可能不能出兵。</span></li>
+                <li><b>跨海要有能登船的陸軍與運輸艦</b><span>出發地和登陸地都要有連通水路。看「登船中 → 航行中 → 卸載」與預估抵達時間；按「撤回戰線」可撤普通海運，投票鎖定的共管軍不受這個按鈕改派。</span></li>
+                <li><b>佔領之後，選擇怎麼治理</b><span>佔領城與軍事據點無投票權；改成自治城市才有 0.5 票。把自治城升格為附屬獨立城市，它會直接成為正式盟城，第一座即可成立玩家聯盟。也可以用外交邀請一般獨立城邦。</span></li>
+              </ol>
+              <p class="note"><span id="campaign-geography">新戰役有 3 塊大陸、18 座島嶼與 84 座城市。</span> 開啟「基地 / 存檔」可管理敵方攻擊、戰役備份與存讀檔。</p>
+              <p class="note"><b>電腦版快捷鍵：</b>WASD／方向鍵移動（Shift 加速）、Q/E 旋轉、滾輪縮放、雙擊城名或 T 聚焦、Shift 連續建造（右鍵／Esc 取消）；Enter 開戰／駐軍、R 偵查、N 下一座敵城、Tab 我方重鎮、G 小島、F 戰線；空白鍵暫停、1/2/3 倍速、B/U 建造／部隊、C 收合底列、V 全螢幕、L 事件、/ 開關指南。<b>手機：</b>用小地圖定位、點選城市，從指揮列和右側戰術欄下命令。</p>
+            </section>
+            <section id="help-systems" class="help-section" aria-labelledby="help-systems-title" hidden>
+              <h3 id="help-systems-title">運作方式：哪些數字才算數</h3>
+              <dl class="help-facts">
+                <dt>編制占用 vs. 部隊支數</dt><dd>自有常規部隊每支占 1；編入共管軍後占 0.7。撤回 10 支，仍是原本那 10 支，但編制占用 +3。自治守軍與外部支援部隊不是你的常規兵力，不能當作全軍待命部隊使用。</dd>
+                <dt>城市治理與實收</dt><dd>一般佔領城與軍事據點按全額稅率計算；自治城為 80%；附屬獨立城市和一般正式盟城一樣，改採盟友共享收益，不再繳直轄稅。實收還會受城市發展、要塞與其他加成影響，請看城市情報的收入明細。據點與自治互斥，轉換會先告知後果；附屬獨立城市由城邦管理，不能直接設據點；若要恢復自治，須走降格表決。</dd>
+                <dt>本地兵員與守軍不是同一批</dt><dd>「調用本地兵員」是據點補充訓練用的預備役，不會直接部署部隊。預備役已滿、據點冷卻或城市起義時不能調用。自治城則維持自己的守軍，會優先防禦，再視距離和兵力支援已有戰線。</dd>
+                <dt>海運與戰線回報</dt><dd>「已下令」不是「已到達」。運輸會回報登船、航行、受阻、卸載、返航或損失。若沒有合適的船或路線，不能假定部隊在途中。可從目標城或小島查看狀態，從事件紀錄查結局。</dd>
+                <dt>工事與地區統計</dt><dd>工事歸零不表示永久拆除；持續受攻會中斷重建等待，停火且有足夠庫存才可重建。四個地區的城市數按開局分區計，換旗或獨立不會把城市從統計移掉。</dd>
+              </dl>
+            </section>
+            <section id="help-alliance" class="help-section" aria-labelledby="help-alliance-title" hidden>
+              <h3 id="help-alliance-title">聯盟玩法：升格與外交是兩種入盟途徑</h3>
+              <div class="help-paths">
+                <div><h4>從佔領城市發展正式盟友</h4><p>佔領城與據點無票；自治城為 0.5 票，仍由你管轄。升格為附屬獨立城市後，自動成立或加入你的正式聯盟，取得完整 1 票，改由城邦管理自己的部隊與資源。它可使用與一般盟城相同的協防、聯軍、共管軍和表決，另外可對它提出降格。</p></div>
+                <div><h4>與外部城邦成立或加入正式聯盟</h4><p>選獨立城邦按「邀請結盟」，或在聯盟分頁回覆邀請。雙方同意才生效，入盟費按收入計算，確認時會顯示由誰支付。可與未結盟城邦自創聯盟，不必加入既有聯盟。一般盟城和附屬獨立城市都不是直轄城市；由各城管理守軍、投票和決定是否退盟。</p></div>
+              </div>
+              <dl class="help-facts">
+                <dt>誰能投票、誰能提案？</dt><dd>主城、附屬獨立城市與一般獨立盟城各 1 票；自治城各 0.5 票；佔領城與據點不投票。放棄表決或棄權不算進有效決議；截止前可改投。聯邦制由獨立成員（包括 AI）提議進攻；首領制只有盟主可提議進攻，但其他獨立盟城仍可發起改制或改選。要看誰提出，查看投票卡的發起者。</dd>
+                <dt>決議怎麼算？</dt><dd>投票期限 5 個遊戲分鐘。進攻票先排除已變我方或友軍的目標；最高票的有效敵城還要勝過「反對出兵」，反對平票就不出兵。降格票中，「同意」不少於「反對」才通過，仍可能引發抗命。從附屬獨立城市的戰術欄發起降格，通過後回到自治城市（0.5 票）。本地議會是票權名冊，不會自動發起表決。</dd>
+                <dt>外援、助攻、共管軍有什麼不同？</dt><dd>「請求協防」是為選中的我方城市求援；外部盟城遇襲也可發求援，玩家可定位、派兵或婉拒。助攻和共同佔領需自己選目標；共同佔領後，只要盟軍仍共同駐守，該城的稅收會分給盟友。這些都要有可用部隊，不保證派兵。共管軍則是各城事先編入的部隊：每城最多 35%，編入後 60 秒不可撤出；執行表決命令時不能改派，等決議結束才解除命令鎖定。</dd>
+                <dt>退出正式聯盟</dt><dd>確認後有 30 遊戲秒安全撤離，其間不再接受新的聯軍調度；退盟後有 3 個遊戲分鐘的入盟冷卻，舊盟信任也會降低，沒有退盟費。獨立 AI 盟城長期得不到支援時，也可能先提出警告再退盟。退盟不影響你仍管轄的佔領城和自治城；已升格的附屬獨立城市和其他正式盟城相同，不會自動變回直轄城市。</dd>
+              </dl>
+            </section>
+          </div>
           <button id="begin" class="primary">開始指揮 →</button>
         </article>
       </div>
+    <dialog id="allied-reserve-dialog" class="allied-reserve-dialog">
+      <h2>編入盟軍備戰</h2>
+      <label>編入數量 <select id="allied-reserve-count"></select></label>
+      <div class="ally-actions"><button id="allied-reserve-confirm" type="button" class="primary">確認編入</button></div>
+      <form method="dialog"><button>取消</button></form>
+    </dialog>
         <aside id="allyinvite" class="allyinvite" hidden aria-live="polite">
       <strong id="allyinvitetitle">盟軍聯合作戰邀請</strong>
       <p id="allyinvitedesc"></p>
       <div class="allyinvite-actions">
         <button id="allyjoin" type="button">派兵支援</button>
         <button id="allydecline" type="button" class="secondary">婉拒</button>
+      </div>
+    </aside>
+    <aside id="allydefenseinvite" class="allyinvite" hidden aria-live="polite">
+      <strong id="allydefense-title">盟城協防請求</strong>
+      <p id="allydefense-desc"></p>
+      <div class="allyinvite-actions">
+        <button id="allydefense-locate" type="button" class="secondary">定位城市</button>
+        <button id="allydefense-accept" type="button">派兵支援</button>
+        <button id="allydefense-decline" type="button" class="secondary">婉拒</button>
+        <button id="allydefense-next" type="button" class="secondary" hidden>下一座求援城市</button>
       </div>
     </aside>
     </main>
