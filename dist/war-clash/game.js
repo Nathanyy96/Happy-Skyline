@@ -4431,17 +4431,6 @@ function selectNextEnemyCity() {
   }
 }
 let resourceFocusIdx = -1;
-const islandLanding = $("#islandlanding");
-const islandLandingAction = $("#landonisland");
-function updateIslandLanding(island) {
-  if (selectedResourceIsland !== island) return;
-  islandLanding.hidden = false;
-  islandLandingAction.textContent = island.controller === "player" ? "派遣登陸增援" : "派遣登陸部隊";
-}
-islandLandingAction.onclick = () => {
-  const index = resourceIslands.indexOf(selectedResourceIsland);
-  if (index >= 0) sendFerry(index, false, Number(squadSize.value), true);
-};
 function focusNextResourceIsland() {
   if (!resourceIslands.length) return;
   resourceFocusIdx = (resourceFocusIdx + 1) % resourceIslands.length;
@@ -4644,7 +4633,6 @@ if ($("#targettoggle")) {
 }
 function selectCity(i) {
   selectedResourceIsland = null;
-  islandLanding.hidden = true;
   selected = i;
   for (let k = 0; k < resourceIslands.length; k++) {
     resourceIslands[k].label?.classList.remove("selected");
@@ -4708,7 +4696,6 @@ function dispatchToResourceIsland(isl) {
 function updateTarget() {
   if (selectedResourceIsland) {
     const isl = selectedResourceIsland;
-    updateIslandLanding(isl);
     ring.position.set(isl.x, 0.25, isl.z);
     const owned = isl.controller === "player";
     const statusTxt = owned ? "我軍控制"
@@ -4733,7 +4720,7 @@ function updateTarget() {
     $("#reward").textContent = `+${isl.bonusIncome} / 秒`;
     $("#scout").disabled = true;
     $("#scout").textContent = "島嶼情報已掌握";
-    for (const id of ["#stabilizecity", "#abandoncity", "#upgradecity", "#autonomous", "#elevateally", "#renamecity", "#inviteally", "#invitewar", "#allianceoffer", "#rejectalliance", "#ferryarmy", "#extractarmy", "#squad-size"]) {
+    for (const id of ["#stabilizecity", "#abandoncity", "#upgradecity", "#autonomous", "#elevateally", "#renamecity", "#inviteally", "#invitewar", "#allianceoffer", "#rejectalliance", "#squad-size"]) {
       const el = $(id);
       if (el) el.hidden = true;
     }
@@ -4853,11 +4840,8 @@ function updateTarget() {
   $("#leavealliance").hidden = true;
   $("#allianceoffer").hidden = allianceOffer !== selected;
   $("#rejectalliance").hidden = allianceOffer !== selected;
-  $("#ferryarmy").hidden = cityIsland(c) === cityIsland(base);
-  $("#ferryarmy").disabled = playerAllied(c);
   $("#attack").disabled = playerAllied(c);
   $("#suppress").disabled = playerAllied(c);
-  $("#extractarmy").hidden = cityIsland(c) === cityIsland(base);
   $("#squad-size").hidden = c.owned;
   const raidTargets = new Set();
   const activeFronts = new Set();
@@ -6064,16 +6048,6 @@ squadSize.id = "squad-size";
 squadSize.setAttribute("aria-label", "每次派遣上限");
 squadSize.innerHTML = '<option value="3">派遣最多 3 支</option><option value="4" selected>派遣最多 4 支</option><option value="6">派遣最多 6 支</option>';
 extra.prepend(squadSize);
-const ferryButton = document.createElement("button");
-ferryButton.id = "ferryarmy";
-ferryButton.textContent = "海運陸軍";
-extra.append(ferryButton);
-ferryButton.onclick = () => sendFerry(selected);
-const extractButton = document.createElement("button");
-extractButton.id = "extractarmy";
-extractButton.textContent = "接回陸軍";
-extra.append(extractButton);
-extractButton.onclick = () => extractArmy(selected);
 function openAlliedWarInvite(allyIndex) {
   const ally = cities[allyIndex];
   if (!playerAllied(ally)) return notify("必須先與這座城市結盟，才能邀請參戰。");
@@ -8315,7 +8289,7 @@ function loadCampaignState(s) {
         "returnCoast", "returnSea", "returnDock", "aidStandby"].includes(record.ferryStage) &&
           (cities[record.ferryDestination] ||
             (!unit.enemy && resourceIslands[record.ferryIsland] &&
-              ["boarding", "outbound", "returnDock", "returnCoast"].includes(record.ferryStage)))) {
+              ["boarding", "outbound", "pickup", "returnDock", "returnCoast"].includes(record.ferryStage)))) {
         unit.ferryStage = s.cities.length <= 20 && record.ferryDestination === watchtideIndex &&
           record.ferryStage === "arrival" ? "crossing" : record.ferryStage;
         unit.ferryDestination = record.ferryDestination;
@@ -9828,7 +9802,7 @@ function updateResourceIslandsAndAlliedOffensives() {
           }
         }
         updateSmallIslandLabel(isl);
-        updateIslandLanding(isl);
+        if (selectedResourceIsland === isl) updateTarget();
         if (isl.controller === "player") logBattle(`已控制小島 ${isl.name}（可自由建造軍事據點、岩洞潛艦基地與跑道）`, "resource", isl);
         else if (isl.controller === "enemy" && prev === "player") logBattle(`警告：敵軍奪取了小島 ${isl.name}！`, "warn", isl);
       }
@@ -10422,25 +10396,41 @@ function updateMuster() {
     (counts[type] ?? 0) / musterMix[type] < (counts[best] ?? 0) / musterMix[best] ? type : best);
   musterProgress = friendlyCount() >= armyLimit() ? "陸海空兵力已滿編" : trainAutomatically(selectedType);
 }
-function extractArmy(index) {
-  const city = cities[index];
-  const island = cityIsland(city);
-  if (island === cityIsland(base)) return;
-  const idleFerries = units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
-    isFerry(unit) && unit.mode === "idle");
-  const ship = idleFerries.find((u) => u.type === "troopship")
-    ?? idleFerries.find((u) => u.type === "landing")
-    ?? idleFerries.find((u) => u.type === "supplyship")
-    ?? idleFerries.find((u) => u.type === "carrier" && isCarrierIdleAndSafe(u));
-  if (!ship) return notify("需要待命的軍隊運輸艦或登陸艇（航母僅在無專用運輸艦且安全閒置時才會支援接回）。");
-  const cargo = units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
-    specs[unit.type].domain === "land" && unit.mode === "idle" && cityIsland(unit) === island)
-    .slice(0, ship.type === "carrier" ? 6 : 3);
-  if (!cargo.length) return notify("這座島沒有可接回的待命陸軍。");
-  Object.assign(ship, { mode: "ferry", ferryStage: "pickup", ferryDestination: index });
-  for (const unit of cargo) Object.assign(unit, { mode: "embarking", ferry: ship });
-  notify(`運輸艦已前往${city.name}接回 ${cargo.length} 支陸軍。`);
-  save();
+function dispatchArmyEvacuations() {
+  const requests = new Map();
+  for (const unit of units) {
+    if (unit.enemy || unit.dead || unit.disabled || unit.ferry || unit.mode !== "retreat" ||
+        specs[unit.type].domain !== "land" || retreatDestination(unit)) continue;
+    const island = cityIsland(unit);
+    if (!island) continue;
+    if (!requests.has(island)) requests.set(island, []);
+    requests.get(island).push(unit);
+  }
+  if (!requests.size) return;
+  const ferries = units.filter((ship) => !ship.enemy && !ship.dead && !ship.disabled && !ship.ferryStage &&
+    ship.mode === "idle" && isFerry(ship));
+  for (const [island, army] of requests) {
+    if (units.some((ship) => !ship.enemy && !ship.dead && !ship.disabled && ship.ferryStage === "pickup" &&
+        (resourceIslands[ship.ferryIsland] ?? cityIsland(cities[ship.ferryDestination])) === island)) continue;
+    const resourceIndex = resourceIslands.indexOf(island);
+    const city = resourceIndex >= 0 ? island : cities.find((candidate) =>
+      cityIsland(candidate) === island && candidate.landingPosition);
+    if (!city?.landingPosition) continue;
+    const ship = ferries.find((unit) => unit.type === "troopship")
+      ?? ferries.find((unit) => unit.type === "landing")
+      ?? ferries.find((unit) => unit.type === "supplyship")
+      ?? ferries.find((unit) => unit.type === "carrier" && isCarrierIdleAndSafe(unit));
+    if (!ship) break;
+    ferries.splice(ferries.indexOf(ship), 1);
+    const capacity = ship.type === "troopship" || ship.type === "carrier" ? 8 : ship.type === "supplyship" ? 4 : 3;
+    const cargo = army.slice(0, capacity);
+    Object.assign(ship, { mode: "ferry", ferryStage: "pickup",
+      ferryDestination: resourceIndex < 0 ? city.index : undefined,
+      ferryIsland: resourceIndex >= 0 ? resourceIndex : undefined });
+    for (const unit of cargo) Object.assign(unit, { mode: "embarking", ferry: ship });
+    notify(`運輸艦已前往 ${city.name} 接回 ${cargo.length} 支陸軍。`);
+    save();
+  }
 }
 function wrapAngle(a) {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -10653,7 +10643,7 @@ function releaseFerry(ship, cargo) {
   for (const unit of cargo) {
     if (unit.mode === "aboard" && ship.ferryStage !== "boarding") unit.dead = true;
     unit.ferry = null;
-    unit.mode = unit.disabled ? "disabled" : unit.enemy ? "guard" : "idle";
+    unit.mode = unit.disabled ? "disabled" : unit.enemy ? "guard" : ship.ferryStage === "pickup" ? "retreat" : "idle";
   }
   ship.ferryStage = undefined;
   ship.ferryDestination = undefined;
@@ -10675,7 +10665,7 @@ function recallFerry(ship) {
     for (const unit of units) {
       if (unit.ferry !== ship || unit.mode === "aboard") continue;
       unit.ferry = null;
-      unit.mode = "idle";
+      unit.mode = "retreat";
     }
     ship.ferryStage = "returnDock";
   }
@@ -11494,6 +11484,7 @@ function simulation(dt) {
   if (time >= nextAttackCheck && !campaignDefeated()) {
     nextAttackCheck = time + 0.5;
     dispatchCarrierRecovery(true);
+    dispatchArmyEvacuations();
     if (autoMuster) updateMuster();
     updateAttackOrders(true);
   }
@@ -12495,7 +12486,10 @@ function simulation(dt) {
       const refuge = retreatDestination(u);
       const distance = refuge ? Math.hypot(refuge.x - u.x, refuge.z - u.z) : 0;
       const harbor = refuge && s.domain === "sea" ? navalWaypoint(u, refuge) : null;
-      if (!refuge || distance < 5) {
+      if (!refuge && !u.enemy && s.domain === "land" && cityIsland(u)) {
+        tx = u.x;
+        tz = u.z;
+      } else if (!refuge || distance < 5) {
         finishRetreat(u);
       } else if (observeProgress(u, harbor ?? refuge, harbor ?
         Math.hypot(harbor.x - u.x, harbor.z - u.z) : distance, 12)) {
@@ -14306,6 +14300,7 @@ if (
     focusCityForTest(index) { selectCity(index); focusSelectedCity(); positionCityLabels(); },
     mapBounds,
     landAt: land,
+    cityIsland,
     pointInCityDefenseZone,
     catalogView: () => navigation.catalogView(),
     updateHealthBars() {

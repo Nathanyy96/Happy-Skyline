@@ -161,7 +161,7 @@ function validate(state) {
       (u.ferryIsland != null && (u.enemy || u.ferryDestination != null ||
         !Number.isInteger(u.ferryIsland) || u.ferryIsland < 0 || u.ferryIsland >= 7 ||
         !isFerryType(u.type) ||
-        !["boarding", "outbound", "returnCoast", "returnDock"].includes(u.ferryStage))) ||
+        !["boarding", "outbound", "pickup", "returnCoast", "returnDock"].includes(u.ferryStage))) ||
       (u.reserveCity != null && (!u.enemy || !Number.isInteger(u.reserveCity) ||
         u.reserveCity < 0 || u.reserveCity >= state.cities.length)) ||
       (u.guardCity != null && (!Number.isInteger(u.guardCity) ||

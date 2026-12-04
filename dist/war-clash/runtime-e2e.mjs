@@ -293,7 +293,7 @@ function bootRealEngine(initialCampaign, world = false) {
   get fuelStock() { return fuelStock; }, set fuelStock(v) { fuelStock = v; },
   get playerAlliance() { return playerAlliance; },
   get playerCityName() { return playerCityName; },
-  campaignLayout, islands, cities, units, buildings, navalRoute, updateFerries, placementIssue, developedIncome, cityStockCap, resourceIslands, waterRouteClear, ferryDock, groundCanMove, isSolidIslandLand, cityIsland, navalWaypoint, seaHullClear, retreatDestination,
+  campaignLayout, islands, cities, units, buildings, navalRoute, updateFerries, dispatchArmyEvacuations, placementIssue, developedIncome, cityStockCap, resourceIslands, waterRouteClear, ferryDock, groundCanMove, isSolidIslandLand, cityIsland, navalWaypoint, seaHullClear, retreatDestination,
   allianceGovernance, activeAllianceVotes, allianceJointTargets, attackOrders, updateAttackOrders, showAllyInvite, rivalMissions, updateResourceIslandsAndAlliedOffensives,
   battleLogEntries,
   friendlyCount, armyLimit, income,
@@ -1386,4 +1386,62 @@ test("首領投票的新盟城能投票但不改候選名單，備份重讀同�
   const restored = bootRealEngine(read).wc.activeAllianceVotes.get(allianceId);
   assert.ok(restored.voterRoster.some((v) => v.id === late.index));
   assert.deepEqual(Array.from(restored.options, (option) => option.id), original);
+});
+
+test("跨海外島作戰自動調動補給艦並補充艦隊彈藥", () => {
+  const { wc, mockDoc } = bootRealEngine();
+  const city = wc.cities[19];
+  city.owned = false;
+  const dock = wc.ferryDock;
+  const transport = wc.addUnit("landing", false, dock.x, dock.z, true);
+  const supplier = wc.addUnit("supplyship", false, dock.x, dock.z, true);
+  for (let i = 0; i < 3; i++) wc.addUnit("tank", false, wc.base.x + i * 3, wc.base.z, true);
+  wc.selectCity(city.index);
+  mockDoc.getElementById("attack").click();
+  assert.equal(transport.ferryStage, "boarding");
+  assert.equal(supplier.target, city.index);
+  assert.equal(supplier.mode, "attack");
+
+  Object.assign(supplier, { x: city.navalPosition.x, z: city.navalPosition.z });
+  const escort = wc.addUnit("destroyer", false, supplier.x + 3, supplier.z, true);
+  escort.ammo = 2;
+  const reserve = supplier.reserve;
+  wc.simulation(1 / 30);
+  assert.ok(escort.ammo > 2 && supplier.reserve < reserve);
+});
+
+for (const [world, shipCount] of [[false, 1], [false, 2], [true, 1], [true, 2]]) test(
+  `${world ? "新" : "舊"}地圖同時撤退的兩座外島可由 ${shipCount} 艘船接回原部隊`, () => {
+  const { wc, localStorageMock } = bootRealEngine(undefined, world);
+  const islands = wc.resourceIslands.filter((island) => island.landingPosition).slice(0, 2);
+  assert.equal(islands.length, 2);
+  for (const unit of wc.units) unit.dead = true;
+  const ships = ["landing", "troopship"].slice(0, shipCount).map((type) =>
+    wc.addUnit(type, false, wc.ferryDock.x, wc.ferryDock.z, true));
+  const tanks = islands.map((island) => {
+    island.controller = "neutral";
+    island.outpost = false;
+    return Object.assign(wc.addUnit("tank", false, island.x, island.z, true), { mode: "retreat" });
+  });
+  wc.dispatchArmyEvacuations();
+  const assigned = tanks.filter((tank) => ships.includes(tank.ferry));
+  assert.equal(assigned.length, shipCount);
+  assert.equal(new Set(assigned.map((tank) => tank.ferry.ferryIsland)).size, shipCount);
+  assert.ok(tanks.filter((tank) => !tank.ferry).every((tank) => tank.mode === "retreat"));
+  const campaign = JSON.parse(localStorageMock.getItem("warclash-save"));
+  const imported = campMod.readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign }));
+  assert.equal(imported.units.filter((unit) => unit.ferryStage === "pickup" && Number.isInteger(unit.ferryIsland)).length, shipCount);
+  const restored = bootRealEngine(imported, world).wc;
+  const restoredTanks = restored.units.filter((unit) => unit.type === "tank");
+  assert.equal(restoredTanks.length, 2);
+  assert.equal(restoredTanks.filter((tank) => tank.ferry?.ferryStage === "pickup").length, shipCount);
+  assert.equal(restoredTanks.filter((tank) => tank.mode === "retreat" && !tank.ferry).length, 2 - shipCount);
+  const aboard = new Set();
+  for (let i = 0; i < 30000 && restoredTanks.some((tank) => tank.ferry || tank.mode === "retreat"); i++) {
+    restored.updateFerries(0.1);
+    if (i % 5 === 0) restored.dispatchArmyEvacuations();
+    for (const tank of restoredTanks) if (tank.mode === "aboard") aboard.add(tank);
+  }
+  assert.equal(aboard.size, 2);
+  assert.ok(restoredTanks.every((tank) => !tank.ferry && restored.cityIsland(tank) === restored.cityIsland(restored.base)));
 });

@@ -150,7 +150,7 @@ function validate(state) {
       (u.ferryIsland != null && (u.enemy || u.ferryDestination != null ||
         !Number.isInteger(u.ferryIsland) || u.ferryIsland < 0 || u.ferryIsland >= 7 ||
         !["landing", "troopship", "supplyship", "carrier"].includes(u.type) ||
-        !["boarding", "outbound", "returnCoast", "returnDock"].includes(u.ferryStage))) ||
+        !["boarding", "outbound", "pickup", "returnCoast", "returnDock"].includes(u.ferryStage))) ||
       (u.allyTroop != null && typeof u.allyTroop !== "boolean") ||
       (u.allyTroop === true && (u.enemy || !Number.isInteger(u.allyHome) ||
         u.allyHome < 0 || u.allyHome >= state.cities.length)) ||
@@ -164,7 +164,7 @@ function validate(state) {
         (u.enemy && u.mode !== "uprising"))) ||
       !Number.isFinite(u.hp) ||
       u.hp < 0 ||
-      u.hp > 2000 ||
+      u.hp > 5000 ||
       !Number.isFinite(u.ammo) ||
       u.ammo < 0 ||
       u.ammo > 200 ||

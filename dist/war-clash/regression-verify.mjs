@@ -10,7 +10,7 @@ import { persistCampaignRestore } from "./storage.js";
 import { createStaticServer } from "./server.js";
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
-const gameSrc = fs.readFileSync(path.join(dir, "game.js"), "utf8");
+const gameSrc = fs.readFileSync(path.join(dir, "game.js"), "utf8").replace(/\r\n/g, "\n");
 const indexHtml = fs.readFileSync(path.join(dir, "index.html"), "utf8");
 const versionJson = JSON.parse(fs.readFileSync(path.join(dir, "version.json"), "utf8"));
 const pkgJson = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
@@ -479,7 +479,7 @@ test("36. v0.8.7 潛艦待命／維修自動靠泊岩洞潛艦基地與加油機
 test("37. v0.8.9 自治城市免穩定度衰減、30 秒叛變防線緩衝、據點／強城減緩衰減、畫面取整與敵城策反攔截機制驗證", () => {
   const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
   assert.ok(src.includes("const UPRISING_CAPTURE_SECONDS = 30;"), "30s uprising capture buffer exists");
-  assert.ok(src.includes("if (city.autonomous) {\n      city.stability = 100;\n      continue;\n    }"), "autonomous city exempt from stability decay");
+  assert.ok(gameSrc.includes("if (city.autonomous) {\n      city.stability = 100;\n      continue;\n    }"), "autonomous city exempt from stability decay");
   assert.ok(src.includes("Math.round(c.stability)") && !src.includes("city.stability = Math.round"), "穩定度僅在介面取整");
   assert.ok(src.includes("const tierBonus = (city.fortressTier ?? 1) >= 3 ? 0.065"), "outpost & fortressTier slow stability decay");
   assert.ok(src.includes("function updateEnemyInciteUprisings()"), "enemy-sponsored interceptable uprising convoys exist");

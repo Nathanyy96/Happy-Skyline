@@ -2562,3 +2562,35 @@ aside.target.collapsed .target-title {
   }
 }
 .world-campaign.overview-active #toast { visibility: hidden; }
+
+
+@media (min-width: 900px) and (pointer: fine) {
+  .dock .dock-top {
+    height: 36px;
+    padding-inline: 12px;
+  }
+  .dock .quicktools {
+    padding-top: 4px;
+  }
+  .dock .quicktools :is(button, select) {
+    min-height: 32px;
+    padding-block: 4px;
+  }
+  .dock #cards {
+    gap: 4px;
+    padding: 5px 9px 7px;
+  }
+  .dock #cards .card {
+    flex: 0 0 146px;
+    min-width: 146px;
+    padding: 6px 9px;
+    margin: 0;
+  }
+  .dock #cards .card .icon {
+    height: 23px;
+    margin-bottom: 3px;
+  }
+  .dock #cards .card :is(h3, p) {
+    margin-block: 2px;
+  }
+}

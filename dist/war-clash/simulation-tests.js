@@ -2405,7 +2405,7 @@ await test("登陸艇載運現有陸軍到外島，保留原單位", () => {
   const cargo = ["infantry", "tank", "apc"].map((type, i) =>
     g.addUnit(type, false, -161 + i, 105));
   const reserve = t.saveState().recruits;
-  document.querySelector("#ferryarmy").click();
+  document.querySelector("#attack").click();
   assert(ferry.ferryStage === "boarding" && cargo.every((unit) => unit.ferry === ferry),
     "three existing units receive boarding orders");
   step(12);
@@ -2444,7 +2444,7 @@ await test("登陸艇能跨海把原有陸軍送到東部大陸", () => {
   const ferry = g.addUnit("landing", false, -160, 128);
   const cargo = ["infantry", "tank", "apc"].map((type, i) =>
     g.addUnit(type, false, -161 + i, 105));
-  document.querySelector("#ferryarmy").click();
+  document.querySelector("#attack").click();
   assert(ferry.ferryStage === "boarding", "the destination accepts sea transport");
   for (let i = 0; i < 185 && cargo.some((unit) => unit.ferry); i++) step(1);
   assert(ferry.ferryStage?.startsWith("return") && cargo.every((unit) => !unit.ferry && unit.target === destination &&
@@ -2461,8 +2461,9 @@ await test("地圖資源島可派登陸艇並由原陸軍佔領", () => {
   const ferry = g.addUnit("landing");
   const infantry = g.addUnit("infantry", false, t.base.x, t.base.z + 8);
   island.label.click();
-  assert(!document.querySelector("#islandlanding").hidden, "the map marker opens the island landing panel");
-  document.querySelector("#landonisland").click();
+  const action = document.querySelector("#attack");
+  assert(!action.disabled && action.textContent.includes("跨海奪島"), "the map marker exposes the main island action");
+  action.click();
   assert(ferry.ferryStage === "boarding" && infantry.ferry === ferry, "one available ground unit boards");
   const saved = JSON.parse(t.serializedCampaign());
   const restored = readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign: saved }));
@@ -2480,7 +2481,11 @@ await test("外島可用登陸艇接回原有陸軍", () => {
   const ferry = g.addUnit("landing");
   const tank = g.addUnit("tank", false, city.x, city.z);
   t.selectCity(19);
-  document.querySelector("#extractarmy").click();
+  for (const candidate of g.cities) {
+    if (t.cityIsland(candidate) === t.cityIsland(city)) candidate.owned = false;
+  }
+  document.querySelector("#retreat").click();
+  step(0.6);
   assert(tank.ferry === ferry && ferry.ferryStage === "pickup", "a ship sails to collect the selected island's troops");
   let boarded = false;
   for (let i = 0; i < 170 && ferry.ferryStage; i++) {

@@ -62,7 +62,7 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
         assert.match(r.headers.get("content-type"), /javascript/);
     }
     const lobby = await (await request("/")).text();
-    assert.match(lobby, /35 塊陸地的四國 84 城/);
+    assert.match(lobby, /3 塊大陸、18 座島嶼的 84 座城市/);
     assert.match(lobby, /href="\/war-clash\/"/);
     assert.equal((await request("/api/war-clash/save")).status, 401);
     let r = await request("/api/session/login", "POST", {
@@ -215,8 +215,12 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
         type: "camp", x: 2300, z: -1500, hp: 400,
       }))],
       units: [
-        ...Array.from({ length: 96 }, () => ({
+        ...Array.from({ length: 96 }, (_, index) => ({
           ...state.units[0], x: 3199, z: -3199, target: 83, mode: "attack",
+          ...(index === 0 ? { type: "ssbn", hp: 2420 } : {}),
+          ...(index === 1 ? { type: "landing", target: null, mode: "ferry", ferryIsland: 0, ferryStage: "pickup" } : {}),
+          ...(index === 2 ? { target: null, mode: "embarking", ferryIndex: 1 } : {}),
+          ...(index === 3 ? { target: null, mode: "retreat" } : {}),
         })),
         { ...state.units[0], autonomousHome: 56, guardCity: 56, mode: "guard" },
       ],
@@ -230,6 +234,7 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       { buildings: [...current.buildings, current.buildings[1]] },
       { units: [...current.units, current.units[0]] },
       { units: [{ ...current.units[0], x: 3200 }] },
+      { units: [{ ...current.units[0], hp: 5001 }] },
       { units: [{ ...current.units[0], autonomousHome: 83 }] },
     ]) {
       assert.throws(() => readCampaignFile(pack({ ...current, ...invalid })));
