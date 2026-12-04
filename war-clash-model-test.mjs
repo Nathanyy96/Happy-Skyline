@@ -118,3 +118,51 @@ test("Campaign restore preserves the active save on either storage failure", asy
     delete globalThis.window;
   }
 });
+
+test("Storage fallback exposes the latest in-memory save when a write is denied but reads succeed", async () => {
+  const disk = new Map([["campaign", "old"]]);
+  let denied = true;
+  globalThis.window = { localStorage: {
+    getItem: key => disk.get(key) ?? null,
+    setItem(key, value) {
+      if (denied) throw Error("quota");
+      disk.set(key, value);
+    },
+    removeItem(key) {
+      if (denied) throw Error("denied");
+      disk.delete(key);
+    },
+  } };
+  try {
+    const { gameStorage } = await import("./dist/war-clash/storage.js?partial-denial-test");
+    assert.equal(gameStorage.getItem("campaign"), "old");
+    assert.equal(gameStorage.setItem("campaign", "latest"), false);
+    assert.equal(gameStorage.getItem("campaign"), "latest");
+    assert.equal(disk.get("campaign"), "old");
+    assert.equal(gameStorage.removeItem("campaign"), false);
+    assert.equal(gameStorage.getItem("campaign"), null);
+    denied = false;
+    assert.equal(gameStorage.setItem("campaign", "recovered"), true);
+    assert.equal(gameStorage.getItem("campaign"), "recovered");
+    assert.equal(disk.get("campaign"), "recovered");
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("Storage reflects a successful external deletion instead of resurrecting the cached save", async () => {
+  const disk = new Map([["campaign", "old"]]);
+  globalThis.window = { localStorage: {
+    getItem: key => disk.get(key) ?? null,
+    setItem: (key, value) => disk.set(key, value),
+    removeItem: key => disk.delete(key),
+  } };
+  try {
+    const { gameStorage } = await import("./dist/war-clash/storage.js?external-delete-test");
+    assert.equal(gameStorage.getItem("campaign"), "old");
+    disk.delete("campaign");
+    assert.equal(gameStorage.getItem("campaign"), null);
+  } finally {
+    delete globalThis.window;
+  }
+});
