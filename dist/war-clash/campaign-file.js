@@ -1,6 +1,7 @@
 import { WORLD_LAYOUT, knownCampaignLayout } from "./campaign-world.js";
 
 export const ALLY_INVITE_SECONDS = 35;
+export const ALLIED_DEFENSE_SECONDS = 150;
 const FERRY_TYPES = new Set(["landing", "troopship", "supplyship", "carrier"]);
 export const isFerryType = (type) => FERRY_TYPES.has(type);
 
@@ -176,6 +177,9 @@ function validate(state) {
       (u.allyHome != null && (!Number.isInteger(u.allyHome) || u.allyHome < 0 ||
         u.allyHome >= state.cities.length || u.allyTroop !== true || u.enemy)) ||
       (u.jointOccupation != null && typeof u.jointOccupation !== "boolean") ||
+      (u.ferrySupport != null && (typeof u.ferrySupport !== "boolean" ||
+        (u.ferrySupport && (u.enemy || !isFerryType(u.type) || !Number.isInteger(u.ferryDestination) ||
+          u.ferryDestination < 0 || u.ferryDestination >= state.cities.length)))) ||
       (u.recoveryTransport != null && typeof u.recoveryTransport !== "boolean") ||
       (u.recoveryMission != null && (typeof u.recoveryMission !== "boolean" || !isFerryType(u.type))) ||
       (u.rescueTruckIndex != null && (!Number.isInteger(u.rescueTruckIndex) || u.rescueTruckIndex < 0 || u.rescueTruckIndex >= state.units.length)) ||
@@ -316,6 +320,18 @@ export function readCampaignFile(json) {
   const state = validate(file.campaign);
   return {
     ...fields(state, ["version", "campaignLayout", "money", "time", "supplyStock", "fuelStock", "upgradeLevel", "lastEnemy", "recruits", "recruitTimer", "recoveryUntil", "raidActive", "allowRaids", "garrisonRoster", "nextRivalCheck", "playerAlliance", "allianceOffer", "nextPlayerOffer", "playerNukeSubUnlocked", "playerDieselSubAutoDeployed", "pirateBribedByPlayer", "pirateBribeUntil", "playerCityName", "playerWarDuration", "emergentCount", "dynastyCount"]),
+    ...(Number.isFinite(state.nextWorldAllianceFoundingAt) && state.nextWorldAllianceFoundingAt >= 0 &&
+      state.nextWorldAllianceFoundingAt <= state.time + 45 && { nextWorldAllianceFoundingAt: state.nextWorldAllianceFoundingAt }),
+    ...(Array.isArray(state.manualDefenseCalls) && {
+      manualDefenseCalls: [...new Set(state.manualDefenseCalls.filter((index) =>
+        Number.isInteger(index) && index >= 0 && index < state.cities.length))].slice(0, 84),
+    }),
+    ...Object.fromEntries(["alliedDefenseCalls", "defensePlayerReplies"].flatMap((key) =>
+      Array.isArray(state[key]) ? [[key, state[key].slice(0, 84).flatMap((entry) => {
+        const [index, until] = Array.isArray(entry) ? entry : [];
+        return Number.isInteger(index) && index >= 0 && index < state.cities.length &&
+          Number.isFinite(until) && until > state.time && until <= state.time + ALLIED_DEFENSE_SECONDS ? [[index, until]] : [];
+      })]] : [])),
     ...(state.allyOffensiveInvite && {
       allyOffensiveInvite: fields(state.allyOffensiveInvite, ["source", "target", "expires"]),
     }),
@@ -380,7 +396,7 @@ export function readCampaignFile(json) {
     units: state.units.map((unit) => {
       const result = fields(unit, ["type", "enemy", "x", "z", "hp", "ammo", "target", "mode",
         "disabled", "reserve", "unloaded", "formation", "resumeTarget", "raidGroup", "guardCity", "guardPostX", "guardPostZ",
-        "allyTroop", "allyHome", "jointOccupation", "recoveryTransport", "recoveryMission", "rescueTruckIndex", "rescueVictimIndex", "rescuePickup", "rally", "rallyX", "rallyZ", "towIndex", "towAttached", "ferryIndex", "ferryStage",
+        "allyTroop", "allyHome", "jointOccupation", "recoveryTransport", "recoveryMission", "rescueTruckIndex", "rescueVictimIndex", "rescuePickup", "rally", "rallyX", "rallyZ", "towIndex", "towAttached", "ferryIndex", "ferryStage", "ferrySupport",
         "ferryDestination", "ferryIsland", "ferryOriginCity", "reserveCity", "originCity", "autonomousHome",
         "sharedAlliedNukeSub", "originNation", "kills", "vetLevel",
         "alliedReserve", "alliedReserveLockedUntil", "allianceOrderLocked"]);

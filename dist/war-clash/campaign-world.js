@@ -143,19 +143,24 @@ export function worldWaterWaypoints(islands) {
 }
 
 // 船端在岸外且可航行，陸端在同一地塊並能容納卸載編隊。
-export function worldBerth(islands, island, anchor) {
+export function worldBerth(islands, island, anchor, available = null) {
   if (!island) return null;
   const edges = island.edges.map((edge) => [edgeDistanceSq(anchor, edge.a, edge.b), edge])
     .sort((a, b) => a[0] - b[0]);
-  for (const [, edge] of edges) {
-    const at = { x: (edge.a.x + edge.b.x) / 2, z: (edge.a.z + edge.b.z) / 2 };
-    const n = normal(edge);
-    for (const depth of [14, 20, 28]) {
-      const inland = moved(at, n, -depth);
-      if (![-6, 0, 6].every((dx) => [-6, 0, 6].every((dz) =>
-        worldContains(island, inland.x + dx, inland.z + dz)))) continue;
-      const afloat = moved(at, n, 15);
-      if (worldWaterClear(islands, afloat, afloat, 8)) return { ...afloat, inland, shoreZ: at.z };
+  // 城市碼頭可以在同一段海岸上錯開；其他用途維持既有的中點泊位。
+  for (const offset of available ? [0.5, 0.25, 0.75, 0.12, 0.88] : [0.5]) {
+    for (const [, edge] of edges) {
+      const at = { x: edge.a.x + (edge.b.x - edge.a.x) * offset,
+        z: edge.a.z + (edge.b.z - edge.a.z) * offset };
+      const n = normal(edge);
+      for (const depth of [14, 20, 28]) {
+        const inland = moved(at, n, -depth);
+        if (![-6, 0, 6].every((dx) => [-6, 0, 6].every((dz) =>
+          worldContains(island, inland.x + dx, inland.z + dz)))) continue;
+        const afloat = moved(at, n, 15);
+        const berth = { ...afloat, inland, shoreZ: at.z };
+        if ((!available || available(berth)) && worldWaterClear(islands, afloat, afloat, 8)) return berth;
+      }
     }
   }
   return null;

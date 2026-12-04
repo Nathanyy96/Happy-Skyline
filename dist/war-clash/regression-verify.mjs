@@ -75,7 +75,7 @@ test("3. 方案 B 政策互斥、佔領穩定度節奏、跨島據點出兵與 3
   assert.ok(gameSrc.includes("city.autonomous = false; // Option B"), "設立軍事據點應互斥取消自治城");
   assert.ok(gameSrc.includes("c.autonomous ? 0.8 : 1"), "自治城市稅收應為 80%");
   assert.ok(gameSrc.includes("const baseDecay = city.abandoned ? -0.12 : -0.065;"), "撤出駐軍穩定度下降應為 -0.12/s（v0.8.9 放緩）");
-  assert.ok(gameSrc.includes("function bestStagingFor(destination, minimum = 3)"), "跨島出兵應自動尋找最近有兵力的外島據點");
+  assert.ok(gameSrc.includes("function bestStagingFor(destination, minimum = 3, forDefense = false)"), "跨島出兵應自動尋找最近有兵力的外島據點");
   assert.ok(gameSrc.includes("ship.ferryOriginCity = staging.cityIndex;"), "海運船應紀錄出發外島據點並前往該據點岸邊接駁");
   assert.ok(gameSrc.includes("warElapsed >= 300"), "持久戰膠著門檻應維持 300 秒");
   assert.ok(!gameSrc.includes("mission.deadline = time + 110;"), "不應強制倒數關閉進行中的戰爭");
@@ -438,7 +438,8 @@ test("33. v0.8.4 盟軍聯合作戰持續增援（AI 進攻／防禦多盟友接
   const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
   assert.ok(src.includes("function updatePlayerAlliedReinforcements()"), "player allied continuous reinforcement loop exists");
   assert.ok(src.includes("for (const ally of allianceMembers(originCity))"), "AI allied joint offensive reinforcements exist");
-  assert.ok(src.includes("if (existingAllied >= 14) continue;"), "multi-ally continuous defensive reinforcements up to 14");
+  assert.ok(src.includes("if (committed >= 14) continue;") &&
+    src.includes("canSupportCity(city, cities[unit.guardCity])"), "協防同時至多 14 支，且名額只計盟軍");
   assert.ok(src.includes("peacetimeGarrisonSize(home)") && src.includes("peacetimeGarrisonSize(city)"), "stronghold peacetime garrison 12");
   assert.ok(src.includes("mission.nextReinforceAt = time + 8;"), "8s mid-war reinforcement cadence");
 });
@@ -498,7 +499,7 @@ test("39. v0.9.1 底部指揮列新增「聯盟」分頁（派兵支援、請求
   const html = fs.readFileSync(new URL("./index.html", import.meta.url), "utf8");
   assert.ok(html.includes('data-tab="alliance">聯盟</button>'), "alliance tab exists in bottom dock");
   assert.ok(src.includes("function renderAllianceTab()"), "renderAllianceTab exists");
-  assert.ok(src.includes("function dispatchPlayerSupportToAlly()"), "dispatchPlayerSupportToAlly exists");
+  assert.ok(src.includes("function dispatchPlayerSupportToAlly("), "dispatchPlayerSupportToAlly exists");
   assert.ok(src.includes("function triggerAllianceOffenseFromDock("), "triggerAllianceOffenseFromDock exists");
   assert.ok(src.includes('id: "ally-leave"'), "leave alliance button moved into alliance tab");
   assert.ok(src.includes('$("#invitewar").hidden = true;'), "right sidebar streamlined");
@@ -640,10 +641,10 @@ test("47. Elevated autonomous ally, demotion vote + 30s defiance uprising, split
   assert.match(gameJs, /const ALLIED_RESERVE_WEIGHT = 0\.7;/);
   assert.match(gameJs, /const ALLIED_RESERVE_LOCK_SECONDS = 60;/);
   assert.match(gameJs, /count \+= unit\.alliedReserve \? ALLIED_RESERVE_WEIGHT : 1;/);
-  assert.match(gameJs, /function commitUnitsToAlliedReserve\(\)/);
+  assert.match(gameJs, /function commitUnitsToAlliedReserve\(requested = 1\)/);
   assert.match(gameJs, /function releaseUnitsFromAlliedReserve\(\)/);
   assert.match(gameJs, /function deployAllianceJointReserve\(allianceId, targetIndex\)/);
-  assert.match(gameJs, /function syncAiAlliedReserves\(\)/);
+  assert.match(gameJs, /function syncAiAlliedReserves\(alliance = null\)/);
   assert.match(gameJs, /\(!u\.allianceOrderLocked \|\| u\.target === target\)/);
   assert.match(gameJs, /id: "ally-reserve-commit"/);
   assert.match(gameJs, /id: "ally-reserve-release"/);

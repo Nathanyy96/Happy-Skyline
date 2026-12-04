@@ -38,7 +38,7 @@
         <button id="lightingtoggle" class="square" aria-label="切換戰場天光氛圍" title="切換日間 / 黃昏 / 星夜氛圍（快捷鍵 M）">☀</button><button id="speedtoggle" class="square" aria-label="切換戰場倍速" title="切換 1x / 2x / 3x 倍速（快捷鍵 1/2/3）">1x</button><button id="pause" class="square" aria-label="暫停遊戲">Ⅱ</button>
       </header>
       <aside class="mission">
-        <div class="live"><span></span> 單人戰役 · 測試版 1.1.6</div>
+        <div class="live"><span></span> 單人戰役 · 測試版 1.1.7</div>
         <h1 id="campaign-title">群島爭霸</h1>
         <p>建造你的基地。擴張你的版圖。</p>
         <div class="progress-label">
@@ -77,6 +77,10 @@
         <div class="track red"><i id="defensebar"></i></div>
         <div class="target-stat">
           <span>佔領後收入</span><b id="reward">+12 / 秒</b>
+        </div>
+        <div class="global-ops" aria-label="城市支援">
+          <button id="focusharbor" type="button" hidden>定位港口據點</button>
+          <button id="requestdefense" type="button" hidden>請求盟軍協防</button>
         </div>
         <button id="attack" class="primary">開戰 · 派遣部隊 <span>→</span></button
         ><small id="attackhint">點選地圖城鎮以切換目標</small>
@@ -168,12 +172,27 @@
           <button id="begin" class="primary">開始指揮 →</button>
         </article>
       </div>
+    <dialog id="allied-reserve-dialog" class="allied-reserve-dialog">
+      <h2>編入盟軍備戰</h2>
+      <label>編入數量 <select id="allied-reserve-count"></select></label>
+      <div class="ally-actions"><button id="allied-reserve-confirm" type="button" class="primary">確認編入</button></div>
+      <form method="dialog"><button>取消</button></form>
+    </dialog>
         <aside id="allyinvite" class="allyinvite" hidden aria-live="polite">
       <strong id="allyinvitetitle">盟軍聯合作戰邀請</strong>
       <p id="allyinvitedesc"></p>
       <div class="allyinvite-actions">
         <button id="allyjoin" type="button">派兵支援</button>
         <button id="allydecline" type="button" class="secondary">婉拒</button>
+      </div>
+    </aside>
+    <aside id="allydefenseinvite" class="allyinvite" hidden aria-live="polite">
+      <strong id="allydefense-title">盟城協防請求</strong>
+      <p id="allydefense-desc"></p>
+      <div class="allyinvite-actions">
+        <button id="allydefense-locate" type="button" class="secondary">定位城市</button>
+        <button id="allydefense-accept" type="button">派兵支援</button>
+        <button id="allydefense-decline" type="button" class="secondary">婉拒</button>
       </div>
     </aside>
     </main>

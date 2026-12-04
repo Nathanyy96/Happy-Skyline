@@ -1,20 +1,20 @@
 {
-  "version": "1.1.6",
+  "version": "1.1.7",
   "status": "public-test",
   "sourceRepository": "https://github.com/Nathanyy96/Happy-Skyline",
   "cityCount": 84,
   "landCount": 21,
   "validationDate": "2026-12-04",
   "releaseDate": "2026-12-04",
-  "sourceCommit": "89d8091143bed814e8b1803d272e9067ebaeee29",
+  "sourceCommit": "0d3ed2891f021ed410d388a779b6b78e5ae27dc7",
   "deploymentVerification": "candidate-pending-deploy",
   "commercialReady": false,
   "deploymentUrl": "https://happy-skyline.onrender.com/war-clash/",
   "productionSavePersistenceVerified": false,
   "previousPublicRelease": {
-    "version": "1.1.5",
-    "sourceCommit": "89d8091143bed814e8b1803d272e9067ebaeee29",
-    "releaseDate": "2026-12-03"
+    "version": "1.1.6",
+    "sourceCommit": "0d3ed2891f021ed410d388a779b6b78e5ae27dc7",
+    "releaseDate": "2026-12-04"
   },
-  "notes": "補登尚未截止的表決新盟城，並消除聯盟選單與進行中投票按鈕的刷新閃爍。"
+  "notes": "恢復小地圖；助攻／共同佔領先選目標；協防通知可支援或婉拒；共管軍可選數量；84 城港口、避讓及選單捲動改善；AI 分批成立聯盟。"
 }

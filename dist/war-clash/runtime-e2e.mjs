@@ -295,7 +295,8 @@ function bootRealEngine(initialCampaign, world = false) {
   get playerCityName() { return playerCityName; },
   campaignLayout, islands, cities, units, buildings, navalRoute, updateFerries, dispatchArmyEvacuations, placementIssue, developedIncome, cityStockCap, resourceIslands, waterRouteClear, ferryDock, groundCanMove, isSolidIslandLand, cityIsland, navalWaypoint, seaHullClear, retreatDestination,
   allianceGovernance, activeAllianceVotes, allianceJointTargets, attackOrders, updateAttackOrders, showAllyInvite, rivalMissions, updateResourceIslandsAndAlliedOffensives,
-  battleLogEntries,
+  battleLogEntries, updateCityAlliances, alliedDefenseCalls, updateAllianceDefense, needsAlliedSupport, dispatchPlayerSupportToAlly,
+  setDefenseRaids: (value) => { allowRaids = value; },
   friendlyCount, armyLimit, income,
   joinPlayerAlliance, setPlayerCityName, renamePlayerAlliance, renameOwnedCity,
   getAllianceName, getAllianceVoters, getAllianceGovernance, isJuniorAlliedCity,
@@ -1444,4 +1445,159 @@ for (const [world, shipCount] of [[false, 1], [false, 2], [true, 1], [true, 2]])
   }
   assert.equal(aboard.size, 2);
   assert.ok(restoredTanks.every((tank) => !tank.ferry && restored.cityIsland(tank) === restored.cityIsland(restored.base)));
+});
+
+function defenseFixture() {
+  const ctx = bootRealEngine(undefined, true);
+  const {wc} = ctx;
+  for (const u of wc.units) u.dead = true;
+  const source = wc.cities[0];
+  const sameLand = wc.cities.filter((c) => c !== source && c._island === source._island);
+  const [target, hostile] = sameLand;
+  Object.assign(source, { allianceId: undefined, reserveRoster: [], stock: 0 });
+  wc.joinPlayerAlliance(source);
+  Object.assign(target, { owned: true, abandoned: false, uprising: false, reserveRoster: [] });
+  Object.assign(hostile, { owned: false, allianceId: undefined });
+  const addGuards = (city, n = 4) => Array.from({length:n}, (_, i) =>
+    Object.assign(wc.addUnit("tank", true, city.x + 1 + i, city.z + 2, true),
+      { guardCity: city.index, mode: "guard" }));
+  const guards = addGuards(source);
+  wc.time = 65;
+  return { ...ctx, wc, source, target, hostile, guards, addGuards };
+}
+
+test("我方城市遇襲自動求援，敵方在途艦不會佔住盟軍名額", () => {
+  const {wc, source, target, hostile, guards} = defenseFixture();
+  wc.setDefenseRaids(true);
+  const attacker = wc.addUnit("tank", true, hostile.x, hostile.z, true);
+  Object.assign(attacker, { mode: "raid", guardCity: hostile.index, target: target.index });
+  for (let i = 0; i < 14; i++) {
+    const boat = wc.addUnit("landing", true, hostile.landingPosition.x, hostile.landingPosition.z, true);
+    Object.assign(boat, { guardCity: hostile.index, ferryStage: "outbound", ferryDestination: target.index, raidGroup: 44 });
+  }
+  assert.ok(wc.updateAllianceDefense() > 0);
+  const dispatched = guards.filter((u) => u.mode === "alliedSupport" && u.target === target.index);
+  assert.equal(dispatched.length, 2);
+  assert.ok(wc.alliedDefenseCalls.get(target.index) > wc.time);
+  assert.equal(guards.filter((u) => u.guardCity === source.index && u.mode === "guard").length, 2);
+});
+
+test("玩家可從戰術欄請求協防，備份重讀會保留原求援期限", () => {
+  const {wc, mockDoc, localStorageMock, target, guards} = defenseFixture();
+  wc.selectCity(target.index);
+  const request = mockDoc.getElementById("requestdefense");
+  assert.equal(request.hidden, false);
+  request.click();
+  assert.ok(guards.some((u) => u.target === target.index && u.mode === "alliedSupport"));
+  const until = wc.alliedDefenseCalls.get(target.index);
+  assert.ok(until > wc.time);
+  assert.equal(request.disabled, true);
+  const state = JSON.parse(localStorageMock.getItem("warclash-save"));
+  const imported = campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:state}));
+  const restored = bootRealEngine(imported).wc;
+  assert.equal(restored.alliedDefenseCalls.get(target.index), until);
+  restored.time = until + 1;
+  assert.equal(restored.needsAlliedSupport(target.index), false);
+});
+
+test("AI 盟城受攻可向玩家與其他盟城求援，回應會送到申請城", () => {
+  const {wc, source, target, hostile, guards} = defenseFixture();
+  Object.assign(target, { owned: false, allianceId: wc.playerAlliance });
+  wc.rivalMissions.set(hostile.index, { source: hostile.index, target: target.index, phase:"attack", deadline:500 });
+  wc.updateAllianceDefense();
+  assert.ok(wc.alliedDefenseCalls.has(target.index));
+  assert.ok(guards.some((u) => u.target === target.index && u.mode === "alliedSupport"));
+  const playerJet = wc.addUnit("attackheli", false, wc.base.x, wc.base.z, true);
+  wc.selectCity(hostile.index);
+  wc.dispatchPlayerSupportToAlly();
+  assert.equal(playerJet.guardCity, target.index, "應支援求援城市而非任意盟城");
+  assert.equal(source.allianceId, target.allianceId);
+});
+
+test("跨海協防可同時派飛機與裝載原地面守軍", () => {
+  const {wc, source, target, hostile, guards} = defenseFixture();
+  target.owned = false;
+  const overseas = wc.cities.find((c) => c._island !== source._island);
+  Object.assign(overseas, { owned:true, abandoned:false, uprising:false });
+  wc.rivalMissions.set(hostile.index,{source:hostile.index,target:overseas.index,phase:"attack",deadline:500});
+  const air = Object.assign(wc.addUnit("attackheli", true, source.x, source.z, true),
+    {guardCity:source.index,mode:"guard"});
+  const boat = Object.assign(wc.addUnit("landing", true, source.landingPosition.x, source.landingPosition.z, true),
+    {guardCity:source.index,mode:"guard"});
+  wc.updateAllianceDefense();
+  assert.equal(air.mode,"alliedSupport");
+  assert.equal(air.target,overseas.index);
+  assert.equal(boat.ferryStage,"boarding");
+  assert.equal(boat.ferryDestination,overseas.index);
+  assert.ok(guards.some((u)=>u.ferry===boat && u.mode==="embarking"));
+});
+
+test("共管軍可選確切數量；健康 AI 盟城按戰備提供，不改派正在出征的守軍", () => {
+  const {wc, source, guards} = defenseFixture();
+  source.stock = 0;
+  const own = Array.from({length:10}, (_,i) => wc.addUnit("tank",false,wc.base.x+i,wc.base.z+3,true));
+  for (const u of own) u.mode = "idle";
+  wc.commitUnitsToAlliedReserve(2);
+  assert.equal(own.filter((u)=>u.alliedReserve).length,2);
+  const mission = guards[0];
+  mission.mode = "rivalAttack";
+  wc.syncAiAlliedReserves(wc.playerAlliance);
+  assert.equal(guards.filter((u)=>u.alliedReserve).length,1);
+  assert.equal(mission.alliedReserve,undefined);
+});
+
+test("接受跨海盟城求援可登船，備份重讀抵達後駐防而不是攻城", () => {
+  let ctx=bootRealEngine(undefined,true);
+  let {wc}=ctx;
+  for(const u of wc.units) u.dead=true;
+  const dest=wc.cities.find((c)=>c._island.id==="east" && c.port);
+  Object.assign(dest,{owned:false,allianceId:undefined});
+  wc.joinPlayerAlliance(dest);
+  const dock=wc.ferryDock;
+  let vessel=wc.addUnit("landing",false,dock.x,dock.z,true);
+  wc.addUnit("infantry",false,dock.inland.x,dock.inland.z,true);
+  assert.equal(wc.dispatchPlayerSupportToAlly(dest.index),1);
+  assert.equal(vessel.ferrySupport,true);
+  let reloaded=false;
+  for(let i=0;i<3400;i++){
+    wc.time+=.25;
+    wc.updateFerries(.25);
+    if(!reloaded && vessel.ferryStage==="outbound" && Math.hypot(vessel.x-dock.x,vessel.z-dock.z)>25){
+      wc.save();
+      const state=JSON.parse(ctx.localStorageMock.getItem("warclash-save"));
+      const read=campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:state}));
+      ctx=bootRealEngine(read);
+      wc=ctx.wc;
+      vessel=wc.units.find((u)=>u.ferrySupport&&u.ferryDestination===dest.index);
+      assert.ok(vessel);
+      reloaded=true;
+    }
+    if(vessel.ferryStage==="returnCoast") break;
+  }
+  assert.ok(reloaded);
+  const unit=wc.units.find((u)=>!u.enemy&&u.type==="infantry"&&u.mode==="guard"&&u.guardCity===dest.index);
+  assert.ok(unit);
+  assert.equal(unit.target,null);
+  assert.equal(wc.cityIsland(unit),wc.cities[dest.index]._island);
+});
+
+test("AI 新聯盟分批成立，世界外交冷卻可隨備份保留", () => {
+  const {wc,localStorageMock}=bootRealEngine(undefined,true);
+  for (const unit of wc.units) unit.dead=true;
+  for (const city of wc.cities) Object.assign(city,{owned:false,allianceId:undefined,hp:1});
+  const groups=()=>new Set(wc.cities.map(c=>c.allianceId).filter(id=>id!=null)).size;
+  wc.time=45;
+  wc.updateCityAlliances();
+  assert.equal(groups(),1,"第一輪不應同時生成一批不同聯盟");
+  wc.time=55;
+  wc.updateCityAlliances();
+  assert.equal(groups(),1);
+  wc.save();
+  const state=JSON.parse(localStorageMock.getItem("warclash-save"));
+  assert.ok(state.nextWorldAllianceFoundingAt>=61 && state.nextWorldAllianceFoundingAt<72);
+  const read=campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:state}));
+  assert.equal(read.nextWorldAllianceFoundingAt,state.nextWorldAllianceFoundingAt);
+  wc.time=75;
+  wc.updateCityAlliances();
+  assert.equal(groups(),2,"下一個外交窗口再允許另一個聯盟成立");
 });
