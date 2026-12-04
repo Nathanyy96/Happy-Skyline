@@ -2314,6 +2314,10 @@ footer {
 .card.domain-alliance {
   border-top: 2px solid #38bdf8;
 }
+/* 聯盟卡靠邊緣時也保持同一塊命中區域，避免滑鼠反覆進出。 */
+#cards .card.domain-alliance:hover {
+  transform: none;
+}
 .card.domain-alliance.highlight {
   border-color: #facc15;
   box-shadow: 0 0 10px rgba(250, 204, 21, 0.35);

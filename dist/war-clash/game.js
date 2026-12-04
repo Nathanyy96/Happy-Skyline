@@ -1875,6 +1875,10 @@ function joinPlayerAlliance(city) {
     if (!unit.enemy && playerAllied(target)) recallUnit(unit);
     if (!unit.enemy && playerAllied(cities[unit.ferryDestination])) recallFerry(unit);
   }
+  const activeVote = activeAllianceVotes.get(alliance);
+  if (activeVote && time < activeVote.deadline && syncAllianceVoterRoster(activeVote)) {
+    renderAllianceVoteDialogContent();
+  }
   updateUI();
   save();
   return true;
@@ -1959,6 +1963,29 @@ function pickAiVoteOption(voter, vote) {
   }
   return vote.options[0]?.id;
 }
+// 在表決截止前，以目前的盟員資格補登或移除名單，不重設已投票或剩餘時間。
+function syncAllianceVoterRoster(vote, allowNew = time < vote.deadline) {
+  const current = new Map(getAllianceVoters(vote.allianceId).map((v) => [v.id, v]));
+  const previous = new Map(vote.voterRoster.map((v) => [v.id, v]));
+  const kept = vote.voterRoster.filter((v) => current.has(v.id));
+  const added = allowNew ? [...current.values()].filter((v) => !previous.has(v.id)) : [];
+  if (kept.length === vote.voterRoster.length && !added.length) return false;
+  const ids = new Set(kept.map((v) => String(v.id)));
+  for (const id of Object.keys(vote.votes)) if (!ids.has(id)) delete vote.votes[id];
+  vote.pending = vote.pending.filter(({voterId}) => ids.has(String(voterId)));
+  // 新城與原盟城一樣可以稍後才回覆、明確棄權，或全程不投。
+  for (const v of added) {
+    if (v.isPlayer) continue;
+    const participation = rand();
+    if (participation < 0.17) continue;
+    const remaining = vote.deadline - time;
+    const delay = Math.min(30 + 90 * rand(), remaining * 0.8);
+    vote.pending.push({ voterId: v.id, at: time + delay, abstain: participation < 0.33 });
+  }
+  vote.pending.sort((a, b) => a.at - b.at);
+  vote.voterRoster = kept.concat(added);
+  return true;
+}
 function startAllianceVote(allianceId, type, initiatorId, extra = {}) {
   if (allianceId == null || activeAllianceVotes.has(allianceId)) return null;
   if (!extra.restored && !canInitiateAllianceVote(initiatorId, allianceId, type)) {
@@ -2003,7 +2030,9 @@ function startAllianceVote(allianceId, type, initiatorId, extra = {}) {
     ];
     title = "聯盟運作方式表決";
   } else if (type === "leader") {
-    const eligible = voters.filter((v) => !v.isJunior);
+    const savedCandidates = extra.restored?.leaderCandidateIds ??
+      extra.restored?.roster.filter((v) => v.weight === 1).map((v) => v.id);
+    const eligible = voters.filter((v) => !v.isJunior && (!savedCandidates || savedCandidates.includes(v.id)));
     if (!eligible.length) return null;
     options = eligible.map((v) => ({
       id: String(v.id),
@@ -2044,7 +2073,6 @@ function startAllianceVote(allianceId, type, initiatorId, extra = {}) {
     const record = extra.restored;
     const eligible = new Map(voters.map((voter) => [voter.id, voter]));
     vote.voterRoster = record.roster.flatMap(({id, weight}) => eligible.has(id) ? [{...eligible.get(id), weight}] : []);
-    if (vote.voterRoster.length < 2) return null;
     vote.startedAt = record.startedAt;
     vote.deadline = record.deadline;
     const choices = new Set(ballotChoices(vote).map((option) => option.id));
@@ -2058,6 +2086,7 @@ function startAllianceVote(allianceId, type, initiatorId, extra = {}) {
       scheduled.add(voterId);
       return true;
     });
+    syncAllianceVoterRoster(vote);
     activeAllianceVotes.set(allianceId, vote);
     return vote;
   }
@@ -2091,8 +2120,9 @@ function castPlayerAllianceVote(optionId) {
   const key = getPlayerActiveVoteKey();
   if (key == null) return false;
   const vote = activeAllianceVotes.get(key);
-  if (!vote || vote.resolved || time >= vote.deadline ||
-      !vote.voterRoster.some((v) => v.isPlayer) ||
+  if (!vote || vote.resolved || time >= vote.deadline) return false;
+  syncAllianceVoterRoster(vote);
+  if (!vote.voterRoster.some((v) => v.isPlayer) ||
       (optionId != null && !ballotChoices(vote).some((o) => o.id === optionId))) return false;
   if (optionId == null) delete vote.votes.player;
   else vote.votes.player = optionId;
@@ -2122,14 +2152,14 @@ function advanceAllianceBallots(vote) {
 function resolveAllianceVote(allianceId) {
   const vote = activeAllianceVotes.get(allianceId);
   if (!vote || vote.resolved || time < vote.deadline) return null;
+  syncAllianceVoterRoster(vote, false);
   advanceAllianceBallots(vote);
   vote.resolved = true;
-  const eligible = new Set(getAllianceVoters(allianceId).map((v) => String(v.id)));
-  vote.voterRoster = vote.voterRoster.filter((v) => eligible.has(String(v.id)));
-  for (const id of Object.keys(vote.votes)) if (!eligible.has(id)) delete vote.votes[id];
+  const eligibleLeaders = vote.type === "leader"
+    ? new Set(getAllianceVoters(allianceId).filter((v) => !v.isJunior).map((v) => v.id)) : null;
   const { totals, notVoted } = computeVoteTally(vote);
   const gov = getAllianceGovernance(allianceId);
-  const sorted = [...vote.options].sort((a, b) => {
+  const sorted = vote.options.filter((o) => !eligibleLeaders || eligibleLeaders.has(o.leaderId)).sort((a, b) => {
     const diff = (totals[b.id] ?? 0) - (totals[a.id] ?? 0);
     if (diff !== 0) return diff;
     const leaderChoice = gov?.leaderId != null ? vote.votes[gov.leaderId] : vote.votes[vote.initiatorId];
@@ -2262,8 +2292,13 @@ function updateActiveAllianceVotes() {
   for (const [aid, vote] of [...activeAllianceVotes.entries()]) {
     if (vote.resolved) { activeAllianceVotes.delete(aid); continue; }
     if (time < vote.deadline) {
-      const changed = advanceAllianceBallots(vote);
-      if (changed && (aid === playerAlliance || aid === "player-local")) {
+      let rosterChanged = false;
+      if (time >= (vote.nextRosterCheckAt ?? 0) || vote.deadline - time <= 0.5) {
+        vote.nextRosterCheckAt = time + 0.5;
+        rosterChanged = syncAllianceVoterRoster(vote);
+      }
+      const ballotChanged = advanceAllianceBallots(vote);
+      if ((rosterChanged || ballotChanged) && (aid === playerAlliance || aid === "player-local")) {
         if (tab === "alliance") renderAllianceTab();
         renderAllianceVoteDialogContent();
         save();
@@ -5122,8 +5157,8 @@ function renderAllianceVoteDialogContent() {
   const activeVote = !isRenameFree && voteKey != null ? activeAllianceVotes.get(voteKey) : null;
   const totalWeight = (activeVote?.voterRoster ?? voters).reduce((sum, v) => sum + v.weight, 0);
   delete subEl.dataset.activeVoteId;
-  const rosterHtml = `<div class="av-roster"><b>參與表決名單（總票數 ${formatVoteScore(totalWeight)}）</b>：${voters.map((v) =>
-    `${v.name}（${v.isJunior ? `${v.role} · 0.5票` : "獨立 · 1票"}）`).join("、")}</div>`;
+  const rosterHtml = `<div class="av-roster"><b>參與表決名單（總票數 ${formatVoteScore(totalWeight)}）</b>：${(activeVote?.voterRoster ?? voters).map((v) =>
+    `${escapeHtmlText(v.name)}（${v.isJunior ? escapeHtmlText(v.role) : "獨立"} · ${formatVoteScore(v.weight)}票）`).join("、")}</div>`;
 
   if (activeVote && !activeVote.resolved) {
     const { totals, votersByOpt, notVoted } = computeVoteTally(activeVote);
@@ -5131,26 +5166,54 @@ function renderAllianceVoteDialogContent() {
     subEl.dataset.activeVoteId = String(activeVote.id);
     activeVote.lastShownSeconds = null;
     updateVoteCountdown(activeVote);
-    bodyEl.innerHTML = ballotChoices(activeVote).map((opt) => {
+    const choices = ballotChoices(activeVote);
+    if (bodyEl.dataset.activeBallot !== String(activeVote.id)) {
+      bodyEl.dataset.activeBallot = String(activeVote.id);
+      bodyEl.innerHTML = "";
+      for (const opt of choices) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.setAttribute("data-vote-opt", opt.id);
+        btn.className = "av-opt-btn";
+        btn.onclick = () => castPlayerAllianceVote(opt.id);
+        const row = document.createElement("div");
+        row.className = "av-opt-row";
+        row.append(document.createElement("span"), document.createElement("span"));
+        const bar = document.createElement("div");
+        bar.className = "av-opt-bar";
+        bar.append(document.createElement("span"));
+        const list = document.createElement("div");
+        list.className = "av-voters";
+        btn.append(row, bar, list);
+        bodyEl.append(btn);
+      }
+      const remaining = document.createElement("div"), roster = document.createElement("div");
+      remaining.className = roster.className = "av-roster";
+      bodyEl.append(remaining, roster);
+      actEl.innerHTML = '<button type="button" id="av-withdraw">收回我的票</button><button type="button" id="av-cancel">稍後再看</button>';
+      $("#av-withdraw").onclick = () => castPlayerAllianceVote(null);
+      $("#av-cancel").onclick = () => dlg.close();
+    }
+    for (const [index, opt] of choices.entries()) {
+      const btn = bodyEl.children[index];
+      const [row, bar, list] = btn.children;
       const score = totals[opt.id] ?? 0;
       const pct = totalWeight > 0 ? Math.min(100, Math.round((score / totalWeight) * 100)) : 0;
-      const isPlayerChoice = activeVote.votes["player"] === opt.id;
-      const list = (votersByOpt[opt.id] ?? []).map((v) => `${v.name}(${v.weight})`).join("、") || "尚無投票";
-      return `<button type="button" class="av-opt-btn ${isPlayerChoice ? "voted" : ""}" data-vote-opt="${opt.id}">
-        <div class="av-opt-row"><span>${isPlayerChoice ? "✅ " : ""}${opt.label}</span><span>${formatVoteScore(score)} 票（${pct}%）</span></div>
-        <div class="av-opt-bar"><span style="width:${pct}%"></span></div>
-        <div class="av-voters">${list}</div>
-      </button>`;
-    }).join("") + `<div class="av-roster"><b>尚未投票：${notVoted.length} 城</b>。棄權與未投票都不計入決議；期限到就結算。</div>` + rosterHtml;
-    bodyEl.querySelectorAll("[data-vote-opt]").forEach((btn) => {
-      btn.onclick = () => castPlayerAllianceVote(btn.dataset.voteOpt);
-    });
-    actEl.innerHTML = `${Object.hasOwn(activeVote.votes, "player") ? '<button type="button" id="av-withdraw">收回我的票</button>' : ""}<button type="button" id="av-cancel">稍後再看</button>`;
-    if ($("#av-withdraw")) $("#av-withdraw").onclick = () => castPlayerAllianceVote(null);
-    $("#av-cancel").onclick = () => dlg.close();
+      const isPlayerChoice = activeVote.votes.player === opt.id;
+      btn.classList.toggle("voted", isPlayerChoice);
+      setText(row.children[0], `${isPlayerChoice ? "✅ " : ""}${opt.label}`);
+      setText(row.children[1], `${formatVoteScore(score)} 票（${pct}%）`);
+      if (bar.children[0].style.width !== `${pct}%`) bar.children[0].style.width = `${pct}%`;
+      setText(list, (votersByOpt[opt.id] ?? []).map((v) => `${v.name}(${v.weight})`).join("、") || "尚無投票");
+    }
+    setText(bodyEl.children[choices.length], `尚未投票：${notVoted.length} 城。棄權與未投票都不計入決議；期限到就結算。`);
+    setText(bodyEl.children[choices.length + 1], `參與表決名單（總票數 ${formatVoteScore(totalWeight)}）：` +
+      activeVote.voterRoster.map((v) => `${v.name}（${v.isJunior ? v.role : "獨立"} · ${formatVoteScore(v.weight)}票）`).join("、"));
+    $("#av-withdraw").hidden = !Object.hasOwn(activeVote.votes, "player");
     return;
   }
 
+  delete bodyEl.dataset.activeBallot;
   // 發起新投票畫面
   if (voteDialogDraftMode === "attack") {
     const enemies = cities.map((c, idx) => ({ c, idx })).filter(({ c }) => !c.owned && !playerAllied(c));
@@ -5462,7 +5525,7 @@ function renderAllianceTab() {
     {
       id: "ally-rename-home",
       badge: "命名",
-      title: `命名主城（${escapeHtmlText(playerCityName)}）`,
+      title: `命名主城（${playerCityName}）`,
       desc: "為自己的主城取專屬名稱，將同步顯示於聯盟首領稱號、投票名單與戰報",
       status: "點擊自訂主城名稱",
       cls: "domain-alliance",
@@ -5472,7 +5535,7 @@ function renderAllianceTab() {
     {
       id: "ally-rename-alliance",
       badge: "更名",
-      title: allies.length ? `聯盟更名（${escapeHtmlText(getAllianceName(playerAlliance))}）` : "聯盟更名",
+      title: allies.length ? `聯盟更名（${getAllianceName(playerAlliance)}）` : "聯盟更名",
       desc: "聯盟名稱與城鎮名稱獨立，可自訂專屬名號或從獨立詞庫隨機換名",
       status: !allies.length ? "🔒 需先結盟" : (gov?.mode === "hegemony" && gov?.leaderId !== "player" ? "🔒 需由聯盟首領更名" : "點擊更名或隨機換名"),
       cls: "domain-alliance",
@@ -5493,12 +5556,28 @@ function renderAllianceTab() {
       },
     },
   );
-  $("#cards").innerHTML = cards
-    .map((c) => `<button class="card ${c.cls} ${c.disabled ? "locked" : ""}" data-ally-action="${c.id}" ${c.disabled ? "disabled" : ""}><span class="price">${c.badge}</span><h3>${c.title}</h3><p>${c.desc}</p><small>${c.status}</small></button>`)
-    .join("");
-  $("#cards").querySelectorAll("[data-ally-action]").forEach((btn) => {
-    const item = cards.find((c) => c.id === btn.dataset.allyAction);
-    if (item) btn.onclick = () => { item.onClick(); if (tab === "alliance") renderAllianceTab(); };
+  const container = $("#cards");
+  const existing = new Map([...container.children].map((btn) => [btn.dataset.allyAction, btn]));
+  const wanted = new Set(cards.map((c) => c.id));
+  for (const node of [...container.children]) {
+    if (!wanted.has(node.dataset.allyAction)) node.remove();
+  }
+  cards.forEach((item, index) => {
+    let btn = existing.get(item.id);
+    if (!btn) {
+      btn = document.createElement("button");
+      btn.type = "button";
+      btn.setAttribute("data-ally-action", item.id);
+      const badge = document.createElement("span");
+      badge.className = "price";
+      btn.append(badge, document.createElement("h3"), document.createElement("p"), document.createElement("small"));
+    }
+    const classes = `card ${item.cls}${item.disabled ? " locked" : ""}`;
+    if (btn.className !== classes) btn.className = classes;
+    if (btn.disabled !== item.disabled) btn.disabled = item.disabled;
+    [item.badge, item.title, item.desc, item.status].forEach((value, i) => setText(btn.children[i], value));
+    btn.onclick = () => { item.onClick(); if (tab === "alliance") renderAllianceTab(); };
+    if (container.children[index] !== btn) container.insertBefore(btn, container.children[index] ?? null);
   });
 }
 function renderCards() {
@@ -7863,6 +7942,7 @@ function save() {
           allianceId: vote.allianceId, type: vote.type, initiatorId: vote.initiatorId,
           targetCityIndex: vote.targetCityIndex, startedAt: vote.startedAt, deadline: vote.deadline,
           candidateIndices: vote.options.map((o) => o.targetIndex).filter(Number.isInteger),
+          leaderCandidateIds: vote.type === "leader" ? vote.options.map((o) => o.leaderId) : undefined,
           roster: vote.voterRoster.map(({id,weight}) => ({id,weight})),
           votes: vote.votes, pending: vote.pending,
         })),

@@ -114,7 +114,11 @@ function bootRealEngine(initialCampaign, world = false) {
         this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
       }
     }
-    setAttribute(k, v) { this.attributes[k] = String(v); if (k === "id") { this.id = String(v); mockDoc._byId.set(this.id, this); } }
+    setAttribute(k, v) {
+      this.attributes[k] = String(v);
+      if (k === "id") { this.id = String(v); mockDoc._byId.set(this.id, this); }
+      if (k.startsWith("data-")) this.dataset[k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase())] = String(v);
+    }
     getAttribute(k) { return this.attributes[k] ?? null; }
     addEventListener(ev, fn) {
       if (!this.listeners.has(ev)) this.listeners.set(ev, []);
@@ -284,6 +288,7 @@ function bootRealEngine(initialCampaign, world = false) {
   gameSrc += `
 ;globalThis.__WC__ = {
   get time() { return time; }, set time(v) { time = v; },
+  seedVoteRandom: (value) => { seed = value; },
   get money() { return money; }, set money(v) { money = v; },
   get fuelStock() { return fuelStock; }, set fuelStock(v) { fuelStock = v; },
   get playerAlliance() { return playerAlliance; },
@@ -1305,4 +1310,80 @@ test("資源島主按鈕會讓陸軍實際登船，航行中匯出仍可卸載�
     wc.cityIsland(u) === finalTarget).length, 3);
   wc.updateResourceIslandsAndAlliedOffensives();
   assert.equal(finalTarget.controller, "player");
+});
+
+test("表決進行中新盟城與次等城市依各自票權加入，備份重讀後如期投票", () => {
+  const { wc, localStorageMock } = bootRealEngine(undefined, true);
+  const [sponsor, newcomer, junior] = wc.cities.slice(0, 3);
+  assert.ok(wc.joinPlayerAlliance(sponsor));
+  const id = wc.playerAlliance;
+  const vote = wc.startAllianceVote(id, "governance", "player", { playerChoice: "federation" });
+  vote.pending.length = 0;
+  wc.time = vote.startedAt + 100;
+  wc.seedVoteRandom(100000);
+  assert.ok(wc.joinPlayerAlliance(newcomer));
+  const arrival = vote.pending.find((p) => p.voterId === newcomer.index);
+  assert.ok(arrival?.at > wc.time && arrival.at < vote.deadline);
+  assert.equal(vote.voterRoster.find((v) => v.id === newcomer.index)?.weight, 1);
+  Object.assign(junior, { owned: true, autonomous: true, elevatedAlly: false, uprising: false, abandoned: false });
+  wc.seedVoteRandom(100000);
+  wc.updateActiveAllianceVotes();
+  assert.equal(vote.voterRoster.find((v) => v.id === junior.index)?.weight, 0.5);
+  assert.equal(vote.deadline, vote.startedAt + 300);
+  assert.equal(vote.votes.player, "federation");
+  wc.save();
+  const original = JSON.parse(localStorageMock.getItem("warclash-save"));
+  const read = campMod.readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign: original }));
+  const reopened = bootRealEngine(read).wc;
+  const restored = reopened.activeAllianceVotes.get(id);
+  assert.equal(restored.pending.find((p) => p.voterId === newcomer.index)?.at, arrival.at);
+  assert.equal(restored.voterRoster.find((v) => v.id === junior.index)?.weight, 0.5);
+  reopened.time = arrival.at - 0.1;
+  reopened.updateActiveAllianceVotes();
+  assert.equal(restored.votes[newcomer.index], undefined);
+  reopened.time = arrival.at;
+  reopened.updateActiveAllianceVotes();
+  assert.ok(["federation", "hegemony"].includes(restored.votes[newcomer.index]));
+  assert.ok(reopened.computeVoteTally(restored).votersByOpt[restored.votes[newcomer.index]]
+    .some((v) => v.id === newcomer.index && v.weight === 1));
+});
+
+test("AI 聯盟新成員可入冊，退出即取消票權，到期不吸收新成員", () => {
+  const { wc } = bootRealEngine();
+  const [leader, member, newcomer, after] = wc.cities.slice(0, 4);
+  const id = leader.index;
+  leader.allianceId = member.allianceId = id;
+  const vote = wc.startAllianceVote(id, "governance", id, { bypassCooldown: true });
+  assert.ok(vote);
+  vote.votes[member.index] = "hegemony";
+  wc.time = vote.deadline - 1;
+  member.allianceId = undefined;
+  newcomer.allianceId = id;
+  wc.updateActiveAllianceVotes();
+  assert.ok(vote.voterRoster.some((v) => v.id === newcomer.index));
+  assert.equal(vote.votes[member.index], undefined);
+  assert.ok(vote.pending.every((p) => p.at < vote.deadline));
+  after.allianceId = id;
+  wc.time = vote.deadline;
+  wc.resolveAllianceVote(id);
+  assert.ok(!vote.voterRoster.some((v) => v.id === after.index));
+});
+
+test("首領投票的新盟城能投票但不改候選名單，備份重讀同樣保留", () => {
+  const { wc, localStorageMock } = bootRealEngine();
+  const [first, late] = wc.cities.slice(0, 2);
+  wc.joinPlayerAlliance(first);
+  const allianceId = wc.playerAlliance;
+  const vote = wc.startAllianceVote(allianceId, "leader", "player");
+  const original = Array.from(vote.options, (option) => option.id);
+  wc.time = vote.startedAt + 60;
+  assert.ok(wc.joinPlayerAlliance(late));
+  assert.ok(vote.voterRoster.some((v) => v.id === late.index));
+  assert.deepEqual(Array.from(vote.options, (option) => option.id), original);
+  wc.save();
+  const read = campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,
+    campaign: JSON.parse(localStorageMock.getItem("warclash-save"))}));
+  const restored = bootRealEngine(read).wc.activeAllianceVotes.get(allianceId);
+  assert.ok(restored.voterRoster.some((v) => v.id === late.index));
+  assert.deepEqual(Array.from(restored.options, (option) => option.id), original);
 });

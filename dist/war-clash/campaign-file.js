@@ -295,6 +295,9 @@ export function cleanAllianceVoteRecords(value) {
       startedAt: v.startedAt, deadline: v.deadline,
       targetCityIndex: cityId(v.targetCityIndex) ? v.targetCityIndex : null,
       candidateIndices: Array.isArray(v.candidateIndices) ? [...new Set(v.candidateIndices.filter(cityId))].slice(0, 4) : [],
+      ...(Array.isArray(v.leaderCandidateIds) && {
+        leaderCandidateIds: [...new Set(v.leaderCandidateIds.filter(voterId))].slice(0, 85),
+      }),
       roster: Array.isArray(v.roster) ? v.roster.slice(0, 85).filter((r) =>
         r && voterId(r.id) && (r.weight === 0.5 || r.weight === 1)).map(({id, weight}) => ({id, weight})) : [],
       votes: Object.fromEntries(Object.entries(v.votes && typeof v.votes === "object" ? v.votes : {})

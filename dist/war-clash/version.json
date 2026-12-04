@@ -1,20 +1,20 @@
 {
-  "version": "1.1.5",
+  "version": "1.1.6",
   "status": "public-test",
   "sourceRepository": "https://github.com/Nathanyy96/Happy-Skyline",
   "cityCount": 84,
   "landCount": 21,
-  "validationDate": "2026-12-03",
-  "releaseDate": "2026-12-03",
-  "sourceCommit": "fc227977179d966b1b56bd611656d246ed2edfe7",
+  "validationDate": "2026-12-04",
+  "releaseDate": "2026-12-04",
+  "sourceCommit": "89d8091143bed814e8b1803d272e9067ebaeee29",
   "deploymentVerification": "candidate-pending-deploy",
   "commercialReady": false,
   "deploymentUrl": "https://happy-skyline.onrender.com/war-clash/",
   "productionSavePersistenceVerified": false,
   "previousPublicRelease": {
-    "version": "1.1.1",
-    "sourceCommit": "38b01129fb616bbda89b0e51a72586e541340550",
+    "version": "1.1.5",
+    "sourceCommit": "89d8091143bed814e8b1803d272e9067ebaeee29",
     "releaseDate": "2026-12-03"
   },
-  "notes": "軍隊運輸艦與補給艦執行跨海救援時，可匯出、重讀並續航。"
+  "notes": "補登尚未截止的表決新盟城，並消除聯盟選單與進行中投票按鈕的刷新閃爍。"
 }
