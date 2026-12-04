@@ -1692,3 +1692,78 @@ test("艦載機油量與原航母可經可攜備份重讀", () => {
   assert.ok(original.launchCarrier && original.launchCarrier.type === "carrier");
   assert.equal(original.launchCarrier.x,carrier.x);
 });
+
+test("盟軍進攻表決：候選城中途結盟後停投，不吞掉有效目標，備份前後結算一致", () => {
+  const {wc, localStorageMock} = bootRealEngine();
+  const [sponsor, formerTarget, remainingTarget] = wc.cities.slice(0, 3);
+  assert.ok(wc.joinPlayerAlliance(sponsor));
+  const id = wc.playerAlliance;
+  const excluded = `city_${formerTarget.index}`, valid = `city_${remainingTarget.index}`;
+  const vote = wc.startAllianceVote(id, "attack", "player", {
+    candidateIndices: [formerTarget.index, remainingTarget.index], playerChoice: excluded,
+  });
+  assert.ok(vote);
+  vote.pending.length = 0;
+  vote.votes[sponsor.index] = valid;
+  wc.time = vote.startedAt + 85;
+  assert.ok(wc.joinPlayerAlliance(formerTarget));
+  vote.pending.length = 0;
+  assert.equal(wc.castPlayerAllianceVote(excluded), false, "已結盟的城市不可再投");
+  wc.save();
+  const state = JSON.parse(localStorageMock.getItem("warclash-save"));
+  const imported = campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:state}));
+  const reopened = bootRealEngine(imported).wc;
+  const restored = reopened.activeAllianceVotes.get(id);
+  assert.deepEqual(Array.from(restored.options, ({id}) => id), Array.from(vote.options, ({id}) => id));
+  for (const [engine, active] of [[wc, vote], [reopened, restored]]) {
+    assert.equal(engine.computeVoteTally(active).totals[excluded], 0);
+    engine.time = active.deadline;
+    assert.equal(engine.resolveAllianceVote(id).winner?.id, valid);
+    assert.equal(engine.allianceJointTargets.get(id)?.targetIndex, remainingTarget.index);
+  }
+});
+
+test("兩座盟城同時求援：可先處理第二城，派兵與婉拒不串單", () => {
+  const {wc, mockDoc, source, target, hostile} = defenseFixture();
+  const second = wc.cities.find((c) => ![source.index, target.index, hostile.index].includes(c.index));
+  for (const city of [target, second]) {
+    Object.assign(city, {owned:false, allianceId:wc.playerAlliance, alliedDefenseDamageUntil:wc.time + 60});
+  }
+  const aircraft = wc.addUnit("attackheli", false, wc.base.x, wc.base.z, true);
+  wc.updateAllianceDefense();
+  const panel = mockDoc.getElementById("allydefenseinvite");
+  const title = mockDoc.getElementById("allydefense-title");
+  const [first, next] = [target, second].sort((a, b) => a.index - b.index);
+  assert.equal(panel.hidden, false);
+  assert.ok(title.textContent.includes(first.name));
+  mockDoc.getElementById("allydefense-next").click();
+  assert.ok(title.textContent.includes(next.name));
+  wc.time += 3;
+  wc.updateAllianceDefense();
+  assert.ok(title.textContent.includes(next.name), "更新不能改掉正在處理的求援");
+  mockDoc.getElementById("allydefense-accept").click();
+  assert.equal(aircraft.guardCity, next.index);
+  assert.ok(title.textContent.includes(first.name));
+  mockDoc.getElementById("allydefense-decline").click();
+  wc.time += 3;
+  wc.updateAllianceDefense();
+  assert.equal(panel.hidden, true);
+  assert.equal(aircraft.guardCity, next.index);
+});
+
+test("AI 聯盟的唯一攻打候選成為盟友時，逾時不出兵", () => {
+  const {wc} = bootRealEngine();
+  const [leader, member, target] = wc.cities.slice(0, 3);
+  const id = leader.index;
+  leader.allianceId = member.allianceId = id;
+  const vote = wc.startAllianceVote(id, "attack", id, {bypassCooldown:true, candidateIndices:[target.index]});
+  assert.ok(vote);
+  vote.votes[leader.index] = `city_${target.index}`;
+  vote.pending = [{voterId:member.index,at:vote.startedAt+100,abstain:false}];
+  target.allianceId = id;
+  wc.time = vote.deadline;
+  const result = wc.resolveAllianceVote(id);
+  assert.equal(result.winner, null);
+  assert.equal(result.totals.reject_attack, 1, "AI 不應對已成為盟友的城市投出進攻票");
+  assert.equal(wc.allianceJointTargets.has(id), false);
+});

@@ -1979,6 +1979,16 @@ function formatVoteScore(val) {
 function ballotChoices(vote) {
   return [...vote.options, { id: ABSTAIN_VOTE, label: "棄權" }];
 }
+function allianceAttackTargetEligible(allianceId, index) {
+  const city = cities[index];
+  if (!city) return false;
+  if (allianceId === playerAlliance) return !city.owned && !playerAllied(city);
+  return city.owned || city.allianceId !== allianceId;
+}
+function allianceBallotOptionEligible(vote, option) {
+  return vote.type !== "attack" || !Number.isInteger(option.targetIndex) ||
+    allianceAttackTargetEligible(vote.allianceId, option.targetIndex);
+}
 function voteTimeLabel(seconds) {
   const n = Math.max(0, Math.ceil(seconds));
   return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
@@ -1986,31 +1996,36 @@ function voteTimeLabel(seconds) {
 function computeVoteTally(vote) {
   const totals = Object.create(null);
   const votersByOpt = Object.create(null);
+  const excluded = new Set();
+  let excludedWeight = 0;
   for (const opt of ballotChoices(vote)) {
     totals[opt.id] = 0;
     votersByOpt[opt.id] = [];
+    if (!allianceBallotOptionEligible(vote, opt)) excluded.add(opt.id);
   }
   for (const [vid, choice] of Object.entries(vote.votes)) {
     const voter = vote.voterRoster.find((v) => String(v.id) === String(vid));
     if (!voter || !Object.hasOwn(totals, choice)) continue;
+    if (excluded.has(choice)) { excludedWeight += voter.weight; continue; }
     totals[choice] = Math.round((totals[choice] + voter.weight) * 10) / 10;
     votersByOpt[choice].push(voter);
   }
   const notVoted = vote.voterRoster.filter((v) => !Object.hasOwn(vote.votes, v.id));
-  return { totals, votersByOpt, notVoted };
+  return { totals, votersByOpt, notVoted, excluded, excludedWeight };
 }
 function pickAiVoteOption(voter, vote) {
   if (vote.type === "attack") {
     // 次等盟軍城市大多追隨宗主國／首領投票意向（除非自治或穩定度偏低時按就近威脅自決）
-    if (voter.isJunior && voter.sovereignId != null && vote.options.some((o) => o.id === vote.votes[voter.sovereignId])) {
+    const options = vote.options.filter((o) => allianceBallotOptionEligible(vote, o));
+    if (voter.isJunior && voter.sovereignId != null && options.some((o) => o.id === vote.votes[voter.sovereignId])) {
       const autonomousOrRestless = voter.city && (voter.city.autonomous || (voter.city.stability ?? 100) < 55);
       if (!autonomousOrRestless || rand() < 0.72) return vote.votes[voter.sovereignId];
     }
-    let bestOpt = vote.options[0].id, bestScore = -Infinity;
+    let bestOpt = REJECT_ATTACK, bestScore = -Infinity;
     const refX = voter.city ? voter.city.x : base.x;
     const refZ = voter.city ? voter.city.z : base.z;
     const refIsl = voter.city ? cityIsland(voter.city) : cityIsland(base);
-    for (const opt of vote.options) {
+    for (const opt of options) {
       const tc = cities[opt.targetIndex];
       if (!tc) continue;
       const dist = Math.hypot(tc.x - refX, tc.z - refZ);
@@ -2097,9 +2112,8 @@ function startAllianceVote(allianceId, type, initiatorId, extra = {}) {
     const raw = Array.isArray(extra.candidateIndices) ? extra.candidateIndices : [];
     const unique = [...new Set(raw)].filter((idx) => {
       const c = cities[idx];
-      if (!c) return false;
-      if (allianceId === playerAlliance) return !c.owned && !playerAllied(c);
-      return c.allianceId !== allianceId;
+      // 讀檔仍保留原始選項；依當前外交狀態顯示、停投及排除計票。
+      return !!c && (extra.restored || allianceAttackTargetEligible(allianceId, idx));
     }).slice(0, 4);
     if (unique.length < 1) {
       if (initiatorId === "player") notify("請至少選擇 1 座敵對城市作為表決進攻候選目標。");
@@ -2212,7 +2226,8 @@ function castPlayerAllianceVote(optionId) {
   if (!vote || vote.resolved || time >= vote.deadline) return false;
   syncAllianceVoterRoster(vote);
   if (!vote.voterRoster.some((v) => v.isPlayer) ||
-      (optionId != null && !ballotChoices(vote).some((o) => o.id === optionId))) return false;
+      (optionId != null && !ballotChoices(vote).some((o) => o.id === optionId &&
+        allianceBallotOptionEligible(vote, o)))) return false;
   if (optionId == null) delete vote.votes.player;
   else vote.votes.player = optionId;
   if (tab === "alliance") renderAllianceTab();
@@ -2246,9 +2261,10 @@ function resolveAllianceVote(allianceId) {
   vote.resolved = true;
   const eligibleLeaders = vote.type === "leader"
     ? new Set(getAllianceVoters(allianceId).filter((v) => !v.isJunior).map((v) => v.id)) : null;
-  const { totals, notVoted } = computeVoteTally(vote);
+  const { totals, notVoted, excluded, excludedWeight } = computeVoteTally(vote);
   const gov = getAllianceGovernance(allianceId);
-  const sorted = vote.options.filter((o) => !eligibleLeaders || eligibleLeaders.has(o.leaderId)).sort((a, b) => {
+  const sorted = vote.options.filter((o) => !excluded.has(o.id) &&
+    (!eligibleLeaders || eligibleLeaders.has(o.leaderId))).sort((a, b) => {
     const diff = (totals[b.id] ?? 0) - (totals[a.id] ?? 0);
     if (diff !== 0) return diff;
     const leaderChoice = gov?.leaderId != null ? vote.votes[gov.leaderId] : vote.votes[vote.initiatorId];
@@ -2259,7 +2275,8 @@ function resolveAllianceVote(allianceId) {
   const votesCast = sorted.reduce((sum, opt) => sum + totals[opt.id], 0);
   const winner = votesCast > 0 ? sorted[0] : null;
   const tallySummary = sorted.map((o) => `${o.label} ${formatVoteScore(totals[o.id])}票`).join(" ／ ") +
-    ` ／ 棄權 ${formatVoteScore(totals[ABSTAIN_VOTE])}票 ／ 未投 ${notVoted.length}城`;
+    ` ／ 棄權 ${formatVoteScore(totals[ABSTAIN_VOTE])}票 ／ 未投 ${notVoted.length}城` +
+    (excludedWeight ? ` ／ 失效目標 ${formatVoteScore(excludedWeight)}票未計` : "");
   activeAllianceVotes.delete(allianceId);
   if (gov) {
     gov.lastVoteAt = time;
@@ -2267,10 +2284,8 @@ function resolveAllianceVote(allianceId) {
     if (vote.type === "governance" || vote.type === "leader") gov.lastConstitutionalVoteAt = time;
   }
   if (vote.type === "demote" && cities[vote.targetCityIndex]) cities[vote.targetCityIndex].lastDemoteVoteAt = time;
-  const attackTarget = winner && cities[winner.targetIndex];
-  const attackRejected = vote.type === "attack" && (!attackTarget ||
-    totals[REJECT_ATTACK] >= (totals[winner?.id] ?? 0) ||
-    (allianceId === playerAlliance ? attackTarget.owned || playerAllied(attackTarget) : attackTarget.allianceId === allianceId));
+  const attackRejected = vote.type === "attack" && (!Number.isInteger(winner?.targetIndex) ||
+    totals[REJECT_ATTACK] >= (totals[winner?.id] ?? 0));
   if (!winner || attackRejected) {
     if (allianceId === playerAlliance || allianceId === "player-local") {
       logBattle(`表決到期：「${vote.title}」未通過（${tallySummary}）。`, "info", base);
@@ -2381,13 +2396,18 @@ function updateActiveAllianceVotes() {
   for (const [aid, vote] of [...activeAllianceVotes.entries()]) {
     if (vote.resolved) { activeAllianceVotes.delete(aid); continue; }
     if (time < vote.deadline) {
-      let rosterChanged = false;
+      let rosterChanged = false, choicesChanged = false;
       if (time >= (vote.nextRosterCheckAt ?? 0) || vote.deadline - time <= 0.5) {
         vote.nextRosterCheckAt = time + 0.5;
         rosterChanged = syncAllianceVoterRoster(vote);
+        if (vote.type === "attack" && aid === playerAlliance) {
+          const optionState = vote.options.map((o) => allianceBallotOptionEligible(vote, o) ? "1" : "0").join("");
+          choicesChanged = vote.optionState !== optionState;
+          vote.optionState = optionState;
+        }
       }
       const ballotChanged = advanceAllianceBallots(vote);
-      if ((rosterChanged || ballotChanged) && (aid === playerAlliance || aid === "player-local")) {
+      if ((rosterChanged || ballotChanged || choicesChanged) && (aid === playerAlliance || aid === "player-local")) {
         if (tab === "alliance") renderAllianceTab();
         renderAllianceVoteDialogContent();
         save();
@@ -5315,7 +5335,7 @@ function renderAllianceVoteDialogContent() {
     `${escapeHtmlText(v.name)}（${v.isJunior ? escapeHtmlText(v.role) : "獨立"} · ${formatVoteScore(v.weight)}票）`).join("、")}</div>`;
 
   if (activeVote && !activeVote.resolved) {
-    const { totals, votersByOpt, notVoted } = computeVoteTally(activeVote);
+    const { totals, votersByOpt, notVoted, excluded, excludedWeight } = computeVoteTally(activeVote);
     titleEl.textContent = `🗳 ${activeVote.title}`;
     subEl.dataset.activeVoteId = String(activeVote.id);
     activeVote.lastShownSeconds = null;
@@ -5354,13 +5374,17 @@ function renderAllianceVoteDialogContent() {
       const score = totals[opt.id] ?? 0;
       const pct = totalWeight > 0 ? Math.min(100, Math.round((score / totalWeight) * 100)) : 0;
       const isPlayerChoice = activeVote.votes.player === opt.id;
-      btn.classList.toggle("voted", isPlayerChoice);
-      setText(row.children[0], `${isPlayerChoice ? "✅ " : ""}${opt.label}`);
-      setText(row.children[1], `${formatVoteScore(score)} 票（${pct}%）`);
+      btn.disabled = excluded.has(opt.id);
+      btn.classList.toggle("voted", isPlayerChoice && !btn.disabled);
+      setText(row.children[0], `${isPlayerChoice && !btn.disabled ? "✅ " : ""}${opt.label}`);
+      setText(row.children[1], btn.disabled ? "已成為我方或盟友" : `${formatVoteScore(score)} 票（${pct}%）`);
       if (bar.children[0].style.width !== `${pct}%`) bar.children[0].style.width = `${pct}%`;
-      setText(list, (votersByOpt[opt.id] ?? []).map((v) => `${v.name}(${v.weight})`).join("、") || "尚無投票");
+      setText(list, btn.disabled
+        ? (isPlayerChoice ? "你原先的票目前不計，可在截止前改投。" : "此選項目前不計票。")
+        : (votersByOpt[opt.id] ?? []).map((v) => `${v.name}(${v.weight})`).join("、") || "尚無投票");
     }
-    setText(bodyEl.children[choices.length], `尚未投票：${notVoted.length} 城。棄權與未投票都不計入決議；期限到就結算。`);
+    setText(bodyEl.children[choices.length], `尚未投票：${notVoted.length} 城。棄權與未投票都不計入決議；期限到就結算。` +
+      (excludedWeight ? ` 另有 ${formatVoteScore(excludedWeight)} 票投給目前失效的目標。` : ""));
     setText(bodyEl.children[choices.length + 1], `參與表決名單（總票數 ${formatVoteScore(totalWeight)}）：` +
       activeVote.voterRoster.map((v) => `${v.name}（${v.isJunior ? v.role : "獨立"} · ${formatVoteScore(v.weight)}票）`).join("、"));
     $("#av-withdraw").hidden = !Object.hasOwn(activeVote.votes, "player");
@@ -5535,7 +5559,9 @@ function renderAllianceTab() {
       title: `🗳 ${activeVote.title}`,
       desc: `由 ${activeVote.initiatorName} 發起，點擊查看即時加權票數並投下你的 1 票`,
       status: activeVote.votes.player === ABSTAIN_VOTE ? "已棄權 · 截止前可調整" :
-        activeVote.votes.player ? "✅ 已投票 · 截止前可調整" : "尚未投票 · 可選擇不參與",
+        activeVote.votes.player ? (activeVote.options.some((o) => o.id === activeVote.votes.player &&
+          !allianceBallotOptionEligible(activeVote, o)) ? "原投目標目前無效 · 可改投" : "✅ 已投票 · 截止前可調整") :
+          "尚未投票 · 可選擇不參與",
       cls: "domain-alliance highlight",
       disabled: false,
       onClick: () => openAllianceVoteDialog(activeVote.type),
@@ -8745,16 +8771,22 @@ function pendingPlayerDefense(city) {
   return playerAllied(city) && alliedDefenseCallActive(city.index) && cityUnderAttack(city.index) &&
     defensePlayerReplies.get(city.index) !== alliedDefenseCalls.get(city.index);
 }
-function refreshPlayerDefenseInvite() {
+function refreshPlayerDefenseInvite(next = false) {
   const panel = $("#allydefenseinvite");
   if (!panel) return;
-  const current = cities[visibleDefenseCity];
-  const city = pendingPlayerDefense(current) ? current : cities.find(pendingPlayerDefense);
+  const pending = [...alliedDefenseCalls.keys()].map((i) => cities[i])
+    .filter(pendingPlayerDefense).sort((a, b) => a.index - b.index);
+  const current = pending.findIndex((city) => city.index === visibleDefenseCity);
+  const index = current < 0 ? 0 : next ? (current + 1) % pending.length : current;
+  const city = pending[index];
   visibleDefenseCity = city?.index ?? null;
   panel.hidden = !city;
+  const nextButton = $("#allydefense-next");
+  if (nextButton) nextButton.hidden = pending.length < 2;
   if (!city) return;
   setText($("#allydefense-title"), `盟城求援：${city.name}`);
-  setText($("#allydefense-desc"), `${city.name} 請求防禦支援。可定位城市，選擇派兵或婉拒。`);
+  const count = pending.length > 1 ? `（${index + 1}/${pending.length}）` : "";
+  setText($("#allydefense-desc"), `${city.name} 請求防禦支援${count}。可定位城市，選擇派兵或婉拒。`);
 }
 function respondToDefenseInvite(accept) {
   const city = cities[visibleDefenseCity];
@@ -8768,6 +8800,7 @@ function respondToDefenseInvite(accept) {
 }
 $("#allydefense-accept")?.addEventListener("click", () => respondToDefenseInvite(true));
 $("#allydefense-decline")?.addEventListener("click", () => respondToDefenseInvite(false));
+$("#allydefense-next")?.addEventListener("click", () => refreshPlayerDefenseInvite(true));
 $("#allydefense-locate")?.addEventListener("click", () => {
   const city = cities[visibleDefenseCity];
   if (!pendingPlayerDefense(city)) return;

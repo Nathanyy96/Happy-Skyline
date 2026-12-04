@@ -697,3 +697,10 @@ test("49. 四種運輸艦的跨海救援均可備份，普通戰車不能成為�
   state.units[0].type = "tank";
   assert.throws(() => readCampaignFile(pack()), /部隊資料無效/);
 });
+
+test("50. 發行資訊同步，多城求援切換鍵有預設隱藏與事件綁定", () => {
+  const build = JSON.parse(fs.readFileSync(path.join(dir, "build.json"), "utf8"));
+  assert.equal(build.version, versionJson.version);
+  assert.match(indexHtml, /<button id="allydefense-next"[^>]+\bhidden>下一座求援城市<\/button>/);
+  assert.match(gameSrc, /\$\("#allydefense-next"\)\?\.addEventListener\("click", \(\) => refreshPlayerDefenseInvite\(true\)\)/);
+});
