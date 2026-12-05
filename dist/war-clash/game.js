@@ -344,6 +344,8 @@ function southFerryBerth(anchor, firstOffset = 10, available = null) {
   return best;
 }
 const ferryDock = worldCampaign ? worldBaseHarbor : southFerryBerth({ x: -160, z: 0 });
+// 舊圖的原軍港有時貼在海岸安全邊界內；使用已驗證可通航的主基地碼頭。
+const defaultServiceBerth = waterRouteClear(fleetHarbor, fleetHarbor) ? fleetHarbor : ferryDock ?? fleetHarbor;
 function waterRouteClear(from, to) {
   if (worldCampaign) return worldWaterClear(islands, from, to, 7);
   const segMinX = from.x < to.x ? from.x : to.x;
@@ -527,11 +529,8 @@ function navalWaypoint(unit, target) {
     // 舊存檔的船艦可能已落在陸地，先移到最近的安全海面再重算航線。
     const radius = isShipNearAssignedStation(unit) ? 1.35 : shipHullRadius(unit.type);
     if (!seaHullClear(unit.x, unit.z, radius)) {
-      const atPlayerBase = !unit.enemy && isSolidIslandLand(unit.x, unit.z) &&
-        Math.hypot(unit.x - base.x, unit.z - base.z) < 12;
-      const homeBerth = atPlayerBase ? navalServiceBerth(unit) : null;
-      const origin = homeBerth ?? unit;
-      const open = findOpenSeaSpot(origin.x, origin.z, radius, unit);
+      const open = isSolidIslandLand(unit.x, unit.z) ? recoverBeachedShip(unit, radius, target)
+        : findOpenSeaSpot(unit.x, unit.z, radius, unit);
       unit.x = open.x;
       unit.z = open.z;
     }
@@ -1452,14 +1451,13 @@ function navalServiceBerth(unit) {
     return waterRouteClear(port, port) && (island === cityIsland(base) ||
       cities.some((city) => city.owned && !city.uprising && cityIsland(city) === island));
   };
-  const mainBerth = waterRouteClear(fleetHarbor, fleetHarbor) ? fleetHarbor : ferryDock;
   const previous = unit.serviceBerth;
   if (previous?.mode === unit.mode &&
-      (previous.point === mainBerth || (buildings.includes(previous.point) && available(previous.point))))
+      (previous.point === defaultServiceBerth || (buildings.includes(previous.point) && available(previous.point))))
     return previous.point;
   const point = buildings.filter(available).reduce((nearest, port) =>
     Math.hypot(unit.x - port.x, unit.z - port.z) < Math.hypot(unit.x - nearest.x, unit.z - nearest.z)
-      ? port : nearest, mainBerth);
+      ? port : nearest, defaultServiceBerth);
   unit.serviceBerth = { mode: unit.mode, point };
   return point;
 }
@@ -1502,23 +1500,23 @@ function seaHullClear(x, z, radius = 4.2) {
   }
   return true;
 }
-function findOpenSeaSpot(x, z, radius = 4.5, ignoreUnit = null) {
+function findOpenSeaSpot(x, z, radius = 4.5, ignoreUnit = null, allowed = () => true) {
   const occupied = (px, pz) => units.some((other) => other !== ignoreUnit && !other.dead &&
     specs[other.type]?.domain === "sea" &&
     Math.hypot(other.x - px, other.z - pz) < (radius + shipHullRadius(other.type) + 1.0));
-  if (seaHullClear(x, z, radius) && !occupied(x, z)) return { x, z };
+  if (allowed(x, z) && seaHullClear(x, z, radius) && !occupied(x, z)) return { x, z };
   for (let ring = 4; ring <= 44; ring += 4) {
     for (let k = 0; k < 12; k++) {
       const a = (k / 12) * Math.PI * 2;
       const cx = x + Math.cos(a) * ring, cz = z + Math.sin(a) * ring;
-      if (seaHullClear(cx, cz, radius) && !occupied(cx, cz)) return { x: cx, z: cz };
+      if (allowed(cx, cz) && seaHullClear(cx, cz, radius) && !occupied(cx, cz)) return { x: cx, z: cz };
     }
   }
   if (!seaHullClear(x, z, radius)) {
     let nearest = null, distance = Infinity;
     for (const point of seaWaypoints) {
       const d = Math.hypot(point.x - x, point.z - z);
-      if (d < distance && seaHullClear(point.x, point.z, radius) && !occupied(point.x, point.z)) {
+      if (d < distance && allowed(point.x, point.z) && seaHullClear(point.x, point.z, radius) && !occupied(point.x, point.z)) {
         nearest = point;
         distance = d;
       }
@@ -1527,10 +1525,26 @@ function findOpenSeaSpot(x, z, radius = 4.5, ignoreUnit = null) {
   }
   return { x, z };
 }
+// 舊存檔整艘船擱在陸地時，同時確認移出的落點能接上航道，且不落入無關警戒圈。
+function recoverBeachedShip(unit, radius, destination) {
+  const hazards = cityAvoidanceWaypoint(unit, unit.x, unit.z, null, destination, [unit]);
+  const outsidePatrols = (x, z) => hazards.every(h => Math.hypot(x - h.x, z - h.z) >= h.radius + 2) &&
+    waterRouteClear({x, z}, {x, z});
+  return findOpenSeaSpot(unit.x, unit.z, radius, unit, outsidePatrols);
+}
 function pushShipOffLand(unit, dt = 0.05) {
   if (isShipNearAssignedStation(unit)) return;
   const r = shipHullRadius(unit.type);
   if (seaHullClear(unit.x, unit.z, r)) return;
+  if (isSolidIslandLand(unit.x, unit.z)) {
+    const city = cities[unit.target ?? unit.guardCity];
+    const destination = unit.navalRoute?.target ??
+      (unit.type === "landing" ? city?.landingPosition : city?.navalPosition) ?? defaultServiceBerth;
+    const open = recoverBeachedShip(unit, r, destination);
+    unit.x = open.x;
+    unit.z = open.z;
+    return;
+  }
   let pushX = 0, pushZ = 0;
   for (let k = 0; k < 8; k++) {
     const a = (k / 8) * Math.PI * 2;
@@ -1804,9 +1818,7 @@ function landAvoidanceWaypoint(unit, x, z, refuge = null, routeDestination = nul
       const outpost = city.outpost || city.aiOutpost;
       add(city, outpost ? Math.max(22, radius) : radius, outpost ? "outpost" : "city");
     }
-    const repairApproach = buildings.includes(routeDestination) && routeDestination.type === "repair" &&
-      inbound && Math.hypot(routeDestination.x - inbound.x, routeDestination.z - inbound.z) < 15;
-    if (!repairApproach) add(inbound, 15, "shore");
+    add(inbound, 15, "shore");
   }
   for (const place of resourceIslands) {
     if (place.outpost && island === place && place !== unit.resourceTarget && !isDestination(place.landingPosition?.inland))
@@ -4015,6 +4027,7 @@ function releaseTow(unit) {
   unit.tow.beingTowed = false;
   unit.tow.towing = false;
   unit.tow = null;
+  unit.towRepairFallback = null;
 }
 function uprisingFacilityRestricted(unit, building) {
   const city = Number.isInteger(building.cityIndex) ? cities[building.cityIndex] : null;
@@ -9182,6 +9195,7 @@ function save() {
               ferryIsland,
               ferryOriginCity,
               ferryManifestSize,
+              ferryLeftAshore,
               resourceTarget,
               sharedAlliedNukeSub,
               originNation,
@@ -9240,6 +9254,7 @@ function save() {
               ferryIsland,
               ferryOriginCity: Number.isInteger(ferryOriginCity) ? ferryOriginCity : undefined,
               ferryManifestSize,
+              ferryLeftAshore,
               resourceGuardIsland: resourceTarget ? resourceIslands.indexOf(resourceTarget) : undefined,
             }),
           ),
@@ -9525,6 +9540,8 @@ function loadCampaignState(s) {
         unit.ferryIsland = record.ferryIsland;
         if (Number.isInteger(record.ferryManifestSize) && record.ferryManifestSize >= 1 && record.ferryManifestSize <= 8)
           unit.ferryManifestSize = record.ferryManifestSize;
+        if (Number.isInteger(record.ferryLeftAshore) && record.ferryLeftAshore > 0 &&
+            record.ferryLeftAshore <= unit.ferryManifestSize) unit.ferryLeftAshore = record.ferryLeftAshore;
         if (Number.isInteger(record.ferryOriginCity) && cities[record.ferryOriginCity]?.owned) {
           unit.ferryOriginCity = record.ferryOriginCity;
         }
@@ -9781,7 +9798,8 @@ function updateAutonomousSupport() {
   const assigned = new Map();
   for (const unit of units) {
     if (unit.dead || unit.mode !== "autonomousSupport") continue;
-    if (defenses.includes(unit.autonomousHome) || (defenses.length && !defenses.includes(unit.target)))
+    if (!destinations.includes(unit.target) || defenses.includes(unit.autonomousHome) ||
+        (defenses.length && !defenses.includes(unit.target)))
       Object.assign(unit, { mode: "guard", target: null });
     else assigned.set(unit.target, (assigned.get(unit.target) ?? 0) + 1);
   }
@@ -11813,7 +11831,7 @@ function sendFerry(index, automatic = false, limit = 6, toIsland = false, forDef
   Object.assign(ship, { ferryStage: "boarding", ferrySupport: forDefense || undefined,
     ferryDestination: toIsland ? undefined : index, ferryIsland: toIsland ? index : undefined,
     ferryOriginCity: staging.cityIndex, ferryJointOrderId: options?.jointOrderId ?? options?.allianceId,
-    ferryManifestSize: cargo.length, ferryVoyageReport: null, ferryProgress: null, mode: "ferry" });
+    ferryManifestSize: cargo.length, ferryLeftAshore: undefined, ferryVoyageReport: null, ferryProgress: null, mode: "ferry" });
   for (const unit of cargo) Object.assign(unit, { mode: "embarking", ferry: ship, resourceTarget: null });
   notify(`${destination.name}：${cargo.length} 支陸軍自${staging.label}準備登上${specs[ship.type].name}。`, "info", destination);
   save();
@@ -12024,7 +12042,9 @@ function dispatchArmyEvacuations() {
   }
   if (!requests.size) return;
   const ferries = units.filter((ship) => !ship.enemy && !ship.dead && !ship.disabled && !ship.ferryStage &&
-    !ship.allianceOrderLocked && !ship.allyTroop && ship.mode === "idle" && isFerry(ship));
+    !ship.allianceOrderLocked && !ship.allyTroop && isFerry(ship) &&
+    // 全軍撤退也會通知空的運輸艦；撤回中的空艦可接人，不必先繞回基地一次。
+    (ship.mode === "idle" || ship.mode === "retreat" && ship.type !== "carrier"));
   for (const [island, army] of requests) {
     if (units.some((ship) => !ship.enemy && !ship.dead && !ship.disabled && ship.ferryStage === "pickup" &&
         (resourceIslands[ship.ferryIsland] ?? cityIsland(cities[ship.ferryDestination])) === island)) continue;
@@ -12039,7 +12059,7 @@ function dispatchArmyEvacuations() {
     if (!ship) break;
     ferries.splice(ferries.indexOf(ship), 1);
     const cargo = army.slice(0, ferryCapacity(ship));
-    Object.assign(ship, { mode: "ferry", ferryStage: "pickup", ferryManifestSize: cargo.length,
+    Object.assign(ship, { mode: "ferry", ferryStage: "pickup", ferryManifestSize: cargo.length, ferryLeftAshore: undefined,
       ferryVoyageReport: null, ferryProgress: null,
       ferryDestination: resourceIndex < 0 ? city.index : undefined,
       ferryIsland: resourceIndex >= 0 ? resourceIndex : undefined });
@@ -12273,8 +12293,11 @@ function playerVoyageStatus(index, resource = false) {
     arrival: "靠岸卸載", pickup: "接運撤退部隊", returnDock: "返航", returnSea: "返航", returnCoast: "返航" };
   const phase = phases[stage] ?? "執行海運";
   const eta = ship.ferryProgress?.eta;
-  return `${phase} · 已登船 ${aboard}/${cargo.length || ship.ferryManifestSize || 0} 支${ship.ferryProgress?.blocked
-    ? " · 航線受阻，正在重新尋路"
+  const waitingForTroops = ship.ferryProgress?.atBerth && (stage === "boarding" || stage === "pickup") && aboard < cargo.length;
+  const left = ship.ferryLeftAshore ?? 0;
+  return `${phase} · 已登船 ${aboard}/${ship.ferryManifestSize ?? cargo.length} 支${left ? ` · ${left} 支留在外島` : ""}${waitingForTroops
+    ? " · 船已靠岸，等待陸軍抵達登船點"
+    : ship.ferryProgress?.blocked ? " · 航線受阻，正在重新尋路"
     : Number.isFinite(eta) ? ` · 本段約 ${Math.ceil(eta)} 秒` : ""}`;
 }
 function ferryTravelEta(ship, waypoint, destination) {
@@ -12295,15 +12318,17 @@ function ferryTravelEta(ship, waypoint, destination) {
 function releaseFerry(ship, cargo) {
   const count = ship.ferryManifestSize ?? cargo.length;
   const sunk = cargo.filter((u) => u.mode === "aboard" && ship.ferryStage !== "boarding").length;
-  const lost = Math.max(0, count - cargo.length) + sunk;
+  const left = ship.ferryLeftAshore ?? 0;
+  const lost = Math.max(0, count - cargo.length - left) + sunk;
   if (count && !ship.ferryVoyageReport && (ship.dead || !cargo.length) && ordinaryPlayerFerry(ship)) {
     const request = attackOrders.get(ship.ferryDestination);
     if (request) Object.assign(request, { status: "海運中止 · 可重新下令", voyageFailed: true });
   }
   if (count) recordFerryOutcome(ship, ship.dead || !cargo.length
-    ? `船運中止 · ${sunk ? `隨艦損失 ${sunk} 支` : lost ? `途中損失 ${lost} 支` : "無部隊可繼續航行"}${cargo.length > sunk ? `、${cargo.length - sunk} 支未登船` : ""}${sunk && lost > sunk ? `、先前損失 ${lost - sunk} 支` : ""}`
+    ? `船運中止 · ${sunk ? `隨艦損失 ${sunk} 支` : lost ? `途中損失 ${lost} 支` : "無部隊可繼續航行"}${cargo.length > sunk ? `、${cargo.length - sunk} 支未登船` : ""}${sunk && lost > sunk ? `、先前損失 ${lost - sunk} 支` : ""}${left ? `、${left} 支未登船，留在外島` : ""}`
     : `船運取消 · ${cargo.length - sunk} 支留回出發地${lost ? `、${lost} 支損失` : ""}`, "warn");
   ship.ferryManifestSize = undefined;
+  ship.ferryLeftAshore = undefined;
   ship.ferryProgress = null;
   if (ship.recoveryMission) {
     const truck = ship.rescueTruck;
@@ -12351,10 +12376,16 @@ function recallFerry(ship, reason = "航行條件已變更") {
   else if (ship.ferryStage === "crossing") ship.ferryStage = "returnSea";
   else if (ship.ferryStage === "arrival") ship.ferryStage = "returnCoast";
   else if (ship.ferryStage === "pickup") {
+    let left = 0;
     for (const unit of units) {
       if (unit.ferry !== ship || unit.mode === "aboard") continue;
       unit.ferry = null;
-      unit.mode = "retreat";
+      unit.mode = unit.disabled ? "disabled" : "retreat";
+      if (!unit.dead) left++;
+    }
+    if (ordinaryPlayerFerry(ship) && left) {
+      ship.ferryManifestSize ??= left + units.filter(u => !u.dead && u.ferry === ship).length;
+      ship.ferryLeftAshore = Math.min(ship.ferryManifestSize, (ship.ferryLeftAshore ?? 0) + left);
     }
     ship.ferryStage = "returnDock";
   }
@@ -12571,6 +12602,7 @@ function updateFerries(dt) {
         : (ship.ferryProgress = { stage, sample: time - 1, lastStep: time, remaining: Infinity });
       if (time >= progress.sample + 1) {
         progress.sample = time;
+        progress.atBerth = docked;
         progress.eta = ferryTravelEta(ship, waypoint, destination);
         const remaining = Number.isFinite(progress.eta)
           ? progress.eta * Math.max(0.1, specs[ship.type].speed * fuelSpeedFactor(ship)) : Infinity;
@@ -12614,8 +12646,14 @@ function updateFerries(dt) {
           if (invading) unit.raidGroup = undefined;
           unit.mode = unit.disabled ? "disabled" : unit.enemy ? "guard" : "idle";
         }
-        if (cargo.length) recordFerryOutcome(ship, `返航完成 · ${cargo.length} 支已安全卸載${ship.ferryManifestSize > cargo.length
-          ? `、途中損失 ${ship.ferryManifestSize - cargo.length} 支` : ""}`);
+        const left = ship.ferryLeftAshore ?? 0;
+        const lost = Math.max(0, (ship.ferryManifestSize ?? cargo.length) - cargo.length - left);
+        if (cargo.length || left) {
+          const parts = [cargo.length ? `${cargo.length} 支已安全卸載` : "無部隊登船"];
+          if (left) parts.push(`${left} 支未登船，留在外島`);
+          if (lost) parts.push(`途中損失 ${lost} 支`);
+          recordFerryOutcome(ship, `返航完成 · ${parts.join("、")}`);
+        }
         releaseFerry(ship, []);
         save();
       }
@@ -13451,12 +13489,23 @@ function simulation(dt) {
           ? u.recoveryTransport ? u.rescuePickup : u.enemy ? enemyRepairFacility(u)
             : nearestServiceFacility(u, "repair", "land")
           : victim;
-        if (dest) {
-          const dx = dest.x - u.x,
-            dz = dest.z - u.z,
+        let recoverySite = dest;
+        // 舊圖的維修中心有時與別城港站警戒圈重疊；拖救改走同島的安全基地。
+        if (victim.towing && !u.recoveryTransport && !u.enemy && dest?.type === "repair" &&
+            cityIsland(u) === cityIsland(base)) {
+          const fallback = u.towRepairFallback;
+          if (fallback?.hp > 0 && buildings.includes(fallback)) recoverySite = fallback;
+          else if (landAvoidanceWaypoint(u, dest.x, dest.z, null, dest) === u) {
+            u.towRepairFallback = buildings.find(b => b.type === "hq" && b.hp > 0 && cityIsland(b) === cityIsland(u));
+            recoverySite = u.towRepairFallback ?? dest;
+          }
+        }
+        if (recoverySite) {
+          const dx = recoverySite.x - u.x,
+            dz = recoverySite.z - u.z,
             d = Math.hypot(dx, dz);
           if (d > 2) {
-            marchLandToward(u, dest, dt);
+            marchLandToward(u, recoverySite, dt);
           } else if (!victim.towing) {
             victim.towing = true;
           } else if (u.recoveryTransport) {
@@ -13466,6 +13515,7 @@ function simulation(dt) {
             releaseTow(u);
             victim.hp = Math.max(10, victim.max * 0.12);
             victim.mode = victim.enemy ? "guard" : "repair";
+            if (recoverySite !== dest) victim.recoveryRepairSite = recoverySite;
             victim.mesh.rotation.z = 0;
             if (!u.enemy) notify("受損載具已拖回維修中心。");
           }
@@ -13519,6 +13569,8 @@ function simulation(dt) {
       const autonomousCity = cities[u.autonomousHome];
       const subPenDepot = !u.enemy && isSubmarineUnit(u) ? nearestPlayerSubPen(u) : null;
       const depot = subPenDepot
+        ?? (facility === "repair" && u.recoveryRepairSite?.hp > 0 && buildings.includes(u.recoveryRepairSite)
+          ? u.recoveryRepairSite : null)
         ?? (autonomousCity?.owned
           ? autonomousCity.facilities.find((building) => building.type === facility && building.hp > 0) ?? autonomousCity
           : nearestServiceFacility(u, facility, s.domain));
@@ -13591,6 +13643,7 @@ function simulation(dt) {
               (u.mode === "repair" || u.reserve > 100)) || (u.reserve >= 24 && remainingStock <= 0))
           ) {
             u.serviceBerth = null;
+            u.recoveryRepairSite = null;
             if (u.type === "truck") {
               u.target = cities[u.resumeTarget] && !cities[u.resumeTarget].owned ? u.resumeTarget : null;
               u.resumeTarget = null;
@@ -16057,6 +16110,7 @@ if (
       const point = worldPoint({ clientX: x, clientY: y });
       return point && { x: point.x, z: point.z };
     },
+    placementIssue,
     screenAt: (x, z) => {
       camera.updateMatrixWorld();
       const point = new THREE.Vector3(x, 0, z).project(camera);

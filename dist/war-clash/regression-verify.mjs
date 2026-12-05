@@ -236,7 +236,7 @@ test("10. 0.6.3 移除雲朵、5 種特色城市版型與擬真多層次建築�
 });
 
 test("11. 0.6.4 擬真單位移動物理、杜絕戰車橫移與 9 向扇形防卡牆繞障驗證", () => {
-  assert.ok(gameSrc.includes("function steerLandUnit(u, vx, vz, step)") && gameSrc.includes("const STEER_OFFSETS ="), "應實裝 9 向扇形智慧繞障與建築脫困");
+  assert.ok(gameSrc.includes("function steerLandUnit(u, vx, vz, step") && gameSrc.includes("const STEER_OFFSETS ="), "應實裝 9 向扇形智慧繞障與建築脫困");
   assert.ok(gameSrc.includes("function turnToward(current, target, maxStep)"), "應具備分兵種平滑轉向函式");
   assert.ok(gameSrc.includes("const desiredYaw = Math.atan2(vx, vz) + Math.PI;"), "單位朝向應對齊實際行進向量而非直線目標，杜絕橫移");
   assert.ok(gameSrc.includes("moveThrottle = Math.max(0.12, Math.cos(turned.diff));"), "戰車與裝甲車大角度轉向時應先減速轉正車頭");

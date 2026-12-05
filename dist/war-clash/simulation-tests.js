@@ -2569,12 +2569,14 @@ await test("航母與水面艦隊會修正舊航線、繞過海岸並支援沿�
     "legacy ships leave land assembly and carrier aircraft stay aboard while out of range");
   let escortTouchedLand = false;
   for (let i = 0; i < 240; i++) {
-    if (Math.hypot(escort.x - city.navalPosition.x, escort.z - city.navalPosition.z) <= 9 &&
+    if (Math.hypot(escort.x - city.navalPosition.x, escort.z - city.navalPosition.z) < 16 &&
         carrier.unloaded && city.hp < 10000) break;
     step(1);
     if (t.landAt(escort.x, escort.z)) escortTouchedLand = true;
   }
-  assert(!escortTouchedLand && Math.hypot(escort.x - city.navalPosition.x, escort.z - city.navalPosition.z) < 12,
+  // 16u 是引擎進入指定海上作戰站位的範圍；同一泊位有航母時仍須保有間隔。
+  assert(!escortTouchedLand && escort.mode === "attack" &&
+    Math.hypot(escort.x - city.navalPosition.x, escort.z - city.navalPosition.z) < 16,
     `the escort reaches its station (mode ${escort.mode}, position ${escort.x.toFixed(1)}, ${escort.z.toFixed(1)},
       destination ${city.navalPosition.x.toFixed(1)}, ${city.navalPosition.z.toFixed(1)}, land ${escortTouchedLand})`);
   assert(!t.landAt(carrier.x, carrier.z) && carrier.unloaded && city.hp < 10000,

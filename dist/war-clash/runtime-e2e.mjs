@@ -295,7 +295,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => tr
   get fuelStock() { return fuelStock; }, set fuelStock(v) { fuelStock = v; },
   get playerAlliance() { return playerAlliance; },
   get playerCityName() { return playerCityName; },
-  landAvoidanceWaypoint, warningZoneIntersects, cityPatrolScanRadius, advanceUnit,
+  landAvoidanceWaypoint, warningZoneIntersects, cityPatrolScanRadius, advanceUnit, specs,
   campaignLayout, islands, cities, units, buildings, navalRoute, updateFerries, dispatchArmyEvacuations, placementIssue, developedIncome, cityStockCap, resourceIslands, waterRouteClear, ferryDock, groundCanMove, isSolidIslandLand, cityIsland, navalWaypoint, seaHullClear, retreatDestination,
   allianceGovernance, activeAllianceVotes, allianceJointTargets, attackOrders, updateAttackOrders, updatePlayerWarAttrition, showAllyInvite, rivalMissions, updateResourceIslandsAndAlliedOffensives,
   battleLogEntries, updateCityAlliances, alliedDefenseCalls, updateAllianceDefense, needsAlliedSupport, dispatchPlayerSupportToAlly,
@@ -2898,4 +2898,78 @@ test("海上避讓：AI 缺彈回自己的泊位，不闖入非任務小島據�
   assert.ok(clearance >= 18, `補彈航線不能穿過無關據點（最短距離 ${clearance}）`);
   assert.ok(ship.ammo > 0 && Math.hypot(ship.x - berth.x,ship.z - berth.z) <= 5,
     "AI 必須能通過安全路線抵達真正的補彈港");
+});
+
+test("舊圖艦艇撤退：無動力時不傳送，恢復後走安全航線回基地碼頭", () => {
+  const { wc } = bootRealEngine();
+  for (const unit of wc.units) unit.dead = true;
+  wc.setDefenseRaids(false);
+  // 保留所有城市及港站警戒幾何，只關閉與撤退無關的戰鬥與城防。
+  for (const city of wc.cities) {
+    Object.assign(city, { owned: true, uprising: false, outpost: false, autonomous: false, fort: 0 });
+    for (const facility of city.facilities) facility.hp = 0;
+  }
+  for (const island of wc.resourceIslands) if (island.inhabitant === "pirate") {
+    Object.assign(island, { bribed: true, bribeUntil: wc.time + 300, controller: "ally" });
+  }
+  wc.pirateBribedByPlayer = true;
+  wc.pirateBribeUntil = wc.time + 300;
+  const start = { x: 10, z: 215 };
+  const ship = wc.addUnit("ship", false, start.x, start.z, true);
+  ship.mode = "retreat";
+  assert.equal(wc.retreatDestination(ship), wc.ferryDock, "舊泊位落在岸際安全邊界內時要換用基地碼頭");
+  const speed = wc.specs.ship.speed;
+  try {
+    wc.specs.ship.speed = 0;
+    for (let i = 0; i < 220; i++) wc.simulation(0.1);
+    assert.equal(ship.mode, "retreat");
+    assert.ok(Math.hypot(ship.x - start.x, ship.z - start.z) < 3, "滯留時不能跳回基地");
+  } finally {
+    wc.specs.ship.speed = speed;
+  }
+  for (let i = 0; i < 1600 && ship.mode === "retreat"; i++) {
+    wc.simulation(0.1);
+    assert.ok(!wc.isSolidIslandLand(ship.x, ship.z), "航行中不得穿越陸地");
+  }
+  assert.ok(!ship.dead, "受測艦未遭敵軍擊沉");
+  assert.equal(ship.mode, "idle", `座標 ${ship.x.toFixed(2)}, ${ship.z.toFixed(2)}；航點 ${ship.navalRoute?.step}`);
+  assert.ok(Math.hypot(ship.x - wc.ferryDock.x, ship.z - wc.ferryDock.z) < 6, "恢復航行後回到實際泊位");
+});
+
+test("取消外島接運：未登船陸軍留在外島，備份重讀後不能列為損失", () => {
+  for (const [boarded, sunk] of [[0, false], [1, false], [1, true]]) {
+    let ctx = bootRealEngine();
+    let {wc, mockDoc, localStorageMock} = ctx;
+    const targetIndex = 19;
+    const dock = wc.ferryDock;
+    const city = wc.cities[targetIndex];
+    for (const u of wc.units) u.dead = true;
+    const ship = wc.addUnit("landing", false, dock.x, dock.z, true);
+    const cargo = Array.from({length:2}, (_, i) => Object.assign(
+      wc.addUnit("tank", false, city.x + i, city.z, true),
+      { ferry: ship, mode: i < boarded ? "aboard" : "embarking" }));
+    Object.assign(ship, {mode:"ferry", ferryStage:"pickup", ferryDestination:targetIndex, ferryManifestSize:2});
+    wc.selectCity(targetIndex);
+    mockDoc.getElementById("retreatfront").click();
+    assert.equal(ship.ferryStage, "returnDock");
+    assert.match(mockDoc.getElementById("attackhint").textContent, new RegExp(`已登船 ${boarded}/2 支 · ${2 - boarded} 支留在外島`));
+    assert.equal(cargo.filter(u => !u.ferry && !u.dead).length, 2 - boarded);
+    wc.save();
+    const saved = JSON.parse(localStorageMock.getItem("warclash-save"));
+    ctx = bootRealEngine(campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:saved})));
+    ({wc, mockDoc} = ctx);
+    const reopened = wc.units.find(u => u.ferryStage === "returnDock");
+    assert.ok(reopened, "取消後的返航要能繼續");
+    if (sunk) reopened.dead = true;
+    wc.time += 0.25;
+    wc.updateFerries(0.25);
+    assert.equal(reopened.ferryStage, undefined);
+    assert.equal(wc.units.filter(u => u.type === "tank" && !u.enemy && !u.dead && wc.cityIsland(u) === wc.cityIsland(wc.cities[targetIndex])).length, 2 - boarded);
+    wc.selectCity(targetIndex);
+    const status = mockDoc.getElementById("attackhint").textContent;
+    if (sunk) assert.match(status, /隨艦損失 1 支/);
+    else assert.doesNotMatch(status, /損失|無部隊可繼續航行/);
+    assert.match(status, new RegExp((2 - boarded) + " 支未登船，留在外島"));
+    if (boarded && !sunk) assert.match(status, /1 支已安全卸載/);
+  }
 });
