@@ -197,8 +197,9 @@ const LAND_STEP = 32;
 const LAND_DIRECTIONS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
 function landDistance(a, b) { return Math.hypot(a.x - b.x, a.z - b.z); }
 
-export function worldGroundRoute(island, from, to) {
-  if (worldLandClear(island, from, to)) return [to];
+export function worldGroundRoute(island, from, to, mayTraverse = null) {
+  const clear = (a, b) => (!mayTraverse || mayTraverse(a, b)) && worldLandClear(island, a, b);
+  if (clear(from, to)) return [to];
   if (!worldContains(island, from.x, from.z) || !worldContains(island, to.x, to.z)) return [];
   const nodes = new Map();
   const get = (ix, iz) => {
@@ -209,16 +210,16 @@ export function worldGroundRoute(island, from, to) {
     }
     return nodes.get(key);
   };
-  const nearest = (p) => {
+  const nearest = (p, departure) => {
     const ix = Math.round(p.x / LAND_STEP), iz = Math.round(p.z / LAND_STEP);
     const list = [];
     for (let x = ix - 2; x <= ix + 2; x++) for (let z = iz - 2; z <= iz + 2; z++) {
       const candidate = get(x, z);
-      if (candidate && worldLandClear(island, p, candidate)) list.push(candidate);
+      if (candidate && (departure ? clear(p, candidate) : clear(candidate, p))) list.push(candidate);
     }
     return list.sort((a, b) => landDistance(p, a) - landDistance(p, b)).slice(0, 5);
   };
-  const start = nearest(from), goals = new Set(nearest(to));
+  const start = nearest(from, true), goals = new Set(nearest(to, false));
   if (!start.length || !goals.size) return [];
   let open = [];
   for (const startNode of start) {
@@ -238,7 +239,7 @@ export function worldGroundRoute(island, from, to) {
       let anchor = from;
       for (let i = 0; i < path.length;) {
         let j = path.length - 1;
-        while (j > i && !worldLandClear(island, anchor, path[j])) j--;
+        while (j > i && !clear(anchor, path[j])) j--;
         anchor = path[j];
         clean.push({ x: anchor.x, z: anchor.z });
         i = j + 1;
@@ -248,7 +249,7 @@ export function worldGroundRoute(island, from, to) {
     for (const [dx, dz] of LAND_DIRECTIONS) {
       const next = get(current.ix + dx, current.iz + dz);
       const g = next ? current.g + landDistance(current, next) : Infinity;
-      if (!next || next.done || g >= next.g || !worldLandClear(island, current, next)) continue;
+      if (!next || next.done || g >= next.g || !clear(current, next)) continue;
       if (!Number.isFinite(next.g)) open.push(next);
       next.via = current;
       next.g = g;

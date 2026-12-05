@@ -19,7 +19,7 @@ try {
   await page.goto(`http://127.0.0.1:${server.address().port}/?selftest&world`, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !!window.warClash?.test);
   const result = await page.evaluate(() => {
-    const { cities, test } = window.warClash;
+    const { cities, islands, test } = window.warClash;
     const obstacle = cities[0];
     const from = { x: obstacle.x - 85, z: obstacle.z };
     const beyond = { x: obstacle.x + 85, z: obstacle.z };
@@ -72,17 +72,85 @@ try {
     }
     const docking = { ...start, type: "destroyer", mode: "guard", target: null };
     const dockPoint = test.navalWaypointForTest(docking, reference);
+
+    // 在同一片開闊海面換成小島據點，檢查我方與 AI 都不能直穿非目標據點。
+    obstacle.harborOutpost.berth = null;
+    const outpost = islands.find(island => island.resourceIsland);
+    outpost.outpost = true;
+    outpost.landingPosition = { ...reference };
+    const outpostVoyages = [false, true].map(enemy => {
+      const vessel = { ...start, type:"destroyer", mode:"ferry", ferryStage:"outbound", target:1, enemy };
+      let clearance = Infinity;
+      for (let i = 0; i < 300; i++) {
+        const point = test.navalWaypointForTest(vessel, end);
+        if (!point) break;
+        const d = Math.hypot(vessel.x - point.x, vessel.z - point.z);
+        if (d < 0.01) break;
+        const step = Math.min(0.8, d);
+        vessel.x += (point.x - vessel.x) / d * step;
+        vessel.z += (point.z - vessel.z) / d * step;
+        clearance = Math.min(clearance, Math.hypot(vessel.x - reference.x, vessel.z - reference.z));
+      }
+      return { clearance, arrives: Math.hypot(vessel.x - end.x, vessel.z - end.z) < 2 };
+    });
+    const missionDock = test.navalWaypointForTest({
+      ...start, type:"destroyer", mode:"guard", target:null, resourceTarget:outpost,
+    }, outpost.landingPosition);
+    const ownOutpostOpen = missionDock?.x === reference.x && missionDock?.z === reference.z;
+    const adjacent = { x: reference.x + 19, z: reference.z + 9 };
+    const second = islands.find(island => island.resourceIsland && island !== outpost);
+    second.outpost = true;
+    second.landingPosition = adjacent;
+    const overlapVoyages = [[start,end],[end,start]].map(([depart, destination], index) => {
+      const ship = { ...depart, type:"destroyer", mode:"ferry", ferryStage:"outbound", target:1, enemy:index === 1 };
+      let clearance = Infinity;
+      for (let i = 0; i < 360; i++) {
+        const point = test.navalWaypointForTest(ship, destination);
+        if (!point) break;
+        const d = Math.hypot(ship.x - point.x, ship.z - point.z);
+        if (d < 0.01) break;
+        const step = Math.min(0.8, d);
+        ship.x += (point.x - ship.x) / d * step;
+        ship.z += (point.z - ship.z) / d * step;
+        clearance = Math.min(clearance, Math.hypot(ship.x - reference.x, ship.z - reference.z),
+          Math.hypot(ship.x - adjacent.x, ship.z - adjacent.z));
+      }
+      return { clearance, arrives:Math.hypot(ship.x - destination.x,ship.z - destination.z) < 2 };
+    });
+    // 舊存檔可能起步時就處於警戒圈內，必須可以遠離，但不能先往中心抄近路。
+    second.outpost = false;
+    const leaving = { x:reference.x - 8, z:reference.z, type:"destroyer", mode:"ferry",
+      ferryStage:"returnCoast", target:null, enemy:true };
+    let staysSafe = true, left = false;
+    for (let i = 0; i < 360; i++) {
+      const point = test.navalWaypointForTest(leaving, end);
+      if (!point) break;
+      const d = Math.hypot(leaving.x-point.x, leaving.z-point.z);
+      if (d < .01) break;
+      const before = Math.hypot(leaving.x-reference.x, leaving.z-reference.z);
+      const step = Math.min(d, .8);
+      leaving.x += (point.x-leaving.x)/d*step;
+      leaving.z += (point.z-leaving.z)/d*step;
+      const after = Math.hypot(leaving.x-reference.x, leaving.z-reference.z);
+      staysSafe &&= left ? after >= 18 : after >= before - 1e-6;
+      left ||= after >= 18;
+    }
+    const safeExit = staysSafe && left && Math.hypot(leaving.x-end.x, leaving.z-end.z)<2;
     return {
       playerDetour: !!playerDetour, aiDetour: !!aiDetour, playerTracksCity, aiTracksCity, targetExempt, landDetour,
       seaClearance: minimum, seaArrived: Math.hypot(ship.x - end.x, ship.z - end.z) < 2,
-      canDock: dockPoint?.x === reference.x && dockPoint?.z === reference.z,
+      canDock: dockPoint?.x === reference.x && dockPoint?.z === reference.z, outpostVoyages, ownOutpostOpen, overlapVoyages, safeExit,
     };
   });
   assert.equal(result.playerDetour && result.aiDetour && result.playerTracksCity && result.aiTracksCity, true, JSON.stringify(result));
   assert.equal(result.targetExempt && result.landDetour, true);
   assert.ok(result.seaArrived && result.seaClearance >= 15 && result.canDock, JSON.stringify(result));
+  assert.ok(result.ownOutpostOpen && result.outpostVoyages.every(v => v.arrives && v.clearance >= 18),
+    JSON.stringify(result));
+  assert.ok(result.safeExit, JSON.stringify(result));
+  assert.ok(result.overlapVoyages.every(v => v.arrives && v.clearance >= 18), JSON.stringify(result));
   assert.deepEqual(errors, []);
-  console.log("PASS 玩家與 AI 皆繞過無關盟城警戒圈；船避開非目標港口且仍可駛抵與正式靠泊。");
+  console.log("PASS 玩家與 AI 皆繞過無關盟城警戒圈；雙方艦艇避開另城港口及小島據點，並可抵達自己的任務泊位。");
 } finally {
   await browser?.close();
   await new Promise((resolve) => server.close(resolve));

@@ -289,17 +289,19 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => tr
 ;globalThis.__WC__ = {
   get time() { return time; }, set time(v) { time = v; },
   seedVoteRandom: (value) => { seed = value; },
-  startAirportDeparture, nearestAirBase, carrierAirBase,
+  mapBounds,
+  startAirportDeparture, nearestAirBase, carrierAirBase, guardPost, landingShore,
   get money() { return money; }, set money(v) { money = v; },
   get fuelStock() { return fuelStock; }, set fuelStock(v) { fuelStock = v; },
   get playerAlliance() { return playerAlliance; },
   get playerCityName() { return playerCityName; },
+  landAvoidanceWaypoint, warningZoneIntersects, cityPatrolScanRadius, advanceUnit,
   campaignLayout, islands, cities, units, buildings, navalRoute, updateFerries, dispatchArmyEvacuations, placementIssue, developedIncome, cityStockCap, resourceIslands, waterRouteClear, ferryDock, groundCanMove, isSolidIslandLand, cityIsland, navalWaypoint, seaHullClear, retreatDestination,
   allianceGovernance, activeAllianceVotes, allianceJointTargets, attackOrders, updateAttackOrders, updatePlayerWarAttrition, showAllyInvite, rivalMissions, updateResourceIslandsAndAlliedOffensives,
   battleLogEntries, updateCityAlliances, alliedDefenseCalls, updateAllianceDefense, needsAlliedSupport, dispatchPlayerSupportToAlly,
   setDefenseRaids: (value) => { allowRaids = value; },
   friendlyCount, armyLimit, income, updateUI,
-  joinPlayerAlliance, allianceJoiningFee, updateDiplomaticCommitments, activePlayerAlly, cityDiplomacy,
+  joinPlayerAlliance, allianceJoiningFee, updateDiplomaticCommitments, activePlayerAlly, cityDiplomacy, areUnitsAllied,
   get playerDiplomacy() { return playerDiplomacy; }, setPlayerCityName, renamePlayerAlliance, renameOwnedCity,
   getAllianceName, getAllianceVoters, getAllianceGovernance, isJuniorAlliedCity,
   startAllianceVote, castPlayerAllianceVote, resolveAllianceVote, advanceAllianceBallots, updateActiveAllianceVotes, computeVoteTally, getVoteCooldownRemaining,
@@ -308,6 +310,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => tr
   updateAllianceJointReserves, getPlayerAlliedReserveStats, getAllianceJointOrderStatus, updateRivalMission, syncAiAlliedReserves,
   updateFuelEconomy, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab,
   capture, occupyForCity, updateAutonomousSupport, addUnit, order, save, loadCampaignState, selectCity, selectResourceIsland, damageUnit, queryCombatGrid, COMBAT_GRID_CELL,
+  populateCombatGrids, updateSpecialIslandsAndSalvage, get supplyStock() { return supplyStock; },
   ALLIED_RESERVE_MAX_RATIO, ALLIED_RESERVE_WEIGHT, UPRISING_CAPTURE_SECONDS, simulation, addBuilding, base, updateSmallIslandLabel, animateSmallIslandInhabitants, updateSmallIslandInhabitantActions, bribePirateStronghold, isPirateBribeActive, salvageDrops, shots, get pirateBribedByPlayer() { return pirateBribedByPlayer; }, set pirateBribedByPlayer(v) { pirateBribedByPlayer = v; }, get pirateBribeUntil() { return pirateBribeUntil; }, set pirateBribeUntil(v) { pirateBribeUntil = v; }, PIRATE_BRIBE_DURATION, isLandPointBlocked, syncCityUpgradeVisuals, buildSpecs,
 };`;
 
@@ -639,7 +642,7 @@ test("E2E-G10. 海盜限時收買到期恢復攔截（非永久）與原住民�
   // 4. 原住民平時居陸地（獨木舟停在岸邊），出現海上物資時才下水搶奪並高速逃回岸上！
   const canoe = indigIsl.inhabitantGroup.userData.anim.boats[0];
   assert.equal(canoe.state, "shore", "無目標時原住民獨木舟應停泊岸邊");
-  const drop = { x: indigIsl.x + canoe.shoreX + 12, z: indigIsl.z + canoe.shoreZ + 8, claimed: false };
+  const drop = { x: indigIsl.x + canoe.shoreX + 12, z: indigIsl.z + canoe.shoreZ + 8, claimed: false, terrain: "sea" };
   wc.salvageDrops.push(drop);
   wc.updateSmallIslandInhabitantActions(0.2);
   assert.equal(canoe.state, "raid", "發現海上物資後原住民獨木舟應下水前往搶奪");
@@ -1023,6 +1026,65 @@ test("新戰役按草案配置 84 城、18 島、三座大陸，航點與卸載�
   assert.ok(voyage.length > 1, "跨洋航程須能繞過陸地");
   assert.equal(voyage.at(-1), target);
   assert.ok(voyage.every((p, i) => wc.waterRouteClear(i ? voyage[i - 1] : wc.ferryDock, p)));
+});
+
+
+test("新舊地圖 84 座城市港口皆能雙向航行，曾斷線的六個新港也可互通", () => {
+  const formerlyDisconnected = new Set(["西隘城", "暮谷堡", "曙光首府", "遠洋前哨", "熔岩要塞", "斷崖軍港"]);
+  for (const world of [true, false]) {
+    const { wc } = bootRealEngine(undefined, world);
+    assert.equal(wc.cities.length, 84);
+    const assertWaterRoute = (from, to, label) => {
+      const route = wc.navalRoute(from, to);
+      assert.equal(route.at(-1), to, label);
+      assert.ok(route.every((point, index) =>
+        wc.waterRouteClear(index ? route[index - 1] : from, point)), label);
+    };
+    for (const city of wc.cities) {
+      const berth = city.harborOutpost.berth;
+      assertWaterRoute(wc.ferryDock, berth, `${city.name} 由基地開往專屬港`);
+      assertWaterRoute(berth, wc.ferryDock, `${city.name} 由專屬港返航`);
+    }
+    if (world) {
+      const ports = wc.cities.filter((city) => formerlyDisconnected.has(city.name));
+      assert.equal(ports.length, formerlyDisconnected.size);
+      for (const from of ports) for (const to of ports) {
+        if (from !== to) assertWaterRoute(from.navalPosition, to.navalPosition, `${from.name} 到 ${to.name}`);
+      }
+    }
+  }
+});
+
+test("六個新圖艱險港都能卸載返航，斷崖軍港不會在非目標港外折返", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  for (const unit of wc.units) unit.dead = true;
+  for (const name of ["西隘城", "暮谷堡", "曙光首府", "遠洋前哨", "熔岩要塞", "斷崖軍港"]) {
+    const home = wc.ferryDock;
+    const city = wc.cities.find(c => c.name === name);
+    const ship = wc.addUnit("landing", false, home.x, home.z, true);
+    const cargo = wc.addUnit("infantry", false, home.x, home.z, true);
+    Object.assign(ship, { mode: "ferry", ferryStage: "outbound", ferryDestination: city.index });
+    Object.assign(cargo, { mode: "aboard", ferry: ship });
+    let unloaded = false, closestUnrelatedPort = Infinity, usedBypassOnReturn = false;
+    for (let t = 0; t < 400 && ship.ferryStage; t += 0.25) {
+      wc.time += 0.25;
+      wc.updateFerries(0.25);
+      if (ship.ferryStage !== "returnCoast") continue;
+      usedBypassOnReturn ||= !!ship.navalRoute?.patrolBypass;
+      if (!cargo.ferry && wc.cityIsland(cargo) === city._island) unloaded = true;
+      for (const other of wc.cities) {
+        if (other === city) continue;
+        closestUnrelatedPort = Math.min(closestUnrelatedPort,
+          Math.hypot(ship.x - other.navalPosition.x, ship.z - other.navalPosition.z));
+      }
+    }
+    assert.ok(unloaded, `${name}：不能跳過卸載直接返航`);
+    assert.ok(!ship.ferryStage && Math.hypot(ship.x - home.x, ship.z - home.z) < 1.5, `${name}：應返抵原港`);
+    assert.ok(closestUnrelatedPort >= 15, `${name}：返航不能穿過非目的港的 15u 警戒圈`);
+    if (name === "斷崖軍港") assert.ok(usedBypassOnReturn, "應實際繞過造成來回折返的警戒區");
+    ship.dead = true;
+    cargo.dead = true;
+  }
 });
 
 test("新版與舊版存檔按標記開啟，不重定位既有部隊或城市", () => {
@@ -2485,4 +2547,355 @@ test("升格盟城失守再收復後，備份不恢復舊盟城身份", () => {
   assert.equal(recovered.autonomous, false);
   assert.equal(recovered.elevatedAlly, false);
   assert.equal(restored.getAllianceVoters(restored.playerAlliance).some((voter) => voter.id === city.index), false);
+});
+
+function verifyAffiliateHarborRetention(anotherAlly) {
+  const { wc, localStorageMock } = bootRealEngine(undefined, true);
+  for (const u of wc.units) u.dead = true;
+  const [city, neutral, ally] = wc.cities;
+  Object.assign(city, { owned: true, autonomous: true, abandoned: false, uprising: false });
+  assert.ok(wc.elevateAutonomousCity(city.index));
+  if (anotherAlly) assert.ok(wc.joinPlayerAlliance(ally));
+  neutral.allianceId = undefined;
+  const dock = city.navalPosition;
+  const vessel = wc.addUnit("destroyer", true, dock.x, dock.z, true);
+  const disabled = !anotherAlly, hp = 43, ammo = disabled ? 0 : vessel.ammo;
+  Object.assign(vessel, { mode: "guard", guardCity: city.index, reserveCity: city.index,
+    hp, ammo, disabled, alliedReserve: true, allianceOrderLocked: true,
+    allianceOrderId: wc.playerAlliance });
+  const playerTank = wc.addUnit("tank", false, wc.base.x, wc.base.z, true);
+  assert.ok(wc.areUnitsAllied(playerTank, vessel));
+  const demote = (engine, index) => {
+    assert.ok(engine.proposeDemoteElevatedCity(index));
+    const aid = engine.playerAlliance;
+    const vote = engine.activeAllianceVotes.get(aid);
+    vote.pending.length = 0;
+    vote.votes.player = "demote";
+    engine.seedVoteRandom(100000);
+    engine.time = vote.deadline;
+    engine.resolveAllianceVote(aid);
+  };
+  demote(wc, city.index);
+  assert.ok(city.owned && city.autonomous && !city.uprising);
+  wc.simulation(0.05);
+  assert.equal(vessel.guardCity, city.index);
+  assert.equal(vessel.autonomousHome, city.index);
+  assert.equal(vessel.allyTroop, false);
+  assert.equal(vessel.alliedReserve, false);
+  assert.equal(vessel.allianceOrderLocked, false);
+  assert.equal(vessel.allianceOrderId, undefined);
+  assert.equal(vessel.hp, hp);
+  assert.equal(vessel.ammo, ammo);
+  assert.equal(vessel.disabled, disabled);
+  assert.equal(wc.friendlyCount(), 1);
+  assert.ok(wc.areUnitsAllied(playerTank, vessel));
+  assert.ok(wc.battleLogEntries.some(e => JSON.stringify(e).includes("港防艦保留於原港")));
+  wc.save();
+  const restored = bootRealEngine(campMod.readCampaignFile(JSON.stringify({
+    format: "war-clash-campaign", version: 1,
+    campaign: JSON.parse(localStorageMock.getItem("warclash-save"))
+  })), true).wc;
+  restored.simulation(0.05);
+  const ships = restored.units.filter(u => !u.dead && u.type === "destroyer" && u.guardCity === city.index);
+  assert.equal(ships.length, 1, "讀檔不能複製守艦");
+  const [ship] = ships;
+  assert.equal(ship.autonomousHome, city.index);
+  assert.equal(ship.guardCity, city.index);
+  assert.equal(ship.enemy, false);
+  assert.equal(ship.hp, hp);
+  assert.equal(ship.ammo, ammo);
+  assert.equal(ship.disabled, disabled);
+  assert.ok(restored.elevateAutonomousCity(city.index));
+  assert.equal(ship.autonomousHome, undefined);
+  assert.equal(ship.guardCity, city.index);
+  assert.equal(ship.enemy, true);
+  assert.ok(!ship.dead);
+  assert.equal(ship.hp, hp);
+}
+test("降格港防：有外部盟友仍保留原港守艦、讀檔與再升格不複製", () => verifyAffiliateHarborRetention(true));
+test("降格港防：最後一座正式盟城降格不轉投鄰城", () => verifyAffiliateHarborRetention(false));
+
+test("降格港防：抗命時守艦不計入陸上交戰，抗命成功仍屬原盟城", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  for (const u of wc.units) u.dead = true;
+  const [city] = wc.cities;
+  Object.assign(city, { owned: true, autonomous: true, abandoned: false, uprising: false });
+  assert.ok(wc.elevateAutonomousCity(city.index));
+  const { x, z } = city.navalPosition;
+  const ship = wc.addUnit("destroyer", true, x, z, true);
+  Object.assign(ship, { mode: "guard", guardCity: city.index });
+  assert.ok(wc.proposeDemoteElevatedCity(city.index));
+  const aid = wc.playerAlliance, vote = wc.activeAllianceVotes.get(aid);
+  vote.pending.length = 0;
+  vote.votes.player = "demote";
+  wc.seedVoteRandom(1);
+  wc.time = vote.deadline;
+  wc.resolveAllianceVote(aid);
+  assert.ok(city.demoteDefiance && city.uprising, "低亂數觸發抗命起義");
+  assert.equal(ship.enemy, false);
+  assert.equal(ship.mode, "guard");
+  assert.equal(ship.x, x);
+  assert.equal(ship.z, z);
+  // 即使守艦離市中心投影小於 20u，也不能當成進城阻止起義的陸軍。
+  Object.assign(ship, { x: city.x, z: city.z });
+  const rebel = wc.addUnit("infantry", true, city.x, city.z, true);
+  Object.assign(rebel, { mode: "uprising", target: city.index });
+  city.uprisingCapture = 29.9;
+  wc.updateOccupation(0.2, true);
+  assert.equal(city.uprising, false);
+  assert.equal(city.owned, false);
+  assert.equal(city.elevatedAlly, true);
+  assert.equal(ship.guardCity, city.index);
+  assert.equal(ship.autonomousHome, undefined);
+  assert.equal(ship.enemy, true);
+  assert.ok(!ship.dead);
+});
+
+test("空軍殘骸物資：敵機陸上掉落一包，只有地面部隊可領，回收不重複", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  for (const u of wc.units) u.dead = true;
+  const { x, z } = wc.base;
+  assert.ok(wc.isSolidIslandLand(x, z));
+  const plane = wc.addUnit("jet", true, x, z, true);
+  plane.flares = 0;
+  wc.damageUnit(plane, 1);
+  assert.equal(wc.salvageDrops.length, 0, "受傷但尚未被擊毀不能掉落");
+  wc.damageUnit(plane, 9999);
+  wc.damageUnit(plane, 9999);
+  assert.ok(plane.dead);
+  assert.equal(wc.salvageDrops.length, 1, "同一架被擊毀的飛機只掉一包");
+  const [drop] = wc.salvageDrops;
+  assert.deepEqual([drop.x, drop.z, drop.terrain, drop.value, drop.supply], [x, z, "land", 160, 80]);
+  assert.deepEqual([drop.mesh.position.x, drop.mesh.position.y, drop.mesh.position.z], [x, 0, z]);
+  const m = wc.money, supplies = wc.supplyStock;
+  wc.addUnit("attackheli", false, x, z, true);
+  const wrongDomain = wc.addUnit("destroyer", false, x, z, true);
+  const disabled = wc.addUnit("tank", false, x, z, true);
+  disabled.disabled = true;
+  const aboard = wc.addUnit("infantry", false, x, z, true);
+  aboard.mode = "aboard";
+  wc.populateCombatGrids();
+  wc.updateSpecialIslandsAndSalvage();
+  assert.equal(wc.salvageDrops.length, 1, "飛越、艦艇、失能或在船內的地面部隊不能回收陸上物資");
+  wrongDomain.dead = true;
+  wc.addUnit("tank", false, x + 3, z, true);
+  wc.populateCombatGrids();
+  wc.updateSpecialIslandsAndSalvage();
+  wc.updateSpecialIslandsAndSalvage();
+  assert.equal(wc.salvageDrops.length, 0);
+  assert.equal(drop.claimed, true);
+  assert.equal(wc.money, m + 160);
+  assert.equal(wc.supplyStock, supplies + 80);
+});
+
+test("空軍殘骸物資：我方直升機在海上原位掉落，較近的敵艦可搶走", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  for (const u of wc.units) u.dead = true;
+  const city = wc.cities[0];
+  const { x, z } = city.navalPosition;
+  assert.ok(!wc.isSolidIslandLand(x, z));
+  const plane = wc.addUnit("attackheli", false, x, z, true);
+  plane.flares = 0;
+  wc.damageUnit(plane, 9999);
+  assert.ok(plane.dead);
+  const [drop] = wc.salvageDrops;
+  assert.deepEqual([drop.x, drop.z, drop.terrain, drop.value, drop.supply], [x, z, "sea", 160, 80]);
+  const m = wc.money, supplies = wc.supplyStock;
+  wc.addUnit("tank", false, x, z, true);
+  wc.populateCombatGrids();
+  wc.updateSpecialIslandsAndSalvage();
+  assert.equal(wc.salvageDrops.length, 1, "地面部隊不能打撈海上物資");
+  wc.addUnit("destroyer", false, x + 6, z, true);
+  const enemy = wc.addUnit("destroyer", true, x + 1, z, true);
+  enemy.guardCity = city.index;
+  city.stock = 100;
+  wc.populateCombatGrids();
+  wc.updateSpecialIslandsAndSalvage();
+  assert.equal(wc.salvageDrops.length, 0);
+  assert.equal(drop.claimed, true);
+  assert.equal(wc.money, m, "敵方先到時不應發放玩家資金");
+  assert.equal(wc.supplyStock, supplies);
+  assert.equal(city.stock, 180, "回收所得計入敵城庫存");
+  assert.ok(wc.battleLogEntries.some(e => JSON.stringify(e).includes("搶先奪走")));
+});
+
+test("空軍殘骸物資：海上可由友艦回收，逾期或超量淘汰不能再領", () => {
+  const { wc } = bootRealEngine();
+  for (const u of wc.units) u.dead = true;
+  const { x, z } = wc.cities[0].navalPosition;
+  assert.ok(!wc.isSolidIslandLand(x, z));
+  const crash = () => {
+    const plane = wc.addUnit("jet", true, x, z, true);
+    plane.flares = 0;
+    wc.damageUnit(plane, 9999);
+    return wc.salvageDrops.at(-1);
+  };
+  const old = crash();
+  for (let i = 0; i < 12; i++) crash();
+  assert.equal(wc.salvageDrops.length, 12);
+  assert.equal(old.claimed, true, "淘汰的包即使仍被獨木舟追蹤也不能領取");
+  const expired = [...wc.salvageDrops];
+  wc.time += 181;
+  wc.populateCombatGrids();
+  wc.updateSpecialIslandsAndSalvage();
+  assert.equal(wc.salvageDrops.length, 0);
+  assert.ok(expired.every(d => d.claimed));
+  const fresh = crash(), m = wc.money;
+  wc.addUnit("destroyer", false, x + 2, z, true);
+  wc.populateCombatGrids();
+  wc.updateSpecialIslandsAndSalvage();
+  assert.equal(fresh.claimed, true);
+  assert.equal(wc.money, m + 160);
+});
+test("自治城補員直升機保留耐久彈藥，從自己的機場起飛", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  wc.units.splice(0);
+  wc.setDefenseRaids(false);
+  const city = wc.cities[0];
+  Object.assign(city, { owned: true, autonomous: true, uprising: false, abandoned: false,
+    stock: 0, reserveRoster: ["tank", "tank", "tank", ["attackheli", 48, 3]] });
+  wc.updateAutonomousSupport();
+  const aircraft = wc.units.find(u => u.autonomousHome === city.index && u.type === "attackheli");
+  assert.ok(aircraft);
+  assert.equal(aircraft.flightState, "takeoff");
+  assert.equal(aircraft.airOperation.airport, city.airBase);
+  assert.equal(aircraft.x, city.airBase.x);
+  assert.equal(aircraft.z, city.airBase.z);
+  assert.equal(aircraft.altitude, city.airBase.deckY);
+  assert.equal(aircraft.hp, 48);
+  assert.equal(aircraft.ammo, 3);
+  for (let i = 0; i < 85; i++) wc.simulation(1 / 30);
+  assert.equal(aircraft.flightState, "cruise");
+  assert.equal(aircraft.altitude, 10);
+});
+
+test("AI 航母供同城戰機進場、著艦、跟艦補給與重新起飛", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  wc.units.splice(0);
+  wc.setDefenseRaids(false);
+  const city = wc.cities[0];
+  const berth = city.navalPosition;
+  const ship = wc.addUnit("carrier", true, berth.x, berth.z, true);
+  Object.assign(ship, { guardCity: city.index, mode: "guard" });
+  const jet = wc.addUnit("jet", true, ship.x + 35, ship.z + 15, true);
+  Object.assign(jet, { guardCity: city.index, fuel: 8, ammo: 0 });
+  assert.equal(wc.nearestAirBase(jet).ref, ship);
+  const stages = new Set();
+  let docked = false;
+  for (let i = 0; i < 430; i++) {
+    if (jet.flightState === "refuel") ship.x += 0.02;
+    wc.simulation(1 / 30);
+    stages.add(jet.flightState);
+    if (jet.flightState === "refuel") {
+      docked = true;
+      assert.ok(Math.hypot(jet.x - ship.x, jet.z - ship.z) < 0.35);
+      assert.equal(jet.altitude, 1.45);
+    }
+  }
+  assert.ok(docked);
+  assert.deepEqual([...stages].slice(0, 5), ["approach", "landing", "refuel", "takeoff", "cruise"]);
+});
+
+
+test("舊地圖守艦使用原城專屬泊位補彈，舊南岸存檔錨點會更新", () => {
+  const { wc } = bootRealEngine();
+  const home = wc.cities.find((city) => Math.hypot(city.x - city.navalPosition.x,
+    wc.landingShore(city) + 9 - city.navalPosition.z) > 24);
+  assert.ok(home, "需要一座原南岸與專屬泊位分開的城市");
+  for (const unit of wc.units) unit.dead = true;
+  const { x, z } = home.navalPosition;
+  home.stock = 500;
+  const ship = wc.addUnit("destroyer", true, x, z, true);
+  Object.assign(ship, { mode: "guard", guardCity: home.index, ammo: 2,
+    guardAnchor: { home, x: home.x, z: wc.landingShore(home) + 9 } });
+  wc.simulation(0.05);
+  assert.ok(ship.ammo > 2, "停在自己泊位時可從自己的城補彈");
+  assert.ok(home.stock < 500);
+  assert.equal(ship.guardAnchor.x, x);
+  assert.equal(ship.guardAnchor.z, z);
+});
+
+
+test("陸路避警戒：玩家與 AI 走完城市、軍事據點及接岸點外的同一段路", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  const start = { x:wc.base.x - 80, z:wc.base.z + 20 };
+  const goal = { x:wc.base.x + 95, z:wc.base.z + 20 };
+  const isl = wc.cityIsland(wc.base);
+  assert.ok(isl && wc.cityIsland(start) === isl && wc.cityIsland(goal) === isl);
+  for (const city of wc.cities) city._island = null;
+  for (const [idx, x, place] of [[0, wc.base.x - 35, "city"], [1, wc.base.x + 43, "outpost"], [2, goal.x, "target"]]) {
+    const city = wc.cities[idx];
+    Object.assign(city, { x, z:goal.z, _island:isl, _nearestCityDist:90,
+      outpost:place === "outpost", advancedDefense:false, buildingLots:[] });
+    city._defHullCache = null;
+    city.harborOutpost = { post: { x:x + (idx === 0 ? 17 : -17), z:goal.z + (idx === 0 ? 7 : -7) } };
+  }
+  for (const enemy of [false, true]) {
+    const u = wc.addUnit("tank", enemy, start.x, start.z, true);
+    Object.assign(u, { mode:enemy ? "rivalAttack" : "attack", target:2 });
+    const point = wc.landAvoidanceWaypoint(u, goal.x, goal.z);
+    assert.ok(point && point !== u, "應找到完整繞行路線");
+    const { hazards } = u.landAvoidance;
+    assert.ok(hazards.some(h => h.kind === "city" && h.x === wc.cities[0].x && h.radius === wc.cityPatrolScanRadius(wc.cities[0])));
+    assert.ok(hazards.some(h => h.kind === "outpost" && h.x === wc.cities[1].x && h.radius >= 22));
+    assert.equal(hazards.filter(h => h.kind === "shore").length, 2);
+    assert.ok(!hazards.some(h => h.x === goal.x && h.z === goal.z), "可進入正式指定城市");
+    for (let tick = 0; tick < 750 && Math.hypot(goal.x-u.x,goal.z-u.z) > 1; tick++) {
+      const leg = wc.landAvoidanceWaypoint(u, goal.x, goal.z) ?? goal;
+      const d = Math.hypot(leg.x-u.x, leg.z-u.z);
+      if (d > 0.01) wc.advanceUnit(u, (leg.x-u.x)/d*Math.min(0.8,d), (leg.z-u.z)/d*Math.min(0.8,d));
+      wc.time += 0.05;
+      for (const h of hazards) assert.ok(Math.hypot(u.x-h.x,u.z-h.z) >= h.radius - 1e-6);
+    }
+    assert.ok(Math.hypot(goal.x-u.x,goal.z-u.z) <= 1, "雙方應能繞過並抵達，不可卡住");
+  }
+});
+
+test("陸路避警戒：臨時落點在無關島嶼據點內時停步，正式目標可進出", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  const post = wc.resourceIslands.find(p => p.landingPosition?.inland && wc.cityIsland(p) === p);
+  assert.ok(post);
+  post.outpost = true;
+  for (const [dx, dz] of [[24,0],[-24,0],[0,24],[0,-24],[18,18]]) {
+    const from = { x:post.x + dx, z:post.z + dz };
+    if (wc.cityIsland(from) !== post) continue;
+    const unit = wc.addUnit("tank", true, from.x, from.z, true);
+    unit.mode = "embarking";
+    assert.equal(wc.landAvoidanceWaypoint(unit, post.x, post.z), unit, "無關據點的中心不能當成路過航點進入");
+    assert.equal(unit.landAvoidance.hazards.some(h => h.kind === "outpost" && h.x === post.x), true);
+    wc.advanceUnit(unit, post.x - unit.x, post.z - unit.z);
+    assert.equal(unit.x, from.x, "一步很大的移動也不准跨入警戒圈");
+    assert.equal(unit.z, from.z);
+    unit.resourceTarget = post;
+    unit.landAvoidance = null;
+    assert.notEqual(wc.landAvoidanceWaypoint(unit, post.x, post.z, null, post), unit,
+      "正式指定的據點不可被自己的警戒圈阻擋");
+    return;
+  }
+  assert.fail("必須能在同一座島上選到據點警戒圈外的起點");
+});
+
+test("海上避讓：AI 缺彈回自己的泊位，不闖入非任務小島據點", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  for (const unit of wc.units) unit.dead = true;
+  wc.setDefenseRaids(false);
+  const depot = wc.cities[0];
+  const outpost = wc.resourceIslands.find(i => i.resourceIsland);
+  const point = { x:wc.mapBounds.minX + 230, z:wc.mapBounds.minZ + 30 };
+  const source = { x:point.x - 55, z:point.z };
+  const berth = { x:point.x + 55, z:point.z };
+  assert.ok([point,source,berth].every(p => wc.waterRouteClear(p,p)));
+  outpost.outpost = true;
+  outpost.landingPosition = point;
+  Object.assign(depot,{navalPosition:berth,stock:300});
+  const ship = wc.addUnit("destroyer", true, source.x, source.z, true);
+  Object.assign(ship,{mode:"idle",guardCity:depot.index,ammo:0});
+  let clearance = Infinity;
+  for (let i = 0; i < 240 && ship.ammo === 0; i++) {
+    wc.simulation(.1);
+    clearance = Math.min(clearance, Math.hypot(ship.x - point.x,ship.z - point.z));
+  }
+  assert.ok(clearance >= 18, `補彈航線不能穿過無關據點（最短距離 ${clearance}）`);
+  assert.ok(ship.ammo > 0 && Math.hypot(ship.x - berth.x,ship.z - berth.z) <= 5,
+    "AI 必須能通過安全路線抵達真正的補彈港");
 });

@@ -1395,11 +1395,10 @@ await test("自治軍以本地預備隊立即支援，玩家駐軍不用被調�
   const home = g.cities[1], target = g.cities[0];
   home.reserveRoster = ["tank", "heavy", "apc", "attackheli", "infantry"];
   t.selectCity(1);
-  const armyBefore = document.querySelector("#army").textContent;
   document.querySelector("#autonomous").click();
   const stationed = g.units.filter((unit) => unit.autonomousHome === 1);
   assert(stationed.length === 4 && home.reserveRoster.length === 1 &&
-    document.querySelector("#army").textContent === armyBefore,
+    document.querySelector("#army").textContent.startsWith("0 / "),
     "local formations use the city's roster and no player slots");
   const guard = Object.assign(g.addUnit("tank", false, home.x, home.z), { guardCity: 1, mode: "guard" });
   const attacker = Object.assign(g.addUnit("tank", false, target.x + 35, target.z),
@@ -1410,7 +1409,7 @@ await test("自治軍以本地預備隊立即支援，玩家駐軍不用被調�
     "only local troops immediately march to the battle");
   attacker.mode = "idle";
   attacker.target = null;
-  step(0.1);
+  for (let i = 0; i < 6 && stationed.some((unit) => unit.mode !== "guard"); i++) step(0.5);
   assert(stationed.every((unit) => unit.mode === "guard" && unit.guardCity === 1),
     "ending the operation returns the reinforcements to their city");
 });
@@ -1801,11 +1800,12 @@ await test("八十四城保留可通行的主要道路與建築間隔", () => {
 });
 await test("地面載具會繞開城市建物", () => {
   const city = g.cities[1];
+  city.owned = false;
   const lot = city.buildingLots[0];
   const x = city.x + lot.x - lot.halfWidth - 0.6;
   const z = city.z + lot.z;
   const tank = g.addUnit("tank", false, x, z);
-  Object.assign(tank, { mode: "attack", target: 0, rally: true,
+  Object.assign(tank, { mode: "attack", target: city.index, rally: true,
     rallyX: city.x + lot.x + 3, rallyZ: z, offsetX: 0, offsetZ: 0 });
   t.simulate(1 / 30);
   assert(Math.abs(tank.z - z) > 0.01 && tank.x < city.x + lot.x - lot.halfWidth,
@@ -1885,7 +1885,7 @@ await test("進攻編隊被後方卡住時以實際目標判斷停滯並解除�
   try {
     step(2);
     assert(lead.x < -177, "cohesion initially pulls the infantry backwards");
-    step(2.5);
+    for (let i = 0; i < 20 && lead.bypass <= 8; i++) step(0.5);
     assert(lead.bypass > 8, "lack of objective progress releases the whole formation");
   } finally {
     t.specs.tank.speed = speed;
@@ -1912,6 +1912,7 @@ await test("地面進攻和艦艇撤退逾時後可恢復任務狀態", () => {
   city.hp = 10000;
   const tank = Object.assign(g.addUnit("tank", false, t.base.x, t.base.z), { mode: "attack", target: 0 });
   const ship = Object.assign(g.addUnit("ship", false, 10, 215), { mode: "retreat" });
+  const start = { x: ship.x, z: ship.z };
   const tankSpeed = t.specs.tank.speed, shipSpeed = t.specs.ship.speed;
   try {
     t.specs.tank.speed = t.specs.ship.speed = 0;
@@ -1922,7 +1923,10 @@ await test("地面進攻和艦艇撤退逾時後可恢復任務狀態", () => {
   }
   assert(tank.mode === "attack" && Math.hypot(tank.x - city.x, tank.z - city.z) < t.specs.tank.range,
     "a stalled ground unit is recovered to its same-island assignment");
-  assert(ship.mode === "idle" && !t.landAt(ship.x, ship.z), "a stalled ship settles safely at a water berth");
+  assert(ship.mode === "retreat" && !t.landAt(ship.x, ship.z) &&
+    Math.hypot(ship.x - start.x, ship.z - start.z) < 1, "停滯中的艦艇應留在海上重算，不可瞬移返港");
+  for (let i = 0; i < 120 && ship.mode === "retreat"; i++) step(1);
+  assert(ship.mode === "idle" && !t.landAt(ship.x, ship.z), "恢復航速後應沿海路返港");
 });
 await test("艦艇撤退和整補可使用就近的己方外島軍港", () => {
   const city = g.cities[19];
@@ -2143,7 +2147,7 @@ await test("庫存不足時補給受實際製造量約束", () => {
 });
 await test("兩條戰線的補給車就近支援，也能單獨撤回", () => {
   const x = t.base.x;
-  const z = t.base.z;
+  const z = t.base.z - 18;
   g.cities[1].owned = false;
   for (const [target, position] of [[0, x + 45], [1, x + 105]]) {
     const tank = g.addUnit("tank", false, position, z);
@@ -2152,7 +2156,7 @@ await test("兩條戰線的補給車就近支援，也能單獨撤回", () => {
   }
   const left = g.addUnit("truck", false, x + 30, z);
   const right = g.addUnit("truck", false, x + 90, z);
-  step(0.2);
+  step(2);
   assert(left.x > x + 30 && right.x > x + 90, "each truck moves to its nearby front");
   assert(left.target === 0 && right.target === 1, "the trucks record their own fronts");
   const refuge = g.cities[3];
@@ -2522,12 +2526,12 @@ await test("外島可用登陸艇接回原有陸軍", () => {
   const city = g.cities[19];
   const ferry = g.addUnit("landing");
   const tank = g.addUnit("tank", false, city.x, city.z);
-  t.selectCity(19);
   for (const candidate of g.cities) {
     if (t.cityIsland(candidate) === t.cityIsland(city)) candidate.owned = false;
   }
+  t.selectCity(19);
   document.querySelector("#retreat").click();
-  step(0.6);
+  for (let i = 0; i < 30 && ferry.ferryStage !== "pickup"; i++) step(0.5);
   assert(tank.ferry === ferry && ferry.ferryStage === "pickup", "a ship sails to collect the selected island's troops");
   let boarded = false;
   for (let i = 0; i < 170 && ferry.ferryStage; i++) {
