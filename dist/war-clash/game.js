@@ -444,6 +444,63 @@ function navalRoute(from, destination, useApproaches = false) {
   }
   return route;
 }
+// 用有限的本地航點圖繞過警戒圈；中途航點在圈內時可改接後方航點。
+function navalPatrolBypass(unit, voyage, hazards) {
+  const from = { x: unit.x, z: unit.z };
+  const ends = voyage.route.slice(voyage.step, voyage.step + 4);
+  const near = (a, b, pad) => Math.hypot(a.x - b.x, a.z - b.z) < pad;
+  const blocked = (a, b) => hazards.some((h) => {
+    const dx = b.x - a.x, dz = b.z - a.z, ox = a.x - h.x, oz = a.z - h.z;
+    const radius2 = h.radius ** 2, dot = ox * dx + oz * dz;
+    // 已在圈內的船可離開，但不可再往圈內靠近。
+    if (ox * ox + oz * oz < radius2 && dot >= 0) return false;
+    const t = clamp(-dot / (dx * dx + dz * dz || 1), 0, 1);
+    return (ox + t * dx) ** 2 + (oz + t * dz) ** 2 < radius2;
+  });
+  const navigable = (a, b) => !blocked(a, b) && waterRouteClear(a, b);
+  const landSafe = (a) => !hazards.some(h => near(a, h, h.radius + 1.4)) && waterRouteClear(a, a);
+  const points = [from];
+  const goals = new Map();
+  for (const [i, goal] of ends.entries()) if (landSafe(goal)) {
+    goals.set(points.length, voyage.step + i);
+    points.push(goal);
+  }
+  if (!goals.size) return null;
+  const proximity = (h) => Math.min(Math.hypot(h.x - from.x, h.z - from.z),
+    ...ends.map(goal => Math.hypot(h.x - goal.x, h.z - goal.z))) - h.radius;
+  const ringHazards = hazards.filter(h => proximity(h) <= 180)
+    .sort((a, b) => proximity(a) - proximity(b)).slice(0, 10);
+  for (const h of ringHazards) {
+    // 固定 24 個角度，加寬於警戒圈外；以原海岸碰撞檢查剔除無法通過的切線。
+    const radius = h.radius + 6;
+    for (let i = 0; i < 24; i++) {
+      const angle = i * Math.PI / 12;
+      const p = { x: h.x + radius * Math.cos(angle), z: h.z + radius * Math.sin(angle) };
+      if (landSafe(p)) points.push(p);
+    }
+  }
+  const distance = Array(points.length).fill(Infinity);
+  const via = Array(points.length).fill(-1);
+  const visited = Array(points.length).fill(false);
+  distance[0] = 0;
+  while (true) {
+    let current = -1;
+    for (let i = 0; i < points.length; i++)
+      if (!visited[i] && distance[i] < (current < 0 ? Infinity : distance[current])) current = i;
+    if (current < 0) return null;
+    if (goals.has(current)) {
+      const route = [];
+      for (let i = current; i > 0; i = via[i]) route.unshift(points[i]);
+      return { route, step: 0, resume: goals.get(current) + 1 };
+    }
+    visited[current] = true;
+    for (let i = 1; i < points.length; i++) {
+      if (visited[i]) continue;
+      const d = distance[current] + Math.hypot(points[current].x - points[i].x, points[current].z - points[i].z);
+      if (d < distance[i] && navigable(points[current], points[i])) { distance[i] = d; via[i] = current; }
+    }
+  }
+}
 function navalWaypoint(unit, target) {
   if (unit.navalRoute?.target !== target) {
     // 舊存檔的船艦可能已落在陸地，先移到最近的安全海面再重算航線。
@@ -456,13 +513,36 @@ function navalWaypoint(unit, target) {
     unit.navalRoute = { target, route: navalRoute(unit, target), step: 0 };
   }
   const voyage = unit.navalRoute;
+  const bypass = voyage.patrolBypass;
+  if (bypass) {
+    while (bypass.route[bypass.step] && Math.hypot(unit.x - bypass.route[bypass.step].x, unit.z - bypass.route[bypass.step].z) < 1.25)
+      bypass.step++;
+    if (bypass.route[bypass.step]) return bypass.route[bypass.step];
+    voyage.step = bypass.resume;
+    voyage.patrolBypass = null;
+    unit.cityAvoidance = null;
+  }
   let point = voyage.route[voyage.step];
   while (point && Math.hypot(unit.x - point.x, unit.z - point.z) < 1.25)
     point = voyage.route[++voyage.step];
   if (point) {
     // 常規航線先讓船避開陸地，再避讓非目的港的警戒圈；海運、拖救也共用這條路徑。
     const detour = cityAvoidanceWaypoint(unit, point.x, point.z, null, target);
+    if (unit.cityAvoidance?.navalBlocked &&
+        (voyage.patrolRetryStep !== voyage.step || time >= voyage.patrolRetryAt)) {
+      voyage.patrolRetryStep = voyage.step;
+      voyage.patrolRetryAt = time + 4;
+      const lookahead = voyage.route.slice(voyage.step, voyage.step + 4);
+      const hazards = cityAvoidanceWaypoint(unit, point.x, point.z, null, target, lookahead);
+      const route = navalPatrolBypass(unit, voyage, hazards);
+      if (route?.route.length) {
+        voyage.patrolBypass = route;
+        return route.route[0];
+      }
+    }
     if (detour) return detour;
+    // 已經確認直接航段遇到非目的地警戒圈時，不跨圈硬闖；等待重新規劃。
+    if (unit.cityAvoidance?.navalBlocked) return { x: unit.x, z: unit.z };
   }
   return point ?? null;
 }
@@ -1490,7 +1570,8 @@ function advanceUnit(unit, dx, dz) {
   if (ff < 1) { dx *= ff; dz *= ff; }
   const x = unit.x + dx, z = unit.z + dz;
   const domain = specs[unit.type].domain;
-  if (domain === "land" && !groundCanMove(unit, x, z)) return;
+  if (domain === "land" && (!groundCanMove(unit, x, z) ||
+      unit.landAvoidance?.hazards.some((hazard) => warningZoneIntersects(unit, {x, z}, hazard)))) return;
   if (domain === "sea") {
     const r = isShipNearAssignedStation(unit) ? 1.35 : shipHullRadius(unit.type);
     if (!seaHullClear(x, z, r)) {
@@ -1531,9 +1612,21 @@ function groundTravelWaypoint(unit, island, goal) {
   return plan.route[plan.step] ?? (plan.failed ? { x: unit.x, z: unit.z } : null);
 }
 const hostileCityClearance = 36;
-function cityAvoidanceWaypoint(unit, x, z, refuge = null, routeDestination = null) {
+function warningZoneIntersects(from, to, hazard) {
+  const dx = to.x - from.x, dz = to.z - from.z;
+  const ox = from.x - hazard.x, oz = from.z - hazard.z;
+  const limit = hazard.radius ** 2;
+  const projected = ox * dx + oz * dz;
+  // 原本在圈內的部隊可以離開，但不能繼續往中心深入。
+  if (ox * ox + oz * oz < limit && projected >= 0) return false;
+  const fraction = clamp(-projected / (dx * dx + dz * dz || 1), 0, 1);
+  return (ox + dx * fraction) ** 2 + (oz + dz * fraction) ** 2 < limit;
+}
+function cityAvoidanceWaypoint(unit, x, z, refuge = null, routeDestination = null, navalLookahead = null) {
+  if (specs[unit.type]?.domain === "land")
+    return landAvoidanceWaypoint(unit, x, z, refuge, routeDestination);
   const previous = unit.cityAvoidance;
-  if (previous && previous.mode === unit.mode && previous.target === unit.target && previous.refuge === refuge &&
+  if (!navalLookahead && previous && previous.mode === unit.mode && previous.target === unit.target && previous.refuge === refuge &&
       previous.destination === routeDestination &&
       time < previous.until && Math.hypot(x - previous.x, z - previous.z) < 6 &&
       (!previous.point || Math.hypot(unit.x - previous.point.x, unit.z - previous.point.z) > 2))
@@ -1552,8 +1645,11 @@ function cityAvoidanceWaypoint(unit, x, z, refuge = null, routeDestination = nul
     return true;
   };
   const hazards = [];
-  const minX = Math.min(unit.x, x), maxX = Math.max(unit.x, x);
-  const minZ = Math.min(unit.z, z), maxZ = Math.max(unit.z, z);
+  const xs = navalLookahead?.map(point => point.x) ?? [];
+  const zs = navalLookahead?.map(point => point.z) ?? [];
+  const pad = navalLookahead ? 240 : 0;
+  const minX = Math.min(unit.x, x, ...xs) - pad, maxX = Math.max(unit.x, x, ...xs) + pad;
+  const minZ = Math.min(unit.z, z, ...zs) - pad, maxZ = Math.max(unit.z, z, ...zs) + pad;
   const nearLeg = (point, margin) => point &&
     point.x >= minX - margin && point.x <= maxX + margin &&
     point.z >= minZ - margin && point.z <= maxZ + margin;
@@ -1600,6 +1696,7 @@ function cityAvoidanceWaypoint(unit, x, z, refuge = null, routeDestination = nul
     const fraction = clamp(-projected / (dx * dx + dz * dz || 1), 0, 1);
     return (ox + dx * fraction) ** 2 + (oz + dz * fraction) ** 2 < limit;
   };
+  if (navalLookahead) return hazards;
   const blocker = hazards.find((city) => intersects(unit, goal, city));
   let point = null;
   if (blocker) {
@@ -1641,8 +1738,120 @@ function cityAvoidanceWaypoint(unit, x, z, refuge = null, routeDestination = nul
     point = groundTravelWaypoint(unit, island, goal);
   // 若港灣或山脊太窄，沿原來可通行的航道走，不讓部隊無限卡在警戒圈外。
   unit.cityAvoidance = { mode: unit.mode, target: unit.target, refuge, destination: routeDestination,
-    x, z, point, hazards: tracked, until: time + 0.75 };
+    x, z, point, hazards: tracked, navalBlocked: dom === "sea" && !!blocker, until: time + 0.75 };
   return point;
+}
+function landAvoidanceWaypoint(unit, x, z, refuge = null, routeDestination = null) {
+  const previous = unit.landAvoidance;
+  const island = cityIsland(unit);
+  if (!island) { unit.landAvoidance = null; return null; }
+  const goal = { x, z };
+  const explicitCity = cities[routeDestination?.index] === routeDestination ? routeDestination :
+    cities[routeDestination?.cityIndex];
+  const authorized = explicitCity ?? cities[unit.target];
+  const home = cities[unit.guardCity ?? unit.allyHome ?? unit.autonomousHome ?? unit.originCity ?? unit.reserveCity];
+  const samePoint = (a, b) => !!a && !!b && (a.x - b.x) ** 2 + (a.z - b.z) ** 2 < 2.5 ** 2;
+  const isDestination = (point) => !!routeDestination &&
+    (routeDestination === point || samePoint(routeDestination, point));
+  if (previous?.island === island && previous.mode === unit.mode && previous.target === unit.target &&
+      previous.refuge === refuge && previous.destination === routeDestination &&
+      Math.hypot(previous.x - x, previous.z - z) < 3 && time < previous.until) {
+    while (previous.route[previous.step] && samePoint(unit, previous.route[previous.step])) previous.step++;
+    return previous.route[previous.step] ?? (previous.blocked ? unit : null);
+  }
+
+  const hazards = [];
+  const add = (place, radius, kind) => {
+    if (!place || place === refuge || isDestination(place)) return;
+    // 較大的備用邊界只能避得更遠，不把終點位置拿來縮小無關的警戒範圍。
+    if (place.x < Math.min(unit.x, x) - radius - 100 || place.x > Math.max(unit.x, x) + radius + 100 ||
+        place.z < Math.min(unit.z, z) - radius - 100 || place.z > Math.max(unit.z, z) + radius + 100) return;
+    hazards.push({ x:place.x, z:place.z, radius, kind });
+  };
+  for (const city of cities) {
+    if (city === authorized || city === home || city === refuge || cityIsland(city) !== island) continue;
+    const inbound = city.harborOutpost?.post;
+    // 真正的泊位或接岸點可進入歸屬城市，不把一般臨時航點誤當成目的地。
+    if (routeDestination && isDestination(inbound)) continue;
+    if (Math.hypot(city.x - unit.x, city.z - unit.z) < 120 + Math.hypot(x - unit.x, z - unit.z)) {
+      const radius = cityPatrolScanRadius(city);
+      const outpost = city.outpost || city.aiOutpost;
+      add(city, outpost ? Math.max(22, radius) : radius, outpost ? "outpost" : "city");
+    }
+    add(inbound, 15, "shore");
+  }
+  for (const place of resourceIslands) {
+    if (place.outpost && island === place && place !== unit.resourceTarget && !isDestination(place.landingPosition?.inland))
+      add(place, 18, "outpost");
+  }
+  for (const port of buildings) {
+    if (port.type === "port" && port.hp > 0 && portIsland(port) === island && !isDestination(port.landingPosition?.inland))
+      add(port, 10, "port");
+  }
+  const onIsland = cityIsland(goal) === island;
+  const safe = (a, b) => !hazards.some((hazard) => warningZoneIntersects(a, b, hazard));
+  let route = [], blocked = false;
+  if (!safe(unit, goal) || (worldCampaign && onIsland && !worldLandClear(island, unit, goal))) {
+    // 先考慮貼警戒邊界的完整多段路，再嘗試陸路網格；沒有安全路才原地等待重算。
+    const start = { x: unit.x, z: unit.z };
+    const nodes = [start, goal];
+    for (const h of hazards) {
+      if (!warningZoneIntersects(start, goal, { ...h, radius:h.radius + 28 })) continue;
+      for (let i = 0; i < 12; i++) {
+        const angle = i * Math.PI / 6;
+        const point = { x:h.x + (h.radius + 5) * Math.cos(angle), z:h.z + (h.radius + 5) * Math.sin(angle) };
+        if (cityIsland(point) === island && !hazards.some(zone =>
+            (point.x - zone.x) ** 2 + (point.z - zone.z) ** 2 < (zone.radius + 1) ** 2))
+          nodes.push(point);
+      }
+      if (nodes.length > 110) break;
+    }
+    const terrainClear = (a, b) => worldCampaign ? worldLandClear(island, a, b) : cityIsland(b) === island;
+    if (onIsland && nodes.length > 2 && !hazards.some(h => (goal.x-h.x)**2 + (goal.z-h.z)**2 < h.radius**2)) {
+      const cost = nodes.map(() => Infinity), via = nodes.map(() => -1), done = new Set();
+      cost[0] = 0;
+      for (let i = 0; i < nodes.length; i++) {
+        let at = -1, best = Infinity;
+        for (let k = 0; k < nodes.length; k++) {
+          if (!done.has(k) && cost[k] < best) { at = k; best = cost[k]; }
+        }
+        if (at < 0 || at === 1) break;
+        done.add(at);
+        for (let k = 1; k < nodes.length; k++) {
+          if (done.has(k)) continue;
+          const next = best + Math.hypot(nodes[at].x - nodes[k].x, nodes[at].z - nodes[k].z);
+          if (next >= cost[k] || !safe(nodes[at], nodes[k]) || !terrainClear(nodes[at], nodes[k])) continue;
+          cost[k] = next;
+          via[k] = at;
+        }
+      }
+      for (let at = via[1]; at > 0; at = via[at]) route.unshift(nodes[at]);
+    }
+    if (!route.length && onIsland && worldCampaign && !hazards.some(h =>
+        (goal.x-h.x)**2 + (goal.z-h.z)**2 < h.radius**2)) {
+      route = worldGroundRoute(island, unit, goal, safe).slice(0, -1);
+    }
+    blocked = !route.length;
+  }
+  unit.landAvoidance = { island, mode:unit.mode, target:unit.target, refuge, destination:routeDestination, x, z,
+    hazards, route, step:0, blocked, until:time + (blocked ? 2 : route.length ? 5 : 0.75) };
+  return route[0] ?? (blocked ? unit : null);
+}
+function marchLandToward(unit, goal, dt, routeDestination = goal) {
+  const next = landAvoidanceWaypoint(unit, goal.x, goal.z, null, routeDestination) ?? goal;
+  const dx = next.x - unit.x, dz = next.z - unit.z, distance = Math.hypot(dx, dz);
+  if (distance <= 0.05) return;
+  const step = Math.min(specs[unit.type].speed * dt, distance);
+  // 正式維修或拖救會合點的最後幾格可貼靠，仍由 advanceUnit 檢查地形與警戒區。
+  const vx0 = dx / distance, vz0 = dz / distance;
+  const {vx, vz} = next === goal && routeDestination === goal && distance <= 6
+    ? {vx:vx0, vz:vz0} : steerLandUnit(unit, vx0, vz0, step);
+  if (!vx && !vz) return;
+  const desiredYaw = Math.atan2(vx, vz) + Math.PI;
+  const turned = turnToward(unit.mesh.rotation.y, desiredYaw, (unit.type === "radartruck" ? 4.8 : 4.6) * dt);
+  unit.mesh.rotation.y = turned.angle;
+  const throttle = Math.abs(turned.diff) > 0.45 ? Math.max(0.12, Math.cos(turned.diff)) : 1;
+  advanceUnit(unit, vx * step * throttle, vz * step * throttle);
 }
 const LEADERSHIP_TRAITS = ["戰略智囊", "外交斡旋者", "後勤樞紐", "貿易名城", "威望重鎮"];
 const INDEPENDENT_ALLIANCE_NAMES = [
@@ -11982,10 +12191,10 @@ function steerLandUnit(u, vx, vz, step) {
   }
   return { vx: 0, vz: 0, steered: true };
 }
-function moveFerryUnit(unit, x, z, dt) {
+function moveFerryUnit(unit, x, z, dt, routeDestination = null) {
   if (Math.hypot(x - unit.x, z - unit.z) < 1.2) return true;
   if (specs[unit.type].domain === "land") {
-    const detour = cityAvoidanceWaypoint(unit, x, z);
+    const detour = cityAvoidanceWaypoint(unit, x, z, null, routeDestination);
     if (detour) ({ x, z } = detour);
   }
   const dx = x - unit.x, dz = z - unit.z, d = Math.hypot(dx, dz);
@@ -12044,7 +12253,10 @@ function ferryTravelEta(ship, waypoint, destination) {
   if (!waypoint) return null;
   let x = ship.x, z = ship.z, distance = 0;
   const plan = ship.navalRoute;
-  const legs = plan?.target === destination ? plan.route.slice(plan.step) : [destination];
+  const bypass = plan?.patrolBypass;
+  const legs = plan?.target === destination
+    ? bypass ? [...bypass.route.slice(bypass.step), ...plan.route.slice(bypass.resume)] : plan.route.slice(plan.step)
+    : [destination];
   for (const point of legs[0] === waypoint ? legs : [waypoint, ...legs]) {
     distance += Math.hypot(point.x - x, point.z - z);
     x = point.x;
@@ -12142,7 +12354,7 @@ function updateFerries(dt) {
       if (ship.ferryStage === "rescueDeparture") {
         const waypoint = navalWaypoint(ship, dock);
         if (waypoint) moveFerryUnit(ship, waypoint.x, waypoint.z, dt);
-        moveFerryUnit(truck, homeInland.x, homeInland.z, dt);
+        moveFerryUnit(truck, homeInland.x, homeInland.z, dt, homeInland);
         if (Math.hypot(ship.x - dock.x, ship.z - dock.z) < 1.5 &&
             Math.hypot(truck.x - homeInland.x, truck.z - homeInland.z) < 2) {
           truck.mode = "aboard";
@@ -12164,10 +12376,11 @@ function updateFerries(dt) {
         continue;
       }
       if (ship.ferryStage === "rescueBoarding") {
-        const { x: shoreX, z: shoreZ } = city.landingPosition.inland;
+        const shore = city.landingPosition.inland;
+        const { x: shoreX, z: shoreZ } = shore;
         for (const unit of [truck, victim]) {
           if (unit.mode !== "embarking") continue;
-          if (moveFerryUnit(unit, shoreX, shoreZ, dt) ||
+          if (moveFerryUnit(unit, shoreX, shoreZ, dt, shore) ||
               cityIsland(unit) === cityIsland(city) && Math.hypot(unit.x - shoreX, unit.z - shoreZ) < 1.5) {
             unit.mode = "aboard";
             unit.x = ship.x;
@@ -12382,17 +12595,16 @@ function updateFerries(dt) {
       const inland = stage === "boarding" ? homeInland : destination.inland;
       for (const unit of cargo) {
         if (unit.mode !== "embarking") continue;
-        const ground = ordinaryPlayerFerry(ship) && worldCampaign && cityIsland(unit) === cityIsland(inland)
-          ? groundTravelWaypoint(unit, cityIsland(inland), inland) : null;
-        const goal = ground ?? inland;
-        moveFerryUnit(unit, goal.x, goal.z, dt);
+        const goal = inland;
+        moveFerryUnit(unit, goal.x, goal.z, dt, inland);
         const distance = Math.hypot(unit.x - inland.x, unit.z - inland.z);
-        if (docked && (distance < 2.8 || (!ordinaryPlayerFerry(ship) &&
+        const hasSafetyDetour = unit.landAvoidance?.blocked || !!unit.landAvoidance?.route.length;
+        if (docked && (distance < 2.8 || (!ordinaryPlayerFerry(ship) && !hasSafetyDetour &&
             cityIsland(unit) === cityIsland(inland) && observeProgress(unit, inland, distance, 12)))) {
           unit.mode = "aboard";
           unit.progressWatch = null;
-        } else if (docked && ordinaryPlayerFerry(ship) && observeProgress(unit, unit.groundRoute?.failed ? inland : goal,
-            Math.hypot(unit.x - goal.x, unit.z - goal.z), 35)) {
+        } else if (docked && (ordinaryPlayerFerry(ship) || hasSafetyDetour) &&
+            observeProgress(unit, inland, distance, 35)) {
           // 沒到碼頭的部隊不能瞬移上船；保留它並中止受阻的航次。
           recallFerry(ship, "陸軍無法抵達登船點");
           break;
@@ -12777,6 +12989,10 @@ function pointInCityDefenseZone(city, wx, wz) {
 function cityDefenseRadius(city) {
   return cityDefenseHull(city).radius;
 }
+function cityPatrolScanRadius(city) {
+  const defInfo = cityDefenseHull(city);
+  return Math.min(defInfo.maxSafeR, defInfo.radius + (city.advancedDefense && city.fort > 0 ? 8 : 4));
+}
 function findLandGuardPost(unit, home, angle, radius, centerZ = home.z, radiusZ = radius) {
   const nominal = { x: home.x + Math.cos(angle) * radius, z: centerZ + Math.sin(angle) * radiusZ };
   if (specs[unit.type].domain !== "land") return nominal;
@@ -12865,8 +13081,7 @@ function updateEnemyPatrols() {
     const city = cities[index];
     if (city.owned) continue;
     const hasRadar = city.advancedDefense && city.fort > 0;
-    const defInfo = cityDefenseHull(city);
-    const scanRad = Math.min(defInfo.maxSafeR, defInfo.radius + (hasRadar ? 8 : 4));
+    const scanRad = cityPatrolScanRadius(city);
     const radiusSq = scanRad * scanRad;
     queryCombatGrid(friendlyGrid, city.x, city.z, scanRad, _patrolCandidates);
     for (let ri = 0; ri < rivalContacts.length; ri++) {
@@ -13141,7 +13356,7 @@ function simulation(dt) {
       const repair = u.hp < u.max * 0.5 && specs[u.type].domain === "land" ? enemyRepairFacility(u) : null;
       if (repair) {
         const dx = repair.x - u.x, dz = repair.z - u.z, distance = Math.hypot(dx, dz);
-        if (distance > 5) advanceUnit(u, dx / distance * s.speed * dt, dz / distance * s.speed * dt);
+        if (distance > 5) marchLandToward(u, repair, dt);
         else u.hp = Math.min(u.max, u.hp + consumeFacilityStock(repair, 4 * dt) * 3);
         u.lastCombatAt = time;
         continue;
@@ -13164,7 +13379,11 @@ function simulation(dt) {
             dz = supplyZ - u.z,
             d = Math.hypot(dx, dz);
           if (d > 5) {
-            advanceUnit(u, (dx / d) * s.speed * dt, (dz / d) * s.speed * dt);
+            if (s.domain === "land") marchLandToward(u, dep, dt);
+            else if (depotBerth) {
+              const waypoint = navalWaypoint(u, depotBerth);
+              if (waypoint) moveFerryUnit(u, waypoint.x, waypoint.z, dt);
+            }
           } else {
             const n = Math.min(s.ammo - u.ammo, 2 * dt, dep.stock);
             u.ammo += n;
@@ -13209,8 +13428,7 @@ function simulation(dt) {
             dz = dest.z - u.z,
             d = Math.hypot(dx, dz);
           if (d > 2) {
-            advanceUnit(u, (dx / d) * s.speed * dt, (dz / d) * s.speed * dt);
-            u.mesh.rotation.y = Math.atan2(dx, dz) + Math.PI;
+            marchLandToward(u, dest, dt);
           } else if (!victim.towing) {
             victim.towing = true;
           } else if (u.recoveryTransport) {
@@ -13278,15 +13496,17 @@ function simulation(dt) {
           : nearestServiceFacility(u, facility, s.domain));
       if (depot) {
         const position = depot;
-        const detour = s.domain === "land" && cityAvoidanceWaypoint(u, position.x, position.z);
+        const detour = s.domain === "land" && cityAvoidanceWaypoint(u, position.x, position.z, null, position);
         const point = s.domain === "sea" ? navalWaypoint(u, position) : detour || position;
         const remaining = Math.hypot(position.x - u.x, position.z - u.z);
         if (remaining > 4 && !detour && observeProgress(u, point ?? position, point
           ? Math.hypot(point.x - u.x, point.z - u.z) : remaining, 12)) {
-          if (s.domain !== "land" || cityIsland(u) === cityIsland(position)) {
+          if (s.domain === "sea") {
+            u.navalRoute = null;
+            continue;
+          } else if (s.domain !== "land" || cityIsland(u) === cityIsland(position)) {
             u.x = position.x;
             u.z = position.z;
-            u.navalRoute = null;
           }
         }
         if (!point && remaining > 4) continue;
@@ -13374,18 +13594,13 @@ function simulation(dt) {
           dz = lead.z - u.z,
           d = Math.hypot(dx, dz);
         if (d > 8) {
-          let mvx = dx / d, mvz = dz / d;
-          const step = Math.min(d, s.speed * dt);
-          if (s.domain === "land") {
-            const steered = steerLandUnit(u, mvx, mvz, step);
-            mvx = steered.vx;
-            mvz = steered.vz;
+          if (s.domain === "land") marchLandToward(u, {x:lead.x + 10, z:lead.z}, dt, cities[lead.target] ?? null);
+          else {
+            const step = Math.min(d, s.speed * dt);
+            const turned = turnToward(u.mesh.rotation.y, Math.atan2(dx, dz) + Math.PI, 3.2 * dt);
+            u.mesh.rotation.y = turned.angle;
+            advanceUnit(u, dx / d * step, dz / d * step);
           }
-          const desiredYaw = Math.atan2(mvx, mvz) + Math.PI;
-          const turned = turnToward(u.mesh.rotation.y, desiredYaw, (s.domain === "air" ? 3.2 : 4.8) * dt);
-          u.mesh.rotation.y = turned.angle;
-          const throttle = s.domain === "land" && Math.abs(turned.diff) > 0.45 ? Math.max(0.15, Math.cos(turned.diff)) : 1;
-          advanceUnit(u, mvx * step * throttle, mvz * step * throttle);
         }
       }
     }
@@ -13437,18 +13652,7 @@ function simulation(dt) {
       }
       if (!assigned) u.target = lead?.target ?? null;
       if (lead && closest > 7 && u.reserve > 0) {
-        let mvx = (lead.x - u.x) / closest, mvz = (lead.z + 5 - u.z) / closest;
-        const step = Math.min(closest, s.speed * dt);
-        if (!(u.bypass > 0)) {
-          const steered = steerLandUnit(u, mvx, mvz, step);
-          mvx = steered.vx;
-          mvz = steered.vz;
-        }
-        const desiredYaw = Math.atan2(mvx, mvz) + Math.PI;
-        const turned = turnToward(u.mesh.rotation.y, desiredYaw, 4.6 * dt);
-        u.mesh.rotation.y = turned.angle;
-        const throttle = Math.abs(turned.diff) > 0.45 ? Math.max(0.12, Math.cos(turned.diff)) : 1;
-        advanceUnit(u, mvx * step * throttle, mvz * step * throttle);
+        marchLandToward(u, {x:lead.x, z:lead.z + 5}, dt, cities[lead.target] ?? null);
       }
       if (u.reserve <= 0) {
         u.resumeTarget = u.target;
@@ -13793,9 +13997,12 @@ function simulation(dt) {
       const home = cities[u.guardCity];
       const refuge = home && !home.owned ? home : cities.find((city) => !city.owned);
       retreatRefuge = refuge ?? null;
-      tx = specs[u.type].domain === "sea" ? 230 : refuge?.x ?? 230;
-      tz = specs[u.type].domain === "sea" ? 175 : refuge?.z ?? 0;
-      if (Math.hypot(u.x - tx, u.z - tz) < 8) {
+      const destination = s.domain === "sea" ? refuge?.navalPosition : refuge ?? { x:230, z:0 };
+      const point = destination && s.domain === "sea" ? navalWaypoint(u, destination) : destination;
+      tx = point?.x ?? u.x;
+      tz = point?.z ?? u.z;
+      navalTravel = s.domain === "sea" && !!point;
+      if (destination && Math.hypot(u.x - destination.x, u.z - destination.z) < 8) {
         if (!refuge || u.guardCity == null) {
           u.dead = true;
         } else {
@@ -14044,17 +14251,17 @@ function simulation(dt) {
       const refuge = retreatDestination(u);
       const distance = refuge ? Math.hypot(refuge.x - u.x, refuge.z - u.z) : 0;
       const harbor = refuge && s.domain === "sea" ? navalWaypoint(u, refuge) : null;
+      const harborStep = harbor && Math.hypot(harbor.x - u.x, harbor.z - u.z);
+      retreatRefuge = refuge ? cities[refuge.cityIndex] ?? refuge : null;
       if (!refuge && !u.enemy && s.domain === "land" && cityIsland(u)) {
         tx = u.x;
         tz = u.z;
       } else if (!refuge || distance < 5) {
         finishRetreat(u);
-      } else if (observeProgress(u, harbor ?? refuge, harbor ?
-        Math.hypot(harbor.x - u.x, harbor.z - u.z) : distance, 12)) {
-        u.x = refuge.x;
-        u.z = refuge.z;
+      } else if (s.domain === "sea" && observeProgress(u, harborStep > 0.05 ? harbor : refuge,
+        harborStep > 0.05 ? harborStep : distance, 12)) {
+        // 受阻只重算航線，不直接移到返航港。
         u.navalRoute = null;
-        finishRetreat(u);
       } else if (s.domain !== "sea" || harbor) {
         tx = (harbor ?? refuge).x;
         tz = (harbor ?? refuge).z;
@@ -14140,8 +14347,8 @@ function simulation(dt) {
     }
     const home = cities[u.guardCity];
     const marching = u.mode !== "guard" || !home || Math.hypot(home.x - u.x, home.z - u.z) > 18;
-    let detour = marching && !u.rally && !navalTravel && !u.ferryStage && Math.hypot(tx - u.x, tz - u.z) > 1 &&
-      cityAvoidanceWaypoint(u, tx, tz, retreatRefuge);
+    let detour = marching && (!u.rally || s.domain === "land") && !navalTravel && !u.ferryStage &&
+      Math.hypot(tx - u.x, tz - u.z) > 1 && cityAvoidanceWaypoint(u, tx, tz, retreatRefuge);
     if (detour) {
       tx = detour.x;
       tz = detour.z;
@@ -14289,13 +14496,8 @@ function simulation(dt) {
         }
       }
       const effStep = step * moveThrottle;
-      const advanceX = u.x + vx * effStep, advanceZ = u.z + vz * effStep;
-      const risksCity = s.domain === "land" && marching && u.cityAvoidance?.hazards.some((hazard) => {
-        const approach = (advanceX - hazard.x) ** 2 + (advanceZ - hazard.z) ** 2;
-        return approach < hazard.radius ** 2 && approach < (u.x - hazard.x) ** 2 + (u.z - hazard.z) ** 2;
-      });
-      if (risksCity) u.cityAvoidance = null;
-      else advanceUnit(u, vx * effStep, vz * effStep);
+      if (s.domain === "land" && !marching) u.landAvoidance = null;
+      advanceUnit(u, vx * effStep, vz * effStep);
     } else {
       u.stallClock = 0;
       u._turnDelta = 0;
@@ -15845,7 +16047,11 @@ if (
     landAt: land,
     cityIsland,
     pointInCityDefenseZone,
-    avoidanceWaypointForTest: cityAvoidanceWaypoint,
+    avoidanceWaypointForTest(unit, ...destination) {
+      const point = cityAvoidanceWaypoint(unit, ...destination);
+      if (unit.landAvoidance) unit.cityAvoidance = unit.landAvoidance;
+      return point;
+    },
     navalWaypointForTest: navalWaypoint,
     catalogView: () => navigation.catalogView(),
     updateHealthBars() {

@@ -370,7 +370,9 @@ test("26. v0.7.9 / v0.8.1 城市守軍主動防守出動範圍（依最外圍建
   const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
   assert.ok(src.includes("function cityDefenseHull("), "cityDefenseHull exists");
   assert.ok(src.includes("function updatePlayerGarrisonDefense("), "updatePlayerGarrisonDefense exists");
-  assert.ok(src.includes("const scanRad = Math.min(defInfo.maxSafeR, defInfo.radius + (hasRadar ? 8 : 4));"), "enemy patrol scanRad tied to cityDefenseHull");
+  assert.ok(src.includes("const scanRad = cityPatrolScanRadius(city);") &&
+    src.includes("return Math.min(defInfo.maxSafeR, defInfo.radius + (city.advancedDefense && city.fort > 0 ? 8 : 4));") &&
+    src.includes("const radius = cityPatrolScanRadius(city);"), "巡邏偵測與行軍避讓共用相同警戒半徑");
   assert.ok(src.includes("const defenseRadiusRing = new THREE.LineLoop("), "3D LineLoop perimeter ring exists");
 });
 
@@ -519,7 +521,9 @@ test("40. v0.9.2 右側戰術情報欄支援往上收起／展開按鈕（#targe
 test("41. v0.9.3 補給卡車（truck）、雷達車（radartruck）與返修單位平滑轉向杜絕橫移驗證", () => {
   const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
   assert.ok(!src.includes("advanceUnit(u, (lead.x - u.x) / closest * s.speed * dt"), "truck no longer moves without rotating yaw");
-  assert.ok(src.includes("const turned = turnToward(u.mesh.rotation.y, desiredYaw, 4.6 * dt);"), "truck uses smooth forward turnToward");
+  assert.ok(src.includes("const turned = turnToward(unit.mesh.rotation.y, desiredYaw,") &&
+    src.includes('unit.type === "radartruck" ? 4.8 : 4.6') &&
+    src.includes("marchLandToward(u, {x:lead.x, z:lead.z + 5}, dt"), "補給車沿安全航點平滑轉向");
   assert.ok(src.includes("const throttle = Math.abs(turned.diff) > 0.45 ? Math.max(0.12, Math.cos(turned.diff)) : 1;"), "truck throttles forward while turning");
 });
 
