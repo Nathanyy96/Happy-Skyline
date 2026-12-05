@@ -372,7 +372,33 @@ const seaWaypoints = worldCampaign ? worldWaterWaypoints(islands) : islands.flat
   });
 }).filter((point) => waterRouteClear(point, point));
 let seaConnections;
-function navalRoute(from, destination) {
+// 部分凹岸的泊位在開放水面上，卻只能直視未接通遠洋的稀疏航點。只有一般
+// 航線失敗才補找短接駁，每一段仍須通過原本的海岸安全距離與水路檢查。
+const berthApproachLinks = new WeakMap();
+function navalEndpointLinks(endpoint) {
+  const stableBerth = endpoint.inland != null;
+  if (stableBerth && berthApproachLinks.has(endpoint)) return berthApproachLinks.get(endpoint);
+  const local = seaWaypoints.flatMap((point, index) =>
+    Math.hypot(point.x - endpoint.x, point.z - endpoint.z) <= 175 &&
+    !waterRouteClear(endpoint, point) ? [{ point, index }] : []);
+  const links = new Map();
+  for (const radius of [10, 22, 38, 55, 75]) {
+    for (let i = 0; i < 48; i++) {
+      const angle = i * Math.PI / 24;
+      const point = { x: endpoint.x + radius * Math.cos(angle), z: endpoint.z + radius * Math.sin(angle) };
+      if (!waterRouteClear(endpoint, point)) continue;
+      for (const node of local) {
+        const distance = radius + Math.hypot(point.x - node.point.x, point.z - node.point.z);
+        if (distance >= (links.get(node.index)?.distance ?? Infinity) ||
+            !waterRouteClear(point, node.point)) continue;
+        links.set(node.index, { point, distance });
+      }
+    }
+  }
+  if (stableBerth) berthApproachLinks.set(endpoint, links);
+  return links;
+}
+function navalRoute(from, destination, useApproaches = false) {
   // Legacy saves can contain ships stopped on the wrong side of the shoreline.
   if (!waterRouteClear(from, from)) {
     const exit = seaWaypoints.reduce((closest, point) =>
@@ -384,8 +410,10 @@ function navalRoute(from, destination) {
   seaConnections ??= seaWaypoints.map((point, index) => seaWaypoints.flatMap((next, nextIndex) =>
     index !== nextIndex && waterRouteClear(point, next)
       ? [{ index: nextIndex, distance: Math.hypot(point.x - next.x, point.z - next.z) }] : []));
-  const distances = seaWaypoints.map((point) => waterRouteClear(from, point)
-    ? Math.hypot(from.x - point.x, from.z - point.z) : Infinity);
+  const fromApproaches = useApproaches ? navalEndpointLinks(from) : null;
+  const toApproaches = useApproaches ? navalEndpointLinks(destination) : null;
+  const distances = seaWaypoints.map((point, index) => waterRouteClear(from, point)
+    ? Math.hypot(from.x - point.x, from.z - point.z) : fromApproaches?.get(index)?.distance ?? Infinity);
   const via = distances.map(() => -1);
   const visited = new Set();
   let finish = -1, best = Infinity;
@@ -397,8 +425,9 @@ function navalRoute(from, destination) {
     if (current < 0) break;
     visited.add(current);
     const point = seaWaypoints[current];
-    const total = distance + Math.hypot(point.x - destination.x, point.z - destination.z);
-    if (total < best && waterRouteClear(point, destination)) { best = total; finish = current; }
+    const approach = toApproaches?.get(current);
+    const total = distance + (approach?.distance ?? Math.hypot(point.x - destination.x, point.z - destination.z));
+    if (total < best && (approach || waterRouteClear(point, destination))) { best = total; finish = current; }
     for (const edge of seaConnections[current]) {
       const cost = distance + edge.distance;
       if (cost >= distances[edge.index]) continue;
@@ -406,9 +435,13 @@ function navalRoute(from, destination) {
       via[edge.index] = current;
     }
   }
-  if (finish < 0) return [];
+  if (finish < 0) return worldCampaign && !useApproaches ? navalRoute(from, destination, true) : [];
   const route = [destination];
-  for (let current = finish; current >= 0; current = via[current]) route.unshift(seaWaypoints[current]);
+  if (toApproaches?.has(finish)) route.unshift(toApproaches.get(finish).point);
+  for (let current = finish; current >= 0; current = via[current]) {
+    route.unshift(seaWaypoints[current]);
+    if (via[current] < 0 && fromApproaches?.has(current)) route.unshift(fromApproaches.get(current).point);
+  }
   return route;
 }
 function navalWaypoint(unit, target) {
@@ -850,7 +883,7 @@ function updateSmallIslandInhabitantActions(dt) {
             projectile(from, to, "#fb923c", () => {
               if (!target.dead) {
                 target.hp = Math.max(0, target.hp - dmg);
-                if (target.hp <= 0) target.dead = true;
+                if (target.hp <= 0) destroyCombatUnit(target);
               }
             }, "ship");
             isl._nextPirateShot = time + 1.8;
@@ -867,7 +900,8 @@ function updateSmallIslandInhabitantActions(dt) {
         const bt = anim.boats[b];
         if (bt.role !== "canoe") continue;
         if (bt.state === "shore" && time >= (bt.nextLaunchAt ?? 0)) {
-          const drop = salvageDrops.find((d) => d && !d.claimed && Math.hypot(d.x - isl.x, d.z - isl.z) <= searchR);
+          const drop = salvageDrops.find((d) => !d.claimed && d.terrain === "sea" &&
+            Math.hypot(d.x - isl.x, d.z - isl.z) <= searchR);
           if (drop) {
             bt.state = "raid";
             bt.targetDrop = drop;
@@ -906,10 +940,7 @@ function updateSmallIslandInhabitantActions(dt) {
           const spd = 11.5 * dt;
           if (dist <= Math.max(3.5, spd)) {
             if (bt.targetDrop && !bt.targetDrop.claimed) {
-              bt.targetDrop.claimed = true;
-              if (bt.targetDrop.mesh) scene.remove(bt.targetDrop.mesh);
-              const idx = salvageDrops.indexOf(bt.targetDrop);
-              if (idx >= 0) salvageDrops.splice(idx, 1);
+              discardSalvageDrop(salvageDrops.indexOf(bt.targetDrop));
               bt.carryLoot = true;
               if (isl.controller === "player" && (isl.loyalty ?? 68) >= 65) {
                 money += 80;
@@ -7856,15 +7887,22 @@ function damageUnit(u, n, attacker = null) {
           ? "救援車失去動力。"
           : "我方載具失去動力，派出裝甲救援拖車可回收維修。",
       );
-    } else {
-      u.dead = true;
-      if (["truck", "supplyship", "tanker", "carrier", "transport", "cruiser", "heavy"].includes(u.type)) {
-        spawnSalvageDrop(u.x, u.z, specs[u.type].domain === "sea" ? "海上漂流補給物資" : "戰場報廢補給車隊", u.enemy);
-      }
-      if (u.enemy) battleStats.defeated++;
-      explode(u.x, u.mesh.position.y + 1, u.z);
-    }
+    } else destroyCombatUnit(u);
   }
+}
+function destroyCombatUnit(u) {
+  if (u.dead) return;
+  u.dead = true;
+  const domain = specs[u.type].domain;
+  if (domain === "air") {
+    const terrain = isSolidIslandLand(u.x, u.z) ? "land" : "sea";
+    const label = terrain === "land" ? "空軍殘骸物資（陸上）" : "空軍殘骸物資（海上）";
+    spawnSalvageDrop(u.x, u.z, label, u.enemy, terrain);
+  } else if (["truck", "supplyship", "tanker", "carrier", "transport", "cruiser", "heavy"].includes(u.type)) {
+    spawnSalvageDrop(u.x, u.z, domain === "sea" ? "海上漂流補給物資" : "戰場報廢補給車隊", u.enemy);
+  }
+  if (u.enemy) battleStats.defeated++;
+  explode(u.x, u.mesh.position.y + 1, u.z);
 }
 function hostileCityDefender(unit, city) {
   const spec = specs[unit.type];
@@ -9471,6 +9509,8 @@ function replenishAutonomousGarrison(index) {
     Object.assign(unit, { autonomousHome: index, originCity: index, guardCity: index, mode: "guard" });
     if (hp != null) unit.hp = Math.min(unit.max, hp);
     if (ammo != null) unit.ammo = Math.min(specs[type].ammo, ammo);
+    // 自治城補充的空軍也要從自家機場起飛，不能直接出現在空中。
+    startAirportDeparture(unit, city.airBase);
   }
 }
 function demobilizeAutonomousGarrison(index, preserveFleet = false) {
@@ -10873,37 +10913,50 @@ function bribePirateStronghold() {
 if ($("#nukesubdev")) $("#nukesubdev").onclick = developAlliedNuclearSub;
 if ($("#piratebribe")) $("#piratebribe").onclick = bribePirateStronghold;
 
-function spawnSalvageDrop(x, z, label, fromEnemy) {
-  if (salvageDrops.length >= 12) {
-    const old = salvageDrops.shift();
-    if (old?.mesh) scene.remove(old.mesh);
-  }
+function discardSalvageDrop(index) {
+  const drop = salvageDrops[index];
+  if (!drop) return;
+  // 獨木舟可能仍持有舊物資的參照，先標記再移除，避免重複領取。
+  drop.claimed = true;
+  if (drop.mesh) scene.remove(drop.mesh);
+  salvageDrops.splice(index, 1);
+}
+function spawnSalvageDrop(x, z, label, fromEnemy, terrain = isSolidIslandLand(x, z) ? "land" : "sea") {
+  if (salvageDrops.length >= 12) discardSalvageDrop(0);
   const mesh = new THREE.Group();
+  mesh.name = `戰場物資：${label}`;
   box(mesh, 0, 0.55, 0, 2.2, 1.1, 2.2, "#fbbf24");
   box(mesh, 0, 1.35, 0, 0.9, 0.7, 0.9, "#38bdf8", spheregeo);
   mesh.position.set(x, 0, z);
   scene.add(mesh);
-  salvageDrops.push({ x, z, label, fromEnemy, value: 160, supply: 80, mesh, createdAt: time });
+  salvageDrops.push({ x, z, label, fromEnemy, terrain, value: 160, supply: 80, mesh, createdAt: time });
   logBattle(`戰場遺留物資：${label} 散落於前線，雙方部隊皆可搶奪（小心引發鄰城反擊）！`, "resource", { x, z });
 }
 
 function updateSpecialIslandsAndSalvage() {
-  // 1. Check battlefield salvage drop pickups & provocation risk
+  // 陸上由地面部隊回收，海上由艦艇打撈；同時抵達先比較距離。
   for (let i = salvageDrops.length - 1; i >= 0; i--) {
     const drop = salvageDrops[i];
-    if (time - drop.createdAt > 180) {
-      scene.remove(drop.mesh);
-      salvageDrops.splice(i, 1);
-      continue;
+    if (time - drop.createdAt > 180) { discardSalvageDrop(i); continue; }
+    let collector = null, best = 12 ** 2;
+    for (const grid of [friendlyGrid, enemyGrid]) {
+      for (const unit of queryCombatGrid(grid, drop.x, drop.z, 12)) {
+        if (unit.dead || unit.disabled || unit.mode === "aboard" ||
+            specs[unit.type].domain !== drop.terrain) continue;
+        const d2 = (unit.x - drop.x) ** 2 + (unit.z - drop.z) ** 2;
+        if (d2 < best || d2 === best && collector && units.indexOf(unit) < units.indexOf(collector)) {
+          collector = unit;
+          best = d2;
+        }
+      }
     }
-    const nearP = queryCombatGrid(friendlyGrid, drop.x, drop.z, 12);
-    const nearE = queryCombatGrid(enemyGrid, drop.x, drop.z, 12);
-    if (nearP.length > 0) {
+    if (!collector) continue;
+    discardSalvageDrop(i);
+    const home = unitBorderHome(collector);
+    if (!collector.enemy || collector.allyTroop || playerAllied(home)) {
       money += drop.value;
       supplyStock = Math.min(3000, supplyStock + drop.supply);
-      scene.remove(drop.mesh);
-      salvageDrops.splice(i, 1);
-      logBattle(`我軍搶回收「${drop.label}」（+$${drop.value} 資金、+${drop.supply} 補給）！`, "resource", drop);
+      logBattle(`我方回收「${drop.label}」（+$${drop.value} 資金、+${drop.supply} 補給）！`, "resource", drop);
       // Looting wreckage near an unengaged enemy city risks escalating into a larger war!
       for (let ci = 0; ci < cities.length; ci++) {
         const c = cities[ci];
@@ -10913,10 +10966,10 @@ function updateSpecialIslandsAndSalvage() {
           break;
         }
       }
-    } else if (nearE.length > 0) {
-      scene.remove(drop.mesh);
-      salvageDrops.splice(i, 1);
-      logBattle(`敵軍搶先奪走了戰場遺留物資「${drop.label}」！`, "warn", drop);
+    } else {
+      // 城邦使用本地庫存，不會把敵軍回收的資金加到玩家帳上。
+      if (home && !home.owned) home.stock = Math.min(cityStockCap(home), home.stock + drop.supply);
+      logBattle(`${home?.name ?? "敵軍"}搶先奪走了戰場遺留物資「${drop.label}」！`, "warn", drop);
     }
   }
 
@@ -12736,18 +12789,27 @@ function findLandGuardPost(unit, home, angle, radius, centerZ = home.z, radiusZ 
   return { x: home.x, z: home.z };
 }
 function guardPost(unit, home, harborZ = home.z, moveToPost = false) {
-  if (unit.guardAnchor?.home === home) return unit.guardAnchor;
   const spec = specs[unit.type];
-  const navalPost = worldCampaign && spec.domain === "sea" ? home.navalPosition ?? home.landingPosition : null;
+  const navalPost = spec.domain === "sea" ? home.navalPosition ?? home.landingPosition : null;
   const centerZ = navalPost?.z ?? (spec.domain === "sea" ? harborZ : home.z);
   const radius = unit.resourceTarget === home ? Math.max(home.rx ?? 30, home.rz ?? 30) + 12 : moveToPost ? 9 : 20;
+  // 舊存檔可能把船錨定於舊南岸座標；只保留仍在原城專屬港口附近的海上錨點。
+  const anchor = unit.guardAnchor;
+  if (anchor?.home === home) {
+    if (!navalPost || !home.harborOutpost || anchor.navalPost === navalPost) return anchor;
+    if (Math.hypot(anchor.x - navalPost.x, anchor.z - navalPost.z) <= 20 &&
+        seaHullClear(anchor.x, anchor.z)) {
+      anchor.navalPost = navalPost;
+      return anchor;
+    }
+  }
   let point = unit;
   if ((unit.x - (navalPost?.x ?? home.x)) ** 2 + (unit.z - centerZ) ** 2 > radius ** 2) {
     if (spec.domain === "land") point = findLandGuardPost(unit, home, Math.atan2(unit.z - home.z, unit.x - home.x), 8);
     else if (spec.domain === "sea") point = navalPost ?? home.landingPosition ?? { x: home.x, z: centerZ };
     else point = home;
   }
-  return (unit.guardAnchor = { home, x: point.x, z: point.z });
+  return (unit.guardAnchor = { home, x: point.x, z: point.z, navalPost });
 }
 function updatePlayerGarrisonDefense() {
   if (time < nextPlayerDefenseScan) return;
@@ -13096,7 +13158,7 @@ function simulation(dt) {
               Math.hypot(b.x - u.x, b.z - u.z),
           )[0];
         if (dep) {
-          const depotBerth = worldCampaign && s.domain === "sea" ? dep.navalPosition : null;
+          const depotBerth = s.domain === "sea" ? dep.navalPosition : null;
           const supplyZ = depotBerth?.z ?? (s.domain === "sea" ? landingShore(dep) + 9 : dep.z);
           const dx = (depotBerth?.x ?? dep.x) - u.x,
             dz = supplyZ - u.z,
@@ -13924,7 +13986,7 @@ function simulation(dt) {
       }
       const home = cities[u.guardCity];
       if (home && !home.owned) {
-        const harbor = worldCampaign && s.domain === "sea" ? home.navalPosition : null;
+        const harbor = s.domain === "sea" ? home.navalPosition : null;
         const harborZ = harbor?.z ?? (s.domain === "sea" ? landingShore(home) + 9 : home.z);
         if (Math.hypot(u.x - (harbor?.x ?? home.x), u.z - harborZ) <= 13 && u.ammo < s.ammo) {
           const rounds = Math.min(s.ammo - u.ammo, Math.floor(home.stock));
