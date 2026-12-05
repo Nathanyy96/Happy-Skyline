@@ -1,13 +1,13 @@
 {
-  "version": "1.1.18",
+  "version": "1.1.19",
   "status": "public-test",
   "sourceRepository": "https://github.com/Nathanyy96/Happy-Skyline",
   "cityCount": 84,
   "landCount": 21,
   "validationDate": "2026-12-05",
   "releaseDate": "2026-12-05",
-  "sourceCommit": "d3a69ebaa09af2c080650c1e2cd72c685ccccba2",
-  "deploymentVerification": "candidate-pending-deploy",
+  "sourceCommit": "8deeb01b887c9ea5c9b8d6ccd96e3361dab1250c",
+  "deploymentVerification": "verify-live-build-after-deploy",
   "commercialReady": false,
   "deploymentUrl": "https://happy-skyline.onrender.com/war-clash/",
   "productionSavePersistenceVerified": false
