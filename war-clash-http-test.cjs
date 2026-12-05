@@ -174,7 +174,7 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       { allowRaids: "true" },
       { training: [{ type: "tank", remaining: 13 }] },
       { training: [{ type: "unknown", remaining: 4 }] },
-      { training: Array.from({ length: 97 }, () => ({ type: "tank", remaining: 4 })) },
+      { training: Array.from({ length: 129 }, () => ({ type: "tank", remaining: 4 })) },
       { attackOrders: [{ target: 28, limit: 6 }] },
       { cities: state.cities.map((city, index) => index === 0
         ? { ...city, reserveRoster: [["tank", -1, 15]] } : city) },
@@ -216,8 +216,8 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
         type: "camp", x: 2300, z: -1500, hp: 400,
       }))],
       units: [
-        ...Array.from({ length: 96 }, (_, index) => ({
-          ...state.units[0], x: 3199, z: -3199, target: 83, mode: "attack",
+        ...Array.from({ length: 143 }, (_, index) => ({
+          ...state.units[0], x: 3199, z: -3199, target: 83, mode: "attack", alliedReserve: index < 50,
           ...(index === 0 ? { type: "ssbn", hp: 2420 } : {}),
           ...(index === 1 ? { type: "landing", target: null, mode: "ferry", ferryIsland: 0, ferryStage: "pickup" } : {}),
           ...(index === 2 ? { target: null, mode: "embarking", ferryIndex: 1 } : {}),
@@ -234,7 +234,7 @@ test("War Clash routes, isolated authenticated cloud saves, validation and revis
       { cities: [{ ...current.cities[0], alliedDefenseDamageUntil: current.time + 16 }, ...current.cities.slice(1)] },
       { fuelStock: 2001 },
       { buildings: [...current.buildings, current.buildings[1]] },
-      { units: [...current.units, current.units[0]] },
+      { units: [...current.units, ...Array(41).fill(current.units[0])] },
       { units: [{ ...current.units[0], x: 3200 }] },
       { units: [{ ...current.units[0], hp: 5001 }] },
       { units: [{ ...current.units[0], autonomousHome: 83 }] },

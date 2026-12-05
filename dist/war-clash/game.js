@@ -1,5 +1,5 @@
 import { gameStorage, persistCampaignRestore } from "./storage.js";
-import { ALLIED_DEFENSE_SECONDS, ALLY_INVITE_SECONDS, cleanAllianceVoteRecords, cleanAllianceJointOrders, cleanAllianceDiplomacy, cleanPlayerVoyageReports, isFerryType, restoreCityRecords } from "./campaign-file.js";
+import { ALLIED_DEFENSE_SECONDS, ALLY_INVITE_SECONDS, MAX_TRAINING_SLOTS, cleanAllianceVoteRecords, cleanAllianceJointOrders, cleanAllianceDiplomacy, cleanPlayerVoyageReports, isFerryType, restoreCityRecords } from "./campaign-file.js";
 import { WORLD_BASE, WORLD_LAYOUT, chooseCampaignLayout, savedCampaignLayout, createWorldLandmasses, placeWorldCities, worldContains, worldWaterClear, coastDistance, worldBerth, worldWaterWaypoints, worldLandClear, worldGroundRoute } from "./campaign-world.js";
 import * as THREE from "./vendor/three.module.js";
 import { createMilitaryModel, optimizeStatic } from "./models.js";
@@ -405,27 +405,42 @@ function navalRoute(from, destination, useApproaches = false) {
   if (!waterRouteClear(from, from)) {
     const exit = seaWaypoints.reduce((closest, point) =>
       Math.hypot(point.x - from.x, point.z - from.z) <
-      Math.hypot(closest.x - from.x, closest.z - from.z) ? point : closest);
-    return [exit, ...navalRoute(exit, destination)];
+      Math.hypot(closest.x - from.x, closest.z - from.z) ? point : closest, seaWaypoints[0]);
+    if (!exit) return [];
+    const route = navalRoute(exit, destination, useApproaches);
+    return route.length ? [exit, ...route] : [];
   }
   if (waterRouteClear(from, destination)) return [destination];
-  seaConnections ??= seaWaypoints.map((point, index) => seaWaypoints.flatMap((next, nextIndex) =>
-    index !== nextIndex && waterRouteClear(point, next)
-      ? [{ index: nextIndex, distance: Math.hypot(point.x - next.x, point.z - next.z) }] : []));
+  if (!seaConnections) {
+    seaConnections = seaWaypoints.map(() => []);
+    for (let index = 0; index < seaWaypoints.length; index++) {
+      const point = seaWaypoints[index];
+      for (let nextIndex = index + 1; nextIndex < seaWaypoints.length; nextIndex++) {
+        const next = seaWaypoints[nextIndex];
+        if (!waterRouteClear(point, next)) continue;
+        const distance = Math.hypot(point.x - next.x, point.z - next.z);
+        seaConnections[index].push({ index: nextIndex, distance });
+        seaConnections[nextIndex].push({ index, distance });
+      }
+    }
+  }
   const fromApproaches = useApproaches ? navalEndpointLinks(from) : null;
   const toApproaches = useApproaches ? navalEndpointLinks(destination) : null;
   const distances = seaWaypoints.map((point, index) => waterRouteClear(from, point)
     ? Math.hypot(from.x - point.x, from.z - point.z) : fromApproaches?.get(index)?.distance ?? Infinity);
   const via = distances.map(() => -1);
-  const visited = new Set();
+  const visited = new Uint8Array(distances.length);
   let finish = -1, best = Infinity;
-  while (visited.size < seaWaypoints.length) {
+  while (true) {
     let current = -1, distance = best;
-    for (const [index, cost] of distances.entries()) {
-      if (!visited.has(index) && cost < distance) { current = index; distance = cost; }
+    for (let index = 0; index < distances.length; index++) {
+      if (!visited[index] && distances[index] < distance) {
+        current = index;
+        distance = distances[index];
+      }
     }
     if (current < 0) break;
-    visited.add(current);
+    visited[current] = 1;
     const point = seaWaypoints[current];
     const approach = toApproaches?.get(current);
     const total = distance + (approach?.distance ?? Math.hypot(point.x - destination.x, point.z - destination.z));
@@ -1465,8 +1480,9 @@ function finishRetreat(unit) {
   Object.assign(unit, { mode: "idle", target: null, resumeTarget: null, formation: null,
     rally: false, unloaded: false, progressWatch: null, serviceBerth: null });
 }
+const MAX_SHIP_HULL_RADIUS = 6.2;
 function shipHullRadius(type) {
-  if (type === "carrier") return 6.2;
+  if (type === "carrier") return MAX_SHIP_HULL_RADIUS;
   if (type === "cruiser" || type === "ssbn") return 4.6;
   if (type === "troopship") return 4.2;
   if (type === "destroyer" || type === "supplyship" || type === "transport" || type === "submarine") return 3.4;
@@ -1582,12 +1598,15 @@ function resolveNavalSeparation(dt) {
     const a = _seaUnitsBuf[i];
     const rA = isShipNearAssignedStation(a) ? 1.35 : shipHullRadius(a.type);
     pushShipOffLand(a, stepDt);
+    const maxPairDistance = rA + MAX_SHIP_HULL_RADIUS + 1.4;
+    const maxPairDistanceSq = maxPairDistance * maxPairDistance;
     for (let j = i + 1; j < len; j++) {
       const b = _seaUnitsBuf[j];
-      const rB = isShipNearAssignedStation(b) ? 1.35 : shipHullRadius(b.type);
-      const minDist = rA + rB + 1.4;
       let dx = b.x - a.x, dz = b.z - a.z;
       const distSq = dx * dx + dz * dz;
+      if (distSq >= maxPairDistanceSq) continue;
+      const rB = isShipNearAssignedStation(b) ? 1.35 : shipHullRadius(b.type);
+      const minDist = rA + rB + 1.4;
       if (distSq >= minDist * minDist) continue;
       let dist = Math.sqrt(distSq);
       if (dist < 0.01) {
@@ -9340,7 +9359,7 @@ function loadCampaignState(s) {
       }
     }
     if (Array.isArray(s.training))
-      for (const entry of s.training.slice(0, 96))
+      for (const entry of s.training.slice(0, MAX_TRAINING_SLOTS))
         if (Object.hasOwn(specs, entry?.type) && Number.isFinite(entry.remaining))
           training.push({
             type: entry.type,
@@ -12159,8 +12178,13 @@ function syncCityUpgradeVisuals(c) {
 
 let worldFacilities = [];
 const facilitySpatialGrid = new Map();
+const facilityBucketPool = [];
 const facilityGridCell = 32;
 function rebuildFacilitySpatialGrid(list) {
+  for (const bucket of facilitySpatialGrid.values()) {
+    bucket.length = 0;
+    facilityBucketPool.push(bucket);
+  }
   facilitySpatialGrid.clear();
   for (let i = 0; i < list.length; i++) {
     const b = list[i];
@@ -12168,7 +12192,7 @@ function rebuildFacilitySpatialGrid(list) {
     const gz = Math.floor(b.z / facilityGridCell);
     const key = (gx + 512) * 1024 + (gz + 512);
     let bucket = facilitySpatialGrid.get(key);
-    if (!bucket) { bucket = []; facilitySpatialGrid.set(key, bucket); }
+    if (!bucket) { bucket = facilityBucketPool.pop() ?? []; facilitySpatialGrid.set(key, bucket); }
     bucket.push(b);
   }
 }
@@ -12279,23 +12303,33 @@ function recordFerryOutcome(ship, summary, level = "info") {
   logBattle(`${dest.name}：${summary}`, level, dest);
 }
 function playerVoyageStatus(index, resource = false) {
-  const matching = units.filter((u) => !u.enemy && !u.dead && u.ferryStage &&
-    (resource ? u.ferryIsland : u.ferryDestination) === index);
-  const ship = matching.find((u) => !u.ferryStage.startsWith("return")) ??
-    matching.find((u) => u.ferryStage.startsWith("return") && !u.ferryVoyageReport &&
-      (u.ferryManifestSize || units.some((cargo) => !cargo.dead && cargo.ferry === u)));
+  let ship = null;
+  for (const unit of units) {
+    if (unit.dead || !unit.ferryStage || !ordinaryPlayerFerry(unit) ||
+        (resource ? unit.ferryIsland : unit.ferryDestination) !== index) continue;
+    if (!unit.ferryStage.startsWith("return")) {
+      ship = unit;
+      break;
+    }
+    if (!ship && !unit.ferryVoyageReport &&
+        (unit.ferryManifestSize || units.some((cargo) => !cargo.dead && cargo.ferry === unit))) ship = unit;
+  }
   if (!ship) return playerVoyageReports.get(ferryMissionKey(index, resource)) ?? "";
-  const cargo = units.filter((u) => !u.dead && u.ferry === ship);
-  const aboard = cargo.filter((u) => u.mode === "aboard").length;
+  let cargoCount = 0, aboard = 0;
+  for (const unit of units) {
+    if (unit.dead || unit.ferry !== ship) continue;
+    cargoCount++;
+    if (unit.mode === "aboard") aboard++;
+  }
   const stage = ship.ferryStage;
   if (ship.disabled) return `${specs[ship.type].name}失能待救援 · 船上 ${aboard} 支`;
   const phases = { boarding: "集合登船", outbound: "海上航行", crossing: "海上航行",
     arrival: "靠岸卸載", pickup: "接運撤退部隊", returnDock: "返航", returnSea: "返航", returnCoast: "返航" };
   const phase = phases[stage] ?? "執行海運";
   const eta = ship.ferryProgress?.eta;
-  const waitingForTroops = ship.ferryProgress?.atBerth && (stage === "boarding" || stage === "pickup") && aboard < cargo.length;
+  const waitingForTroops = ship.ferryProgress?.atBerth && (stage === "boarding" || stage === "pickup") && aboard < cargoCount;
   const left = ship.ferryLeftAshore ?? 0;
-  return `${phase} · 已登船 ${aboard}/${ship.ferryManifestSize ?? cargo.length} 支${left ? ` · ${left} 支留在外島` : ""}${waitingForTroops
+  return `${phase} · 已登船 ${aboard}/${ship.ferryManifestSize ?? cargoCount} 支${left ? ` · ${left} 支留在外島` : ""}${waitingForTroops
     ? " · 船已靠岸，等待陸軍抵達登船點"
     : ship.ferryProgress?.blocked ? " · 航線受阻，正在重新尋路"
     : Number.isFinite(eta) ? ` · 本段約 ${Math.ceil(eta)} 秒` : ""}`;
@@ -12317,7 +12351,12 @@ function ferryTravelEta(ship, waypoint, destination) {
 }
 function releaseFerry(ship, cargo) {
   const count = ship.ferryManifestSize ?? cargo.length;
-  const sunk = cargo.filter((u) => u.mode === "aboard" && ship.ferryStage !== "boarding").length;
+  const boarding = ship.ferryStage === "boarding";
+  const aboard = cargo.filter((unit) => unit.mode === "aboard").length;
+  const sunk = boarding ? 0 : aboard;
+  const boardingInland = boarding && aboard
+    ? (cities[ship.enemy ? ship.guardCity : ship.ferryOriginCity]?.landingPosition ?? ferryDock).inland
+    : null;
   const left = ship.ferryLeftAshore ?? 0;
   const lost = Math.max(0, count - cargo.length - left) + sunk;
   if (count && !ship.ferryVoyageReport && (ship.dead || !cargo.length) && ordinaryPlayerFerry(ship)) {
@@ -12325,8 +12364,8 @@ function releaseFerry(ship, cargo) {
     if (request) Object.assign(request, { status: "海運中止 · 可重新下令", voyageFailed: true });
   }
   if (count) recordFerryOutcome(ship, ship.dead || !cargo.length
-    ? `船運中止 · ${sunk ? `隨艦損失 ${sunk} 支` : lost ? `途中損失 ${lost} 支` : "無部隊可繼續航行"}${cargo.length > sunk ? `、${cargo.length - sunk} 支未登船` : ""}${sunk && lost > sunk ? `、先前損失 ${lost - sunk} 支` : ""}${left ? `、${left} 支未登船，留在外島` : ""}`
-    : `船運取消 · ${cargo.length - sunk} 支留回出發地${lost ? `、${lost} 支損失` : ""}`, "warn");
+    ? `船運中止 · ${sunk ? `隨艦損失 ${sunk} 支` : lost ? `途中損失 ${lost} 支` : "無部隊可繼續航行"}${cargo.length > aboard ? `、${cargo.length - aboard} 支未登船` : ""}${boardingInland ? `、${aboard} 支已安全離船` : ""}${sunk && lost > sunk ? `、先前損失 ${lost - sunk} 支` : ""}${left ? `、${left} 支未登船，留在外島` : ""}`
+    : `船運取消 · ${cargo.length - sunk} 支留在出發地${lost ? `、${lost} 支損失` : ""}`, "warn");
   ship.ferryManifestSize = undefined;
   ship.ferryLeftAshore = undefined;
   ship.ferryProgress = null;
@@ -12343,7 +12382,12 @@ function releaseFerry(ship, cargo) {
     ship.rescueTruck = ship.rescueVictim = null;
   }
   for (const unit of cargo) {
-    if (unit.mode === "aboard" && ship.ferryStage !== "boarding") unit.dead = true;
+    if (unit.mode === "aboard") {
+      if (boardingInland) {
+        unit.x = boardingInland.x;
+        unit.z = boardingInland.z;
+      } else unit.dead = true;
+    }
     unit.ferry = null;
     unit.mode = unit.disabled ? "disabled" : unit.enemy ? "guard" : ship.ferryStage === "pickup" ? "retreat" : "idle";
   }
@@ -13999,7 +14043,7 @@ function simulation(dt) {
     const borderHome = unitBorderHome(u);
     const cannotHitAir = u.type === "tank" || u.type === "heavy" ||
       u.type === "artillery" || u.type === "longmissile";
-    if (s.damage > 0 && u.mode !== "rivalScout") {
+    if (s.damage > 0 && u.mode !== "rivalScout" && !isProtectedBySafePassage(u)) {
       const gx0 = Math.floor((u.x-s.range) / cellSize), gx1 = Math.floor((u.x+s.range) / cellSize);
       const gz0 = Math.floor((u.z-s.range) / cellSize), gz1 = Math.floor((u.z+s.range) / cellSize);
       const checkGrid = (grid) => {
@@ -14010,9 +14054,9 @@ function simulation(dt) {
             if (!bucket) continue;
             for (let k = 0; k < bucket.length; k++) {
               const v = bucket[k];
-              if (v === u || v.dead || v.disabled || v.mode === "aboard" || isProtectedBySafePassage(u) || isProtectedBySafePassage(v)) continue;
+              if (v === u || v.dead || v.disabled || v.mode === "aboard") continue;
               const distance = (v.x - u.x) ** 2 + (v.z - u.z) ** 2;
-              if (distance >= maxRangeSq) continue;
+              if (distance >= maxRangeSq || isProtectedBySafePassage(v)) continue;
               const domain = specs[v.type].domain;
               if (s.antiAir && domain !== "air" || cannotHitAir && domain === "air") continue;
               if (u.enemy !== v.enemy &&
@@ -14617,8 +14661,8 @@ function simulation(dt) {
       u.mesh.rotation.z += (targetRoll - u.mesh.rotation.z) * Math.min(1, dt * 8);
       if (moving && isInf) u.mesh.position.y = 0.25 + Math.abs(Math.sin(time * 11 + (u.offsetX ?? 0))) * 0.12;
     }
-    if (!u._animCached) {
-      u._animCached = true;
+    if (u._animCached !== u.mesh) {
+      u._animCached = u.mesh;
       const ch = u.mesh.children;
       let rotors = null, limbs = null;
       for (let ci = 0; ci < ch.length; ci++) {
@@ -15741,7 +15785,9 @@ const unitViewProjection = new THREE.Matrix4();
 const modelBounds = new THREE.Sphere();
 function batchUnitModel(unit, useBatch) {
   let parts = unit.meshParts;
-  if (!parts) {
+  if (unit.meshPartsRoot !== unit.mesh) {
+    unit.meshPartsRoot = unit.mesh;
+    unit._matX = undefined;
     parts = unit.mesh.children.filter((child) => child.isMesh);
     for (let i = 0; i < parts.length; i++) {
       if (!parts[i].geometry.boundingSphere) parts[i].geometry.computeBoundingSphere();
@@ -15751,11 +15797,13 @@ function batchUnitModel(unit, useBatch) {
   if (useBatch) {
     const pos = unit.mesh.position;
     const rot = unit.mesh.rotation;
+    const animated = (unit._rotors?.length || unit._limbs?.length) && unit._matAnimationTime !== time;
     if (unit._matX !== pos.x || unit._matY !== pos.y || unit._matZ !== pos.z ||
-        unit._matRY !== rot.y || unit._matRZ !== rot.z) {
+        unit._matRX !== rot.x || unit._matRY !== rot.y || unit._matRZ !== rot.z || animated) {
       unit.mesh.updateMatrixWorld(true);
       unit._matX = pos.x; unit._matY = pos.y; unit._matZ = pos.z;
-      unit._matRY = rot.y; unit._matRZ = rot.z;
+      unit._matRX = rot.x; unit._matRY = rot.y; unit._matRZ = rot.z;
+      unit._matAnimationTime = time;
     }
   }
   for (let i = 0; i < parts.length; i++) {
@@ -15804,6 +15852,13 @@ function growUnitBatch(batch, minimum) {
   batch.dispose();
   scene.add(grown);
   return grown;
+}
+function uploadActiveInstanceMatrices(batch) {
+  if (!batch.count) return;
+  const matrices = batch.instanceMatrix;
+  matrices.clearUpdateRanges();
+  matrices.addUpdateRange(0, batch.count * matrices.itemSize);
+  matrices.needsUpdate = true;
 }
 function updateBars() {
   if (inspected) {
@@ -15920,12 +15975,8 @@ function updateBars() {
     barTransform.updateMatrix();
     fill.setMatrixAt(fill.count++, barTransform.matrix);
   }
-  for (const batch of healthBatches) {
-    if (batch.count) batch.instanceMatrix.needsUpdate = true;
-  }
-  for (const batch of unitModelBatches.values()) {
-    if (batch.count) batch.instanceMatrix.needsUpdate = true;
-  }
+  for (const batch of healthBatches) uploadActiveInstanceMatrices(batch);
+  for (const batch of unitModelBatches.values()) uploadActiveInstanceMatrices(batch);
 }
 navigation = installNavigation({
   THREE,

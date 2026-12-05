@@ -244,7 +244,7 @@ test("11. 0.6.4 擬真單位移動物理、杜絕戰車橫移與 9 向扇形防�
 });
 
 test("12. 0.6.5 海軍戰艦／航母防吃陸地與船艦防重疊間距解算驗證", () => {
-  assert.ok(gameSrc.includes("function shipHullRadius(type)") && gameSrc.includes('if (type === "carrier") return 6.2;'), "應依艦種定義船體防碰撞半徑（航母 6.2）");
+  assert.ok(gameSrc.includes("function shipHullRadius(type)") && gameSrc.includes('const MAX_SHIP_HULL_RADIUS = 6.2;') && gameSrc.includes('if (type === "carrier") return MAX_SHIP_HULL_RADIUS;'), "應依艦種定義船體防碰撞半徑（航母 6.2）");
   assert.ok(gameSrc.includes("function seaHullClear(x, z, radius = 4.2)"), "應具備 8 點船體周界海岸防吃陸地檢查");
   assert.ok(gameSrc.includes("function resolveNavalSeparation(dt)") && gameSrc.includes("resolveNavalSeparation(dt);"), "主迴圈應持續執行船艦間距排斥解算，防止船隻互相重疊");
   assert.ok(gameSrc.includes("function findOpenSeaSpot("), "新造與增援船艦應自動避開陸地與既有船隻位置");
@@ -254,7 +254,7 @@ test("13. 0.6.6 專案瘦身清理與零配置效能優化驗證", () => {
   const files = fs.readdirSync(dir);
   assert.equal(files.some((f) => /^v0\d+-verify\.mjs$/.test(f)), false, "不應再殘留過時舊版 v0xx-verify.mjs 檔案");
   assert.ok(gameSrc.includes("const _seaUnitsBuf = [];") && gameSrc.includes("if (_navalSepAccum < 0.08) return;"), "船艦防重疊應使用重用緩衝區並節流至 12Hz");
-  assert.ok(gameSrc.includes("if (!u._animCached)") && gameSrc.includes("u._rotors"), "單位動畫應快取旋翼與肢體陣列，消除每幀閉包配置");
+  assert.ok(gameSrc.includes("if (u._animCached !== u.mesh)") && gameSrc.includes("u._rotors"), "單位動畫應快取旋翼與肢體陣列，消除每幀閉包配置");
   assert.ok(gameSrc.includes("let activeCombatCount = 0;"), "玩家持久戰損耗應使用零配置計數迴圈取代 filter");
 });
 

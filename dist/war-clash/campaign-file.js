@@ -64,6 +64,11 @@ const BUILDINGS = new Set([
   "repair",
   "wall",
 ]);
+// Maximum HQ, outpost and fortress bonuses allow 128 training slots.
+// Actual headcount can exceed that number when reserve units cost 0.7 slots.
+export const MAX_TRAINING_SLOTS = 56 + 4 * 3 + 24 + 36;
+const maxPlayerUnits = Math.ceil(MAX_TRAINING_SLOTS / 0.7);
+
 function validate(state) {
   if (
     !state ||
@@ -77,7 +82,7 @@ function validate(state) {
     state.buildings.length > 120
   )
     throw Error("存檔格式或數量無效");
-  if (state.units.filter((unit) => !unit.enemy && unit.allyTroop !== true && unit.autonomousHome == null).length > 96) throw Error("我方部隊超過九十六支上限");
+  if (state.units.filter((unit) => !unit.enemy && unit.allyTroop !== true && unit.autonomousHome == null).length > maxPlayerUnits) throw Error("我方部隊超過存檔上限");
   const walk = (o, depth = 0) => {
     if (depth > 8) throw Error("存檔層級無效");
     if (typeof o === "number" && !Number.isFinite(o))
@@ -137,7 +142,6 @@ function validate(state) {
       Number.isInteger(index) && index >= 0 && index < state.cities.length) ||
       invite.source === invite.target || !Number.isFinite(invite.expires) || invite.expires < 0 ||
       invite.expires > state.time + ALLY_INVITE_SECONDS)) throw Error("盟軍邀請資料無效");
-  const limit = 96;
   // Older saves lack recruitment fields and keep the original defaults.
   if (
     (state.recruits !== undefined && (!Number.isInteger(state.recruits) || state.recruits < 0 || state.recruits > 60)) ||
@@ -147,7 +151,7 @@ function validate(state) {
     (state.allowRaids !== undefined && typeof state.allowRaids !== "boolean")
   ) throw Error("招募或整補資料無效");
   if (state.training !== undefined && (
-    !Array.isArray(state.training) || state.training.length > limit ||
+    !Array.isArray(state.training) || state.training.length > MAX_TRAINING_SLOTS ||
     state.training.some((entry) =>
       !entry || !TYPES.has(entry.type) ||
       !Number.isFinite(entry.remaining) || entry.remaining < 0 || entry.remaining > 12 ||
@@ -445,7 +449,7 @@ export function readCampaignFile(json) {
       formations: state.formations.filter(Boolean)
         .map((formation) => fields(formation, ["id", "t"])),
     }),
-    ...(Array.isArray(state.training) && { training: state.training.filter(Boolean).slice(0, 96).map((entry) =>
+    ...(Array.isArray(state.training) && { training: state.training.filter(Boolean).slice(0, MAX_TRAINING_SLOTS).map((entry) =>
       fields(entry, ["type", "remaining", "facility", "facilityCity"])) }),
     cities: state.cities.map((city) => ({
       ...fields(city, ["hp", "fort", "owned", "scouted", "stock", "stability", "uprising", "uprisingCapture", "alliedDefenseDamageUntil", "allyIndex",

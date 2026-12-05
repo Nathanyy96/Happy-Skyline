@@ -9,12 +9,13 @@ import * as modelsMod from "./models.js";
 import * as navMod from "./navigation.js";
 import * as cloudMod from "./cloud.js";
 import * as audioMod from "./audio.js";
-import * as storageMod from "./storage.js";
 import * as worldMod from "./campaign-world.js";
 import * as campMod from "./campaign-file.js";
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const indexHtml = fs.readFileSync(path.join(dir, "index.html"), "utf8");
+const storageScript = new vm.Script(fs.readFileSync(path.join(dir, "storage.js"), "utf8")
+  .replace(/^export /gm, ""), { filename: "storage.js" });
 const htmlIds = new Set([...indexHtml.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 
 function bootRealEngine(initialCampaign, world = false, confirmAction = () => true) {
@@ -309,14 +310,14 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => tr
   commitUnitsToAlliedReserve, releaseUnitsFromAlliedReserve, deployAllianceJointReserve,
   updateAllianceJointReserves, getPlayerAlliedReserveStats, getAllianceJointOrderStatus, updateRivalMission, syncAiAlliedReserves,
   updateFuelEconomy, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab,
-  capture, occupyForCity, updateAutonomousSupport, addUnit, order, save, loadCampaignState, selectCity, selectResourceIsland, damageUnit, queryCombatGrid, COMBAT_GRID_CELL,
-  populateCombatGrids, updateSpecialIslandsAndSalvage, get supplyStock() { return supplyStock; },
+  capture, occupyForCity, updateAutonomousSupport, addUnit, order, save, loadCampaignState, playerVoyageStatus, selectCity, selectResourceIsland, damageUnit, queryCombatGrid, COMBAT_GRID_CELL,
+  populateCombatGrids, batchUnitModel, updateSpecialIslandsAndSalvage, get supplyStock() { return supplyStock; },
   ALLIED_RESERVE_MAX_RATIO, ALLIED_RESERVE_WEIGHT, UPRISING_CAPTURE_SECONDS, simulation, addBuilding, base, updateSmallIslandLabel, animateSmallIslandInhabitants, updateSmallIslandInhabitantActions, bribePirateStronghold, isPirateBribeActive, salvageDrops, shots, get pirateBribedByPlayer() { return pirateBribedByPlayer; }, set pirateBribedByPlayer(v) { pirateBribedByPlayer = v; }, get pirateBribeUntil() { return pirateBribeUntil; }, set pirateBribeUntil(v) { pirateBribeUntil = v; }, PIRATE_BRIBE_DURATION, isLandPointBlocked, syncCityUpgradeVisuals, buildSpecs,
 };`;
 
   const sandbox = {
     THREE: PatchedTHREE,
-    ...modelsMod, ...navMod, ...cloudMod, ...audioMod, ...storageMod, ...campMod, ...worldMod,
+    ...modelsMod, ...navMod, ...cloudMod, ...audioMod, ...campMod, ...worldMod,
     Option: MockOption, ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
     document: mockDoc, window: null, globalThis: null,
     navigator: { userAgent: "NodeE2E", clipboard: { writeText: async () => {} } },
@@ -336,7 +337,22 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => tr
   };
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
-  const _origSetInterval = globalThis.setInterval; globalThis.setInterval = (...a) => { const id = _origSetInterval(...a); id?.unref?.(); return id; }; Object.assign(globalThis, { document: mockDoc, window: sandbox, innerWidth: 1440, innerHeight: 900, addEventListener() {}, removeEventListener() {} }); vm.runInNewContext(gameSrc, sandbox, { filename: "game.js" });
+  // The imported cloud helper runs in Node's realm. Match the game's
+  // self-test location while booting to avoid creating real autosave timers.
+  Object.assign(globalThis, {
+    document: mockDoc, window: sandbox, innerWidth: 1440, innerHeight: 900,
+    addEventListener() {}, removeEventListener() {},
+  });
+  const previousLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
+  try {
+    globalThis.location = new URL("http://localhost/?selftest");
+    const context = vm.createContext(sandbox);
+    storageScript.runInContext(context);
+    vm.runInContext(gameSrc, context, { filename: "game.js" });
+  } finally {
+    if (previousLocation) Object.defineProperty(globalThis, "location", previousLocation);
+    else delete globalThis.location;
+  }
   return { wc: sandbox.__WC__, mockDoc, asideTarget, localStorageMock };
 }
 
@@ -2972,4 +2988,88 @@ test("取消外島接運：未登船陸軍留在外島，備份重讀後不能�
     assert.match(status, new RegExp((2 - boarded) + " 支未登船，留在外島"));
     if (boarded && !sunk) assert.match(status, /1 支已安全卸載/);
   }
+});
+
+test("擱淺艦艇的航線只有能抵達目的地時才回報成功", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  const grounded = wc.cities[0];
+  assert.equal(wc.waterRouteClear(grounded, grounded), false);
+  assert.equal(wc.navalRoute(grounded, grounded).length, 0);
+
+  const berth = wc.ferryDock;
+  assert.equal(wc.waterRouteClear(berth, berth), true);
+  const route = wc.navalRoute(grounded, berth);
+  assert.ok(route.length >= 2);
+  assert.equal(route.at(-1), berth);
+  for (let index = 1; index < route.length; index++) {
+    assert.equal(wc.waterRouteClear(route[index - 1], route[index]), true);
+  }
+});
+
+test("合法的大型訓練佇列經戰役備份重讀後不被截斷", () => {
+  const { wc, localStorageMock } = bootRealEngine(undefined, true);
+  wc.save();
+  const campaign = JSON.parse(localStorageMock.getItem("warclash-save"));
+  campaign.training = Array.from({ length: 128 }, () => ({
+    type: "tank", remaining: 4, facility: "factory",
+  }));
+  const backup = campMod.readCampaignFile(JSON.stringify({
+    format: "war-clash-campaign", version: 1, campaign,
+  }));
+  const restored = bootRealEngine(backup, true);
+  restored.wc.save();
+  const savedAgain = JSON.parse(restored.localStorageMock.getItem("warclash-save"));
+  assert.deepEqual(savedAgain.training, campaign.training);
+});
+
+test("一般海運回報不會被同目的地的救援或共管航次取代", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  const { x, z } = wc.ferryDock;
+  const mission = { ferryStage: "crossing", ferryDestination: 19 };
+  Object.assign(wc.addUnit("landing", false, x, z, true), mission, { recoveryMission: true });
+  Object.assign(wc.addUnit("landing", false, x, z, true), mission, { ferryJointOrderId: 0 });
+  assert.equal(wc.playerVoyageStatus(19), "");
+  const ferry = Object.assign(wc.addUnit("landing", false, x, z, true), mission, { ferryManifestSize: 2 });
+  Object.assign(wc.addUnit("tank", false, x, z, true), { ferry, mode: "aboard" });
+  assert.match(wc.playerVoyageStatus(19), /海上航行 · 已登船 1\/2 支/);
+});
+
+test("登船期間艦艇沉沒，已登船的陸軍安全回到原港陸地", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  const dock = wc.ferryDock;
+  const ship = Object.assign(wc.addUnit("landing", false, dock.x, dock.z, true), {
+    ferryStage: "boarding", ferryDestination: 19, ferryManifestSize: 2, dead: true,
+  });
+  const aboard = Object.assign(wc.addUnit("tank", false, dock.x, dock.z, true), {
+    ferry: ship, mode: "aboard",
+  });
+  const ashore = Object.assign(wc.addUnit("tank", false, dock.inland.x, dock.inland.z, true), {
+    ferry: ship, mode: "embarking",
+  });
+  wc.updateFerries(0.25);
+  assert.ok(!aboard.dead);
+  assert.equal(aboard.ferry, null);
+  assert.equal(aboard.x, dock.inland.x);
+  assert.equal(aboard.z, dock.inland.z);
+  assert.equal(wc.isSolidIslandLand(aboard.x, aboard.z), true);
+  assert.equal(ashore.ferry, null);
+  assert.match(wc.playerVoyageStatus(19), /1 支未登船、1 支已安全離船/);
+});
+
+test("部隊更換陣營模型後，批次渲染使用新模型的零件", () => {
+  const { wc } = bootRealEngine();
+  const unit = wc.addUnit("tank", false, wc.base.x, wc.base.z, true);
+  wc.batchUnitModel(unit, false);
+  const oldParts = unit.meshParts;
+  assert.ok(oldParts.length > 0);
+  unit.mesh = modelsMod.createMilitaryModel("tank", 2);
+  wc.batchUnitModel(unit, false);
+  assert.notEqual(unit.meshParts, oldParts);
+  assert.ok(unit.meshParts.length > 0);
+  assert.ok(unit.meshParts.every((part) => part.parent === unit.mesh && part.visible));
+  wc.batchUnitModel(unit, true);
+  const beforePitch = unit.meshParts[0].matrixWorld.clone();
+  unit.mesh.rotation.x = 0.25;
+  wc.batchUnitModel(unit, true);
+  assert.ok(!unit.meshParts[0].matrixWorld.equals(beforePitch));
 });
