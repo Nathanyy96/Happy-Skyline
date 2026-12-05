@@ -299,7 +299,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => tr
   battleLogEntries, updateCityAlliances, alliedDefenseCalls, updateAllianceDefense, needsAlliedSupport, dispatchPlayerSupportToAlly,
   setDefenseRaids: (value) => { allowRaids = value; },
   friendlyCount, armyLimit, income, updateUI,
-  joinPlayerAlliance, allianceJoiningFee, updateDiplomaticCommitments, activePlayerAlly, cityDiplomacy,
+  joinPlayerAlliance, allianceJoiningFee, updateDiplomaticCommitments, activePlayerAlly, cityDiplomacy, areUnitsAllied,
   get playerDiplomacy() { return playerDiplomacy; }, setPlayerCityName, renamePlayerAlliance, renameOwnedCity,
   getAllianceName, getAllianceVoters, getAllianceGovernance, isJuniorAlliedCity,
   startAllianceVote, castPlayerAllianceVote, resolveAllianceVote, advanceAllianceBallots, updateActiveAllianceVotes, computeVoteTally, getVoteCooldownRemaining,
@@ -2485,4 +2485,106 @@ test("升格盟城失守再收復後，備份不恢復舊盟城身份", () => {
   assert.equal(recovered.autonomous, false);
   assert.equal(recovered.elevatedAlly, false);
   assert.equal(restored.getAllianceVoters(restored.playerAlliance).some((voter) => voter.id === city.index), false);
+});
+
+function verifyAffiliateHarborRetention(anotherAlly) {
+  const { wc, localStorageMock } = bootRealEngine(undefined, true);
+  for (const u of wc.units) u.dead = true;
+  const [city, neutral, ally] = wc.cities;
+  Object.assign(city, { owned: true, autonomous: true, abandoned: false, uprising: false });
+  assert.ok(wc.elevateAutonomousCity(city.index));
+  if (anotherAlly) assert.ok(wc.joinPlayerAlliance(ally));
+  neutral.allianceId = undefined;
+  const dock = city.navalPosition;
+  const vessel = wc.addUnit("destroyer", true, dock.x, dock.z, true);
+  const disabled = !anotherAlly, hp = 43, ammo = disabled ? 0 : vessel.ammo;
+  Object.assign(vessel, { mode: "guard", guardCity: city.index, reserveCity: city.index,
+    hp, ammo, disabled, alliedReserve: true, allianceOrderLocked: true,
+    allianceOrderId: wc.playerAlliance });
+  const playerTank = wc.addUnit("tank", false, wc.base.x, wc.base.z, true);
+  assert.ok(wc.areUnitsAllied(playerTank, vessel));
+  const demote = (engine, index) => {
+    assert.ok(engine.proposeDemoteElevatedCity(index));
+    const aid = engine.playerAlliance;
+    const vote = engine.activeAllianceVotes.get(aid);
+    vote.pending.length = 0;
+    vote.votes.player = "demote";
+    engine.seedVoteRandom(100000);
+    engine.time = vote.deadline;
+    engine.resolveAllianceVote(aid);
+  };
+  demote(wc, city.index);
+  assert.ok(city.owned && city.autonomous && !city.uprising);
+  wc.simulation(0.05);
+  assert.equal(vessel.guardCity, city.index);
+  assert.equal(vessel.autonomousHome, city.index);
+  assert.equal(vessel.allyTroop, false);
+  assert.equal(vessel.alliedReserve, false);
+  assert.equal(vessel.allianceOrderLocked, false);
+  assert.equal(vessel.allianceOrderId, undefined);
+  assert.equal(vessel.hp, hp);
+  assert.equal(vessel.ammo, ammo);
+  assert.equal(vessel.disabled, disabled);
+  assert.equal(wc.friendlyCount(), 1);
+  assert.ok(wc.areUnitsAllied(playerTank, vessel));
+  assert.ok(wc.battleLogEntries.some(e => JSON.stringify(e).includes("港防艦保留於原港")));
+  wc.save();
+  const restored = bootRealEngine(campMod.readCampaignFile(JSON.stringify({
+    format: "war-clash-campaign", version: 1,
+    campaign: JSON.parse(localStorageMock.getItem("warclash-save"))
+  })), true).wc;
+  restored.simulation(0.05);
+  const ships = restored.units.filter(u => !u.dead && u.type === "destroyer" && u.guardCity === city.index);
+  assert.equal(ships.length, 1, "讀檔不能複製守艦");
+  const [ship] = ships;
+  assert.equal(ship.autonomousHome, city.index);
+  assert.equal(ship.guardCity, city.index);
+  assert.equal(ship.enemy, false);
+  assert.equal(ship.hp, hp);
+  assert.equal(ship.ammo, ammo);
+  assert.equal(ship.disabled, disabled);
+  assert.ok(restored.elevateAutonomousCity(city.index));
+  assert.equal(ship.autonomousHome, undefined);
+  assert.equal(ship.guardCity, city.index);
+  assert.equal(ship.enemy, true);
+  assert.ok(!ship.dead);
+  assert.equal(ship.hp, hp);
+}
+test("降格港防：有外部盟友仍保留原港守艦、讀檔與再升格不複製", () => verifyAffiliateHarborRetention(true));
+test("降格港防：最後一座正式盟城降格不轉投鄰城", () => verifyAffiliateHarborRetention(false));
+
+test("降格港防：抗命時守艦不計入陸上交戰，抗命成功仍屬原盟城", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  for (const u of wc.units) u.dead = true;
+  const [city] = wc.cities;
+  Object.assign(city, { owned: true, autonomous: true, abandoned: false, uprising: false });
+  assert.ok(wc.elevateAutonomousCity(city.index));
+  const { x, z } = city.navalPosition;
+  const ship = wc.addUnit("destroyer", true, x, z, true);
+  Object.assign(ship, { mode: "guard", guardCity: city.index });
+  assert.ok(wc.proposeDemoteElevatedCity(city.index));
+  const aid = wc.playerAlliance, vote = wc.activeAllianceVotes.get(aid);
+  vote.pending.length = 0;
+  vote.votes.player = "demote";
+  wc.seedVoteRandom(1);
+  wc.time = vote.deadline;
+  wc.resolveAllianceVote(aid);
+  assert.ok(city.demoteDefiance && city.uprising, "低亂數觸發抗命起義");
+  assert.equal(ship.enemy, false);
+  assert.equal(ship.mode, "guard");
+  assert.equal(ship.x, x);
+  assert.equal(ship.z, z);
+  // 即使守艦離市中心投影小於 20u，也不能當成進城阻止起義的陸軍。
+  Object.assign(ship, { x: city.x, z: city.z });
+  const rebel = wc.addUnit("infantry", true, city.x, city.z, true);
+  Object.assign(rebel, { mode: "uprising", target: city.index });
+  city.uprisingCapture = 29.9;
+  wc.updateOccupation(0.2, true);
+  assert.equal(city.uprising, false);
+  assert.equal(city.owned, false);
+  assert.equal(city.elevatedAlly, true);
+  assert.equal(ship.guardCity, city.index);
+  assert.equal(ship.autonomousHome, undefined);
+  assert.equal(ship.enemy, true);
+  assert.ok(!ship.dead);
 });

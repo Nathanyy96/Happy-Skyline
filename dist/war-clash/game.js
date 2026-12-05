@@ -2871,21 +2871,46 @@ function activateAffiliateCity(city, joinAlliance = true) {
   if (!city.owned || !city.autonomous || city.outpost || city.abandoned || city.uprising) return false;
   // 轉成真正由城市自行管理的盟城，與普通盟城共用外交、軍事與經濟流程。
   if (joinAlliance && playerAlliance == null && !cities.some((_, i) => !cities.some((c) => c.allianceId === i))) return false;
-  demobilizeAutonomousGarrison(city.index);
+  // 港防艦沿用同一艘船和泊位，不能當成陸軍名冊補員。
+  demobilizeAutonomousGarrison(city.index, true);
   Object.assign(city, {owned:false, autonomous:false, outpost:false, elevatedAlly:true,
     aiOutpost:false, aiSubordinate:false, aiElevatedAlly:false, sharedBy:undefined, allianceId:undefined,
     sovereignCity:undefined, scouted:true, stability:undefined});
   city.flag.material = mat("#b96855");
   operationalFacilityKey = "";
+  restoreIndependentHarborFleet(city);
   return !joinAlliance || joinPlayerAlliance(city, true);
+}
+function restoreIndependentHarborFleet(city) {
+  for (const ship of units) {
+    if (ship.dead || ship.autonomousHome !== city.index || specs[ship.type].domain !== "sea") continue;
+    restoreAlliedTroop(ship, city);
+    Object.assign(ship, {autonomousHome:undefined, reserveCity:city.index,
+      mode:ship.disabled ? "disabled" : "guard", navalRoute:null});
+  }
 }
 function restoreAffiliateAutonomy(city) {
   // 先召回原盟城外派部隊；只把所屬正規守軍併入自治名冊，不重複增加兵力。
   stopOutgoingAllianceAssignments(city);
   city.reserveRoster ??= [];
+  let navalGuards = 0;
   for (const unit of units) {
-    if (unit.dead || !(unit.enemy && (unit.reserveCity ?? unit.guardCity) === city.index)) continue;
-    if (!unit.ferry && !unit.ferryStage && specs[unit.type].domain !== "sea") {
+    if (unit.dead || unit.ferry || unit.ferryStage ||
+        !(unit.enemy && (unit.reserveCity ?? unit.guardCity) === city.index)) continue;
+    if (specs[unit.type].domain === "sea") {
+      // 降格只改治理身分。港防艦留在原城，不進入敵方守軍的鄰城補位流程。
+      scene.remove(unit.mesh);
+      unit.mesh = createMilitaryModel(unit.type, 0);
+      unit.mesh.position.set(unit.x, -0.6, unit.z);
+      scene.add(unit.mesh);
+      Object.assign(unit, {enemy:false, autonomousHome:city.index, originCity:city.index,
+        reserveCity:undefined, allyTroop:false, allyHome:undefined, alliedReserve:false,
+        alliedReserveLockedUntil:0, allianceOrderLocked:false, allianceOrderId:undefined, raidGroup:undefined});
+      postGarrison(unit, city.index, true);
+      if (unit.disabled) unit.mode = "disabled";
+      unit.navalRoute = null;
+      navalGuards++;
+    } else {
       if (city.reserveRoster.length < 50)
         city.reserveRoster.push([unit.type, Math.max(0.01, unit.hp), Math.max(0, unit.ammo)]);
       unit.dead = true;
@@ -2897,6 +2922,7 @@ function restoreAffiliateAutonomy(city) {
   city.flag.material = mat("#d9ee91");
   operationalFacilityKey = "";
   replenishAutonomousGarrison(city.index);
+  if (navalGuards) logBattle(`${city.name} 的 ${navalGuards} 支港防艦保留於原港，改隸自治守軍。`, "ally", city);
 }
 function isDemotableAllianceCity(city, allianceId, actor) {
   if (!city || city.owned || city.uprising || cityDiplomacy(city).exitAt || city.allianceId !== allianceId) return false;
@@ -6898,7 +6924,8 @@ function restoreAlliedTroop(unit, home) {
   unit.allyHome = undefined;
   unit.jointOccupation = false;
   unit.mesh = createMilitaryModel(unit.type, home.x > 130 ? 2 : home.x > 0 ? 3 : 1);
-  unit.mesh.position.set(unit.x, specs[unit.type].domain === "air" ? 10 : 0.25, unit.z);
+  const domain = specs[unit.type].domain;
+  unit.mesh.position.set(unit.x, domain === "air" ? 10 : domain === "sea" ? -0.6 : 0.25, unit.z);
   scene.add(unit.mesh);
   Object.assign(unit, { mode: "guard", target: null, guardCity: home.index, formation: null });
 }
@@ -9426,7 +9453,8 @@ function requestPlayerAlliedDefense(city = playerDefenseCity()) {
 function replenishAutonomousGarrison(index) {
   const city = cities[index];
   city.reserveRoster ??= [];
-  const garrison = units.filter((unit) => !unit.dead && unit.autonomousHome === index);
+  const garrison = units.filter((unit) => !unit.dead && unit.autonomousHome === index &&
+    specs[unit.type].domain !== "sea");
   for (let slot = garrison.length; slot < 4; slot++) {
     const needsAircraft = slot === 3 && !garrison.some((unit) => specs[unit.type].domain === "air");
     const air = needsAircraft
@@ -9445,12 +9473,14 @@ function replenishAutonomousGarrison(index) {
     if (ammo != null) unit.ammo = Math.min(specs[type].ammo, ammo);
   }
 }
-function demobilizeAutonomousGarrison(index) {
+function demobilizeAutonomousGarrison(index, preserveFleet = false) {
   const city = cities[index];
   city.reserveRoster ??= [];
   for (const unit of units) {
-    if (unit.dead || unit.autonomousHome !== index) continue;
-    if (city.reserveRoster.length < 50) {
+    if (unit.dead || unit.autonomousHome !== index ||
+        (preserveFleet && specs[unit.type].domain === "sea")) continue;
+    // 陸軍名冊不能生成海軍；若自治身分消失，撤下原自治守軍。
+    if (specs[unit.type].domain !== "sea" && city.reserveRoster.length < 50) {
       city.reserveRoster.push([unit.type, Math.max(0.01, Number(unit.hp.toFixed(2))), Number(unit.ammo.toFixed(2))]);
     }
     unit.dead = true;
@@ -9482,7 +9512,8 @@ function updateAutonomousSupport() {
     replenishAutonomousGarrison(index);
     if (defenses.includes(index)) continue;
     const guards = units.filter((unit) => unit.autonomousHome === index && unit.mode === "guard" &&
-      !unit.enemy && !unit.dead && !unit.disabled && unit.ammo >= 1 && specs[unit.type].damage > 0);
+      !unit.enemy && !unit.dead && !unit.disabled && unit.ammo >= 1 &&
+      specs[unit.type].domain !== "sea" && specs[unit.type].damage > 0);
     const available = guards.slice(1);
     for (const unit of available) {
       const target = destinations.find((candidate) => candidate !== index &&
@@ -11185,7 +11216,8 @@ function triggerCityUprising(index, sponsorCity = null, isDemoteDefiance = false
     replenishAutonomousGarrison(index);
     let slot = 0;
     for (const unit of units) {
-      if (unit.dead || unit.autonomousHome !== index) continue;
+      // 港防艦不參與爭奪陸上市中心，守在原港等治理結果。
+      if (unit.dead || unit.autonomousHome !== index || specs[unit.type].domain === "sea") continue;
       scene.remove(unit.mesh);
       unit.mesh = createMilitaryModel(unit.type, city.x > 130 ? 2 : city.x > 0 ? 3 : 1);
       // Push autonomous rebels out to perimeter (15u) so they cannot 0-second insta-capture the center
@@ -11322,6 +11354,7 @@ function updateOccupation(dt, hasPower) {
         const rebelAtCenter = rebels.some((unit) => !unit.disabled && specs[unit.type].domain === "land" &&
           Math.hypot(unit.x - city.x, unit.z - city.z) < 7);
         const playerDefending = units.some((unit) => !unit.enemy && !unit.dead && !unit.disabled &&
+          !(unit.autonomousHome === index && specs[unit.type].domain === "sea") &&
           specs[unit.type].damage > 0 && Math.hypot(unit.x - city.x, unit.z - city.z) < 20);
         if (rebelAtCenter && !playerDefending) {
           city.uprisingCapture = Math.min(UPRISING_CAPTURE_SECONDS, (city.uprisingCapture ?? 0) + dt);
@@ -11369,7 +11402,8 @@ function updateOccupation(dt, hasPower) {
             unit.guardCity = index;
             unit.autonomousHome = undefined;
           }
-          if (!wasAutonomous) seedCityReserve(index);
+          if (wasAutonomous) restoreIndependentHarborFleet(city);
+          else seedCityReserve(index);
           logBattle(`城市淪陷：${city.name} 超過 ${UPRISING_CAPTURE_SECONDS} 秒未能平亂，叛軍奪下市中心宣布獨立！`, "warn", city);
           notify(`${city.name}的叛軍奪下市中心，城市重新獨立。`);
         }
