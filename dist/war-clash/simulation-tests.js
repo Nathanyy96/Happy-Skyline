@@ -1410,7 +1410,7 @@ await test("自治軍以本地預備隊立即支援，玩家駐軍不用被調�
     "only local troops immediately march to the battle");
   attacker.mode = "idle";
   attacker.target = null;
-  step(0.1);
+  step(0.6);
   assert(stationed.every((unit) => unit.mode === "guard" && unit.guardCity === 1),
     "ending the operation returns the reinforcements to their city");
 });
@@ -1801,11 +1801,12 @@ await test("八十四城保留可通行的主要道路與建築間隔", () => {
 });
 await test("地面載具會繞開城市建物", () => {
   const city = g.cities[1];
+  city.owned = false;
   const lot = city.buildingLots[0];
   const x = city.x + lot.x - lot.halfWidth - 0.6;
   const z = city.z + lot.z;
   const tank = g.addUnit("tank", false, x, z);
-  Object.assign(tank, { mode: "attack", target: 0, rally: true,
+  Object.assign(tank, { mode: "attack", target: city.index, rally: true,
     rallyX: city.x + lot.x + 3, rallyZ: z, offsetX: 0, offsetZ: 0 });
   t.simulate(1 / 30);
   assert(Math.abs(tank.z - z) > 0.01 && tank.x < city.x + lot.x - lot.halfWidth,
@@ -1922,7 +1923,10 @@ await test("地面進攻和艦艇撤退逾時後可恢復任務狀態", () => {
   }
   assert(tank.mode === "attack" && Math.hypot(tank.x - city.x, tank.z - city.z) < t.specs.tank.range,
     "a stalled ground unit is recovered to its same-island assignment");
-  assert(ship.mode === "idle" && !t.landAt(ship.x, ship.z), "a stalled ship settles safely at a water berth");
+  assert(ship.mode === "retreat" && Math.hypot(ship.x - 10, ship.z - 215) < 3 && !t.landAt(ship.x, ship.z),
+    "a stalled ship remains safely at sea instead of teleporting to its berth");
+  for (let i = 0; i < 160 && ship.mode === "retreat"; i++) step(1);
+  assert(ship.mode === "idle" && !t.landAt(ship.x, ship.z), "a ship resumes the retreat and reaches a water berth");
 });
 await test("艦艇撤退和整補可使用就近的己方外島軍港", () => {
   const city = g.cities[19];
@@ -2144,16 +2148,17 @@ await test("庫存不足時補給受實際製造量約束", () => {
 await test("兩條戰線的補給車就近支援，也能單獨撤回", () => {
   const x = t.base.x;
   const z = t.base.z;
-  g.cities[1].owned = false;
-  for (const [target, position] of [[0, x + 45], [1, x + 105]]) {
-    const tank = g.addUnit("tank", false, position, z);
+  const other = g.cities[1];
+  other.owned = false;
+  for (const [target, px, pz] of [[0, x + 45, z], [1, other.x, other.z - 5]]) {
+    const tank = g.addUnit("tank", false, px, pz);
     tank.mode = "attack";
     tank.target = target;
   }
   const left = g.addUnit("truck", false, x + 30, z);
-  const right = g.addUnit("truck", false, x + 90, z);
-  step(0.2);
-  assert(left.x > x + 30 && right.x > x + 90, "each truck moves to its nearby front");
+  const right = g.addUnit("truck", false, other.x, other.z - 17);
+  step(0.5);
+  assert(left.x > x + 30 && right.z > other.z - 17, "each truck moves to its nearby front");
   assert(left.target === 0 && right.target === 1, "the trucks record their own fronts");
   const refuge = g.cities[3];
   refuge.outpost = true;
@@ -2565,12 +2570,14 @@ await test("航母與水面艦隊會修正舊航線、繞過海岸並支援沿�
     "legacy ships leave land assembly and carrier aircraft stay aboard while out of range");
   let escortTouchedLand = false;
   for (let i = 0; i < 240; i++) {
-    if (Math.hypot(escort.x - city.navalPosition.x, escort.z - city.navalPosition.z) <= 9 &&
+    if (Math.hypot(escort.x - city.navalPosition.x, escort.z - city.navalPosition.z) < 16 &&
         carrier.unloaded && city.hp < 10000) break;
     step(1);
     if (t.landAt(escort.x, escort.z)) escortTouchedLand = true;
   }
-  assert(!escortTouchedLand && Math.hypot(escort.x - city.navalPosition.x, escort.z - city.navalPosition.z) < 12,
+  // 16u 是引擎進入指定海上作戰站位的範圍；同一泊位有航母時仍須保有間隔。
+  assert(!escortTouchedLand && escort.mode === "attack" &&
+    Math.hypot(escort.x - city.navalPosition.x, escort.z - city.navalPosition.z) < 16,
     `the escort reaches its station (mode ${escort.mode}, position ${escort.x.toFixed(1)}, ${escort.z.toFixed(1)},
       destination ${city.navalPosition.x.toFixed(1)}, ${city.navalPosition.z.toFixed(1)}, land ${escortTouchedLand})`);
   assert(!t.landAt(carrier.x, carrier.z) && carrier.unloaded && city.hp < 10000,

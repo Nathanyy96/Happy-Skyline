@@ -186,21 +186,28 @@ try {
   const autoBuild = page.locator("#autobuild");
   if (await autoBuild.innerText() === "自動配置：開") await autoBuild.click();
   await page.locator('#cards [data-item="camp"]').click();
-  const buildSites = await page.evaluate(() => {
-    const { base, screenAt, landAt } = window.warClash.test;
-    // 在手機上用實際未被面板覆蓋的可建地塊，而非假定固定螢幕座標。
+  const readySites = await page.waitForFunction(() => {
+    const { base, groundAt, placementIssue, screenAt } = window.warClash.test;
+    const canvas = window.warClash.renderer.domElement;
+    // 使用遊戲實際建地規則與遊戲畫布；手機版面變動時不拿被操作列遮住的座標當可建地。
     const sites = [];
-    for (const [dx, dz] of [[15, 0], [12, 8], [-8, 15], [0, 18], [12, 14]]) {
-      if (!landAt(base.x + dx, base.z + dz)) continue;
-      const point = screenAt(base.x + dx, base.z + dz);
-      if (document.elementFromPoint(point.x, point.y) === window.warClash.renderer.domElement) sites.push(point);
+    for (const radius of [12, 18, 26, 34, 46, 56]) {
+      for (let i = 0; i < 16; i++) {
+        const angle = i * Math.PI / 8;
+        const { x, y } = screenAt(base.x + Math.cos(angle) * radius, base.z + Math.sin(angle) * radius);
+        if (![[0,0], [8,0], [-8,0], [0,8], [0,-8]].every(([dx,dy]) =>
+          document.elementFromPoint(x + dx, y + dy) === canvas)) continue;
+        const land = groundAt(x, y);
+        if (land && !placementIssue("camp", land.x, land.z)) sites.push({ x, y });
+      }
     }
-    return sites;
-  });
-  assert.ok(buildSites.length, "手機上應有未被面板遮住的可建地塊");
+    return sites.length ? sites : null;
+  }, undefined, { timeout: 10000 });
+  const buildSites = await readySites.jsonValue();
+  await readySites.dispose();
   const confirmBuild = page.getByRole("button", { name: "確認建造" });
   let placementReady = false;
-  for (const point of buildSites) {
+  for (const point of buildSites.slice(0, 8)) {
     await buildTouch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
     await buildTouch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     if (await confirmBuild.isVisible() && await confirmBuild.isEnabled()) {
@@ -208,7 +215,7 @@ try {
       break;
     }
   }
-  assert.ok(placementReady, "觸控可建地塊應顯示可操作的確認建造按鈕");
+  assert.ok(placementReady, `觸控可建地塊應顯示可操作的確認建造按鈕：${await page.locator("#dockhint").textContent()}`);
   assert.equal(await page.evaluate(() => window.warClash.buildings.length), 1);
   await confirmBuild.click();
   assert.equal(await page.evaluate(() =>

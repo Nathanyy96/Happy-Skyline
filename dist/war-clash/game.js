@@ -344,6 +344,8 @@ function southFerryBerth(anchor, firstOffset = 10, available = null) {
   return best;
 }
 const ferryDock = worldCampaign ? worldBaseHarbor : southFerryBerth({ x: -160, z: 0 });
+// 舊圖的原軍港有時貼在海岸安全邊界內；使用已驗證可通航的主基地碼頭。
+const defaultServiceBerth = waterRouteClear(fleetHarbor, fleetHarbor) ? fleetHarbor : ferryDock ?? fleetHarbor;
 function waterRouteClear(from, to) {
   if (worldCampaign) return worldWaterClear(islands, from, to, 7);
   const segMinX = from.x < to.x ? from.x : to.x;
@@ -506,7 +508,8 @@ function navalWaypoint(unit, target) {
     // 舊存檔的船艦可能已落在陸地，先移到最近的安全海面再重算航線。
     const radius = isShipNearAssignedStation(unit) ? 1.35 : shipHullRadius(unit.type);
     if (!seaHullClear(unit.x, unit.z, radius)) {
-      const open = findOpenSeaSpot(unit.x, unit.z, radius, unit);
+      const open = isSolidIslandLand(unit.x, unit.z) ? recoverBeachedShip(unit, radius, target)
+        : findOpenSeaSpot(unit.x, unit.z, radius, unit);
       unit.x = open.x;
       unit.z = open.z;
     }
@@ -1429,11 +1432,11 @@ function navalServiceBerth(unit) {
   };
   const previous = unit.serviceBerth;
   if (previous?.mode === unit.mode &&
-      (previous.point === fleetHarbor || (buildings.includes(previous.point) && available(previous.point))))
+      (previous.point === defaultServiceBerth || (buildings.includes(previous.point) && available(previous.point))))
     return previous.point;
   const point = buildings.filter(available).reduce((nearest, port) =>
     Math.hypot(unit.x - port.x, unit.z - port.z) < Math.hypot(unit.x - nearest.x, unit.z - nearest.z)
-      ? port : nearest, fleetHarbor);
+      ? port : nearest, defaultServiceBerth);
   unit.serviceBerth = { mode: unit.mode, point };
   return point;
 }
@@ -1476,23 +1479,23 @@ function seaHullClear(x, z, radius = 4.2) {
   }
   return true;
 }
-function findOpenSeaSpot(x, z, radius = 4.5, ignoreUnit = null) {
+function findOpenSeaSpot(x, z, radius = 4.5, ignoreUnit = null, allowed = () => true) {
   const occupied = (px, pz) => units.some((other) => other !== ignoreUnit && !other.dead &&
     specs[other.type]?.domain === "sea" &&
     Math.hypot(other.x - px, other.z - pz) < (radius + shipHullRadius(other.type) + 1.0));
-  if (seaHullClear(x, z, radius) && !occupied(x, z)) return { x, z };
+  if (allowed(x, z) && seaHullClear(x, z, radius) && !occupied(x, z)) return { x, z };
   for (let ring = 4; ring <= 44; ring += 4) {
     for (let k = 0; k < 12; k++) {
       const a = (k / 12) * Math.PI * 2;
       const cx = x + Math.cos(a) * ring, cz = z + Math.sin(a) * ring;
-      if (seaHullClear(cx, cz, radius) && !occupied(cx, cz)) return { x: cx, z: cz };
+      if (allowed(cx, cz) && seaHullClear(cx, cz, radius) && !occupied(cx, cz)) return { x: cx, z: cz };
     }
   }
   if (!seaHullClear(x, z, radius)) {
     let nearest = null, distance = Infinity;
     for (const point of seaWaypoints) {
       const d = Math.hypot(point.x - x, point.z - z);
-      if (d < distance && seaHullClear(point.x, point.z, radius) && !occupied(point.x, point.z)) {
+      if (d < distance && allowed(point.x, point.z) && seaHullClear(point.x, point.z, radius) && !occupied(point.x, point.z)) {
         nearest = point;
         distance = d;
       }
@@ -1501,10 +1504,26 @@ function findOpenSeaSpot(x, z, radius = 4.5, ignoreUnit = null) {
   }
   return { x, z };
 }
+// 舊存檔整艘船擱在陸地時，同時確認移出的落點能接上航道，且不落入無關警戒圈。
+function recoverBeachedShip(unit, radius, destination) {
+  const hazards = cityAvoidanceWaypoint(unit, unit.x, unit.z, null, destination, [unit]);
+  const outsidePatrols = (x, z) => hazards.every(h => Math.hypot(x - h.x, z - h.z) >= h.radius + 2) &&
+    waterRouteClear({x, z}, {x, z});
+  return findOpenSeaSpot(unit.x, unit.z, radius, unit, outsidePatrols);
+}
 function pushShipOffLand(unit, dt = 0.05) {
   if (isShipNearAssignedStation(unit)) return;
   const r = shipHullRadius(unit.type);
   if (seaHullClear(unit.x, unit.z, r)) return;
+  if (isSolidIslandLand(unit.x, unit.z)) {
+    const city = cities[unit.target ?? unit.guardCity];
+    const destination = unit.navalRoute?.target ??
+      (unit.type === "landing" ? city?.landingPosition : city?.navalPosition) ?? defaultServiceBerth;
+    const open = recoverBeachedShip(unit, r, destination);
+    unit.x = open.x;
+    unit.z = open.z;
+    return;
+  }
   let pushX = 0, pushZ = 0;
   for (let k = 0; k < 8; k++) {
     const a = (k / 8) * Math.PI * 2;
@@ -1845,7 +1864,7 @@ function marchLandToward(unit, goal, dt, routeDestination = goal) {
   // 正式維修或拖救會合點的最後幾格可貼靠，仍由 advanceUnit 檢查地形與警戒區。
   const vx0 = dx / distance, vz0 = dz / distance;
   const {vx, vz} = next === goal && routeDestination === goal && distance <= 6
-    ? {vx:vx0, vz:vz0} : steerLandUnit(unit, vx0, vz0, step);
+    ? {vx:vx0, vz:vz0} : steerLandUnit(unit, vx0, vz0, step, unit.type === "recovery");
   if (!vx && !vz) return;
   const desiredYaw = Math.atan2(vx, vz) + Math.PI;
   const turned = turnToward(unit.mesh.rotation.y, desiredYaw, (unit.type === "radartruck" ? 4.8 : 4.6) * dt);
@@ -3987,6 +4006,7 @@ function releaseTow(unit) {
   unit.tow.beingTowed = false;
   unit.tow.towing = false;
   unit.tow = null;
+  unit.towRepairFallback = null;
 }
 function uprisingFacilityRestricted(unit, building) {
   const city = Number.isInteger(building.cityIndex) ? cities[building.cityIndex] : null;
@@ -9753,7 +9773,8 @@ function updateAutonomousSupport() {
   const assigned = new Map();
   for (const unit of units) {
     if (unit.dead || unit.mode !== "autonomousSupport") continue;
-    if (defenses.includes(unit.autonomousHome) || (defenses.length && !defenses.includes(unit.target)))
+    if (!destinations.includes(unit.target) || defenses.includes(unit.autonomousHome) ||
+        (defenses.length && !defenses.includes(unit.target)))
       Object.assign(unit, { mode: "guard", target: null });
     else assigned.set(unit.target, (assigned.get(unit.target) ?? 0) + 1);
   }
@@ -11996,7 +12017,9 @@ function dispatchArmyEvacuations() {
   }
   if (!requests.size) return;
   const ferries = units.filter((ship) => !ship.enemy && !ship.dead && !ship.disabled && !ship.ferryStage &&
-    !ship.allianceOrderLocked && !ship.allyTroop && ship.mode === "idle" && isFerry(ship));
+    !ship.allianceOrderLocked && !ship.allyTroop && isFerry(ship) &&
+    // 全軍撤退也會通知空的運輸艦；撤回中的空艦可接人，不必先繞回基地一次。
+    (ship.mode === "idle" || ship.mode === "retreat" && ship.type !== "carrier"));
   for (const [island, army] of requests) {
     if (units.some((ship) => !ship.enemy && !ship.dead && !ship.disabled && ship.ferryStage === "pickup" &&
         (resourceIslands[ship.ferryIsland] ?? cityIsland(cities[ship.ferryDestination])) === island)) continue;
@@ -12146,7 +12169,7 @@ function isLandPointBlocked(u, x, z, vx, vz) {
   }
   return false;
 }
-function steerLandUnit(u, vx, vz, step) {
+function steerLandUnit(u, vx, vz, step, skirtFacilities = false) {
   const probe = Math.max(step, 1.15);
   const nx = u.x + vx * probe, nz = u.z + vz * probe;
   if (!isLandPointBlocked(u, nx, nz, vx, vz)) {
@@ -12162,7 +12185,7 @@ function steerLandUnit(u, vx, vz, step) {
     }
   }
   // If directly blocked by a building facade, slide tangentially (+90/-90 deg) first so units clear corners cleanly
-  const hitBuilding = land(nx, nz) && cityBuildingAt(nx, nz, 0.25);
+  const hitBuilding = land(nx, nz) && (skirtFacilities || cityBuildingAt(nx, nz, 0.25));
   const baseAng = Math.atan2(vz, vx);
   const side = u._steerSide ?? (u._steerSide = (u.offsetX ?? 0) >= 0 ? 1 : -1);
   if (hitBuilding) {
@@ -13423,12 +13446,23 @@ function simulation(dt) {
           ? u.recoveryTransport ? u.rescuePickup : u.enemy ? enemyRepairFacility(u)
             : nearestServiceFacility(u, "repair", "land")
           : victim;
-        if (dest) {
-          const dx = dest.x - u.x,
-            dz = dest.z - u.z,
+        let recoverySite = dest;
+        // 舊圖的維修中心有時與別城港站警戒圈重疊；拖救改走同島的安全基地。
+        if (victim.towing && !u.recoveryTransport && !u.enemy && dest?.type === "repair" &&
+            cityIsland(u) === cityIsland(base)) {
+          const fallback = u.towRepairFallback;
+          if (fallback?.hp > 0 && buildings.includes(fallback)) recoverySite = fallback;
+          else if (landAvoidanceWaypoint(u, dest.x, dest.z, null, dest) === u) {
+            u.towRepairFallback = buildings.find(b => b.type === "hq" && b.hp > 0 && cityIsland(b) === cityIsland(u));
+            recoverySite = u.towRepairFallback ?? dest;
+          }
+        }
+        if (recoverySite) {
+          const dx = recoverySite.x - u.x,
+            dz = recoverySite.z - u.z,
             d = Math.hypot(dx, dz);
           if (d > 2) {
-            marchLandToward(u, dest, dt);
+            marchLandToward(u, recoverySite, dt);
           } else if (!victim.towing) {
             victim.towing = true;
           } else if (u.recoveryTransport) {
@@ -13438,6 +13472,7 @@ function simulation(dt) {
             releaseTow(u);
             victim.hp = Math.max(10, victim.max * 0.12);
             victim.mode = victim.enemy ? "guard" : "repair";
+            if (recoverySite !== dest) victim.recoveryRepairSite = recoverySite;
             victim.mesh.rotation.z = 0;
             if (!u.enemy) notify("受損載具已拖回維修中心。");
           }
@@ -13491,6 +13526,8 @@ function simulation(dt) {
       const autonomousCity = cities[u.autonomousHome];
       const subPenDepot = !u.enemy && isSubmarineUnit(u) ? nearestPlayerSubPen(u) : null;
       const depot = subPenDepot
+        ?? (facility === "repair" && u.recoveryRepairSite?.hp > 0 && buildings.includes(u.recoveryRepairSite)
+          ? u.recoveryRepairSite : null)
         ?? (autonomousCity?.owned
           ? autonomousCity.facilities.find((building) => building.type === facility && building.hp > 0) ?? autonomousCity
           : nearestServiceFacility(u, facility, s.domain));
@@ -13563,6 +13600,7 @@ function simulation(dt) {
               (u.mode === "repair" || u.reserve > 100)) || (u.reserve >= 24 && remainingStock <= 0))
           ) {
             u.serviceBerth = null;
+            u.recoveryRepairSite = null;
             if (u.type === "truck") {
               u.target = cities[u.resumeTarget] && !cities[u.resumeTarget].owned ? u.resumeTarget : null;
               u.resumeTarget = null;
@@ -16028,6 +16066,7 @@ if (
       const point = worldPoint({ clientX: x, clientY: y });
       return point && { x: point.x, z: point.z };
     },
+    placementIssue,
     screenAt: (x, z) => {
       camera.updateMatrixWorld();
       const point = new THREE.Vector3(x, 0, z).project(camera);
