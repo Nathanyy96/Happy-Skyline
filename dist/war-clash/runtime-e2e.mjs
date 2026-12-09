@@ -3073,3 +3073,55 @@ test("部隊更換陣營模型後，批次渲染使用新模型的零件", () =>
   wc.batchUnitModel(unit, true);
   assert.ok(!unit.meshParts[0].matrixWorld.equals(beforePitch));
 });
+
+test("救援運輸艦失能時保留已登船載具，修復後可繼續卸載", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  const dock = wc.ferryDock;
+  const ship = Object.assign(wc.addUnit("landing", false, dock.x, dock.z, true), {
+    mode: "disabled", disabled: true, ferryStage: "rescueReturn",
+    ferryDestination: 19, recoveryMission: true,
+  });
+  const truck = Object.assign(wc.addUnit("recovery", false, dock.x, dock.z, true), {
+    ferry: ship, mode: "aboard", recoveryTransport: true,
+  });
+  const victim = Object.assign(wc.addUnit("tank", false, dock.x, dock.z, true), {
+    ferry: ship, mode: "aboard", disabled: true, recoveryTransport: true,
+  });
+  Object.assign(ship, { rescueTruck: truck, rescueVictim: victim });
+  wc.updateFerries(0.25);
+  assert.equal(ship.ferryStage, "rescueReturn");
+  assert.equal(truck.ferry, ship);
+  assert.equal(victim.ferry, ship);
+  assert.ok(!truck.dead && !victim.dead);
+
+  Object.assign(ship, { disabled: false, mode: "ferry" });
+  wc.updateFerries(0.25);
+  assert.equal(ship.ferryStage, undefined);
+  assert.equal(truck.tow, victim);
+  assert.equal(victim.ferry, null);
+  assert.equal(victim.x, dock.inland.x);
+  assert.equal(victim.z, dock.inland.z);
+});
+
+test("救援艦於外島登船時下令全軍撤退，已登船的車輛可以安全離船", () => {
+  const { wc, mockDoc } = bootRealEngine(undefined, true);
+  const target = wc.cities[19];
+  const dock = target.landingPosition;
+  const ship = Object.assign(wc.addUnit("landing", false, dock.x, dock.z, true), {
+    mode: "ferry", ferryStage: "rescueBoarding", ferryDestination: 19, recoveryMission: true,
+  });
+  const truck = Object.assign(wc.addUnit("recovery", false, dock.x, dock.z, true), {
+    ferry: ship, mode: "aboard", recoveryTransport: true,
+  });
+  const victim = Object.assign(wc.addUnit("tank", false, dock.inland.x, dock.inland.z, true), {
+    ferry: ship, mode: "embarking", disabled: true, recoveryTransport: true,
+  });
+  Object.assign(ship, { rescueTruck: truck, rescueVictim: victim });
+  mockDoc.getElementById("retreat").click();
+  assert.equal(ship.ferryStage, undefined);
+  assert.ok(!truck.dead && !victim.dead);
+  assert.equal(truck.ferry, null);
+  assert.equal(truck.x, dock.inland.x);
+  assert.equal(truck.z, dock.inland.z);
+  assert.equal(victim.ferry, null);
+});

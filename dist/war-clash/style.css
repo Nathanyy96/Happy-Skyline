@@ -1221,6 +1221,10 @@ footer button, footer a { pointer-events: auto; }
   z-index: 7;
   touch-action: manipulation;
 }
+/* Keep save controls reachable when the open base panel overlaps the minimap. */
+.mission:has(#base-logistics:not([hidden])) {
+  z-index: 8;
+}
 #strategic-map.map-closed {
   display: none;
 }

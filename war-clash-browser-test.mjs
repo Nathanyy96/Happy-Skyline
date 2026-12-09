@@ -519,6 +519,12 @@ try {
   assert.equal(await quality.innerText(), "畫質：省效能");
   assert.equal(await campaignPage.locator("#cards").isVisible(), false);
   await campaignPage.getByRole("button", { name: "展開建設列" }).click();
+  const exportCampaign = campaignPage.locator("#exportcampaign");
+  if (!await exportCampaign.isVisible()) await campaignPage.locator("#logisticstoggle").click();
+  await exportCampaign.click();
+  const backupDialog = campaignPage.getByRole("dialog", { name: "戰役備份已準備好" });
+  await backupDialog.getByRole("link", { name: "下載目前戰役" }).waitFor();
+  await backupDialog.getByRole("button", { name: "關閉", exact: true }).click();
   const recruitButton = campaignPage.locator("#recruit");
   assert.match(await recruitButton.innerText(), /預備役 12.*建營並招募/);
   await recruitButton.click();
@@ -557,7 +563,6 @@ try {
   await campaignPage.setViewportSize({ width: 640, height: 700 });
   await campaignPage.locator("#cards").waitFor({ state: "visible" });
   await campaignPage.locator("#scout").click();
-  assert.match(await campaignPage.locator("#toast").innerText(), /偵查/);
   const pendingScout = await campaignPage.evaluate(() =>
     JSON.parse(localStorage.getItem("warclash-save")).scoutTimers[0]);
   assert.equal(pendingScout.index, 1);

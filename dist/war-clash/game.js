@@ -12351,12 +12351,14 @@ function ferryTravelEta(ship, waypoint, destination) {
 }
 function releaseFerry(ship, cargo) {
   const count = ship.ferryManifestSize ?? cargo.length;
-  const boarding = ship.ferryStage === "boarding";
   const aboard = cargo.filter((unit) => unit.mode === "aboard").length;
-  const sunk = boarding ? 0 : aboard;
-  const boardingInland = boarding && aboard
-    ? (cities[ship.enemy ? ship.guardCity : ship.ferryOriginCity]?.landingPosition ?? ferryDock).inland
-    : null;
+  let boardingInland = null;
+  if (aboard && ship.ferryStage === "boarding") {
+    boardingInland = (cities[ship.enemy ? ship.guardCity : ship.ferryOriginCity]?.landingPosition ?? ferryDock).inland;
+  } else if (aboard && ship.recoveryMission && ship.ferryStage === "rescueBoarding") {
+    boardingInland = cities[ship.ferryDestination]?.landingPosition?.inland ?? null;
+  }
+  const sunk = boardingInland ? 0 : aboard;
   const left = ship.ferryLeftAshore ?? 0;
   const lost = Math.max(0, count - cargo.length - left) + sunk;
   if (count && !ship.ferryVoyageReport && (ship.dead || !cargo.length) && ordinaryPlayerFerry(ship)) {
@@ -12442,7 +12444,7 @@ function updateFerries(dt) {
       const victim = ship.rescueVictim;
       const cargo = units.filter((unit) => !unit.dead && unit.ferry === ship);
       const city = cities[ship.ferryDestination];
-      if (ship.dead || ship.disabled || !city || !truck || !victim || truck.dead || truck.disabled ||
+      if (ship.dead || !city || !truck || !victim || truck.dead || truck.disabled ||
           victim.dead || !canRecoverUnit(truck, victim)) {
         releaseFerry(ship, cargo);
         continue;
@@ -12452,6 +12454,7 @@ function updateFerries(dt) {
         releaseFerry(ship, cargo);
         continue;
       }
+      if (ship.disabled) continue;
       const dock = home?.landingPosition ?? ferryDock;
       const homeInland = dock.inland;
       if (ship.ferryStage === "rescueDeparture") {
@@ -12559,10 +12562,12 @@ function updateFerries(dt) {
       }
       continue;
     }
+    const cargo = [];
     for (const unit of units) {
-      if (unit.ferry === ship && unit.disabled && unit.mode !== "aboard") unit.ferry = null;
+      if (unit.ferry !== ship) continue;
+      if (unit.disabled && unit.mode !== "aboard") unit.ferry = null;
+      else if (!unit.dead) cargo.push(unit);
     }
-    const cargo = units.filter((unit) => !unit.dead && unit.ferry === ship);
     if (ship.dead || (!cargo.length && ship.ferryStage !== "aidStandby" && !ship.ferryStage.startsWith("return"))) {
       const reportLoss = ordinaryPlayerFerry(ship) && (cargo.length || ship.ferryManifestSize);
       releaseFerry(ship, cargo);
