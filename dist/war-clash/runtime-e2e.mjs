@@ -3164,3 +3164,22 @@ test("拖救車失能會放開拖車，另一輛救援車可以接手", () => {
   wc.simulation(1 / 30);
   assert.ok(replacement.tow === victim, "替補拖車應接手原本的載具");
 });
+
+test("防空飛彈不會借用敵方雷達延伸射程", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  const { x, z } = wc.base;
+  for (const unit of wc.units) unit.dead = true;
+  const battery = wc.addBuilding("missile", x, z);
+  const radar = wc.addBuilding("radar", x - 4, z);
+  radar.cityIndex = 0;
+  assert.equal(wc.cities[radar.cityIndex].owned, false);
+  const intruder = wc.addUnit("tank", true, x + 25, z, true);
+  const initialAmmo = battery.ammo;
+  wc.simulation(1 / 30);
+  assert.equal(battery.ammo, initialAmmo, "敵方雷達不得提供我方射程加成");
+
+  radar.cityIndex = undefined;
+  wc.simulation(1 / 30);
+  assert.equal(battery.ammo, initialAmmo - 1, "啟用我方雷達後，飛彈應能攻擊延伸射程內的目標");
+  assert.ok(!intruder.dead);
+});

@@ -15022,7 +15022,11 @@ function simulation(dt) {
       }
     }
   }
-  const hasAnyRadar = worldFacilities.some((x) => x.type === "radar" && x.hp > 0);
+  const hasFriendlyRadar = worldFacilities.some((facility) => {
+    if (facility.type !== "radar" || facility.hp <= 0) return false;
+    const city = facilityCity(facility);
+    return (!city || city.owned && !city.uprising) && isBuildingPowered(facility);
+  });
   for (const b of worldFacilities) {
     const cityOwner = cities[b.cityIndex];
     if (cityOwner && !cityOwner.owned && !cityOwner.scouted && !cityOwner.uprising) continue;
@@ -15045,7 +15049,7 @@ function simulation(dt) {
     const range =
       b.type === "mine"
         ? 3
-        : hasAnyRadar
+        : hasFriendlyRadar
           ? 30
           : 20;
     const ownerIsEnemy = !!cityOwner && (!cityOwner.owned || cityOwner.uprising);
