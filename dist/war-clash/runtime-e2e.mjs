@@ -295,7 +295,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => tr
   get money() { return money; }, set money(v) { money = v; },
   get fuelStock() { return fuelStock; }, set fuelStock(v) { fuelStock = v; },
   get playerAlliance() { return playerAlliance; },
-  get playerCityName() { return playerCityName; },
+  get playerCityName() { return playerCityName; }, get won() { return won; },
   landAvoidanceWaypoint, warningZoneIntersects, cityPatrolScanRadius, advanceUnit, specs,
   campaignLayout, islands, cities, units, buildings, navalRoute, updateFerries, dispatchArmyEvacuations, placementIssue, developedIncome, cityStockCap, resourceIslands, waterRouteClear, ferryDock, groundCanMove, isSolidIslandLand, cityIsland, navalWaypoint, seaHullClear, retreatDestination,
   allianceGovernance, activeAllianceVotes, allianceJointTargets, attackOrders, updateAttackOrders, updatePlayerWarAttrition, showAllyInvite, rivalMissions, updateResourceIslandsAndAlliedOffensives,
@@ -3124,4 +3124,23 @@ test("救援艦於外島登船時下令全軍撤退，已登船的車輛可以�
   assert.equal(truck.x, dock.inland.x);
   assert.equal(truck.z, dock.inland.z);
   assert.equal(victim.ferry, null);
+});
+
+test("勝利後升格城市會恢復正常戰役規則，目標欄不會指示攻擊盟城", () => {
+  const { wc, mockDoc } = bootRealEngine(undefined, true);
+  for (const unit of wc.units) unit.dead = true;
+  for (const city of wc.cities) city.owned = city.index !== 1;
+
+  wc.capture(wc.cities[1]);
+  assert.equal(wc.won, true);
+  const ally = wc.cities[0];
+  ally.autonomous = true;
+  assert.equal(wc.elevateAutonomousCity(ally.index), true);
+  assert.equal(wc.won, false);
+  assert.doesNotMatch(mockDoc.getElementById("objective").textContent, /偵查並佔領/);
+
+  const enemy = wc.cities[2];
+  enemy.owned = false;
+  wc.updateUI();
+  assert.equal(mockDoc.getElementById("objective").textContent, "目標：偵查並佔領" + enemy.name);
 });

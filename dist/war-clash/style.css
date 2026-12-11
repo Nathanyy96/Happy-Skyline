@@ -1212,18 +1212,23 @@ footer button, footer a { pointer-events: auto; }
   background: #22434d;
   border-color: #62eeff96;
 }
+#app {
+  --minimap-bottom: clamp(44px, calc(var(--dock-clearance, 250px) + 8px), 56dvh);
+  --minimap-width: clamp(150px, 18vw, 244px);
+}
 #app:not(.gallerymode):not(.battlefield-only) #strategic-map:not(.map-closed) {
   display: block;
   left: max(16px, env(safe-area-inset-left));
-  bottom: clamp(44px, calc(var(--dock-clearance, 250px) + 8px), 56dvh);
-  width: clamp(150px, 18vw, 244px);
+  bottom: var(--minimap-bottom);
+  width: var(--minimap-width);
   height: auto;
   z-index: 7;
   touch-action: manipulation;
 }
-/* Keep save controls reachable when the open base panel overlaps the minimap. */
-.mission:has(#base-logistics:not([hidden])) {
-  z-index: 8;
+/* Keep the scrollable base panel above the full clickable minimap. */
+#app:not(.gallerymode):not(.battlefield-only):has(#strategic-map:not(.map-closed)) .mission {
+  max-height: min(var(--mission-room, 100dvh),
+    max(0px, calc(100dvh - var(--mission-top, 118px) - var(--minimap-bottom) - var(--minimap-width) * 2 / 3 - 10px)));
 }
 #strategic-map.map-closed {
   display: none;
@@ -1233,16 +1238,19 @@ footer button, footer a { pointer-events: auto; }
   outline-offset: 2px;
 }
 @media (max-width: 560px) {
+  #app { --minimap-width: clamp(104px, 34vw, 154px); }
   #app:not(.gallerymode):not(.battlefield-only) #strategic-map:not(.map-closed) {
     left: max(8px, env(safe-area-inset-left));
-    width: clamp(104px, 34vw, 154px);
   }
 }
 @media (orientation: landscape) and (max-height: 470px) {
   #app:not(.gallerymode):not(.battlefield-only) #strategic-map:not(.map-closed) {
-    left: max(8px, env(safe-area-inset-left));
+    left: var(--mission-right, 220px);
     width: 113px;
     bottom: clamp(39px, calc(var(--dock-clearance, 160px) + 6px), 54dvh);
+  }
+  #app:not(.gallerymode):not(.battlefield-only):has(#strategic-map:not(.map-closed)) .mission {
+    max-height: var(--mission-room, calc(100dvh - 460px));
   }
 }
 .battlefield-only #strategic-map.map-open {

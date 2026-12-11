@@ -3172,6 +3172,7 @@ function activateAffiliateCity(city, joinAlliance = true) {
   if (joinAlliance && playerAlliance == null && !cities.some((_, i) => !cities.some((c) => c.allianceId === i))) return false;
   // 港防艦沿用同一艘船和泊位，不能當成陸軍名冊補員。
   demobilizeAutonomousGarrison(city.index, true);
+  won = false;
   Object.assign(city, {owned:false, autonomous:false, outpost:false, elevatedAlly:true,
     aiOutpost:false, aiSubordinate:false, aiElevatedAlly:false, sharedBy:undefined, allianceId:undefined,
     sovereignCity:undefined, scouted:true, stability:undefined});
@@ -9064,9 +9065,10 @@ function updateUI() {
     }
   }
   setText($("#clock"), `${Math.floor(time / 60).toString().padStart(2, "0")}:${Math.floor(time % 60).toString().padStart(2, "0")}`);
+  const nextEnemy = n < cities.length && cities.find((city) => !city.owned && !playerAllied(city));
   setText($("#objective"), n === cities.length
     ? "戰役完成：四國全境已控制"
-    : `目標：偵查並佔領${cities.find((c) => !c.owned).name}`);
+    : nextEnemy ? `目標：偵查並佔領${nextEnemy.name}` : "目前無敵對城市，未直轄城市均為盟城");
   updateTarget();
 }
 let resetting = false,
@@ -10410,6 +10412,7 @@ function occupyForCity(target, attacker) {
     city.sovereignCity = undefined;
   }
   city.owned = false;
+  won = false;
   city.elevatedAlly = false;
   city.demoteDefiance = false;
   city.abandoned = false;
@@ -15169,7 +15172,10 @@ const missionPanel = $(".mission");
 const tacticsPanel = $(".target");
 function updateDockClearance() {
   const dockTop = dock.getBoundingClientRect().top;
-  const panelRoom = Math.max(0, dockTop - missionPanel.offsetTop - 8);
+  const missionTop = missionPanel.offsetTop;
+  const panelRoom = Math.max(0, dockTop - missionTop - 8);
+  $("#app").style.setProperty("--mission-right", (missionPanel.offsetLeft + missionPanel.offsetWidth + 10) + "px");
+  missionPanel.style.setProperty("--mission-top", missionTop + "px");
   $("#app").style.setProperty("--dock-clearance", Math.max(0, innerHeight - dockTop) + "px");
   missionPanel.style.setProperty("--mission-room", panelRoom + "px");
   const tacticsRoom = Math.max(48, dockTop - tacticsPanel.offsetTop - 56);
