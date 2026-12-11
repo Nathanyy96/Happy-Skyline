@@ -3144,3 +3144,23 @@ test("勝利後升格城市會恢復正常戰役規則，目標欄不會指示�
   wc.updateUI();
   assert.equal(mockDoc.getElementById("objective").textContent, "目標：偵查並佔領" + enemy.name);
 });
+
+test("拖救車失能會放開拖車，另一輛救援車可以接手", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  const { x, z } = wc.base;
+  const truck = wc.addUnit("recovery", false, x, z, true);
+  const victim = Object.assign(wc.addUnit("tank", false, x + 8, z, true), {
+    hp: 1, mode: "disabled", disabled: true, beingTowed: true, towing: true,
+  });
+  truck.tow = victim;
+  wc.seedVoteRandom(1);
+  wc.damageUnit(truck, 100000);
+  assert.equal(truck.disabled, true);
+  assert.ok(truck.tow === null, "失能拖車應釋放原本的載具");
+  assert.equal(victim.beingTowed, false);
+  assert.equal(victim.towing, false);
+
+  const replacement = wc.addUnit("recovery", false, victim.x + 1, victim.z, true);
+  wc.simulation(1 / 30);
+  assert.ok(replacement.tow === victim, "替補拖車應接手原本的載具");
+});

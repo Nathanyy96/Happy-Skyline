@@ -8151,6 +8151,7 @@ function damageUnit(u, n, attacker = null) {
       u.hp = 1;
       u.disabled = true;
       u.mode = "disabled";
+      releaseTow(u);
       u.mesh.rotation.z = 0.13;
       if (!u.enemy) notify(
         u.type === "recovery"
