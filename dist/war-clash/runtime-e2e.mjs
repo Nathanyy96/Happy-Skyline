@@ -3183,3 +3183,26 @@ test("防空飛彈不會借用敵方雷達延伸射程", () => {
   assert.equal(battery.ammo, initialAmmo - 1, "啟用我方雷達後，飛彈應能攻擊延伸射程內的目標");
   assert.ok(!intruder.dead);
 });
+
+test("壓制命令會優先攻擊射程內的工事，即使附近有守軍", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  for (const unit of wc.units) unit.dead = true;
+  const target = wc.cities[0];
+  Object.assign(target, { scouted: true, fort: 80, maxfort: 80, reserveRoster: [] });
+  const tank = wc.addUnit("tank", false, target.x - 45, target.z, true);
+  const launcher = wc.addUnit("longmissile", false, target.x - 45, target.z, true);
+  const defender = Object.assign(wc.addUnit("tank", true, target.x - 40, target.z, true), {
+    mode: "guard", guardCity: target.index, cooldown: 1000,
+  });
+  assert.equal(wc.order("suppress", target.index, 1), true);
+  assert.equal(launcher.mode, "suppress", "壓制優先派出射程較長的部隊");
+  assert.notEqual(tank.mode, "suppress");
+  tank.dead = true;
+  launcher.formation = null;
+  launcher.rally = false;
+  const ammo = launcher.ammo;
+  for (let frame = 0; frame < 60; frame++) wc.simulation(1 / 30);
+  assert.ok(launcher.ammo < ammo, "長程部隊應已開火");
+  assert.equal(target.fort, 0, "下達壓制時，守軍不能吸走射向工事的火力");
+  assert.equal(defender.hp, defender.max);
+});

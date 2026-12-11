@@ -7562,7 +7562,11 @@ function order(mode, target = selected, limit = selectedSquadSize(), automatic =
     return notify("防空單位需要搭配坦克、步兵或其他對地部隊攻城。");
   if (mode === "suppress" && !c.scouted)
     return notify("必須先偵查才能精準攻擊防禦設施。");
-  available.sort((a, b) => Number(specs[a.type].antiAir === true) - Number(specs[b.type].antiAir === true));
+  available.sort((a, b) => {
+    const first = specs[a.type], second = specs[b.type];
+    const antiAirOrder = Number(first.antiAir === true) - Number(second.antiAir === true);
+    return antiAirOrder || (mode === "suppress" ? second.range - first.range : 0);
+  });
   const squad = available.slice(0, limit);
   const calledUp = squad.filter((unit) => reinforcements.has(unit)).length;
   const id = ++formationId;
@@ -14700,7 +14704,8 @@ function simulation(dt) {
         (!allowRaids || u.ferryStage === "pickup" || u.ferryStage.startsWith("return"))) &&
       !["resupply", "repair", "raidRetreat"].includes(u.mode)
     ) {
-      if (nearest) {
+      const suppressingFort = u.mode === "suppress" && engagingCity && city.fort > 0;
+      if (nearest && !suppressingFort) {
         const victim = nearest;
         u.lastCombatAt = time;
         const launchedDuringRaid = u.enemy && (u.mode === "raid" || !!u.ferryStage && u.raidGroup != null);
@@ -14765,7 +14770,7 @@ function simulation(dt) {
               const fortFactor = u.type === "bomber" ? 1.45 : (u.type === "artillery" || u.type === "longmissile" || s.domain === "sea") ? 1.3 : u.type === "infantry" ? 0.55 : 1;
               target.fort = Math.max(
                 0,
-                target.fort - s.damage * fortFactor * (u.mode === "suppress" ? 1.8 : 0.65),
+                target.fort - s.damage * fortFactor * (suppressingFort ? 1.8 : 0.65),
               );
               if (target.fort === 0) {
                 target.defMesh.visible = false;
