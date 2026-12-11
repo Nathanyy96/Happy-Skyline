@@ -14593,7 +14593,8 @@ function simulation(dt) {
           (b.x - u.x) ** 2 + (b.z - u.z) ** 2 < s.range ** 2)) fighting = true;
     if (
       (!fighting || (closingForSuppression && u.mode === "suppress") ||
-        (detour && !engagingCity) || navalTravel || u.mode === "raidRetreat") &&
+        (detour && !engagingCity) || navalTravel || u.mode === "raidRetreat" ||
+        (!u.enemy && u.mode === "retreat")) &&
       d > 1 &&
       !["resupply", "repair"].includes(u.mode) &&
       u.type !== "recovery" &&

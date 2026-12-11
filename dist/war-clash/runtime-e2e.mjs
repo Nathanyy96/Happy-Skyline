@@ -3224,3 +3224,20 @@ test("工事尚未進入射程時，壓制部隊與守軍交火仍繼續推進",
   for (let frame = 0; frame < 150 && target.fort > 0; frame++) wc.simulation(1 / 30);
   assert.equal(target.fort, 0);
 });
+
+test("全軍撤退時部隊會邊還擊邊撤離，不會原地打光彈藥", () => {
+  const { wc, mockDoc } = bootRealEngine(undefined, true);
+  for (const unit of wc.units) unit.dead = true;
+  const city = wc.cities[0];
+  const distance = Math.hypot(wc.base.x - city.x, wc.base.z - city.z);
+  const dx = (wc.base.x - city.x) / distance, dz = (wc.base.z - city.z) / distance;
+  const launcher = wc.addUnit("longmissile", false, city.x + dx * 49, city.z + dz * 49, true);
+  const defender = wc.addUnit("heavy", true, city.x + dx * 40, city.z + dz * 40, true);
+  Object.assign(defender, { mode: "guard", guardCity: city.index, cooldown: 1000, hp: 10000, max: 10000 });
+  const distanceToBase = () => Math.hypot(wc.base.x - launcher.x, wc.base.z - launcher.z);
+  const start = distanceToBase(), ammo = launcher.ammo;
+  mockDoc.getElementById("retreat").click();
+  for (let frame = 0; frame < 120; frame++) wc.simulation(1 / 30);
+  assert.ok(distanceToBase() < start - 1, "有敵人在射程內時也必須向基地撤離");
+  assert.ok(launcher.ammo < ammo, "撤離途中仍可以還擊");
+});
