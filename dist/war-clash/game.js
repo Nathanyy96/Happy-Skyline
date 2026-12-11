@@ -14499,10 +14499,12 @@ function simulation(dt) {
         Math.hypot(city.x - u.x, city.z - u.z) < s.range
       : !contested && !city.owned && !u.rally && !s.antiAir && s.damage > 0 &&
         Math.hypot(city.x - u.x, city.z - u.z) < s.range + (s.domain === "sea" ? 0 : 4));
+    const closingForSuppression = s.domain === "land" && u.mode === "suppress" &&
+      !u.rally && !s.antiAir && s.damage > 0 && city?.fort > 0 && !engagingCity;
     const advancing = s.domain === "land" && city && (u.enemy
       ? u.mode === "rivalAttack"
       : !u.enemy && !city.owned && ["attack", "suppress"].includes(u.mode)) &&
-      (u.rally || (!nearest && !engagingCity));
+      (u.rally || closingForSuppression || (!nearest && !engagingCity));
     if (advancing && !u.enemy && !contested && !detour &&
         !cityAvoidanceWaypoint(u, city.x, city.z) &&
         observeProgress(u, city, Math.hypot(city.x - u.x, city.z - u.z), 20)) {
@@ -14590,7 +14592,8 @@ function simulation(dt) {
         worldFacilities.some((b) => b.hp > 0 && (b.cityIndex == null || cities[b.cityIndex]?.owned) &&
           (b.x - u.x) ** 2 + (b.z - u.z) ** 2 < s.range ** 2)) fighting = true;
     if (
-      (!fighting || (detour && !engagingCity) || navalTravel || u.mode === "raidRetreat") &&
+      (!fighting || (closingForSuppression && u.mode === "suppress") ||
+        (detour && !engagingCity) || navalTravel || u.mode === "raidRetreat") &&
       d > 1 &&
       !["resupply", "repair"].includes(u.mode) &&
       u.type !== "recovery" &&

@@ -3206,3 +3206,21 @@ test("壓制命令會優先攻擊射程內的工事，即使附近有守軍", ()
   assert.equal(target.fort, 0, "下達壓制時，守軍不能吸走射向工事的火力");
   assert.equal(defender.hp, defender.max);
 });
+
+test("工事尚未進入射程時，壓制部隊與守軍交火仍繼續推進", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  for (const unit of wc.units) unit.dead = true;
+  const target = wc.cities[0];
+  Object.assign(target, { scouted: true, fort: 80, maxfort: 80, reserveRoster: [] });
+  const distance = Math.hypot(wc.base.x - target.x, wc.base.z - target.z);
+  const dx = (wc.base.x - target.x) / distance, dz = (wc.base.z - target.z) / distance;
+  const launcher = wc.addUnit("longmissile", false, target.x + dx * 100, target.z + dz * 100, true);
+  Object.assign(launcher, { mode: "suppress", target: target.index });
+  const defender = wc.addUnit("heavy", true, target.x + dx * 71, target.z + dz * 71, true);
+  Object.assign(defender, { mode: "guard", guardCity: target.index, cooldown: 1000, hp: 10000, max: 10000 });
+  for (let frame = 0; frame < 120; frame++) wc.simulation(1 / 30);
+  assert.ok(Math.hypot(launcher.x - target.x, launcher.z - target.z) < 99,
+    "進入守軍射程不應讓整個壓制命令停在工事射程外");
+  for (let frame = 0; frame < 150 && target.fort > 0; frame++) wc.simulation(1 / 30);
+  assert.equal(target.fort, 0);
+});
