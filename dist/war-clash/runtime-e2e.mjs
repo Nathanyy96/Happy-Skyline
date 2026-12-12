@@ -299,8 +299,9 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   triggerCityUprising, landAvoidanceWaypoint, warningZoneIntersects, cityPatrolScanRadius, advanceUnit, specs,
   campaignLayout, islands, cities, units, buildings, navalRoute, updateFerries, dispatchArmyEvacuations, placementIssue, developedIncome, cityStockCap, resourceIslands, waterRouteClear, ferryDock, groundCanMove, isSolidIslandLand, cityIsland, navalWaypoint, seaHullClear, retreatDestination,
   allianceGovernance, activeAllianceVotes, allianceJointTargets, attackOrders, updateAttackOrders, updatePlayerWarAttrition, showAllyInvite, rivalMissions, updateResourceIslandsAndAlliedOffensives,
-  battleLogEntries, updateCityAlliances, alliedDefenseCalls, updateAllianceDefense, needsAlliedSupport, dispatchPlayerSupportToAlly,
+  battleLogEntries, updateCityAlliances, alliedDefenseCalls, PLAYER_HQ_DEFENSE, headquartersDefenseSite, playerHQThreatened, cityUnderAttack, updateAllianceDefense, needsAlliedSupport, dispatchPlayerSupportToAlly,
   setDefenseRaids: (value) => { allowRaids = value; },
+  setRaidClock: (value) => { lastEnemy = value; },
   setAutoMuster: (value) => { autoMuster = value; },
   friendlyCount, armyLimit, income, updateUI,
   joinPlayerAlliance, allianceJoiningFee, updateDiplomaticCommitments, activePlayerAlly, cityDiplomacy, areUnitsAllied,
@@ -1618,6 +1619,7 @@ test("我方城市遇襲自動求援，敵方在途艦不會佔住盟軍名額",
 
 test("玩家可從戰術欄請求協防，備份重讀會保留原求援期限", () => {
   const {wc, mockDoc, localStorageMock, target, guards} = defenseFixture();
+  target.alliedDefenseDamageUntil = wc.time + 15;
   wc.selectCity(target.index);
   const request = mockDoc.getElementById("requestdefense");
   assert.equal(request.hidden, false);
@@ -2441,8 +2443,13 @@ test("只靠佔領與升格十城即可直接成立正式聯盟，外盟權限�
   assert.equal(wc.friendlyCount(),friendlyBefore);
   wc.selectCity(ordinary.index);
   wc.renderAllianceTab();
-  for (const key of ["ally-vote-attack","ally-vote-gov","ally-vote-leader","ally-assist","ally-joint","ally-request-defense"])
+  for (const key of ["ally-vote-attack","ally-vote-gov","ally-vote-leader","ally-assist","ally-joint"])
     assert.equal(card(ctx,key)?.disabled,false,key);
+  assert.equal(card(ctx,"ally-request-defense")?.disabled,true,"已結盟但城市和平，不能濫發求援");
+  ordinary.alliedDefenseDamageUntil = wc.time + 15;
+  wc.renderAllianceTab();
+  assert.equal(card(ctx,"ally-request-defense")?.disabled,false,"盟城權限有效，遇到威脅就開放求援");
+  ordinary.alliedDefenseDamageUntil = 0;
   assert.equal(card(ctx,"ally-local-council"),undefined);
   const partner=independent[0];
   const air=wc.addUnit("attackheli",false,wc.base.x,wc.base.z,true);
@@ -3725,8 +3732,9 @@ test("自治城收到手動求援或遇到無攻擊命令的路過兵，不會�
   const ally=wc.cities.find(c=>c!==city && c.index!==neutral.guardCity && !c.owned);
   assert.ok(wc.joinPlayerAlliance(ally));
   wc.selectCity(city.index);
+  assert.equal(mockDoc.getElementById("requestdefense").disabled,true);
   mockDoc.getElementById("requestdefense").click();
-  assert.ok(wc.alliedDefenseCalls.get(city.index)>wc.time);
+  assert.equal(wc.alliedDefenseCalls.has(city.index),false);
   wc.updateAutonomousSupport();
   assert.equal(wc.units.filter(u=>!u.dead&&u.autonomousHome===city.index).length,4);
   assert.equal(city.reserveRoster.length,4);
@@ -4148,4 +4156,124 @@ test("實際協防計入玩家及 AI 威望；同批撤回再派、空案、載�
   const loaded = bootRealEngine(read,true).wc;
   assert.deepEqual(voters(loaded).player, [oldPlayerScore + 2, 1]);
   assert.deepEqual(voters(loaded)[source.index], [start[source.index][0] + 2, start[source.index][1]]);
+});
+
+function headquartersDefenseFixture(overseas = false) {
+  const ctx = bootRealEngine(undefined,true);
+  const {wc} = ctx;
+  for (const u of wc.units) u.dead = true;
+  for (const c of wc.cities) Object.assign(c,{owned:false,allianceId:undefined,reserveRoster:[],stock:0});
+  const hq = wc.headquartersDefenseSite();
+  const distance = (c) => Math.hypot(c.x-hq.x,c.z-hq.z);
+  const ally = wc.cities.filter(c => (wc.cityIsland(c)!==wc.cityIsland(hq)) === overseas)
+    .sort((a,b) => distance(a)-distance(b))[0];
+  assert.ok(wc.joinPlayerAlliance(ally));
+  const hostile = wc.cities.find(c=>c!==ally && wc.cityIsland(c)===wc.cityIsland(hq));
+  const guards = Array.from({length:4},(_,i) => Object.assign(
+    wc.addUnit("tank",true,ally.x+i,ally.z+2,true),{mode:"guard",guardCity:ally.index,cooldown:10000}));
+  const passer = Object.assign(wc.addUnit("tank",true,hq.x+24,hq.z,true),{
+    mode:"idle",target:null,guardCity:hostile.index,cooldown:10000,
+  });
+  wc.time = 60;
+  wc.setDefenseRaids(true);
+  wc.setRaidClock(wc.time);
+  wc.selectCity(hostile.index);
+  return {...ctx,wc,hq,ally,hostile,guards,passer};
+}
+
+test("總部協防：未佔城可手動求援，路過不觸發，陸軍實際移動並在威脅解除後返回", () => {
+  const {wc,hq,ally,hostile,guards,passer,mockDoc,localStorageMock} = headquartersDefenseFixture();
+  const request = mockDoc.getElementById("requesthqdefense");
+  const panel = mockDoc.getElementById("allydefenseinvite");
+  assert.equal(wc.cities.some(c=>c.owned),false);
+  assert.ok(!request.hidden && request.disabled);
+  request.click();
+  assert.equal(wc.alliedDefenseCalls.has(wc.PLAYER_HQ_DEFENSE),false);
+  passer.mode = "raid";
+  passer.target = hostile.index; // 前往別處的敵軍不是總部威脅。
+  wc.updateTarget();
+  assert.equal(request.disabled,true);
+  passer.target = null;
+  wc.updateTarget();
+  assert.equal(request.disabled,false);
+  const origin = {x:guards[0].x,z:guards[0].z};
+  request.click();
+  const dispatched = guards.filter((unit) => unit.mode==="alliedSupport");
+  assert.equal(dispatched.length,2);
+  assert.ok(dispatched.every(u=>u.target===wc.PLAYER_HQ_DEFENSE));
+  assert.ok(dispatched.some(u=>u.x===origin.x&&u.z===origin.z),"受理不應瞬移部隊");
+  assert.equal(panel.hidden,true,"玩家自己的求援不能顯示成外部盟城邀請");
+  assert.equal(request.disabled,true);
+  assert.equal(wc.alliedDefenseCalls.size,1,"總部不是任一真實城的索引");
+  assert.equal(wc.getAllianceVoters(wc.playerAlliance).find(v=>v.id===ally.index)?.diplomacyScore, ally.diplomacyScore + dispatched.length);
+  const portable = campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,
+    campaign:JSON.parse(localStorageMock.getItem("warclash-save"))}));
+  const {wc:loaded} = bootRealEngine(portable,true);
+  assert.equal(loaded.alliedDefenseCalls.get(wc.PLAYER_HQ_DEFENSE),wc.alliedDefenseCalls.get(wc.PLAYER_HQ_DEFENSE));
+  assert.ok(loaded.units.some(u=>u.mode==="alliedSupport" && u.target===wc.PLAYER_HQ_DEFENSE));
+  wc.simulation(0.2);
+  const moving = dispatched[0];
+  assert.notDeepEqual({x:moving.x,z:moving.z},origin,"部隊以真實行軍朝總部移動");
+  passer.dead = true;
+  wc.updateAllianceDefense(true);
+  assert.equal(wc.alliedDefenseCalls.has(wc.PLAYER_HQ_DEFENSE),false);
+  for(let i=0;i<80&&moving.mode!=="guard";i++) wc.simulation(0.25);
+  assert.equal(moving.mode,"guard","支援解除後回本城崗位，而非留在總部");
+  assert.equal(moving.guardCity,ally.index);
+  assert.ok(Math.hypot(moving.x-hq.x,moving.z-hq.z)>10);
+});
+
+test("總部協防：跨海部隊與船艦可備份還原，解除威脅時載員原路返航", () => {
+  const {wc,hq,ally,passer,mockDoc,localStorageMock} = headquartersDefenseFixture(true);
+  assert.ok(hq.landingPosition);
+  const ship = Object.assign(wc.addUnit("landing",true,ally.landingPosition.x,ally.landingPosition.z,true),{
+    mode:"guard",guardCity:ally.index,
+  });
+  passer.mode = "raid";
+  wc.updateTarget();
+  mockDoc.getElementById("requesthqdefense").click();
+  assert.equal(ship.ferryDestination,wc.PLAYER_HQ_DEFENSE);
+  assert.equal(ship.ferryStage,"boarding");
+  for (let i=0;i<160 && ship.ferryStage==="boarding";i++) {wc.time+=.25;wc.updateFerries(.25);}
+  assert.ok(["outbound","crossing"].includes(ship.ferryStage),ship.ferryStage);
+  wc.save();
+  const portable = campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,
+    campaign:JSON.parse(localStorageMock.getItem("warclash-save"))}));
+  const {wc:loaded} = bootRealEngine(portable,true);
+  const restored = loaded.units.find(u=>u.type==="landing" && u.ferryDestination===wc.PLAYER_HQ_DEFENSE);
+  assert.ok(restored);
+  assert.equal(loaded.units.filter(u=>u.ferry===restored && u.mode==="aboard").length,2);
+  const raider = loaded.units.find(u=>u.mode==="raid" && u.target==null);
+  raider.dead = true;
+  loaded.updateAllianceDefense(true);
+  for(let i=0;i<200 && restored.ferryStage;i++) {loaded.time+=.25;loaded.updateFerries(.25);}
+  assert.equal(restored.ferryStage,undefined);
+  assert.equal(loaded.units.filter(u=>!u.dead && u.type==="tank" && u.mode==="guard" && u.guardCity===ally.index).length,4,
+    "沒有卸載到海面或被丟棄，所有原來守軍仍在");
+});
+
+test("總部協防：跨海援軍到總部卸載，威脅解除後接運原隊返回", () => {
+  const {wc,hq,ally,passer,mockDoc} = headquartersDefenseFixture(true);
+  const ship = Object.assign(wc.addUnit("landing",true,ally.landingPosition.x,ally.landingPosition.z,true),{
+    mode:"guard",guardCity:ally.index,
+  });
+  passer.mode="raid";
+  wc.updateTarget();
+  mockDoc.getElementById("requesthqdefense").click();
+  for(let i=0;i<1600 && ship.ferryStage!=="aidStandby";i++) {
+    wc.time+=.25;
+    wc.updateAllianceDefense();
+    wc.updateFerries(.25);
+  }
+  assert.equal(ship.ferryStage,"aidStandby","船應完成航行，不能只是報告『已出發』");
+  const unloaded = wc.units.filter(u=>u.mode==="alliedSupport" && u.target===wc.PLAYER_HQ_DEFENSE && !u.ferry);
+  assert.equal(unloaded.length,2);
+  assert.ok(unloaded.every(u=>wc.cityIsland(u)===wc.cityIsland(hq)));
+  assert.notEqual(wc.cityIsland(ally),wc.cityIsland(hq));
+  passer.dead=true;
+  wc.updateAllianceDefense(true);
+  for(let i=0;i<1800 && ship.ferryStage;i++) {wc.time+=.25;wc.updateFerries(.25);}
+  assert.equal(ship.ferryStage,undefined);
+  assert.ok(unloaded.every(u=>u.mode==="guard" && !u.dead && !u.ferry &&
+    wc.cityIsland(u)===wc.cityIsland(ally)),"船應接回當初在總部卸載的原隊");
 });
