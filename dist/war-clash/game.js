@@ -17202,6 +17202,9 @@ function updateBars() {
         resourceIslands[inspected.ferryIsland] ?? inspected.resourceTarget;
       const contact = inspected.localEngagement;
       const isolated = inspected.type === "recovery" && recoveryCrewOnHold(inspected) && !inspected.ferry;
+      const cargo = inspected.type === "recovery" ? inspected.tow : null;
+      const cargoName = cargo?.towing && cargo.disabled && !cargo.dead &&
+        (!cargo.enemy || activePlayerAlly(cities[cargo.guardCity])) ? specs[cargo.type]?.name : null;
       const rescueStatus = isolated ? "所屬救援站暫停派車，待城市恢復" :
         inspected.type === "recovery" && inspected.tow
         ? (inspected.tow.towing ? "正在拖回受損載具" : "已出勤，前往失能載具")
@@ -17215,6 +17218,7 @@ function updateBars() {
       const status = "狀態：" + (isolated ? rescueStatus : routeBlocked ? "無安全陸路，等待重新規劃" : replanning ? "行進受阻，重新規劃路線" :
         rescueStatus ?? (inspected.rally ? "集結等待隊友" : (navalStatus ?? statusNames[inspected.mode] ?? inspected.mode))) +
         (orderTarget ? ` · 目標：${orderTarget.name}` : "") +
+        (!isolated && cargoName ? ` · 拖運：${cargoName}` : "") +
         (contact && !contact.dead && !contact.disabled && orderTarget ? ` · 接觸敵軍：${specs[contact.type].name}` : "") +
         (service ? " · " + service : "") + (transport ? " · " + transport : "") +
         (!inspected.disabled && inspected.bypass > 0 ? " · 正在嘗試脫離障礙" : "");
@@ -17273,6 +17277,8 @@ function updateBars() {
       (u.mode === "embarking" && u.ferry?.ferryStage === "pickup" && u.ferry.raidGroup == null) ||
       u.ferryStage === "aidStandby" ||
       (u.type === "recovery" && !!u.tow) ||
+      // AI 盟軍使用 enemy 欄位；已掛接的傷車不因離開交戰六秒而消失。
+      (u.disabled && u.towing && activePlayerAlly(cities[u.guardCity])) ||
       u.recoveryMission ||
        (u.ferryStage && u.raidGroup == null && u.ferryDestination != null &&
          ["boarding", "outbound", "crossing", "arrival", "pickup", "returnDock", "returnSea", "returnCoast"].includes(u.ferryStage)));

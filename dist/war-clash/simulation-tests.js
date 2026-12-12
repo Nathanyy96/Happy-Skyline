@@ -1995,6 +1995,43 @@ await testWithoutCameraCull("偵查保留兵力情報，只有交戰敵軍顯示
   assert(backgrounds.count === 1 && enemyFill.count === 0 && !nearby.mesh.visible,
     "enemy instances disappear once the engagement has ended");
 });
+await testWithoutCameraCull("盟軍拖救不隱藏已掛接的友軍傷車，也不揭露敵軍", () => {
+  const [home, rival] = g.cities;
+  home.owned = false;
+  rival.owned = false;
+  t.joinPlayerAlliance(home);
+  const truck = Object.assign(g.addUnit("recovery", true, home.x, home.z, true), { guardCity: home.index });
+  const casualty = Object.assign(g.addUnit("tank", true, home.x - 2, home.z, true), {
+    guardCity: home.index, mode: "disabled", disabled: true, towing: true, beingTowed: true,
+  });
+  const unrelated = Object.assign(g.addUnit("tank", true, rival.x - 2, rival.z, true), {
+    guardCity: rival.index, mode: "disabled", disabled: true, towing: true, beingTowed: true,
+  });
+  const playerCasualty = Object.assign(g.addUnit("tank", false, home.x - 4, home.z, true), {
+    mode: "disabled", disabled: true,
+  });
+  truck.tow = casualty;
+  t.inspectUnit(truck);
+  t.updateHealthBars();
+  assert(playerCasualty.tacticalVisible && playerCasualty.mesh.parent === g.scene, "我方傷車仍可見");
+  assert(document.querySelector("#unitpanel").textContent.includes(`拖運：${t.specs.tank.name}`),
+    "拖車面板說明正在拖運的盟軍載具名稱");
+  assert(truck.tacticalVisible && truck.mesh.parent === g.scene, "盟軍拖車可見");
+  assert(casualty.tacticalVisible && casualty.mesh.parent === g.scene, "已掛接的盟軍傷車可見");
+  assert(!unrelated.tacticalVisible && unrelated.mesh.parent !== g.scene, "其他敵軍仍受戰爭迷霧限制");
+  truck.tow = unrelated;
+  t.updateHealthBars();
+  assert(!document.querySelector("#unitpanel").textContent.includes("拖運："), "面板不揭露其他敵軍的名稱");
+  truck.tow = playerCasualty;
+  playerCasualty.towing = true;
+  t.updateHealthBars();
+  assert(document.querySelector("#unitpanel").textContent.includes(`拖運：${t.specs.tank.name}`),
+    "拖車面板同樣顯示合法拖運的我方傷車名稱");
+  casualty.towing = false;
+  truck.tow = null;
+  t.updateHealthBars();
+  assert(!casualty.tacticalVisible && casualty.mesh.parent !== g.scene, "解掛後恢復一般可見規則");
+});
 await test("待命顯示遵從玩家設定，省效能模式保留交戰與任務部隊", () => {
   const button = document.querySelector("#quality");
   const idleSetting = document.querySelector("#showidleunits");
