@@ -5639,3 +5639,24 @@ test("空海軍地方產線：新舊地圖各 84 城可用真正的本地工位�
     assert.deepEqual(missing,[],`${wc.campaignLayout}：${JSON.stringify(missing)}`);
   }
 });
+
+test("新地圖島嶼索引保留海岸與網格邊界的原始陸地判定", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  const check = (x, z) => {
+    const original = wc.islands.find(island => worldMod.worldContains(island, x, z));
+    assert.equal(wc.cityIsland({ x, z }), original, `island at ${x}, ${z}`);
+    assert.equal(wc.isSolidIslandLand(x, z), !!original, `land at ${x}, ${z}`);
+  };
+  for (let x = -2304; x <= 2304; x += 64) {
+    for (let z = -1536; z <= 1536; z += 64) {
+      check(x, z);
+      check(x - 0.001, z + 0.001);
+    }
+  }
+  for (const island of wc.islands) {
+    for (const { x, z } of island.outline) {
+      check(x, z);
+      check(x + 0.001, z - 0.001);
+    }
+  }
+});

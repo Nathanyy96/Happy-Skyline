@@ -214,6 +214,35 @@ const legacyIslands = [
   { x: -780, z: 190, radiusX: 62, radiusZ: 48, resourceIsland: true, landmark: "coralTerrace", name: "南珊瑚疊岩島", bonusIncome: 24 },
 ];
 const islands = worldCampaign ? createWorldLandmasses() : legacyIslands;
+const worldIslandCellSize = 128;
+const worldIslandColumns = new Map();
+if (worldCampaign) {
+  // Broad phase only. Preserve island order and defer coast edges to worldContains.
+  for (const island of islands) {
+    const minX = Math.floor(island.minX / worldIslandCellSize);
+    const maxX = Math.floor(island.maxX / worldIslandCellSize);
+    const minZ = Math.floor(island.minZ / worldIslandCellSize);
+    const maxZ = Math.floor(island.maxZ / worldIslandCellSize);
+    for (let gx = minX; gx <= maxX; gx++) {
+      let column = worldIslandColumns.get(gx);
+      if (!column) worldIslandColumns.set(gx, column = new Map());
+      for (let gz = minZ; gz <= maxZ; gz++) {
+        let bucket = column.get(gz);
+        if (!bucket) column.set(gz, bucket = []);
+        bucket.push(island);
+      }
+    }
+  }
+}
+function worldIslandAt(x, z) {
+  const column = worldIslandColumns.get(Math.floor(x / worldIslandCellSize));
+  const candidates = column?.get(Math.floor(z / worldIslandCellSize));
+  if (!candidates) return undefined;
+  for (const island of candidates) {
+    if (worldContains(island, x, z)) return island;
+  }
+  return undefined;
+}
 function islandRadiusFactor(island, angle) {
   const sh = island.shape;
   if (!sh) return 1;
@@ -1394,7 +1423,7 @@ let autoGarrison = gameStorage.getItem("warclash-auto-garrison") !== "0";
 function cityIsland(point) {
   if (!point) return undefined;
   if (point._island !== undefined) return point._island ?? undefined;
-  if (worldCampaign) return islands.find((island) => worldContains(island, point.x, point.z));
+  if (worldCampaign) return worldIslandAt(point.x, point.z);
   for (let i = 0; i < islands.length; i++) {
     const island = islands[i];
     if (point.x <= island.minX || point.x >= island.maxX ||
@@ -1497,7 +1526,7 @@ function isShipNearAssignedStation(unit) {
   return false;
 }
 function isSolidIslandLand(x, z) {
-  if (worldCampaign) return islands.some((island) => worldContains(island, x, z));
+  if (worldCampaign) return worldIslandAt(x, z) !== undefined;
   for (let i = 0; i < islands.length; i++) {
     const island = islands[i];
     if (x <= island.minX || x >= island.maxX || z <= island.minZ || z >= island.maxZ) continue;
