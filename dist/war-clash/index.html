@@ -104,6 +104,14 @@
       <div id="toast" role="status">
         指揮官，基地已就緒。按「組建先遣隊」，選擇城鎮即可協同出擊。
       </div>
+      <dialog id="action-confirm-dialog" aria-labelledby="action-confirm-title" aria-describedby="action-confirm-description">
+        <h2 id="action-confirm-title"></h2>
+        <p id="action-confirm-description"></p>
+        <div>
+          <button id="action-confirm-no" type="button" autofocus>取消</button>
+          <button id="action-confirm-yes" type="button">確認</button>
+        </div>
+      </dialog>
       <dialog id="demolish-dialog" aria-labelledby="demolish-title" aria-describedby="demolish-description demolish-effects">
         <h2 id="demolish-title">拆除設施</h2>
         <p id="demolish-description">拆除後不退還建造費。</p>

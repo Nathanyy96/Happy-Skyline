@@ -26,9 +26,7 @@ try {
   const prompt = [];
   page.on("dialog", async (event) => {
     prompt.push(event.message());
-    if (event.message().includes("確定退出") && prompt.filter((msg)=>msg.includes("確定退出")).length === 1)
-      await event.dismiss();
-    else await event.accept();
+    await event.dismiss();
   });
   const invite = page.locator("#inviteally");
   const toast = page.locator("#toast");
@@ -62,8 +60,18 @@ try {
   await page.locator('[data-tab="alliance"]').click();
   const leave = page.locator('[data-ally-action="ally-leave"]');
   await leave.click();
-  assert.equal((await snap()).state.exitAt,undefined,"取消確認不退出");
+  const confirmDialog = page.locator("#action-confirm-dialog");
+  assert.equal(await confirmDialog.isVisible(),true);
+  assert.match(await confirmDialog.innerText(),/30 秒安全撤離/);
+  assert.equal((await snap()).state.exitAt,undefined,"光開啟遊戲內確認不退出");
+  await page.keyboard.press("Escape");
+  assert.equal(await confirmDialog.isVisible(),false);
+  assert.equal((await snap()).state.exitAt,undefined,"Escape 取消不退出");
   await leave.click();
+  await page.locator("#action-confirm-no").click();
+  assert.equal((await snap()).state.exitAt,undefined,"取消按鈕不退出");
+  await leave.click();
+  await page.locator("#action-confirm-yes").click();
   assert.ok((await snap()).state.exitAt);
   assert.match(await leave.textContent(), /撤離中/);
   await page.evaluate(()=>window.warClash.test.advanceDiplomacyClockForTest(30));
@@ -83,7 +91,7 @@ try {
   assert.match(await offer.textContent(), /接受結盟邀請（\$\d+）/);
   await offer.click();
   assert.notEqual((await snap()).ally,null);
-  assert.equal(prompt.length,2,"只有兩次退盟確認，接受邀請不再另外確認");
+  assert.deepEqual(prompt,[],"申請、接受邀請及退盟都不得呼叫瀏覽器確認");
   assert.deepEqual(errors, []);
   console.log(`PASS Chromium：${firstName} 拒絕不阻擋 ${secondName}；申請無彈窗，退盟確認與冷卻仍正常。`);
 } finally {

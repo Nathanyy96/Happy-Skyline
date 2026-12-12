@@ -5527,6 +5527,32 @@ function notify(t, level = "info", loc = null) {
   toastTime = 6;
   recordEvent(t, level, loc);
 }
+// 有後果的操作在遊戲內確認；對話框開啟時暫停戰役，取消不執行任何改動。
+function confirmInGame(title, message, label, action) {
+  const dlg = $("#action-confirm-dialog");
+  if (!dlg || dlg.open) return false;
+  const wasPaused = paused;
+  paused = true;
+  $("#action-confirm-title").textContent = title;
+  $("#action-confirm-description").textContent = message;
+  const yes = $("#action-confirm-yes");
+  const no = $("#action-confirm-no");
+  yes.textContent = label;
+  let completed = false;
+  const finish = (accepted) => {
+    if (completed) return;
+    completed = true;
+    yes.onclick = no.onclick = dlg.oncancel = null;
+    dlg.close();
+    paused = wasPaused;
+    if (accepted) action();
+  };
+  yes.onclick = () => finish(true);
+  no.onclick = () => finish(false);
+  dlg.oncancel = (event) => { event.preventDefault(); finish(false); };
+  dlg.showModal();
+  return true;
+}
 function toggleTargetPanel(announce = false) {
   const panel = document.querySelector("aside.target");
   const btn = $("#targettoggle");
@@ -6335,7 +6361,7 @@ function renderAllianceTab() {
     ? "直接從此處發起聯盟投票（進攻目標／運作方式／首領選舉）、調度同盟協防與管理聯盟"
     : localOnly && voters.length > 1
       ? "自治城可升格為正式盟城，不需另外邀請城邦；升格前可查看本地票權。"
-      : "點選地圖上的獨立城邦並在右側欄點擊「邀請結盟」即可組建聯盟";
+      : "點選地圖上的獨立城邦並在右側欄點「申請結盟」，等對方同意後才會組建聯盟";
   const cards = [{
     id: "ally-guide",
     badge: "指南",
@@ -7276,6 +7302,39 @@ function declinePlayerAllianceOffer(index) {
   save();
   return true;
 }
+function setCityAutonomy(city) {
+  if (campaignDefeated() || !city.owned || city.abandoned || city.uprising || city.elevatedAlly) return;
+  const index = city.index;
+  city.autonomous = !city.autonomous;
+  if (city.autonomous) {
+    city.stability = Math.max(70, city.stability ?? 70);
+    city.abandoned = false;
+    city.outpost = false;
+    replenishAutonomousGarrison(index);
+    for (const unit of units) if (!unit.enemy && unit.target === index &&
+        ["attack", "suppress"].includes(unit.mode)) recallUnit(unit);
+  } else {
+    demobilizeAutonomousGarrison(index);
+  }
+  updateUI();
+  save();
+  notify(`${city.name}已${city.autonomous ? "轉為自治城市（高穩定、自動民兵協防、稅收 80%）" : "降格為一般佔領城市"}。`);
+}
+function setCityOutpost(city) {
+  if (campaignDefeated() || !city.owned || city.uprising || city.outpost || city.elevatedAlly) return;
+  if (money < 300) return notify("設立軍事據點需要 $300。");
+  money -= 300;
+  if (city.autonomous) {
+    demobilizeAutonomousGarrison(city.index);
+    city.autonomous = false;
+  }
+  city.abandoned = false;
+  city.outpost = true;
+  city.stability = Math.min(100, (city.stability ?? 70) + 20);
+  updateUI();
+  save();
+  notify(`${city.name}已設為軍事據點（可前線回防、跨海跳板與本地徵兵，維持全額稅收）。`);
+}
 const cityActions = {
   upgradecity: ["擴建強城 Lv.2 $700", () => {
     const city = cities[selected];
@@ -7307,28 +7366,19 @@ const cityActions = {
     notify(`${city.name} 已升級為 ${title}！`);
   }],
   autonomous: ["升格自治城市", () => {
-    const city = cities[selected];
+    const index = selected;
+    const city = cities[index];
     if (!city.owned || city.abandoned || city.uprising) return;
     if (city.elevatedAlly) {
-      proposeDemoteElevatedCity(selected);
+      proposeDemoteElevatedCity(index);
       return;
     }
-    if (!city.autonomous && city.outpost && !window.confirm(
-      `${city.name}改為自治城市？軍事據點會撤除，停止本地徵兵，稅收由 100% 降為 80%（未計其他加成與分成）。`)) return;
-    city.autonomous = !city.autonomous;
-    city.stability = city.autonomous ? Math.max(70, city.stability ?? 70) : city.stability;
-    if (city.autonomous) {
-      city.abandoned = false;
-      if (city.outpost) city.outpost = false; // Option B: mutually exclusive with military outpost
-      replenishAutonomousGarrison(selected);
-      for (const unit of units) if (!unit.enemy && unit.target === selected &&
-          ["attack", "suppress"].includes(unit.mode)) recallUnit(unit);
-    } else {
-      demobilizeAutonomousGarrison(selected);
+    if (!city.autonomous && city.outpost) {
+      return confirmInGame("改設自治城市",
+        `${city.name} 的軍事據點會撤除，停止本地徵兵，稅收由 100% 降為 80%（未計其他加成與分成）。`,
+        "確認改設", () => setCityAutonomy(city));
     }
-    updateUI();
-    save();
-    notify(`${city.name}已${city.autonomous ? "轉為自治城市（高穩定、自動民兵協防、稅收 80%）" : "降格為一般佔領城市"}。`);
+    setCityAutonomy(city);
   }],
   outpost: ["設立軍事據點 $300", () => {
     if (selectedResourceIsland) {
@@ -7360,17 +7410,12 @@ const cityActions = {
     }
     if (city.elevatedAlly) return notify("升格獨立盟城須先經降格表決，不能直接改設據點。");
     if (money < 300) return notify("設立軍事據點需要 $300。");
-    if (city.autonomous && !window.confirm(
-      `花 $300 將${city.name}改設為軍事據點？自治權和自動民兵協防將取消，稅收由 80% 改為 100%（未計其他加成與分成）。`)) return;
-    money -= 300;
     if (city.autonomous) {
-      demobilizeAutonomousGarrison(selected);
-      city.autonomous = false; // Option B: mutually exclusive with autonomous city
+      return confirmInGame("改設軍事據點",
+        `花 $300 將 ${city.name} 改設為軍事據點。自治權和自動民兵協防將取消，稅收由 80% 改為 100%（未計其他加成與分成）。`,
+        "確認改設", () => setCityOutpost(city));
     }
-    city.abandoned = false;
-    city.outpost = true;
-    city.stability = Math.min(100, (city.stability ?? 70) + 20);
-    notify(`${city.name}已設為軍事據點（可前線回防、跨海跳板與本地徵兵，維持全額稅收）。`);
+    setCityOutpost(city);
   }],
   localrecruits: ["調用本地兵員", () => {
     const isl = selectedResourceIsland;
@@ -7386,9 +7431,10 @@ const cityActions = {
     const c = cities[selected];
     if (!c) return;
     if (isDemotableAllianceCity(c, playerAlliance, "player")) proposeDemoteElevatedCity(selected);
-    else if (c.owned && c.autonomous && !c.uprising && !c.abandoned &&
-      window.confirm(`升格 ${c.name}？城市將改由自己的政府與守軍管理，和一般正式盟城一樣，不再按直轄自治城收稅。`))
-      elevateAutonomousCity(selected);
+    else if (c.owned && c.autonomous && !c.uprising && !c.abandoned)
+      confirmInGame("升格附屬獨立城市",
+        `${c.name} 將改由自己的政府與守軍管理，和一般正式盟城一樣，不再按直轄自治城收稅。`,
+        "確認升格", () => elevateAutonomousCity(c.index));
   }],
   renamecity: ["重新命名城市", () => openAllianceVoteDialog("rename-city")],
   invitewar: ["邀請聯盟參戰", () => openAlliedWarInvite(selected)],
@@ -7413,9 +7459,14 @@ abandonButton.id = "abandoncity";
 abandonButton.textContent = "撤出駐軍";
 extra.append(abandonButton);
 abandonButton.onclick = () => {
-  const index = selected;
-  const city = cities[index];
-  if (!city.owned || !window.confirm(`從${city.name}撤出駐軍？城市仍屬我方，但無駐軍時穩定度會持續下降。`)) return;
+  const city = cities[selected];
+  if (campaignDefeated() || !city?.owned) return;
+  confirmInGame("撤出駐軍", `從 ${city.name} 撤出駐軍後，城市仍屬我方，但穩定度會持續下降。`,
+    "確認撤軍", () => abandonCityGarrison(city));
+};
+function abandonCityGarrison(city) {
+  if (campaignDefeated() || !city.owned) return;
+  const index = city.index;
   if (city.autonomous) {
     demobilizeAutonomousGarrison(index);
     city.autonomous = false;
@@ -7446,7 +7497,7 @@ abandonButton.onclick = () => {
   notify(`${city.name}已撤出駐軍；城市仍屬我方，穩定度會繼續變化。`);
   updateUI();
   save();
-};
+}
 $("#stabilizecity").onclick = () => {
   const city = cities[selected];
   if (!city.owned || city.uprising || !Number.isFinite(city.stability)) return;
@@ -8524,6 +8575,7 @@ renderer.domElement.addEventListener(
 );
 const keys = new Set();
 addEventListener("keydown", (e) => {
+  if ($("#action-confirm-dialog").open) return;
   if (!$("#overlay")?.hidden) return;
   if (e.key === "Escape") cancel();
   if (e.code === "KeyM" && !e.ctrlKey && !e.metaKey && !e.altKey) applyAtmosphere(atmosphereIdx + 1, true);
@@ -9905,8 +9957,12 @@ function stopOutgoingAllianceAssignments(departingCity = null) {
 }
 function beginPlayerAllianceExit() {
   if (playerAlliance == null || playerDiplomacy.exitAt) return false;
-  if (!window.confirm("確定退出聯盟？30 秒內可安全撤離；退盟後 3 分鐘不能加入聯盟，舊盟友信任也會降低。不收退盟費。"))
-    return false;
+  const alliance = playerAlliance;
+  return confirmInGame("退出聯盟", "退出後有 30 秒安全撤離；3 分鐘內不能加入聯盟，舊盟友信任也會降低。不收退盟費。",
+    "確認退出", () => commitPlayerAllianceExit(alliance));
+}
+function commitPlayerAllianceExit(alliance) {
+  if (campaignDefeated() || playerAlliance !== alliance || playerDiplomacy.exitAt) return false;
   playerDiplomacy.exitAt = time + DIPLOMACY_EXIT_SECONDS;
   playerDiplomacy.formerAlliance = playerAlliance;
   delete playerDiplomacy.application;
@@ -9924,6 +9980,8 @@ function beginPlayerAllianceExit() {
   for (const city of cities) if (city.sharedBy != null) city.sharedBy = undefined;
   notify("已通知盟友退盟：30 秒內僅保留停火與撤離，不再派遣聯軍。");
   logBattle(`${playerCityName} 宣布退出聯盟，雙方進入 30 秒撤離期。`, "ally", base);
+  updateUI();
+  save();
   return true;
 }
 function beginAiAllianceExit(city, status, reason) {
@@ -16109,6 +16167,7 @@ battleAudio = createBattleAudio();
 installCloud({
   save,
   notify,
+  confirmInGame,
   pause: (v) => {
     const old = paused;
     paused = v;

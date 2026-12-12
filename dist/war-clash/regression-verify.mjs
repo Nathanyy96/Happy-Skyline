@@ -71,8 +71,8 @@ test("2. 0.5.6 七項漏洞修復完整性驗證", () => {
 });
 
 test("3. 方案 B 政策互斥、佔領穩定度節奏、跨島據點出兵與 300 秒持久戰驗證", () => {
-  assert.ok(gameSrc.includes("if (city.outpost) city.outpost = false; // Option B"), "升格自治城應互斥取消軍事據點");
-  assert.ok(gameSrc.includes("city.autonomous = false; // Option B"), "設立軍事據點應互斥取消自治城");
+  assert.match(gameSrc, /function setCityAutonomy\(city\)[\s\S]*?if \(city\.autonomous\) \{[\s\S]*?city\.outpost = false/, "升格自治城應互斥取消軍事據點");
+  assert.match(gameSrc, /function setCityOutpost\(city\)[\s\S]*?if \(city\.autonomous\) \{[\s\S]*?city\.autonomous = false/, "設立軍事據點應互斥取消自治城");
   assert.ok(gameSrc.includes("city.autonomous ? 0.8 : 1"), "自治城市稅收應為 80%");
   assert.ok(gameSrc.includes("const baseDecay = city.abandoned ? -0.12 : -0.065;"), "撤出駐軍穩定度下降應為 -0.12/s（v0.8.9 放緩）");
   assert.match(gameSrc, /function ferryStagingOptions\(destination, minimum = 3, options = null\)/, "跨島出兵應尋找有兵力的接駁港");
@@ -735,4 +735,12 @@ test("52. 遊戲內指南三章與聯盟入口，說明口徑與引擎一致", (
   assert.match(indexHtml, /反對平票就不出兵/);
   assert.match(gameSrc, /totals\[REJECT_ATTACK\] >= \(totals\[winner\?\.id\] \?\? 0\)/);
   assert.match(gameSrc, /id: "ally-guide"[\s\S]+?onClick: \(\) => openHelpGuide\("alliance"\)/);
+});
+
+
+test("53. 遊戲確認不呼叫瀏覽器視窗，還原備份須先取得遊戲內確認", () => {
+  const cloud = fs.readFileSync(path.join(dir, "cloud.js"), "utf8");
+  assert.doesNotMatch(gameSrc + cloud, /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/);
+  assert.match(indexHtml, /<dialog id="action-confirm-dialog" aria-labelledby="action-confirm-title"/);
+  assert.match(cloud, /confirmInGame\("還原戰役備份"[\s\S]*?\(\) => replaceState/);
 });

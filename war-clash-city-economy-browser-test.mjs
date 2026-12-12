@@ -35,13 +35,15 @@ try {
   assert.equal(await recruit.isDisabled(), true);
   assert.match(await recruit.textContent(), /自治城市不徵調/);
 
-  let message;
-  page.once("dialog", async (dialog) => { message = dialog.message(); await dialog.dismiss(); });
+  const browserDialogs = [];
+  page.on("dialog", async (dialog) => { browserDialogs.push(dialog.message()); await dialog.dismiss(); });
   await action.click();
-  assert.match(message, /80% 改為 100%/);
+  assert.match(await page.locator("#action-confirm-description").textContent(), /80% 改為 100%/);
+  await page.locator("#action-confirm-no").click();
   assert.equal(await page.evaluate((idx) => window.warClash.cities[idx].autonomous, idx), true);
-  page.once("dialog", (dialog) => dialog.accept());
   await action.click();
+  await page.locator("#action-confirm-yes").click();
+  assert.deepEqual(browserDialogs, []);
   assert.equal(await page.evaluate((idx) => window.warClash.cities[idx].outpost, idx), true);
   assert.equal((await page.locator("#reward").textContent()).trim(), "+$37.80 / 秒");
   assert.equal(await recruit.isEnabled(), true);

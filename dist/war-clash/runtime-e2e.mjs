@@ -18,7 +18,7 @@ const storageScript = new vm.Script(fs.readFileSync(path.join(dir, "storage.js")
   .replace(/^export /gm, ""), { filename: "storage.js" });
 const htmlIds = new Set([...indexHtml.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 
-function bootRealEngine(initialCampaign, world = false, confirmAction = () => true) {
+function bootRealEngine(initialCampaign, world = false, confirmAction = () => { throw Error("遊戲不得開啟瀏覽器確認框"); }) {
   class MockClassList {
     constructor(el) { this.el = el; this.set = new Set(); }
     add(...cs) { cs.forEach((c) => c && this.set.add(c)); }
@@ -588,6 +588,9 @@ test("E2E-G8. 存檔／讀檔共管軍完整保留與退出聯盟釋放鎖定驗
 
   // Leave alliance -> verify all player alliedReserve & allianceOrderLocked flags are cleanly released!
   mockDoc.getElementById("leavealliance").click();
+  assert.equal(mockDoc.getElementById("action-confirm-dialog").open, true);
+  assert.equal(wc.playerDiplomacy.exitAt, undefined);
+  mockDoc.getElementById("action-confirm-yes").click();
   assert.notEqual(wc.playerAlliance, null, "撤離期間仍保持停火");
   wc.time += 30;
   wc.updateDiplomaticCommitments();
@@ -1919,12 +1922,10 @@ test("聯合開發付款與三艘交付同步入帳，缺編制時不扣款不�
 });
 
 test("據點與自治轉換需要確認，升格城不可繞過降格投票，徵兵原因與冷卻可見", () => {
-  let consent = false;
-  const confirmations = [];
-  const {wc, mockDoc, localStorageMock} = bootRealEngine(undefined, false, (text) => {
-    confirmations.push(text);
-    return consent;
-  });
+  const {wc, mockDoc, localStorageMock} = bootRealEngine();
+  const description = mockDoc.getElementById("action-confirm-description");
+  const cancel = mockDoc.getElementById("action-confirm-no");
+  const confirm = mockDoc.getElementById("action-confirm-yes");
   const c = wc.cities[0];
   Object.assign(c, { owned: true, abandoned: false, autonomous: true, uprising: false, outpost: false, elevatedAlly: false });
   wc.money = 1000;
@@ -1937,7 +1938,8 @@ test("據點與自治轉換需要確認，升格城不可繞過降格投票，�
   outpost.click();
   assert.equal(c.autonomous, true);
   assert.equal(wc.money, 1000);
-  assert.match(confirmations.at(-1), /80% 改為 100%/);
+  assert.match(description.textContent, /80% 改為 100%/);
+  cancel.click();
   c.elevatedAlly = true;
   wc.updateTarget();
   assert.equal(outpost.disabled, true);
@@ -1945,9 +1947,9 @@ test("據點與自治轉換需要確認，升格城不可繞過降格投票，�
   outpost.click();
   assert.ok(c.autonomous && c.elevatedAlly);
   c.elevatedAlly = false;
-  consent = true;
   wc.updateTarget();
   outpost.click();
+  confirm.click();
   assert.equal(c.autonomous, false);
   assert.equal(c.outpost, true);
   assert.equal(wc.money, 700);
@@ -1961,12 +1963,12 @@ test("據點與自治轉換需要確認，升格城不可繞過降格投票，�
   wc.updateTarget();
   if (after < 60) assert.equal(recruit.disabled, false);
   const autonomy = mockDoc.getElementById("autonomous");
-  consent = false;
   autonomy.click();
   assert.ok(c.outpost && !c.autonomous);
-  assert.match(confirmations.at(-1), /100% 降為 80%/);
-  consent = true;
+  assert.match(description.textContent, /100% 降為 80%/);
+  cancel.click();
   autonomy.click();
+  confirm.click();
   assert.ok(!c.outpost && c.autonomous);
 });
 
@@ -2148,6 +2150,9 @@ test("外交：申請後等待 AI 回覆才付盟費，退盟先停火撤離且�
   assert.equal(wc.money, startingMoney - fee);
   assert.equal(ally.stock, 500 - cityFee);
   mockDoc.getElementById("leavealliance").click();
+  assert.equal(mockDoc.getElementById("action-confirm-dialog").open, true);
+  assert.equal(wc.playerDiplomacy.exitAt, undefined);
+  mockDoc.getElementById("action-confirm-yes").click();
   assert.notEqual(wc.playerAlliance, null, "撤離窗口仍保持停火");
   assert.equal(wc.activePlayerAlly(ally), false, "撤離時不可再取得盟軍服務");
   assert.equal(wc.startAllianceVote(wc.playerAlliance, "governance", "player"), null);
@@ -2390,6 +2395,7 @@ test("只靠佔領與升格十城即可直接成立正式聯盟，外盟權限�
     wc.selectCity(city.index);
     mockDoc.getElementById("autonomous").click();
     mockDoc.getElementById("elevateally").click();
+    mockDoc.getElementById("action-confirm-yes").click();
     assert.ok(!city.owned && !city.autonomous && city.elevatedAlly && wc.activePlayerAlly(city));
     assert.equal(wc.getAllianceVoters(wc.playerAlliance).find(v=>v.id===city.index)?.weight,1);
   }

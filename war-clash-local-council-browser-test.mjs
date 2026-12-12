@@ -51,6 +51,7 @@ try {
     await page.evaluate((index)=>window.warClash.selectCity(index),city.index);
     await page.locator("#autonomous").click();
     await page.locator("#elevateally").click();
+    await page.locator("#action-confirm-yes").click();
     assert.equal(await page.evaluate((index)=>{
       const c=window.warClash.cities[index];
       return !c.owned && !c.autonomous && c.elevatedAlly && c.allianceId!=null;

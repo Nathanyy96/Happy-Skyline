@@ -1,6 +1,6 @@
 import { MAX_CAMPAIGN_BYTES, readCampaignFile } from "./campaign-file.js";
 import { gameStorage } from "./storage.js";
-export function installCloud({ save, notify, replaceState, pause }) {
+export function installCloud({ save, notify, replaceState, pause, confirmInGame }) {
   const wrap = document.createElement("div");
   wrap.className = "cloudtools";
   wrap.innerHTML =
@@ -62,8 +62,8 @@ export function installCloud({ save, notify, replaceState, pause }) {
     try {
       if (file.size > MAX_CAMPAIGN_BYTES) throw Error("備份檔超過 2 MiB。");
       const state = readCampaignFile(await file.text());
-      if (window.confirm("要用此備份取代目前的本機戰役嗎？"))
-        replaceState(state, () => gameStorage.removeItem("warclash-cloud-sync"));
+      confirmInGame("還原戰役備份", "此備份會取代目前的本機戰役。遊戲會先保留原本的戰役副本。",
+        "確認還原", () => replaceState(state, () => gameStorage.removeItem("warclash-cloud-sync")));
     } catch (error) {
       notify("無法還原備份。 " + error.message);
     }

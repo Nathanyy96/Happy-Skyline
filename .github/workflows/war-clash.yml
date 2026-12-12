@@ -38,3 +38,5 @@ jobs:
 
       - name: Check alliance applications and rejection isolation in Chromium
         run: node war-clash-diplomacy-browser-test.mjs
+      - name: Check mobile in-game confirmations and campaign restore
+        run: node war-clash-confirmation-browser-test.mjs

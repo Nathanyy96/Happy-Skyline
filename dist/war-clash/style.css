@@ -1097,30 +1097,30 @@ footer button, footer a { pointer-events: auto; }
   margin: 0;
   accent-color: #d9ee91;
 }
-#demolish-dialog {
+:is(#demolish-dialog, #action-confirm-dialog) {
   width: min(360px, calc(100vw - 32px));
   padding: 20px;
   border: 1px solid #ffffff35;
   background: #162b2e;
   color: #e1ead2;
 }
-#demolish-dialog::backdrop {
+:is(#demolish-dialog, #action-confirm-dialog)::backdrop {
   background: #08191cd9;
 }
 #demolish-effects:empty {
   display: none;
 }
-#demolish-dialog > div {
+:is(#demolish-dialog, #action-confirm-dialog) > div {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
 }
-#demolish-dialog button {
+:is(#demolish-dialog, #action-confirm-dialog) button {
   min-height: 44px;
   padding: 8px 12px;
   border: 1px solid #ffffff40;
 }
-#confirm-demolish {
+#confirm-demolish, #action-confirm-yes {
   color: #ffb29c;
 }
 .logistics label:is([for="allowraids"], [for="automuster"], [for="autogarrison"]) {
@@ -1456,7 +1456,7 @@ button {
 #toast,
 #unitpanel,
 article,
-#demolish-dialog {
+:is(#demolish-dialog, #action-confirm-dialog) {
   border-radius: 12px;
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);

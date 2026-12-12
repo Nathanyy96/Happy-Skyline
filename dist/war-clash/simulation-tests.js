@@ -31,19 +31,14 @@ function step(seconds) {
   for (let i = 0; i < Math.ceil(seconds * 30); i++) t.simulate(1 / 30);
 }
 function confirmAction(selector) {
-  const original = window.confirm;
-  let asked = false;
-  try {
-    window.confirm = () => { asked = true; return true; };
-    document.querySelector(selector).click();
-  } finally {
-    window.confirm = original;
-  }
-  assert(asked, `${selector} 應要求確認`);
+  document.querySelector(selector).click();
+  assert(document.querySelector("#action-confirm-dialog").open, `${selector} 應在遊戲內確認`);
+  document.querySelector("#action-confirm-yes").click();
 }
 function applyForAlliance(index) {
   t.selectCity(index);
-  confirmAction("#inviteally");
+  document.querySelector("#inviteally").click();
+  assert(!document.querySelector("#action-confirm-dialog").open, "結盟申請不應再確認");
   assert(document.querySelector("#inviteally").textContent === "結盟申請待回覆", "結盟申請應先等待回覆");
   step(12.6);
   assert(document.querySelector("#attack").disabled, "對方同意後應禁止攻擊盟城");
@@ -583,7 +578,8 @@ await test("玩家可拒絕或接受電腦城市送來的結盟邀請", () => {
   // 拒絕冷卻 120 秒，外交輪詢的下一個週期最多再等 10 秒。
   for (let i = 0; i < 145 && document.querySelector("#allianceoffer").hidden; i++) step(1);
   assert(!document.querySelector("#allianceoffer").hidden, "a later invitation can still arrive");
-  confirmAction("#allianceoffer");
+  document.querySelector("#allianceoffer").click();
+  assert(!document.querySelector("#action-confirm-dialog").open, "接受邀請不應再確認");
   assert(document.querySelector("#attack").disabled, "accepting activates the pact");
 });
 await test("鄰近城市會結盟，並派現有駐軍支援盟友", () => {
@@ -1575,13 +1571,7 @@ await test("撤出駐軍保留城市權屬與收入，叛變實際奪城後才�
   Object.assign(guard, { mode: "guard", guardCity: 1 });
   const beforeIncome = t.income();
   t.selectCity(1);
-  const confirm = window.confirm;
-  try {
-    window.confirm = () => true;
-    document.querySelector("#abandoncity").click();
-  } finally {
-    window.confirm = confirm;
-  }
+  confirmAction("#abandoncity");
   assert(city.owned && city.abandoned && guard.mode !== "guard" && !document.querySelector("#abandoncity").hidden,
     `the city remains player-owned while its garrison withdraws (owned=${city.owned}, abandoned=${city.abandoned}, guard=${guard.mode}/${guard.guardCity}, buttonHidden=${document.querySelector("#abandoncity").hidden})`);
   assert(t.income() === beforeIncome, "withdrawal does not remove city income");
