@@ -2855,3 +2855,32 @@ aside.target.collapsed .target-title {
 .facility-hit-label i { height:3px; background:#4a3531; overflow:hidden; margin-top:3px; }
 .facility-hit-label i span { display:block; height:100%; background:#ffba74; }
 .facility-hit-label.destroyed { border-color:#fb9379; color:#ffd0c9; }
+/* 手機上的兩個可捲動面板分開留出寬度。 */
+@media (max-width: 560px) {
+  #app .mission,
+  #app .target {
+    max-width: calc(50% - 22px);
+  }
+
+  #app .target {
+    width: 174px;
+    padding-inline: 10px;
+  }
+
+  .target .tactics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .target .tactics button {
+    overflow-wrap: anywhere;
+  }
+
+  .mission .cloudtools {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mission .cloudtools button {
+    min-height: 44px;
+    white-space: normal;
+  }
+}

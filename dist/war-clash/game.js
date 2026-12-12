@@ -18375,7 +18375,8 @@ installCloud({
         "瀏覽器未允許本機儲存，請啟用網站儲存後再載入；目前戰役仍保留。",
       );
     }
-    resetting = false;
+    // 舊頁的 beforeunload / pagehide 不得覆蓋剛寫入的還原戰役。
+    resetting = true;
     onSuccess?.();
     location.reload();
   },
