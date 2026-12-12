@@ -313,7 +313,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   elevateAutonomousCity, proposeDemoteElevatedCity,
   commitUnitsToAlliedReserve, releaseUnitsFromAlliedReserve, deployAllianceJointReserve,
   updateAllianceJointReserves, updateAllianceGovernanceVotes, getPlayerAlliedReserveStats, getAllianceJointOrderStatus, updateRivalMission, syncAiAlliedReserves, scheduleReserveVisits, reserveVisitMovement, reserveFulfilsMinimum,
-  updateFuelEconomy, triggerCityUprising, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab, updateRivalCityEconomy, aiLocalInfrastructurePower, findAiCityFacilitySite,
+  updateFuelEconomy, triggerCityUprising, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab, updateRivalCityEconomy, queueCityGroundTraining, updateCityGroundTraining, cityTrainingFacility, cityTrainingHasPower, aiLocalInfrastructurePower, findAiCityFacilitySite,
   capture, occupyForCity, updateAutonomousSupport, addUnit, addCityFacility, order, save, loadCampaignState, playerVoyageStatus, selectCity, selectResourceIsland, damageUnit, queryCombatGrid, COMBAT_GRID_CELL,
   populateCombatGrids, allWorldFacilities, facilityCombatMarks, positionFacilityCombatMarks, updateDefensiveFacilities, isBuildingPowered, updateEnemyPatrols, batchUnitModel, updateSpecialIslandsAndSalvage, get supplyStock() { return supplyStock; },
   ALLIED_RESERVE_MAX_RATIO, ALLIED_RESERVE_WEIGHT, UPRISING_CAPTURE_SECONDS, simulation, addBuilding, base, updateSmallIslandLabel, animateSmallIslandInhabitants, updateSmallIslandInhabitantActions, bribePirateStronghold, isPirateBribeActive, salvageDrops, shots, get pirateBribedByPlayer() { return pirateBribedByPlayer; }, set pirateBribedByPlayer(v) { pirateBribedByPlayer = v; }, get pirateBribeUntil() { return pirateBribeUntil; }, set pirateBribeUntil(v) { pirateBribeUntil = v; }, PIRATE_BRIBE_DURATION, isLandPointBlocked, syncCityUpgradeVisuals, buildSpecs,
@@ -5007,7 +5007,7 @@ test("世界戰役：AI 缺必要設施才在原生地圖找空陸地施工，�
   let {wc,localStorageMock}=bootRealEngine(undefined,true);
   const target=wc.cities.find(c=>!c.facilities.some(f=>f.type==="factory") &&
     c.facilities.some(f=>["supply","arms","refinery"].includes(f.type)) &&
-    wc.aiLocalInfrastructurePower(c)>=15 && wc.findAiCityFacilitySite(c));
+    wc.cityTrainingFacility(c,"infantry") && wc.cityTrainingHasPower(c,{type:"factory"}) && wc.findAiCityFacilitySite(c));
   assert.ok(target,"必須從未重排的世界地圖找到真實城鎮");
   const ordinary=wc.cities.find(c=>c!==target && c.facilities.some(f=>f.type==="repair"));
   const defeated=wc.cities.find(c=>c!==target && c!==ordinary && c.facilities.some(f=>f.type==="repair"));
@@ -5020,7 +5020,8 @@ test("世界戰役：AI 缺必要設施才在原生地圖找空陸地施工，�
   target.stock=500;
   target.fortressTier=2; // 遊戲既有的 AI 升格條件；不移動城市、不改變任何地形。
   const id=target.index, allowance=wc.money;
-  wc.time=120; wc.updateRivalCityEconomy();
+  const projectStart=120+id%7*12;
+  wc.time=projectStart; wc.updateRivalCityEconomy();
   assert.equal(target.aiFacilityWork?.type,"factory");
   assert.equal(target.facilities.some(f=>f.type==="factory"),false,"不瞬間新增");
   for(const city of [ordinary,defeated,uprising]) {
@@ -5028,8 +5029,8 @@ test("世界戰役：AI 缺必要設施才在原生地圖找空陸地施工，�
     assert.equal(findShop(city).hp,0);
   }
   assert.equal(wc.money,allowance,"獨立或自治規則都不能更動玩家資金");
-  wc.time=132; wc.updateRivalCityEconomy();
-  wc.time=144; wc.updateRivalCityEconomy();
+  wc.time=projectStart+12; wc.updateRivalCityEconomy();
+  wc.time=projectStart+24; wc.updateRivalCityEconomy();
   const facility=target.facilities.find(f=>f.type==="factory");
   assert.ok(facility?.hp===facility.max);
   assert.notEqual(facility.x,target.x);
@@ -5052,23 +5053,24 @@ test("世界戰役：發電站完工後才補足低電力，讓城庫另排補�
   const {wc}=bootRealEngine(undefined,true);
   const city=wc.cities.find(c=>!c.facilities.some(f=>f.type==="power") &&
     !c.facilities.some(f=>["supply","refinery","arms"].includes(f.type)) &&
-    wc.aiLocalInfrastructurePower(c)<5 && wc.findAiCityFacilitySite(c));
+    wc.cityTrainingFacility(c,"infantry") && wc.aiLocalInfrastructurePower(c)<5 && wc.findAiCityFacilitySite(c));
   assert.ok(city,"使用真實開局設施及地形，不重排世界");
   city.fortressTier=2;
   city.stock=490;
-  wc.time=120; wc.updateRivalCityEconomy();
+  const projectStart=120+city.index%7*12;
+  wc.time=projectStart; wc.updateRivalCityEconomy();
   assert.equal(city.aiFacilityWork?.type,"power");
   assert.equal(city.facilities.some(f=>f.type==="supply"),false);
-  wc.time=132; wc.updateRivalCityEconomy();
-  wc.time=144; wc.updateRivalCityEconomy();
+  wc.time=projectStart+12; wc.updateRivalCityEconomy();
+  wc.time=projectStart+24; wc.updateRivalCityEconomy();
   assert.ok(city.facilities.some(f=>f.type==="power" && f.hp>0));
   assert.ok(wc.aiLocalInfrastructurePower(city)>=5);
   assert.equal(city.facilities.some(f=>f.type==="supply"),false);
   city.stock=490;
-  wc.time=156; wc.updateRivalCityEconomy();
+  wc.time=projectStart+36; wc.updateRivalCityEconomy();
   assert.equal(city.aiFacilityWork?.type,"supply");
-  wc.time=168; wc.updateRivalCityEconomy();
-  wc.time=180; wc.updateRivalCityEconomy();
+  wc.time=projectStart+48; wc.updateRivalCityEconomy();
+  wc.time=projectStart+60; wc.updateRivalCityEconomy();
   assert.ok(city.facilities.some(f=>f.type==="supply" && f.hp>0));
 });
 
@@ -5150,41 +5152,249 @@ test("寒川城拖救窄路：完好維修站若確實無通路，仍解掛等�
   assert.equal(wreck.z,stopped.z);
 });
 
-test("寒川城付費興建電源後，屯兵不得反覆卡死維修中心重建", () => {
+test("王國和正式盟城以本地訓練營與庫存排程，不再立刻增加預備數字", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  const ai = wc.cities.find(c => c.facilities.some(f => f.type === "camp" && f.hp > 0));
+  const ally = wc.cities.find(c => c !== ai && c.facilities.some(f => f.type === "camp" && f.hp > 0));
+  assert.ok(ai && ally && wc.joinPlayerAlliance(ally));
+  for (const u of wc.units) u.dead = true;
+  for (const c of [ai,ally]) Object.assign(c,{reserveRoster:[],stock:500});
+  wc.time += 13;
+  wc.updateRivalCityEconomy();
+  for (const c of [ai,ally]) {
+    assert.equal(c.cityTraining?.type,"infantry");
+    assert.equal(c.cityTraining.remaining,12);
+    assert.equal(c.reserveRoster.length,0);
+  }
+  assert.ok(!wc.units.some(u=>!u.dead&&(u.guardCity===ai.index || u.guardCity===ally.index)));
+  wc.updateCityGroundTraining(11);
+  for (const c of [ai,ally]) assert.equal(c.cityTraining.remaining,1);
+  wc.updateCityGroundTraining(1);
+  for (const c of [ai,ally]) {
+    const troops = wc.units.filter(u=>!u.dead&&u.guardCity===c.index);
+    assert.equal(troops.length,1);
+    assert.equal(troops[0].type,"infantry");
+    assert.equal(troops[0].enemy,true);
+    assert.equal(troops[0].originCity,c.index);
+    assert.equal(wc.cityIsland(troops[0]),wc.cityIsland(c));
+    const camp=c.facilities.find(f=>f.type==="camp"&&f.hp>0);
+    assert.ok(Math.hypot(troops[0].x-camp.x,troops[0].z-camp.z)<=5.1);
+    assert.equal(c.cityTraining,undefined);
+  }
+});
+
+test("自治與直轄生產等營區、供電與遊戲時間，便攜存檔保留訂單且不重複扣款", () => {
+  const original=bootRealEngine(undefined,true);
+  const {wc,mockDoc,localStorageMock}=original;
+  for(const unit of wc.units) unit.dead=true;
+  const city=wc.cities.find(c=>c.facilities.some(f=>f.type==="camp") && wc.cityIsland(c));
+  const autonomous=wc.cities.find(c=>c!==city && c.facilities.some(f=>f.type==="camp"));
+  assert.ok(city&&autonomous);
+  Object.assign(city,{owned:true,autonomous:false,abandoned:false,uprising:false,stock:500,reserveRoster:[]});
+  Object.assign(autonomous,{owned:true,autonomous:true,abandoned:false,uprising:false,stock:300,reserveRoster:[]});
+  wc.selectCity(city.index);
+  const control = mockDoc.getElementById("citytraininfantry");
+  assert.equal(control.hidden,false);
+  assert.equal(control.disabled,false);
+  control.click();
+  assert.equal(city.cityTraining?.type,"infantry");
+  assert.equal(city.stock,440);
+  assert.match(mockDoc.getElementById("citytrainingstatus").textContent,/剩 12 秒/);
+  wc.updateAutonomousSupport();
+  assert.ok(!wc.units.some(u=>!u.dead&&u.autonomousHome===autonomous.index),"自治城不能臨時生成兵員");
+  wc.time += 13;
+  wc.updateRivalCityEconomy();
+  assert.ok(autonomous.cityTraining);
+  assert.ok(!wc.units.some(u=>!u.dead&&u.autonomousHome===autonomous.index));
+  wc.updateCityGroundTraining(5);
+  assert.equal(city.cityTraining.remaining,7);
+  const camp=city.facilities.find(f=>f.type==="camp");
+  const hp=camp.hp;
+  camp.hp=0;
+  wc.updateCityGroundTraining(10);
+  assert.equal(city.cityTraining.remaining,7,"設施失效時不得縮短剩餘時間");
+  camp.hp=hp;
+  city.uprising=true;
+  wc.updateCityGroundTraining(5);
+  assert.equal(city.cityTraining.remaining,7);
+  city.uprising=false;
+  wc.save();
+  const state=campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:JSON.parse(localStorageMock.getItem("warclash-save"))}));
+  const restored=bootRealEngine(state,true).wc;
+  const reloadCity=restored.cities[city.index];
+  assert.equal(reloadCity.cityTraining.remaining,7);
+  const stock=reloadCity.stock;
+  restored.updateCityGroundTraining(7);
+  assert.equal(reloadCity.stock,stock);
+  assert.equal(reloadCity.cityTraining,undefined);
+  assert.ok(restored.units.some(u=>!u.dead&&!u.enemy&&u.guardCity===city.index&&u.originCity===city.index&&u.type==="infantry"));
+  assert.ok(restored.units.some(u=>!u.dead&&!u.enemy&&u.autonomousHome===autonomous.index));
+});
+
+test("本地兵工廠缺電不製造坦克，換方不承接原方未完工裝甲", () => {
+  const {wc}=bootRealEngine(undefined,true);
+  for(const unit of wc.units) unit.dead=true;
+  const city=wc.cities.find(c=>c.facilities.some(f=>f.type==="factory"&&f.hp>0 && wc.cityIsland(f)===wc.cityIsland(c)));
+  assert.ok(city);
+  Object.assign(city,{owned:true,autonomous:false,uprising:false,abandoned:false,stock:500,civicBuildings:[]});
+  for(const f of city.facilities) if(f.type==="power") f.hp=0;
+  assert.equal(wc.queueCityGroundTraining(city,"tank"),false);
+  assert.equal(city.stock,500);
+  if (!city.facilities.some(f=>f.type==="power")) assert.ok(wc.addCityFacility(city,"power"));
+  for(const f of city.facilities) if (f.type==="power") f.hp=f.max;
+  assert.equal(wc.queueCityGroundTraining(city,"tank"),true);
+  assert.equal(city.stock,380);
+  assert.equal(city.cityTraining.remaining,20);
+  wc.updateCityGroundTraining(19);
+  assert.equal(city.cityTraining.remaining,1);
+  city.owned=false;
+  wc.updateCityGroundTraining(1);
+  assert.equal(city.cityTraining,undefined);
+  assert.ok(!wc.units.some(u=>!u.dead&&u.originCity===city.index));
+});
+
+test("玩家用建設列增設的同城訓練營可排程；編制暫滿時不強塞部隊", () => {
+  const {wc}=bootRealEngine(undefined,true);
+  for(const unit of wc.units) unit.dead=true;
+  const city=wc.cities.find(c => wc.cityIsland(c) && Math.hypot(c.x-wc.base.x,c.z-wc.base.z)>70);
+  for(const other of wc.cities) other.owned=false;
+  Object.assign(city,{owned:true,autonomous:false,uprising:false,abandoned:false,stock:500});
+  for(const f of city.facilities) if(f.type==="camp") f.hp=0;
+  wc.addBuilding("camp",wc.base.x,wc.base.z);
+  assert.equal(wc.queueCityGroundTraining(city,"infantry"),false,"不能借用遠處總部或其他城市");
+  const camp=wc.addBuilding("camp",city.x,city.z);
+  assert.equal(wc.queueCityGroundTraining(city,"infantry"),true);
+  assert.equal(city.stock,440);
+  for(let n=0;n<wc.armyLimit();n++) wc.addUnit("tank", false, wc.base.x, wc.base.z, true);
+  wc.updateCityGroundTraining(12);
+  assert.equal(city.cityTraining.remaining,0);
+  assert.ok(!wc.units.some(u=>!u.dead&&u.originCity===city.index));
+  wc.units.find(u=>!u.dead&&u.type==="tank").dead=true;
+  wc.updateCityGroundTraining(1);
+  const deployed=wc.units.find(u=>!u.dead&&u.originCity===city.index&&u.type==="infantry");
+  assert.ok(deployed);
+  assert.ok(Math.hypot(deployed.x-camp.x,deployed.z-camp.z)<=5.1);
+  assert.equal(wc.friendlyCount(),wc.armyLimit());
+  assert.equal(city.stock,440);
+});
+
+test("城市缺本地訓練時分批付費設營，完工後才從實際營地訓練步兵", () => {
+  const {wc}=bootRealEngine(undefined,true);
+  const eligible=c=>!c.facilities.some(f=>f.type==="camp") &&
+    (!wc.cityTrainingFacility(c,"tank") || !wc.cityTrainingHasPower(c,wc.cityTrainingFacility(c,"tank"))) &&
+    wc.findAiCityFacilitySite(c) && c.hp > 0;
+  const members=wc.cities.filter(eligible).sort((a,b)=>a.index%7-b.index%7);
+  const first=members[0], later=members.find(c=>c.index%7>=first.index%7+2);
+  assert.ok(first && later);
+  for(const c of [first,later]) Object.assign(c,{stock:485,reserveRoster:[]});
+  for(const u of wc.units) u.dead=true;
+  const firstStart=120+first.index%7*12;
+  wc.time=firstStart; wc.updateRivalCityEconomy();
+  assert.equal(first.aiFacilityWork?.type,"camp");
+  assert.equal(later.aiFacilityWork,undefined,"不同城市的早期施工應分批");
+  assert.equal(first.cityTraining,undefined,"沒有可用生產設施不能只增兵力");
+  assert.ok(first.stock<485-100);
+  wc.time=firstStart+12; wc.updateRivalCityEconomy();
+  assert.equal(wc.cityTrainingFacility(first,"infantry"),null);
+  wc.time=firstStart+24; wc.updateRivalCityEconomy();
+  const camp=wc.cityTrainingFacility(first,"infantry");
+  assert.ok(camp?.hp>0 && wc.cityTrainingHasPower(first,camp));
+  assert.equal(wc.cityIsland(camp),wc.cityIsland(first));
+  first.stock=480;
+  assert.ok(first.cityTraining || wc.queueCityGroundTraining(first,"infantry"));
+  wc.updateCityGroundTraining(12);
+  const soldier=wc.units.find(u=>!u.dead && u.type==="infantry" && u.originCity===first.index);
+  assert.ok(soldier);
+  assert.ok(Math.hypot(soldier.x-camp.x,soldier.z-camp.z)<=6);
+});
+
+test("84 城覆蓋：和平、庫存足夠且編制未滿時，每座原生城址都能本地生產陸軍", () => {
+  const {wc}=bootRealEngine(undefined,true);
+  assert.equal(wc.campaignLayout,"continents-v1");
+  assert.equal(wc.cities.length,84);
+  const initialUnits=new Set(wc.units), enqueued=new Set();
+  const pipeline=(c)=>["infantry","tank"].some(type=>{
+    const facility=wc.cityTrainingFacility(c,type);
+    return facility && wc.cityTrainingHasPower(c,facility);
+  });
+  const currentRoster=(city)=>wc.units.filter(u=>!u.dead && wc.specs[u.type]?.damage>0 &&
+    (u.autonomousHome ?? (u.allyTroop ? u.allyHome : u.enemy ? u.guardCity : null))===city.index).length +
+    (city.reserveRoster?.length ?? 0);
+  const initial=wc.cities.filter(pipeline);
+  const originalFull=new Set(wc.cities.filter(c=>currentRoster(c)>=50).map(c=>c.index));
+  // 先保留所有原生城址、地貌、建築、名冊與駐軍；僅提供和平和持續補足本地庫存。
+  wc.rivalMissions.clear();
+  const tick=(step)=>{
+    wc.time=step;
+    for(const c of wc.cities) c.stock=wc.cityStockCap(c);
+    wc.updateCityGroundTraining(12);
+    wc.updateRivalCityEconomy();
+    for(const c of wc.cities) if(c.cityTraining) enqueued.add(c.index);
+  };
+  const produce=()=>new Set(wc.units
+    .filter(u=>!initialUnits.has(u)&&!u.dead&&["infantry","tank"].includes(u.type))
+    .map(u=>u.originCity));
+  for(let step=12;step<=360;step+=12) tick(step);
+  const natural=produce(), ready=wc.cities.filter(pipeline);
+  const omissions=wc.cities.filter(c=>!natural.has(c.index)).map(c=>({
+    city:c.name,id:c.index,ready:pipeline(c),enqueued:enqueued.has(c.index),
+    roster:currentRoster(c),initiallyFull:originalFull.has(c.index)
+  }));
+  console.log("原生名冊的陸軍生產覆蓋",JSON.stringify({initial:initial.length,ready:ready.length,
+    enqueued:enqueued.size,produced:natural.size,omissions}));
+  assert.equal(ready.length,84,"不能有城鎮被地形或選址漏掉");
+  assert.equal(enqueued.size,natural.size);
+  assert.ok(omissions.every(c=>c.ready && !c.enqueued && c.initiallyFull && c.roster===50),
+    JSON.stringify(omissions));
+  assert.equal(natural.size+originalFull.size,84,"原生滿編城才應暫停新訓練");
+
+  // 獨立第二階段：每個滿編城只騰出一個預備名額，仍由城市自動排程／實際出兵。
+  for(const id of originalFull) {
+    const city=wc.cities[id];
+    assert.ok(city.reserveRoster.pop(),"滿編城須能移除一個原有預備名額");
+    assert.equal(currentRoster(city),49);
+  }
+  for(let step=372;step<=420;step+=12) tick(step);
+  const withVacancy=produce();
+  console.log("各騰出一個名額後",JSON.stringify({enqueued:enqueued.size,produced:withVacancy.size}));
+  assert.equal(enqueued.size,84);
+  assert.equal(withVacancy.size,84);
+});
+
+test("寒川城本地訓練不搶付費重建預算；電源復原後原址維修中心仍能修竣", () => {
   const {wc}=bootRealEngine(undefined,true);
   const home=wc.cities.find(c=>c.name==="寒川城");
   const repair=home.facilities.find(f=>f.type==="repair");
-  const index=home.index, original=[repair.x,repair.z];
-  const healthy=wc.cities.find(c=>c!==home && c.facilities.some(f=>["supply","refinery","arms"].includes(f.type)));
+  const original=[repair.x,repair.z];
   assert.equal(repair.hp,repair.max);
-  assert.ok(!repair.localRescuePost,"使用耗電的原始維修中心，而不是所有城市附帶的基本站");
+  assert.ok(!repair.localRescuePost);
   assert.equal(home.facilities.some(f=>f.type==="power"),false);
-  assert.ok(wc.aiLocalInfrastructurePower(home)<15);
-  for(const unit of wc.units) unit.dead=true; // 沒有新攻勢、舊守軍不消耗庫存。
+  const healthy=wc.cities.find(c=>c!==home && c.reserveRoster.length<48 && wc.cityTrainingFacility(c,"infantry"));
+  assert.ok(healthy);
+  for(const u of wc.units)u.dead=true;
   Object.assign(home,{stock:490,scouted:true,abandoned:false,uprising:false});
-  const startingRoster=home.reserveRoster.length;
-  const healthyRoster=healthy.reserveRoster.length;
-  const resources=[];
   repair.hp=0;
+  const stages=[];
+  let watchedHealthy=false;
   for(let time=130;time<=370 && !repair.hp;time+=12){
     wc.time=time;
+    wc.updateCityGroundTraining(12);
     wc.updateRivalCityEconomy();
-    resources.push([time,home.stock,home.aiFacilityWork?.type ?? null,repair.hp,home.reserveRoster.length]);
+    stages.push([time,home.stock,home.aiFacilityWork?.type ?? null,repair.hp,home.cityTraining?.type ?? null]);
+    watchedHealthy ||= !!healthy.cityTraining;
   }
-  assert.equal(resources[0][2],"power");
-  assert.equal(resources[0][3],0);
-  assert.ok(resources.some(row=>row[2]==="repair"),JSON.stringify(resources));
-  assert.equal(repair.hp,repair.max,JSON.stringify(resources));
-  assert.equal(home.reserveRoster.length,startingRoster,"先備妥重建資金，再建新預備役");
+  assert.equal(stages[0][2],"power");
+  assert.ok(stages.some(row=>row[2]==="repair"),JSON.stringify(stages));
+  assert.equal(repair.hp,repair.max,JSON.stringify(stages));
+  assert.ok(watchedHealthy,"健康城市仍能訓練");
+  assert.ok(stages.every(row=>row[4]===null),"只能保留已付費的既有訓練，不排新訂單來打斷必修");
   assert.deepEqual([repair.x,repair.z],original);
   assert.equal(home.facilities.filter(f=>f.type==="repair").length,1);
-  assert.ok(home.facilities.some(f=>f.type==="power" && f.hp>0));
-  assert.ok(healthy.reserveRoster.length>healthyRoster,"同時間健康城仍可增加預備役");
-  const last=resources.at(-1)[0];
-  for(let time=last+12;time<=last+180 && home.reserveRoster.length===startingRoster;time+=12){
+  const last=stages.at(-1)[0];
+  for(let time=last+12;time<=last+180 && !home.cityTraining;time+=12){
     wc.time=time;
+    wc.updateCityGroundTraining(12);
     wc.updateRivalCityEconomy();
   }
-  assert.ok(home.reserveRoster.length>startingRoster,"修竣後即按正常庫存恢復招募");
-  assert.equal(home.index,index);
+  assert.ok(home.cityTraining,"修竣後可再次排本地訓練");
 });

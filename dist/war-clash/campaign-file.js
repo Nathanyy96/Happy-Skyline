@@ -9,6 +9,16 @@ export const ALLY_INVITE_SECONDS = 35;
 export const ALLIED_DEFENSE_SECONDS = 150;
 export const PLAYER_HQ_DEFENSE = "player-hq";
 export const HQ_DEFENSE_DAMAGE_SECONDS = 15;
+export const CITY_GROUND_TRAINING = Object.freeze({
+  infantry: Object.freeze({facility:"camp",cost:60,seconds:12}),
+  tank: Object.freeze({facility:"factory",cost:120,seconds:20}),
+});
+export function cleanCityTraining(value) {
+  if (!value || !Object.hasOwn(CITY_GROUND_TRAINING,value.type) || typeof value.owner !== "string" ||
+      value.owner.length > 120 || !Number.isFinite(value.remaining) || value.remaining < 0 ||
+      value.remaining > CITY_GROUND_TRAINING[value.type].seconds) return undefined;
+  return {type:value.type,owner:value.owner,remaining:value.remaining};
+}
 const FERRY_TYPES = new Set(["landing", "troopship", "supplyship", "carrier"]);
 export const isFerryType = (type) => FERRY_TYPES.has(type);
 
@@ -525,6 +535,7 @@ export function readCampaignFile(json) {
         "allianceId", "rebuildDelay", "reserveRoster", "requiresRescout", "outpost", "outpostRecruitAt",
         "formerAllianceId", "sharedBy", "abandoned", "autonomous", "nation", "aiOutpost", "isRelocatedCapital", "nukeSubUnlocked", "fortressTier", "dynastyName", "maritimePower",
         "customName", "elevatedAlly", "demoteDefiance", "aiSubordinate", "aiElevatedAlly", "sovereignCity"]),
+      ...(cleanCityTraining(city.cityTraining) && { cityTraining: cleanCityTraining(city.cityTraining) }),
       ...(Number.isFinite(city.lastDemoteVoteAt) && city.lastDemoteVoteAt >= 0 &&
         city.lastDemoteVoteAt <= state.time && { lastDemoteVoteAt: city.lastDemoteVoteAt }),
       ...(cleanFortRepairElapsed(city.fortRepairElapsed) != null && { fortRepairElapsed: city.fortRepairElapsed }),
