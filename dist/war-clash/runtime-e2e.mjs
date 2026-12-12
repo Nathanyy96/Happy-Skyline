@@ -3660,3 +3660,73 @@ test("前線裝甲救援：重傷載具在外島找不到自己的維修點時�
   assert.ok(tank.hp>=hp);
   assert.equal(tank.alliedRepairCity,alliedCity.index);
 });
+
+test("自治城平時補到 4 支，受威脅增派至 8 支，解除後實體返駐才編回預備隊", () => {
+  const {wc,localStorageMock}=bootRealEngine(undefined,true);
+  for(const u of wc.units)u.dead=true;
+  wc.setAutoMuster(false);
+  const home=wc.cities.find(c=>c.name==="灰石鎮");
+  const elsewhere=wc.cities.find(c=>c.name==="紅河鎮");
+  Object.assign(home,{owned:true,autonomous:true,uprising:false,abandoned:false,stock:0,
+    reserveRoster:Array(8).fill("tank")});
+  const stationed=()=>wc.units.filter(u=>!u.dead&&u.autonomousHome===home.index);
+  wc.updateAutonomousSupport();
+  assert.equal(stationed().length,4);
+  assert.equal(home.reserveRoster.length,4);
+  const outgoing=stationed()[0];
+  Object.assign(outgoing,{mode:"autonomousSupport",target:elsewhere.index});
+  const before={x:outgoing.x,z:outgoing.z};
+  home.alliedDefenseDamageUntil=wc.time+6;
+  wc.time+=1;
+  wc.updateAutonomousSupport();
+  assert.equal(stationed().length,8);
+  assert.equal(home.reserveRoster.length,0);
+  assert.equal(outgoing.mode,"guard", "受威脅應召回，不能再外派");
+  assert.equal(outgoing.target,null);
+  assert.ok(Math.hypot(outgoing.x-before.x,outgoing.z-before.z)<.01);
+  wc.save();
+  const persisted=campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,
+    campaign:JSON.parse(localStorageMock.getItem("warclash-save"))}));
+  assert.equal(persisted.cities[home.index].autonomousAlertUntil,home.autonomousAlertUntil);
+  const reloaded=bootRealEngine(persisted,true).wc;
+  assert.equal(reloaded.cities[home.index].autonomousAlertUntil,home.autonomousAlertUntil);
+  const extra=stationed().at(-1);
+  extra.hp=74;extra.ammo=3;
+  for(const unit of stationed().slice(4)){
+    unit.x = elsewhere.x; unit.z = elsewhere.z;
+  }
+  wc.time+=27;
+  wc.updateAutonomousSupport();
+  assert.equal(stationed().length,8,"警報解除不能把遠方部隊直接移走");
+  assert.equal(home.reserveRoster.length,0);
+  // 其餘移動回駐已由引擎的 guard 模式處理；將本測試推進至已抵駐狀態，驗收預備隊儲存。
+  for(const unit of stationed().slice(4)){
+    unit.x=home.x; unit.z=home.z; unit.offsetX=0; unit.offsetZ=0;
+    unit.guardAnchor={home,x:home.x,z:home.z};
+    unit.guardReturning=false;
+  }
+  wc.time+=1;
+  wc.updateAutonomousSupport();
+  assert.equal(stationed().length,4);
+  assert.equal(home.reserveRoster.length,4);
+  assert.ok(home.reserveRoster.some(entry=>Array.isArray(entry)&&entry[1]===74&&entry[2]===3));
+});
+
+test("自治城收到手動求援或遇到無攻擊命令的路過兵，不會免費擴編", () => {
+  const {wc,mockDoc}=bootRealEngine(undefined,true);
+  for(const u of wc.units)u.dead=true;
+  wc.setAutoMuster(false);
+  const city=wc.cities.find(c=>c.name==="灰石鎮");
+  Object.assign(city,{owned:true,autonomous:true,stock:0,reserveRoster:Array(8).fill("tank")});
+  const neutral=wc.addUnit("tank",true,city.x+28,city.z,true);
+  Object.assign(neutral,{guardCity:wc.cities.find(c=>c.name==="紅河鎮").index,mode:"idle",cooldown:1000});
+  const ally=wc.cities.find(c=>c!==city && c.index!==neutral.guardCity && !c.owned);
+  assert.ok(wc.joinPlayerAlliance(ally));
+  wc.selectCity(city.index);
+  mockDoc.getElementById("requestdefense").click();
+  assert.ok(wc.alliedDefenseCalls.get(city.index)>wc.time);
+  wc.updateAutonomousSupport();
+  assert.equal(wc.units.filter(u=>!u.dead&&u.autonomousHome===city.index).length,4);
+  assert.equal(city.reserveRoster.length,4);
+  assert.ok(!(city.autonomousAlertUntil>wc.time));
+});

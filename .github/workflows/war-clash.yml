@@ -58,3 +58,5 @@ jobs:
         run: node war-clash-training-blockers-browser-test.mjs
       - name: Check real frontline towing without a surviving city order
         run: node war-clash-frontline-recovery-browser-test.mjs
+      - name: Check responsive autonomous defense mobilization and stand-down
+        run: node war-clash-autonomous-alert-browser-test.mjs

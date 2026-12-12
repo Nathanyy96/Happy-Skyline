@@ -241,6 +241,9 @@ function validate(state) {
       typeof c.scouted !== "boolean" ||
       (c.alliedDefenseDamageUntil !== undefined && (!Number.isFinite(c.alliedDefenseDamageUntil) ||
         c.alliedDefenseDamageUntil < 0 || c.alliedDefenseDamageUntil > state.time + 15)) ||
+      (c.autonomousAlertUntil !== undefined && (!c.owned || !c.autonomous ||
+        !Number.isFinite(c.autonomousAlertUntil) || c.autonomousAlertUntil < 0 ||
+        c.autonomousAlertUntil > state.time + 25)) ||
       (c.uprisingCapture !== undefined && (!Number.isFinite(c.uprisingCapture) ||
         c.uprisingCapture < 0 || c.uprisingCapture > 30 || !c.owned || c.uprising !== true)) ||
       (c.outpost != null && typeof c.outpost !== "boolean") ||
@@ -459,7 +462,7 @@ export function readCampaignFile(json) {
     ...(Array.isArray(state.training) && { training: state.training.filter(Boolean).slice(0, MAX_TRAINING_SLOTS).map((entry) =>
       fields(entry, ["type", "remaining", "facility", "facilityCity"])) }),
     cities: state.cities.map((city) => ({
-      ...fields(city, ["hp", "fort", "owned", "scouted", "stock", "stability", "uprising", "uprisingCapture", "alliedDefenseDamageUntil", "allyIndex",
+      ...fields(city, ["hp", "fort", "owned", "scouted", "stock", "stability", "uprising", "uprisingCapture", "alliedDefenseDamageUntil", "autonomousAlertUntil", "allyIndex",
         "allianceId", "rebuildDelay", "reserveRoster", "requiresRescout", "outpost", "outpostRecruitAt",
         "formerAllianceId", "sharedBy", "abandoned", "autonomous", "nation", "aiOutpost", "isRelocatedCapital", "nukeSubUnlocked", "fortressTier", "dynastyName", "maritimePower",
         "customName", "elevatedAlly", "demoteDefiance", "aiSubordinate", "aiElevatedAlly", "sovereignCity"]),

@@ -5941,7 +5941,7 @@ function updateTarget() {
     !unit.dead && unit.mode === "guard" && unit.guardCity === selected).length;
   $("#defense").textContent = c.owned
     ? c.autonomous
-      ? `自治軍 ${units.filter((unit) => unit.autonomousHome === selected && !unit.dead).length} 支 · 預備 ${c.reserveRoster?.length ?? 0} 支`
+      ? `自治陸空軍 ${autonomousGarrison(selected).length} 支 · ${autonomousDefenseAlert(c) ? "警戒（最多 8 支）" : "平時（基本 4 支）"} · 預備 ${c.reserveRoster?.length ?? 0} 支`
       : `駐軍 ${stationed} 支`
     : c.scouted
       ? `駐軍 ${stationed} 支 · 預備 ${c.reserveRoster?.length ?? 0} 支 · 工事 ${Math.ceil(c.fort)}`
@@ -9328,7 +9328,7 @@ function save() {
           hp,
           ammo,
         })),
-        cities: cities.map(({ hp, fort, owned, scouted, stock, stability, uprising, uprisingCapture, alliedDefenseDamageUntil, allianceId, rebuildDelay, reserveRoster, requiresRescout, outpost, outpostRecruitAt, formerAllianceId, sharedBy, abandoned, autonomous, elevatedAlly, demoteDefiance, nation, aiOutpost, aiSubordinate, aiElevatedAlly, sovereignCity, isRelocatedCapital, nukeSubUnlocked, fortressTier, dynastyName, maritimePower, customName, lastDemoteVoteAt, facilities }) => ({
+        cities: cities.map(({ hp, fort, owned, scouted, stock, stability, uprising, uprisingCapture, alliedDefenseDamageUntil, autonomousAlertUntil, allianceId, rebuildDelay, reserveRoster, requiresRescout, outpost, outpostRecruitAt, formerAllianceId, sharedBy, abandoned, autonomous, elevatedAlly, demoteDefiance, nation, aiOutpost, aiSubordinate, aiElevatedAlly, sovereignCity, isRelocatedCapital, nukeSubUnlocked, fortressTier, dynastyName, maritimePower, customName, lastDemoteVoteAt, facilities }) => ({
           hp,
           fort,
           owned,
@@ -9338,6 +9338,8 @@ function save() {
           uprising,
           uprisingCapture: uprising ? uprisingCapture ?? 0 : undefined,
           alliedDefenseDamageUntil: alliedDefenseDamageUntil > time ? alliedDefenseDamageUntil : undefined,
+          autonomousAlertUntil: owned && autonomous && autonomousAlertUntil > time
+            ? autonomousAlertUntil : undefined,
           allianceId,
           rebuildDelay,
           reserveRoster,
@@ -9616,6 +9618,9 @@ function loadCampaignState(s) {
       c.uprising = c.owned && c.uprising === true;
       const damageUntil = s.cities[i]?.alliedDefenseDamageUntil;
       c.alliedDefenseDamageUntil = Number.isFinite(damageUntil) && damageUntil > time && damageUntil <= time + 15 ? damageUntil : 0;
+      const alertUntil = s.cities[i]?.autonomousAlertUntil;
+      c.autonomousAlertUntil = c.autonomous && Number.isFinite(alertUntil) && alertUntil > time &&
+        alertUntil <= time + AUTONOMOUS_ALERT_HOLD ? alertUntil : 0;
       const savedCapture = s.cities[i]?.uprisingCapture;
       c.uprisingCapture = c.uprising && Number.isFinite(savedCapture) ? clamp(savedCapture, 0, UPRISING_CAPTURE_SECONDS) : 0;
       if (typeof s.cities[i]?.nation === "string" && s.cities[i].nation) c.nation = s.cities[i].nation;
@@ -9950,12 +9955,22 @@ function requestPlayerAlliedDefense(city = playerDefenseCity()) {
   updateTarget();
   save();
 }
+const AUTONOMOUS_PEACE_GARRISON = 4;
+const AUTONOMOUS_ALERT_GARRISON = 8;
+const AUTONOMOUS_ALERT_HOLD = 25;
+function autonomousGarrison(index) {
+  return units.filter((unit) => !unit.dead && unit.autonomousHome === index &&
+    specs[unit.type].domain !== "sea");
+}
+function autonomousDefenseAlert(city) {
+  return !!city && (city.autonomousAlertUntil ?? 0) > time;
+}
 function replenishAutonomousGarrison(index) {
   const city = cities[index];
   city.reserveRoster ??= [];
-  const garrison = units.filter((unit) => !unit.dead && unit.autonomousHome === index &&
-    specs[unit.type].domain !== "sea");
-  for (let slot = garrison.length; slot < 4; slot++) {
+  const garrison = autonomousGarrison(index);
+  const capacity = autonomousDefenseAlert(city) ? AUTONOMOUS_ALERT_GARRISON : AUTONOMOUS_PEACE_GARRISON;
+  for (let slot = garrison.length; slot < capacity; slot++) {
     const needsAircraft = slot === 3 && !garrison.some((unit) => specs[unit.type].domain === "air");
     const air = needsAircraft
       ? city.reserveRoster.findIndex((entry) => specs[typeof entry === "string" ? entry : entry[0]].domain === "air")
@@ -9967,7 +9982,7 @@ function replenishAutonomousGarrison(index) {
     if (!entry) city.stock -= 60;
     const localType = city.facilities.some((facility) => facility.type === "factory" && facility.hp > 0) ? "tank" : "infantry";
     const [type, hp, ammo] = Array.isArray(entry) ? entry : [entry ?? localType];
-    const unit = addUnit(type, false, city.x + (slot - 1.5) * 3, city.z + 5, true);
+    const unit = addUnit(type, false, city.x + (slot % 4 - 1.5) * 3, city.z + 5 + Math.floor(slot / 4) * 4, true);
     Object.assign(unit, { autonomousHome: index, originCity: index, guardCity: index, mode: "guard" });
     if (hp != null) unit.hp = Math.min(unit.max, hp);
     if (ammo != null) unit.ammo = Math.min(specs[type].ammo, ammo);
@@ -9975,8 +9990,27 @@ function replenishAutonomousGarrison(index) {
     startAirportDeparture(unit, city.airBase);
   }
 }
+function standDownAutonomousExtras(index) {
+  const city = cities[index];
+  const garrison = autonomousGarrison(index);
+  let excess = garrison.length - AUTONOMOUS_PEACE_GARRISON;
+  // 交戰、運輸或返程中的守軍保留實體；回到自己駐點後才編回預備隊。
+  for (const unit of garrison.slice(AUTONOMOUS_PEACE_GARRISON).reverse()) {
+    if (excess <= 0 || city.reserveRoster.length >= 50) break;
+    if (unit.mode === "autonomousSupport") recallUnit(unit);
+    if (unit.mode !== "guard" || unit.disabled || unit.beingTowed || unit.ferry || unit.airOperation ||
+        unit.guardReturning || time - (unit.lastCombatAt ?? -Infinity) < 6) continue;
+    const post = guardPost(unit, city);
+    if (Math.hypot(unit.x - post.x, unit.z - post.z) > 3) continue;
+    city.reserveRoster.push([unit.type, Math.max(0.01, Number(unit.hp.toFixed(2))), Number(unit.ammo.toFixed(2))]);
+    unit.dead = true;
+    excess--;
+  }
+  return excess > 0;
+}
 function demobilizeAutonomousGarrison(index, preserveFleet = false) {
   const city = cities[index];
+  city.autonomousAlertUntil = 0;
   city.reserveRoster ??= [];
   for (const unit of units) {
     if (unit.dead || unit.autonomousHome !== index ||
@@ -10000,20 +10034,31 @@ function updateAutonomousSupport() {
     if (!unit.enemy && !unit.dead && !unit.disabled && ["attack", "suppress"].includes(unit.mode))
       fronts.add(unit.target);
   }
-  const defenses = cities.flatMap((city, index) => city.owned && needsAlliedSupport(index) ? [index] : []);
+  const realThreats = new Set(cities.flatMap((city, index) =>
+    city.owned && cityUnderAttack(index) ? [index] : []));
+  const defenses = cities.flatMap((city, index) => city.owned &&
+    (realThreats.has(index) || manualDefenseCalls.has(index) && alliedDefenseCallActive(index)) ? [index] : []);
+  for (const index of autonomy) {
+    const city = cities[index];
+    if (realThreats.has(index)) {
+      if (!autonomousDefenseAlert(city)) logBattle(`${city.name} 自治守軍進入警戒，動員本地預備隊。`, "ally", city);
+      city.autonomousAlertUntil = time + AUTONOMOUS_ALERT_HOLD;
+    }
+  }
   const destinations = [...new Set([...defenses, ...fronts])].filter((index) =>
     cities[index] && (defenses.includes(index) || (!cities[index].owned && !playerAllied(cities[index]))));
   const assigned = new Map();
   for (const unit of units) {
     if (unit.dead || unit.mode !== "autonomousSupport") continue;
     if (!destinations.includes(unit.target) || defenses.includes(unit.autonomousHome) ||
+        autonomousDefenseAlert(cities[unit.autonomousHome]) ||
         (defenses.length && !defenses.includes(unit.target)))
       Object.assign(unit, { mode: "guard", target: null });
     else assigned.set(unit.target, (assigned.get(unit.target) ?? 0) + 1);
   }
   for (const index of autonomy) {
     replenishAutonomousGarrison(index);
-    if (defenses.includes(index)) continue;
+    if (defenses.includes(index) || autonomousDefenseAlert(cities[index]) || standDownAutonomousExtras(index)) continue;
     const guards = units.filter((unit) => unit.autonomousHome === index && unit.mode === "guard" &&
       !unit.enemy && !unit.dead && !unit.disabled && unit.ammo >= 1 &&
       specs[unit.type].domain !== "sea" && specs[unit.type].damage > 0);
@@ -16827,6 +16872,7 @@ if (
         c.defenseAlertUntil = 0;
         c.retaliationUntil = 0;
         c.alliedDefenseDamageUntil = 0;
+        c.autonomousAlertUntil = 0;
         c.inciteMission = null;
         c.provokedUntil = 0;
         c.lastWarnLog = -99;
