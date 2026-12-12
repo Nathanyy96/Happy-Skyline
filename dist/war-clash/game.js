@@ -6197,6 +6197,7 @@ function updateSelectedAllyPrestigeChip() {
   if (!el) return;
   const detail = selectedAllyPrestige();
   el.hidden = !detail;
+  el.classList.toggle("ally-summary-pill", !!detail);
   setText(el,detail);
 }
 function updateTarget() {
@@ -6926,7 +6927,7 @@ function renderAllianceTab() {
   const targetEnemy = cities[jointOrder?.targetIndex];
   const prestige = prestigeBreakdown("player");
   const selectedPrestige = selectedAllyPrestige();
-  const prestigeLine = `<span class="ally-summary-pill" id="alliance-prestige"><b>威望 ${prestige.total}</b> · ${escapeHtmlText(prestigeDetail(prestige))}</span><span class="ally-summary-pill" id="ally-city-prestige"${selectedPrestige ? "" : " hidden"}>${escapeHtmlText(selectedPrestige)}</span>`;
+  const prestigeLine = `<span class="ally-summary-pill" id="alliance-prestige"><b>威望 ${prestige.total}</b> · ${escapeHtmlText(prestigeDetail(prestige))}</span><span id="ally-city-prestige"${selectedPrestige ? ' class="ally-summary-pill"' : " hidden"}>${escapeHtmlText(selectedPrestige)}</span>`;
   const jointLabel = targetEnemy ? `聯軍目標：${targetEnemy.name}${jointOrder.status ? `（${jointOrder.status}）` : ""}` :
     activeVote?.type === "attack" && !activeVote.resolved ? "聯軍目標：表決中" : "聯軍目標：尚未指定";
   if (filterBar) {
@@ -15251,7 +15252,7 @@ function simulation(dt) {
       c.requiresRescout = false;
       c.defMesh.visible = c.fort > 0;
       notify(
-        `${c.name}偵查完成：工事 ${Math.ceil(c.fort)}，守軍 ${Math.ceil(c.hp)}。`,
+        `${c.name}偵查完成：工事耐久 ${Math.ceil(c.fort)}，城鎮耐久 ${Math.ceil(c.hp)}／${c.max}。駐軍支數請看城市戰術欄。`,
       );
       scoutTimers.splice(i, 1);
       updateTarget();

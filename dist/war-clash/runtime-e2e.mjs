@@ -4801,3 +4801,22 @@ test("外交：寒川城最後盟友確實退盟後，玩家既有聯盟仍可�
   wc.selectCity(formerPeer.index);
   assert.equal(button.disabled, false, "是自己退盟時，正常冷卻會到期");
 });
+
+test("灰石鎮偵查按鈕完成後，戰報區分城鎮耐久與駐軍支數", () => {
+  const {wc,mockDoc}=bootRealEngine(undefined,true);
+  const city=wc.cities.find(c=>c.name==="灰石鎮");
+  assert.ok(city && !city.owned);
+  city.scouted=false;
+  city.fort=80;
+  city.hp=180;
+  wc.money=400;
+  wc.selectCity(city.index);
+  mockDoc.getElementById("scout").click();
+  assert.equal(wc.money,300);
+  assert.match(mockDoc.getElementById("toast").textContent,/4 秒後回報/);
+  for(let step=0;step<42;step++) wc.simulation(.1);
+  assert.equal(city.scouted,true);
+  const msg=mockDoc.getElementById("toast").textContent;
+  assert.match(msg,/灰石鎮偵查完成：工事耐久 80，城鎮耐久 180／\d+/);
+  assert.doesNotMatch(msg,/守軍 180/);
+});
