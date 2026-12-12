@@ -5682,3 +5682,14 @@ test("敵軍設施選擇跨網格邊界並保留同距離優先順序", () => {
   wc.cities[1].owned = true;
   assert.equal(wc.nearestEnemyFacilityTarget(unit, 10, true), unowned);
 });
+
+test("固定港口可重用岸線檢查而保持相同航線", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  const start = wc.cities[0].landingPosition;
+  const berth = wc.cities[18].landingPosition;
+  const route = (destination) => Array.from(wc.navalRoute(start, destination), ({ x, z }) => [x, z]);
+  const uncached = route({ ...berth });
+  assert.ok(uncached.length > 1, "use a voyage that needs intermediate waypoints");
+  assert.deepEqual(route(berth), uncached);
+  assert.deepEqual(route(berth), uncached);
+});

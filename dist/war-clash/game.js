@@ -406,6 +406,7 @@ let seaConnections;
 // 部分凹岸的泊位在開放水面上，卻只能直視未接通遠洋的稀疏航點。只有一般
 // 航線失敗才補找短接駁，每一段仍須通過原本的海岸安全距離與水路檢查。
 const berthApproachLinks = new WeakMap();
+const berthWaypointClearance = new WeakMap();
 function navalEndpointLinks(endpoint) {
   const stableBerth = endpoint.inland != null;
   if (stableBerth && berthApproachLinks.has(endpoint)) return berthApproachLinks.get(endpoint);
@@ -457,6 +458,16 @@ function navalRoute(from, destination, useApproaches = false) {
   const toApproaches = useApproaches ? navalEndpointLinks(destination) : null;
   const distances = seaWaypoints.map((point, index) => waterRouteClear(from, point)
     ? Math.hypot(from.x - point.x, from.z - point.z) : fromApproaches?.get(index)?.distance ?? Infinity);
+  // Many fleets share a fixed berth. Reuse only the static terrain check.
+  let berthClearance = null;
+  if (destination.inland != null) {
+    let record = berthWaypointClearance.get(destination);
+    if (!record || record.x !== destination.x || record.z !== destination.z) {
+      record = { x: destination.x, z: destination.z, edges: new Uint8Array(seaWaypoints.length) };
+      berthWaypointClearance.set(destination, record);
+    }
+    berthClearance = record.edges;
+  }
   const via = distances.map(() => -1);
   const visited = new Uint8Array(distances.length);
   let finish = -1, best = Infinity;
@@ -473,7 +484,15 @@ function navalRoute(from, destination, useApproaches = false) {
     const point = seaWaypoints[current];
     const approach = toApproaches?.get(current);
     const total = distance + (approach?.distance ?? Math.hypot(point.x - destination.x, point.z - destination.z));
-    if (total < best && (approach || waterRouteClear(point, destination))) { best = total; finish = current; }
+    if (total < best) {
+      let clear = !!approach;
+      if (!approach) {
+        const cached = berthClearance?.[current] ?? 0;
+        clear = cached ? cached === 1 : waterRouteClear(point, destination);
+        if (!cached && berthClearance) berthClearance[current] = clear ? 1 : 2;
+      }
+      if (clear) { best = total; finish = current; }
+    }
     for (const edge of seaConnections[current]) {
       const cost = distance + edge.distance;
       if (cost >= distances[edge.index]) continue;
