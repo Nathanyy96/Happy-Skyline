@@ -2813,3 +2813,12 @@ aside.target.collapsed .target-title {
   font-size: 13px;
 }
 #focused-harbor-label[hidden] { display: none; }
+
+/* 戰術欄：停用原因可直接閱讀，不依賴滑鼠停留。 */
+.target .tactics #alliance-application-reason {
+  grid-column: 1 / -1;
+  margin: 0 0 3px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #e6d9b7;
+}

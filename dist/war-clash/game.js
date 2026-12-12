@@ -2400,39 +2400,71 @@ function cityDiplomaticTrustAllows(city, allianceId, needy = false) {
       status.exitAt || (status.rejoinUntil ?? 0) > time) return false;
   return status.formerAlliance !== allianceId || (status.trustUntil ?? 0) <= time || needy;
 }
-function playerAllianceProposalEligible(city) {
-  return !!city && !playerAllied(city) && !playerDiplomacy.exitAt &&
-    (playerDiplomacy.rejoinUntil ?? 0) <= time &&
-    (!Number.isInteger(playerAlliance) || city.allianceId == null || city.allianceId === playerAlliance) &&
-    cityDiplomaticTrustAllows(city, playerAlliance ?? city.allianceId) &&
-    !units.some((unit) => !unit.enemy && !unit.dead &&
+function currentTreatyAllianceId(city) {
+  // 最後一位盟友退盟後，剩下的城可能仍有舊編號，但沒有現行盟籍。
+  if (city?.allianceId == null) return null;
+  return playerAllied(city) || cities.some((peer) => citiesAllied(city, peer)) ? city.allianceId : null;
+}
+function playerAllianceProposalBlock(city, describeAlliance = true) {
+  const block = (label, reason) => ({label, reason});
+  if (!city) return block("沒有可申請的城邦", "請先選取一座城市。");
+  if (playerAllied(city)) return block("已是盟友", `${city.name} 已在我方聯盟。`);
+  if (playerDiplomacy.exitAt) return block("退盟撤離中", "我方正從原聯盟撤離，暫不能申請結盟。");
+  const wait = Math.ceil((playerDiplomacy.rejoinUntil ?? 0) - time);
+  if (wait > 0) return block("退盟冷卻中", `我方退盟後尚須等待 ${wait} 秒才能申請入盟。`);
+  const currentAlliance = currentTreatyAllianceId(city);
+  if (Number.isInteger(playerAlliance) && currentAlliance != null && currentAlliance !== playerAlliance) {
+    const otherAlliance = describeAlliance ? getAllianceName(currentAlliance) : "";
+    const group = otherAlliance ? `另一個聯盟「${otherAlliance}」` : "另一個聯盟";
+    return block("對方已屬其他聯盟", `${city.name} 已隸屬${group}，而我方已有聯盟，不能直接結盟。`);
+  }
+  if (city.owned || isJuniorAlliedCity(city))
+    return block("城市不能獨立締約", `${city.name} 不是有權獨立締約的城邦。`);
+  if (city.uprising) return block("城市起義中", `${city.name} 正發生起義，暫不能結盟。`);
+  if (city.abandoned) return block("城市已廢棄", `${city.name} 已廢棄，暫不能結盟。`);
+  const status = cityDiplomacy(city);
+  if (status.exitAt) return block("對方正在退盟", `${city.name} 正從原聯盟撤離，暫不能結盟。`);
+  const cityWait = Math.ceil((status.rejoinUntil ?? 0) - time);
+  if (cityWait > 0) return block("對方退盟冷卻中", `${city.name} 退盟後尚須等待 ${cityWait} 秒。`);
+  if (!cityDiplomaticTrustAllows(city, playerAlliance ?? currentAlliance))
+    return block("對方互信尚未恢復", `${city.name} 對原聯盟的信任尚未恢復，暫不能結盟。`);
+  if (units.some((unit) => !unit.enemy && !unit.dead &&
       (unit.target === city.index && ["attack", "suppress"].includes(unit.mode) ||
-       unit.ferryDestination === city.index && approachingLanding(unit))) &&
-    ![...rivalMissions.values()].some((front) => front.source === city.index && front.phase === "attack" &&
-      cities[front.target]?.owned);
+       unit.ferryDestination === city.index && approachingLanding(unit))))
+    return block("我方正對該城出兵", `我方正在進攻、壓制或登陸 ${city.name}，暫不能結盟。`);
+  if ([...rivalMissions.values()].some((front) => front.source === city.index &&
+      front.phase === "attack" && cities[front.target]?.owned))
+    return block("對方正攻打我方", `${city.name} 正在攻打我方城市，暫不能結盟。`);
+  return null;
+}
+function playerAllianceProposalEligible(city) {
+  return !playerAllianceProposalBlock(city, false);
 }
 function playerAllianceProposalFee(city) {
   // 已存在的聯盟由申請入盟者繳費；創立新盟時雙方均繳費。
   return playerAlliance == null ? allianceJoiningFee() : 0;
 }
-function commitPlayerAllianceProposal(city) {
-  if (!playerAllianceProposalEligible(city)) {
-    notify("目前無法與該城結盟：請確認雙方未交戰、未在退盟冷卻中，且盟籍相容。");
+function playerAllianceCommitReason(city) {
+  const block = playerAllianceProposalBlock(city);
+  if (block) return block.reason;
+  const playerFee = playerAllianceProposalFee(city);
+  const currentAlliance = currentTreatyAllianceId(city);
+  const cityFee = currentAlliance == null ? allianceJoiningFee(city) : 0;
+  if (money < playerFee) return `需準備 $${playerFee} 入盟費。`;
+  if (city.stock < cityFee) return `${city.name} 目前無力支付入盟費。`;
+  const rejoin = playerDiplomacy.formerAlliance != null &&
+    playerDiplomacy.formerAlliance === currentAlliance && (playerDiplomacy.trustUntil ?? 0) > time;
+  // 舊盟在信任受損期間不主動送邀請；主動申請也須等雙方互信恢復。
+  return rejoin && !cityUnderAttack(city.index) ? "舊盟友對我方信任尚未恢復，暫不接受重新入盟。" : "";
+}
+function commitPlayerAllianceProposal(city, report = true) {
+  const reason = playerAllianceCommitReason(city);
+  if (reason) {
+    if (report) notify(reason);
     return false;
   }
   const playerFee = playerAllianceProposalFee(city);
-  const cityFee = city.allianceId == null ? allianceJoiningFee(city) : 0;
-  if (money < playerFee || city.stock < cityFee) {
-    notify(money < playerFee ? `需準備 $${playerFee} 入盟費。` : `${city.name} 目前無力支付入盟費。`);
-    return false;
-  }
-  const rejoin = playerDiplomacy.formerAlliance != null &&
-    playerDiplomacy.formerAlliance === city.allianceId && (playerDiplomacy.trustUntil ?? 0) > time;
-  // 舊盟在信任受損期間不主動送邀請；主動申請也須等雙方互信恢復。
-  if (rejoin && !cityUnderAttack(city.index)) {
-    notify("舊盟友對我方信任尚未恢復，暫不接受重新入盟。");
-    return false;
-  }
+  const cityFee = currentTreatyAllianceId(city) == null ? allianceJoiningFee(city) : 0;
   if (!joinPlayerAlliance(city)) return false;
   money -= playerFee;
   city.stock -= cityFee;
@@ -2446,22 +2478,33 @@ function commitPlayerAllianceProposal(city) {
 function allianceApplicationRetrySeconds(city) {
   return Math.max(0, Math.ceil((playerDiplomacy.retryAfterByCity?.[city.index] ?? 0) - time));
 }
-function requestPlayerAlliance(city) {
-  if ((playerDiplomacy.rejoinUntil ?? 0) > time)
-    return notify(`退盟後尚須等待 ${Math.ceil(playerDiplomacy.rejoinUntil - time)} 秒才能申請入盟。`);
-  if (!playerAllianceProposalEligible(city))
-    return notify("此城目前無法結盟：須為可獨立締約的城邦，並且不能與我方交戰或隸屬不相容的聯盟。");
+function playerAllianceApplicationState(city) {
   const pending = playerDiplomacy.application;
-  if (pending) return notify(`正等待 ${cities[pending.city].name} 回覆，這次未送出新申請。`);
+  if (city && pending?.city === city.index)
+    return {label:"結盟申請待回覆", reason:`正等待 ${city.name} 回覆，約 ${Math.max(0, Math.ceil(pending.at - time))} 秒。`};
+  const block = playerAllianceProposalBlock(city);
+  if (block) return block;
+  if (pending)
+    return {label:"另有結盟申請待回覆", reason:`正等待 ${cities[pending.city]?.name ?? "另一座城市"} 回覆，暫不能送新申請。`};
   const retryIn = allianceApplicationRetrySeconds(city);
-  if (retryIn) return notify(`${city.name} 剛拒絕申請，${retryIn} 秒後可再向該城申請。`);
+  if (retryIn)
+    return {label:"本城申請冷卻中", reason:`${city.name} 尚須等待 ${retryIn} 秒才能再申請；其他城邦不受影響。`};
   const fee = playerAllianceProposalFee(city);
-  if (money < fee) return notify(`需準備 $${fee} 入盟費。`);
+  if (money < fee)
+    return {label:`需準備盟費 $${fee}`, reason:`財庫不足，申請前須備妥入盟費 $${fee}，對方同意後才扣款。`};
+  return {label:fee ? `申請結盟（同意後 $${fee}）` : "申請結盟", reason:"", fee};
+}
+function requestPlayerAlliance(city) {
+  const {reason, fee} = playerAllianceApplicationState(city);
+  if (reason) return notify(reason);
   playerDiplomacy.application = { city: city.index, at: time + 12 };
   const feeNotice = fee ? `同意後才扣入盟費 $${fee}。` : "我方不需支付入盟費。";
   notify(`已向 ${city.name} 送出結盟申請，等待回覆。${feeNotice}`, "info", city);
   updateUI();
   save();
+}
+function playerAllianceOfferBlock(city) {
+  return playerDiplomacy.application ? "另有結盟申請待回覆，暫不能接受邀請。" : playerAllianceCommitReason(city);
 }
 function acceptPlayerAllianceOffer(index) {
   if (campaignDefeated()) return showDefeat();
@@ -2469,10 +2512,11 @@ function acceptPlayerAllianceOffer(index) {
   return commitPlayerAllianceProposal(cities[index]);
 }
 function joinPlayerAlliance(city, silent = false) {
-  if (!city || city.owned || isJuniorAlliedCity(city) || (playerAlliance != null && city.allianceId != null &&
-      city.allianceId !== playerAlliance)) return false;
+  if (!city || city.owned || isJuniorAlliedCity(city)) return false;
+  const currentAlliance = currentTreatyAllianceId(city);
+  if (playerAlliance != null && currentAlliance != null && currentAlliance !== playerAlliance) return false;
   const free = cities.findIndex((_, index) => !cities.some((member) => member.allianceId === index));
-  const alliance = playerAlliance ?? city.allianceId ?? (free >= 0 ? free : null);
+  const alliance = playerAlliance ?? currentAlliance ?? (free >= 0 ? free : null);
   if (alliance == null) return false;
   const hadGov = allianceGovernance.has(alliance);
   playerAlliance = city.allianceId = alliance;
@@ -6199,7 +6243,7 @@ function updateTarget() {
     $("#fortdetail").hidden = true;
     $("#scout").disabled = true;
     $("#scout").textContent = "島嶼情報已掌握";
-    for (const id of ["#stabilizecity", "#abandoncity", "#upgradecity", "#autonomous", "#elevateally", "#renamecity", "#inviteally", "#invitewar", "#allianceoffer", "#rejectalliance", "#squad-size"]) {
+    for (const id of ["#stabilizecity", "#abandoncity", "#upgradecity", "#autonomous", "#elevateally", "#renamecity", "#inviteally", "#alliance-application-reason", "#invitewar", "#allianceoffer", "#rejectalliance", "#squad-size"]) {
       const el = $(id);
       if (el) el.hidden = true;
     }
@@ -6326,19 +6370,25 @@ function updateTarget() {
   $("#outpost").textContent = c.outpost ? "撤除據點" : c.elevatedAlly
     ? "設立據點（須先表決降格）" : c.autonomous ? "改設據點 $300（取消自治）" : "設立據點 $300";
   showLocalRecruitment(c);
-  $("#inviteally").hidden = c.owned || playerAllied(c);
+  const applicationButton = $("#inviteally");
+  const applicationReason = $("#alliance-application-reason");
+  applicationButton.hidden = c.owned || playerAllied(c);
+  const application = applicationButton.hidden ? null : playerAllianceApplicationState(c);
+  applicationButton.disabled = !application || !!application.reason;
+  if (application) setText(applicationButton, application.label);
+  applicationButton.title = application?.reason ?? "";
+  setText(applicationReason, application?.reason ?? "");
+  applicationReason.hidden = !application?.reason;
   const entryFee = playerAllianceProposalFee(c);
-  const retryIn = allianceApplicationRetrySeconds(c);
-  $("#inviteally").textContent = playerDiplomacy.application?.city === selected ? "結盟申請待回覆" :
-    (playerDiplomacy.rejoinUntil ?? 0) > time ? "退盟冷卻中" : retryIn ? "本城申請冷卻中" :
-      entryFee ? `申請結盟（同意後 $${entryFee}）` : "申請結盟";
-  $("#inviteally").title = retryIn ? `${retryIn} 秒後可再向 ${c.name} 申請` : "";
   // Streamlined right sidebar: alliance war ops & leave-alliance are now centralized in the bottom `聯盟` tab
   $("#invitewar").hidden = true;
   $("#leavealliance").hidden = true;
-  $("#allianceoffer").hidden = allianceOffer !== selected;
-  $("#allianceoffer").disabled = !!playerDiplomacy.application;
-  $("#allianceoffer").textContent = entryFee ? `接受結盟邀請（$${entryFee}）` : "接受結盟邀請";
+  const offerButton = $("#allianceoffer");
+  offerButton.hidden = allianceOffer !== selected;
+  const offerBlock = offerButton.hidden ? "" : playerAllianceOfferBlock(c);
+  offerButton.disabled = !!offerBlock;
+  offerButton.title = offerBlock;
+  setText(offerButton, offerBlock || (entryFee ? `接受結盟邀請（$${entryFee}）` : "接受結盟邀請"));
   $("#rejectalliance").hidden = allianceOffer !== selected;
   $("#attack").disabled = playerAllied(c);
   $("#suppress").disabled = playerAllied(c);
@@ -6939,14 +6989,15 @@ function renderAllianceTab() {
   }
   if (allianceOffer != null && cities[allianceOffer] && !cities[allianceOffer].owned) {
     const offerCity = cities[allianceOffer];
+    const block = playerAllianceOfferBlock(offerCity);
     cards.push({
       id: "accept-offer",
       badge: "邀請",
       title: `接受 ${offerCity.name} 結盟`,
       desc: playerAlliance == null ? `加入對方聯盟並支付 $${playerAllianceProposalFee(offerCity)} 入盟費，建立聯防關係` : "允許該城加入我方聯盟，由對方支付盟費",
-      status: playerDiplomacy.application ? "目前有申請待回覆" : "待回應的結盟邀請",
+      status: block || "待回應的結盟邀請",
       cls: "domain-alliance highlight",
-      disabled: !!playerDiplomacy.application,
+      disabled: !!block,
       onClick: () => acceptPlayerAllianceOffer(offerCity.index),
     });
     cards.push({
@@ -8010,6 +8061,13 @@ for (const [id, [label, action]] of Object.entries(cityActions)) {
     save();
   };
   extra.append(button);
+  if (id === "inviteally") {
+    const explanation = document.createElement("p");
+    explanation.id = "alliance-application-reason";
+    explanation.hidden = true;
+    button.setAttribute("aria-describedby", explanation.id);
+    extra.append(explanation);
+  }
 }
 const abandonButton = document.createElement("button");
 abandonButton.id = "abandoncity";
@@ -10791,11 +10849,12 @@ function updateDiplomaticCommitments() {
     delete playerDiplomacy.application;
     // 對方需要自衛、仍有財力且未與我方開戰才可能同意；重複邀請不能洗結果。
     const receptive = city && (city.scouted || city.stock >= 180 || city.hp < city.max * 0.75);
-    if (!(receptive && commitPlayerAllianceProposal(city))) {
+    const reason = city ? playerAllianceCommitReason(city) : "";
+    if (!(receptive && !reason && commitPlayerAllianceProposal(city, false))) {
       if (city) {
         playerDiplomacy.retryAfterByCity ??= {};
         playerDiplomacy.retryAfterByCity[city.index] = time + ALLIANCE_APPLICATION_RETRY_SECONDS;
-        notify(`${city.name} 未接受本次結盟。${ALLIANCE_APPLICATION_RETRY_SECONDS} 秒後可再向該城申請；仍可申請其他城邦。`, "info", city);
+        notify(`${city.name} 未接受本次結盟。${reason}${ALLIANCE_APPLICATION_RETRY_SECONDS} 秒後可再向該城申請；仍可申請其他城邦。`, "info", city);
       }
     }
     changed = true;
@@ -10852,10 +10911,13 @@ function updateCityAlliances() {
     updateUI();
     save();
   }
-  const canInvitePlayer = (city) => !!city?.scouted && playerAllianceProposalEligible(city) &&
-    (!Number.isInteger(playerAlliance) ? city.allianceId != null : city.stock >= allianceJoiningFee(city)) &&
-    (playerDiplomacy.formerAlliance == null || playerDiplomacy.formerAlliance !== city.allianceId ||
-      (playerDiplomacy.trustUntil ?? 0) <= time);
+  const canInvitePlayer = (city) => {
+    if (!city?.scouted || !playerAllianceProposalEligible(city)) return false;
+    const currentAlliance = currentTreatyAllianceId(city);
+    return (!Number.isInteger(playerAlliance) ? currentAlliance != null : city.stock >= allianceJoiningFee(city)) &&
+      (playerDiplomacy.formerAlliance == null || playerDiplomacy.formerAlliance !== currentAlliance ||
+        (playerDiplomacy.trustUntil ?? 0) <= time);
+  };
   if (allianceOffer != null && !canInvitePlayer(cities[allianceOffer])) allianceOffer = null;
   if (!playerDiplomacy.application && allianceOffer == null && time >= nextPlayerOffer) {
     nextPlayerOffer = time + 90;
