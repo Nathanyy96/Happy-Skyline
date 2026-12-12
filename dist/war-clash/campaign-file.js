@@ -363,7 +363,12 @@ export function cleanAllianceDiplomacy(value, time, cityCount) {
       ...(!isPlayer && date(record.warningAt, 0) && {warningAt:record.warningAt}),
       ...(!isPlayer && Number.isInteger(record.grievances) && record.grievances >= 0 &&
         record.grievances <= 6 && {grievances:record.grievances}),
-      ...(isPlayer && date(record.applyAfter, 90) && record.applyAfter > time && {applyAfter:record.applyAfter}),
+      // 舊版的全域 applyAfter 沒有城邦索引，不能帶到新版阻擋其他城市。
+      ...(isPlayer && record.retryAfterByCity && typeof record.retryAfterByCity === "object" && {
+        retryAfterByCity: Object.fromEntries(Object.entries(record.retryAfterByCity)
+          .slice(0, cityCount)
+          .filter(([id, at]) => /^(0|[1-9]\d*)$/.test(id) && cityId(Number(id)) && date(at, 90) && at > time)),
+      }),
       ...(isPlayer && cityId(record.application?.city) && date(record.application.at, 12) &&
         {application:{city:record.application.city,at:record.application.at}}),
     };

@@ -717,11 +717,13 @@ test("51. 聯軍決議、外交、海運結局可經可攜備份匯入", () => {
     cities:Array.from({length:84}, () => ({hp:100, fort:50, owned:false, scouted:false, stock:500})),
     units:[],
     allianceJointOrders:[{allianceId:0,targetIndex:1,startedAt:10,lastProgressAt:50}],
-    allianceDiplomacy:{player:{rejoinUntil:180},ai:[],reviewAt:65},
+    allianceDiplomacy:{player:{rejoinUntil:180,applyAfter:120,retryAfterByCity:{0:100,1:60,2:151,84:100,bad:100}},ai:[],reviewAt:65},
     playerVoyageReports:[["city:1","已安全卸載 3 支"]],
   }}));
   assert.equal(state.allianceJointOrders[0].targetIndex, 1);
   assert.equal(state.allianceDiplomacy.player.rejoinUntil, 180);
+  assert.deepEqual(state.allianceDiplomacy.player.retryAfterByCity, {"0":100});
+  assert.equal(state.allianceDiplomacy.player.applyAfter, undefined, "舊版無指定城市的冷卻不能套到其他城");
   assert.deepEqual(state.playerVoyageReports, [["city:1","已安全卸載 3 支"]]);
 });
 

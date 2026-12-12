@@ -2169,6 +2169,45 @@ test("外交：申請後等待 AI 回覆才付盟費，退盟先停火撤離且�
   assert.ok(wc.playerDiplomacy.application, "冷卻到期後可申請其他聯盟");
 });
 
+test("外交：結盟直接送出；A 城拒絕後 B 城仍可申請，且存檔只保留 A 城的冷卻", () => {
+  const noBrowserConfirmation = () => { throw Error("結盟不應開啟瀏覽器確認框"); };
+  let {wc, mockDoc, localStorageMock} = bootRealEngine(undefined, false, noBrowserConfirmation);
+  let [a, b] = wc.cities;
+  Object.assign(a, {scouted:false,stock:100,hp:a.max,allianceId:null});
+  Object.assign(b, {scouted:true,stock:500,allianceId:null});
+  wc.money = 4000;
+  const startingMoney = wc.money;
+  const click = (city) => {
+    wc.selectCity(city.index);
+    mockDoc.getElementById("inviteally").click();
+    return mockDoc.getElementById("toast").textContent;
+  };
+  assert.ok(click(a).includes(a.name));
+  assert.equal(wc.playerDiplomacy.application?.city, a.index);
+  assert.match(click(b), /等待.*回覆/);
+  assert.equal(wc.playerDiplomacy.application?.city, a.index, "待 A 回覆時不誤送 B");
+  wc.time += 12;
+  wc.updateDiplomaticCommitments();
+  assert.match(mockDoc.getElementById("toast").textContent, /未接受/);
+  assert.equal(wc.playerDiplomacy.application, undefined);
+  assert.equal(wc.money, startingMoney);
+  const imported = campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,
+    campaign:JSON.parse(localStorageMock.getItem("warclash-save"))}));
+  ({wc, mockDoc} = bootRealEngine(imported, false, noBrowserConfirmation));
+  [a, b] = wc.cities;
+  assert.ok(click(a).includes(a.name));
+  assert.equal(wc.playerDiplomacy.application, undefined, "A 的冷卻經可攜存檔仍有效");
+  assert.equal(mockDoc.getElementById("inviteally").textContent, "本城申請冷卻中");
+  assert.ok(click(b).includes(b.name));
+  assert.equal(wc.playerDiplomacy.application?.city, b.index, "B 未被 A 的拒絕連帶封鎖");
+  assert.equal(wc.money, startingMoney);
+  wc.time += 12;
+  wc.updateDiplomaticCommitments();
+  assert.ok(wc.activePlayerAlly(b));
+  assert.equal(wc.activePlayerAlly(a), false);
+  assert.ok(wc.money < startingMoney);
+});
+
 test("外交：獨立 AI 盟城可先警告再主動退出玩家盟；沒有新聯盟也能恢復獨立", () => {
   const {wc} = bootRealEngine();
   const [ally] = wc.cities;
