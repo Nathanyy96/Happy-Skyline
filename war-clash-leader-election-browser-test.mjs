@@ -44,7 +44,7 @@ try {
   const vote = page.locator("#alliance-vote-dialog");
   const candidate = vote.locator('[data-vote-opt="player"]');
   assert.match(await vote.locator("h2").textContent(), /首領選舉/);
-  assert.match(await candidate.textContent(), /（玩家）/);
+  assert.match(await candidate.textContent(), /（玩家 · 威望 \d+）/);
   assert.equal(await vote.locator(`[data-vote-opt="${fixture.junior}"]`).count(),0,"自治城不可參選");
   const before = await page.locator("#alliance-vote-subtitle").textContent();
   await candidate.click();

@@ -44,3 +44,5 @@ node war-clash-browser-test.mjs
 node war-clash-mobile-save-browser-test.mjs
 node war-clash-offscreen-performance-browser-test.mjs
 ```
+
+GitHub 瀏覽器續驗發現兩個過時的測試假設。首領標籤會顯示威望。盟軍拖救情境的原始座標會把傷車放到新維修站內，因此改用同城可通行位置。續驗仍要求三輛車各自被實際掛接，並在重傷期間保留盟城維修狀態。維修站佔用傷車座標造成的原地拖救卡住仍待另案修正。

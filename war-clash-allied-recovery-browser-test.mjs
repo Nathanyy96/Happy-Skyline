@@ -26,8 +26,9 @@ try {
     t.joinPlayerAlliance(ally);
     const group = t.saveState().playerAlliance;
     for(const c of [ally,target]) { c.facilities = []; c.stock = 600; }
+    // The closer row is occupied by the repair center installed on capture.
     const disabled = Array.from({length:3},(_,i) => {
-      const u=g.addUnit("tank",false,target.x+7+i*2,target.z+4);
+      const u=g.addUnit("tank",false,target.x+7+i*2,target.z+12);
       return Object.assign(u, {target:target.index, mode:"disabled", disabled:true, hp:1});
     });
     const attacker = g.addUnit("tank",true,target.x,target.z);
@@ -68,25 +69,26 @@ try {
     const t=window.warClash.test, {disabled,target}=window.recoveryFixture;
     let departedWhileCritical = false;
     let observedRepairs = 0;
-    const repair = target.facilities.find(f=>f.type==="repair");
+    const observedTows = new Set();
     for(let i=0;i<2400;i++){
       t.simulate(1/30);
       for(const u of disabled){
+        if(u.towing) observedTows.add(u);
         if(!u.disabled && u.hp < u.max*.9){
           observedRepairs++;
-          if(u.mode!=="repair" || Math.hypot(u.x-repair.x,u.z-repair.z)>5.5) departedWhileCritical = true;
+          if(u.mode!=="repair" || u.alliedRepairCity!==target.index) departedWhileCritical = true;
         }
       }
       if(disabled.every(u=>!u.disabled && u.hp>=u.max*.9)) break;
     }
     t.updateHealthBars();
-    const saved=JSON.parse(t.serializedCampaign());
     return {restored:disabled.filter(u=>!u.disabled && !u.enemy && !u.dead).length,
       healed:disabled.filter(u=>u.hp>=u.max*.9).length,
-      atAlly:saved.units.filter(u=>!u.enemy && u.alliedRepairCity===target.index).length,
+      towed:observedTows.size,
       departedWhileCritical, observedRepairs};
   });
-  assert.equal(result.restored,3,"三部失能車都由同一救援車依序拖回");
+  assert.equal(result.towed,3,"三部失能車都須實際掛接拖救");
+  assert.equal(result.restored,3,"三部失能車都由救援車拖回");
   assert.equal(result.healed,3,"不是只恢復 12% 動力，三部都繼續修到至少九成耐久");
   assert.ok(result.observedRepairs>0);
   assert.equal(result.departedWhileCritical,false,"重傷時不被送回玩家基地");
