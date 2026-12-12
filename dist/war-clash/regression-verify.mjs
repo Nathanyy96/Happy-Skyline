@@ -409,7 +409,8 @@ test("30. v0.8.1 陸海空主動避開非目標敵城、受擊反擊與海軍優
   assert.ok(src.includes("hc.retaliationUntil = Math.max"), "city retaliation triggered when shot from outside boundary");
   assert.ok(src.includes("if (v === recentAttacker) score *= 0.18;"), "retaliation top priority");
   assert.ok(src.includes('else if (s.domain === "sea" && domain === "sea"'), "naval warship prioritizes enemy warships");
-  assert.ok(src.includes("inTransitToTarget && v !== recentAttacker"), "transit fire discipline skips unrelated cities");
+  assert.match(src, /assignedCityAttack && v !== recentAttacker && unrelatedCityContact\(v, u.target\)/, "指定戰線不主動打無關城市守軍");
+  assert.match(src, /!fighting \|\| passingRetaliation/, "還擊不阻斷行軍");
   assert.ok(src.includes('const validPoint = (pt) => dom === "air" ? true : dom === "sea"'), "all-domain land/sea/air city avoidance");
 });
 

@@ -8296,6 +8296,13 @@ function destroyCombatUnit(u) {
   if (u.enemy) battleStats.defeated++;
   explode(u.x, u.mesh.position.y + 1, u.z);
 }
+function unrelatedCityContact(other, cityIndex) {
+  if (!Number.isInteger(other.guardCity) || other.guardCity === cityIndex) return false;
+  const defendingDestination = other.target === cityIndex &&
+    (other.mode === "alliedSupport" || other.mode === "autonomousSupport");
+  return !defendingDestination;
+}
+
 function hostileCityDefender(unit, city) {
   const spec = specs[unit.type];
   return unit.enemy && !unit.dead && !unit.ferry && unit.mode !== "aboard" &&
@@ -14285,9 +14292,8 @@ function simulation(dt) {
     const maxRangeSq = s.range ** 2;
     const recentAttacker = (u.lastAttacker && !u.lastAttacker.dead && !u.lastAttacker.disabled &&
       time - (u.lastAttackedAt ?? -999) <= 7) ? u.lastAttacker : null;
-    const inTransitToTarget = !u.enemy && ["attack", "suppress"].includes(u.mode) &&
-      u.target != null && cities[u.target] &&
-      Math.hypot(cities[u.target].x - u.x, cities[u.target].z - u.z) > Math.max(s.range + 12, cityDefenseRadius(cities[u.target]) + 14);
+    const assignedCityAttack = u.target != null && !!cities[u.target] &&
+      (u.enemy ? u.mode === "rivalAttack" || u.mode === "raid" : u.mode === "attack" || u.mode === "suppress");
     const borderHome = unitBorderHome(u);
     const cannotHitAir = u.type === "tank" || u.type === "heavy" ||
       u.type === "artillery" || u.type === "longmissile";
@@ -14317,9 +14323,8 @@ function simulation(dt) {
               if (u.enemy && u.mode === "guard" && u.guardCity === watchtideIndex && s.domain === "sea" &&
                   !v.enemy && domain === "land" &&
                   (v.target !== watchtideIndex || !["attack", "suppress"].includes(v.mode))) continue;
-              // Transit fire discipline: don't pick fights with unrelated non-target city garrisons unless attacked or point-blank
-              if (inTransitToTarget && v !== recentAttacker && v.enemy &&
-                  Number.isInteger(v.guardCity) && v.guardCity !== u.target && distance > 12 * 12) continue;
+              // 指定城戰線不因距離近就轉向別城守軍；仍可還擊，也要接戰目標城的增援。
+              if (assignedCityAttack && v !== recentAttacker && unrelatedCityContact(v, u.target)) continue;
               let score = distance;
               if (v === recentAttacker) score *= 0.18;
               else if (s.domain === "sea" && domain === "sea" && specs[v.type].damage > 0) score *= 0.35;
@@ -14757,10 +14762,12 @@ function simulation(dt) {
         Math.hypot(city.x - u.x, city.z - u.z) < s.range + (s.domain === "sea" ? 0 : 4));
     const closingForSuppression = s.domain === "land" && u.mode === "suppress" &&
       !u.rally && !s.antiAir && s.damage > 0 && city?.fort > 0 && !engagingCity;
+    const passingRetaliation = assignedCityAttack && !!city && !!nearest && !engagingCity &&
+      unrelatedCityContact(nearest, city.index);
     const advancing = s.domain === "land" && city && (u.enemy
       ? u.mode === "rivalAttack"
       : !u.enemy && !city.owned && ["attack", "suppress"].includes(u.mode)) &&
-      (u.rally || closingForSuppression || (!nearest && !engagingCity));
+      (u.rally || closingForSuppression || passingRetaliation || (!nearest && !engagingCity));
     if (advancing && !u.enemy && !contested && !detour &&
         !cityAvoidanceWaypoint(u, city.x, city.z) &&
         observeProgress(u, city, Math.hypot(city.x - u.x, city.z - u.z), 20)) {
@@ -14842,7 +14849,7 @@ function simulation(dt) {
         worldFacilities.some((b) => b.hp > 0 && (b.cityIndex == null || cities[b.cityIndex]?.owned) &&
           (b.x - u.x) ** 2 + (b.z - u.z) ** 2 < s.range ** 2)) fighting = true;
     if (
-      (!fighting || (closingForSuppression && u.mode === "suppress") ||
+      (!fighting || passingRetaliation || (closingForSuppression && u.mode === "suppress") ||
         (detour && !engagingCity) || navalTravel || u.mode === "raidRetreat" || u.mode === "alliedDefenseReturn" ||
         (!u.enemy && u.mode === "retreat")) &&
       d > 1 &&

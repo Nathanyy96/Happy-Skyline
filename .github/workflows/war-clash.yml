@@ -52,3 +52,5 @@ jobs:
         run: node war-clash-rescue-browser-test.mjs
       - name: Check offscreen rendering without affecting combat
         run: node war-clash-offscreen-performance-browser-test.mjs
+      - name: Check assigned city route and retaliation on desktop and mobile
+        run: node war-clash-assigned-route-browser-test.mjs

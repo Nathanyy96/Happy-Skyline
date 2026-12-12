@@ -3484,3 +3484,97 @@ test("全軍撤退時部隊會邊還擊邊撤離，不會原地打光彈藥", ()
   assert.ok(distanceToBase() < start - 1, "有敵人在射程內時也必須向基地撤離");
   assert.ok(launcher.ammo < ammo, "撤離途中仍可以還擊");
 });
+
+test("指定攻城途中不因鄰城守軍貼近而停下，受擊可邊行軍邊還擊", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  for (const u of wc.units) u.dead = true;
+  const target = wc.cities.find((city) => city.name === "灰石鎮");
+  const other = wc.cities.find((city) => city.name === "紅河鎮");
+  assert.ok(target && other);
+  for (const mode of ["attack", "suppress"]) {
+    const d = Math.hypot(target.x - other.x, target.z - other.z);
+    const dx = (target.x - other.x) / d, dz = (target.z - other.z) / d;
+    const unit = wc.addUnit("tank", false, other.x + dx * 15, other.z + dz * 15, true);
+    const guard = wc.addUnit("tank", true, unit.x - dx * 9, unit.z - dz * 9, true);
+    Object.assign(unit, { mode, target:target.index, rally:false, offsetX:0, offsetZ:0 });
+    Object.assign(guard, { mode:"guard", guardCity:other.index, cooldown:1000, hp:10000, max:10000 });
+    assert.equal(wc.cityIsland(unit), wc.cityIsland(target));
+    const x = unit.x, z = unit.z, ammo = unit.ammo;
+    wc.simulation(1/30);
+    assert.ok(unit.localEngagement === null, "鄰城守軍未開火，不能吸走指定命令");
+    assert.equal(unit.ammo, ammo);
+    assert.ok(Math.hypot(unit.x-x, unit.z-z)>0, "部隊應沿真實路徑繼續前進");
+    wc.damageUnit(unit, 1, guard);
+    unit.cooldown = 0;
+    const bx = unit.x, bz = unit.z;
+    wc.simulation(1/30);
+    assert.ok(unit.localEngagement === guard, "遭鄰城守軍擊中時仍可還擊");
+    assert.equal(unit.ammo, ammo-1);
+    assert.ok(Math.hypot(unit.x-bx, unit.z-bz)>0, "還擊不應中斷行軍");
+    assert.equal(unit.target,target.index);
+    unit.dead = guard.dead = true;
+  }
+});
+
+test("指定目標城的守軍可接戰，原地待命仍維持自衛", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  for (const u of wc.units) u.dead = true;
+  const target = wc.cities.find((city) => city.name === "灰石鎮");
+  const defender = wc.addUnit("tank", true, target.x - 12, target.z, true);
+  const unit = wc.addUnit("tank", false, target.x - 20, target.z, true);
+  Object.assign(defender, {mode:"guard",guardCity:target.index,cooldown:1000});
+  Object.assign(unit, {mode:"attack",target:target.index,rally:false});
+  wc.simulation(1/30);
+  assert.ok(unit.localEngagement === defender,"指定城市的守軍仍是正當交戰對象");
+  Object.assign(unit,{mode:"idle",target:null,cooldown:0});
+  wc.simulation(1/30);
+  assert.ok(unit.localEngagement === defender,"無攻城命令時保留原本的接戰");
+});
+
+test("AI 的指定攻城行軍也不會主動停下打另一座玩家城市的守軍", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  for (const u of wc.units) u.dead = true;
+  const target = wc.cities.find((city) => city.name === "灰石鎮");
+  const other = wc.cities.find((city) => city.name === "紅河鎮");
+  const source = wc.cities.find((city) => city !== target && city !== other && wc.cityIsland(city) === wc.cityIsland(target));
+  assert.ok(source);
+  target.owned = other.owned = true;
+  const d = Math.hypot(target.x - other.x, target.z - other.z);
+  const dx = (target.x - other.x) / d, dz = (target.z - other.z) / d;
+  const traveler = wc.addUnit("tank", true, other.x + dx * 15, other.z + dz * 15, true);
+  const guard = wc.addUnit("tank", false, traveler.x-dx*9, traveler.z-dz*9, true);
+  Object.assign(traveler, { mode:"rivalAttack", guardCity:source.index, target:target.index, offsetX:0, offsetZ:0 });
+  Object.assign(guard, { mode:"guard", guardCity:other.index, cooldown:1000 });
+  wc.time = 50;
+  wc.setDefenseRaids(true);
+  wc.rivalMissions.set(source.index,{...makeRivalMission(source.index,target.index),playerTarget:true});
+  const start = { x:traveler.x, z:traveler.z, ammo:traveler.ammo };
+  wc.simulation(1/30);
+  assert.equal(traveler.ammo, start.ammo, "AI 也不應主動攻擊無關城市的守軍");
+  assert.ok(Math.hypot(traveler.x-start.x, traveler.z-start.z)>0);
+  assert.equal(traveler.target,target.index);
+  wc.damageUnit(traveler, 1, guard);
+  traveler.cooldown = 0;
+  const { x, z } = traveler;
+  wc.simulation(1/30);
+  assert.equal(traveler.ammo, start.ammo-1, "AI 直接受擊也能邊移動邊還擊");
+  assert.ok(Math.hypot(traveler.x-x, traveler.z-z)>0);
+});
+
+test("目標城的盟軍增援不是路過守軍，部隊能改打真正參戰的對象", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  for (const unit of wc.units) unit.dead = true;
+  const target = wc.cities.find((city) => city.name === "灰石鎮");
+  const origin = wc.cities.find((city) => city.name === "紅河鎮");
+  target.allianceId = origin.allianceId = 400;
+  const attacker = wc.addUnit("tank", false, target.x - 27, target.z, true);
+  const relief = wc.addUnit("tank", true, target.x - 19, target.z, true);
+  Object.assign(attacker, { mode:"attack", target:target.index, rally:false, cooldown:0 });
+  Object.assign(relief, { mode:"alliedSupport", target:target.index, guardCity:origin.index, cooldown:1000 });
+  const ammo=attacker.ammo;
+  wc.simulation(1/30);
+  assert.ok(attacker.localEngagement === relief,
+    "援軍駐地雖不同，但正在支援目標城，應能立刻接戰");
+  assert.equal(attacker.ammo,ammo-1);
+  assert.equal(attacker.target,target.index,"當下改打援軍不應清掉正式目的地");
+});
