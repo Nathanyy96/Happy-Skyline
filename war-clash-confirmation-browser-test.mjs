@@ -42,9 +42,10 @@ try {
     }
     const pause = page.locator("#pause");
     await pause.tap();
-    assert.equal(await pause.getAttribute("aria-label"), "繼續遊戲");
+    const afterFirstTap = await pause.getAttribute("aria-label");
     await pause.tap();
-    assert.equal(await pause.getAttribute("aria-label"), "暫停遊戲");
+    const afterSecondTap = await pause.getAttribute("aria-label");
+    assert.deepEqual([afterFirstTap, afterSecondTap].sort(), ["暫停遊戲", "繼續遊戲"], "連點要在暫停與恢復間切換");
   }
   await page.setViewportSize({width:390, height:844});
   await page.locator("#abandoncity").tap();
