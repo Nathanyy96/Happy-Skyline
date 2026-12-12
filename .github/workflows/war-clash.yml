@@ -40,3 +40,5 @@ jobs:
         run: node war-clash-diplomacy-browser-test.mjs
       - name: Check mobile in-game confirmations and campaign restore
         run: node war-clash-confirmation-browser-test.mjs
+      - name: Check player eligibility in an election already in progress
+        run: node war-clash-leader-election-browser-test.mjs

@@ -2385,8 +2385,41 @@ function allianceAttackTargetEligible(allianceId, index) {
   return city.owned || city.allianceId !== allianceId;
 }
 function allianceBallotOptionEligible(vote, option) {
+  if (vote.type === "leader" && option.leaderId != null) {
+    return vote.voterRoster.some((v) => v.id === option.leaderId && !v.isJunior);
+  }
   return vote.type !== "attack" || !Number.isInteger(option.targetIndex) ||
     allianceAttackTargetEligible(vote.allianceId, option.targetIndex);
+}
+function allianceLeaderOption(voter) {
+  return {
+    id: String(voter.id),
+    label: voter.isPlayer ? `👑 ${voter.name}（玩家）` : `👑 ${voter.name}（威望 ${voter.diplomacyScore}）`,
+    diplomacyScore: voter.diplomacyScore,
+    leaderId: voter.id,
+  };
+}
+function syncAllianceLeaderOptions(vote, voters, allowNew) {
+  if (vote.type !== "leader") return false;
+  const existing = new Set(vote.options.map((o) => o.leaderId));
+  let changed = false;
+  for (const v of voters) {
+    if (v.isJunior) continue;
+    const option = allianceLeaderOption(v);
+    if (!existing.has(v.id)) {
+      if (allowNew) {
+        vote.options.push(option);
+        changed = true;
+      }
+    } else {
+      const old = vote.options.find((o) => o.leaderId === v.id);
+      if (old.label !== option.label || old.diplomacyScore !== option.diplomacyScore) {
+        Object.assign(old, option);
+        changed = true;
+      }
+    }
+  }
+  return changed;
 }
 function councilVoterRole(voter) {
   if (voter.isPlayer) return "主城";
@@ -2450,12 +2483,13 @@ function pickAiVoteOption(voter, vote) {
     return wantsHegemony ? "hegemony" : "federation";
   }
   if (vote.type === "leader") {
-    if (voter.isJunior && voter.sovereignId != null && vote.options.some((o) => String(o.id) === String(voter.sovereignId))) {
+    const options = vote.options.filter((o) => allianceBallotOptionEligible(vote, o));
+    if (voter.isJunior && voter.sovereignId != null && options.some((o) => o.leaderId === voter.sovereignId)) {
       if (!voter.city?.autonomous || rand() < 0.78) return String(voter.sovereignId);
     }
-    let bestOpt = vote.options[0].id, bestScore = -Infinity;
-    for (const opt of vote.options) {
-      const selfBonus = String(opt.id) === String(voter.id) ? 18 : 0;
+    let bestOpt = ABSTAIN_VOTE, bestScore = -Infinity;
+    for (const opt of options) {
+      const selfBonus = opt.leaderId === voter.id ? 18 : 0;
       const score = (opt.diplomacyScore ?? 55) + selfBonus + rand() * 20;
       if (score > bestScore) { bestScore = score; bestOpt = opt.id; }
     }
@@ -2480,8 +2514,10 @@ function syncAllianceVoterRoster(vote, allowNew = time < vote.deadline) {
     return live.weight !== v.weight || live.role !== v.role || live.name !== v.name ? live : v;
   });
   const added = allowNew ? [...current.values()].filter((v) => !previous.has(v.id)) : [];
+  // 投票權與被推舉的資格分開。截止前的正式盟員皆可列入首領候選；不重投也不延長時間。
+  const candidatesChanged = syncAllianceLeaderOptions(vote, kept.concat(added), allowNew);
   if (kept.length === vote.voterRoster.length && !added.length &&
-      kept.every((v,i) => v === vote.voterRoster[i])) return false;
+      kept.every((v,i) => v === vote.voterRoster[i])) return candidatesChanged;
   const ids = new Set(kept.map((v) => String(v.id)));
   for (const id of Object.keys(vote.votes)) if (!ids.has(id)) delete vote.votes[id];
   vote.pending = vote.pending.filter(({voterId}) => ids.has(String(voterId)));
@@ -2547,14 +2583,11 @@ function startAllianceVote(allianceId, type, initiatorId, extra = {}) {
   } else if (type === "leader") {
     const savedCandidates = extra.restored?.leaderCandidateIds ??
       extra.restored?.roster.filter((v) => v.weight === 1).map((v) => v.id);
-    const eligible = voters.filter((v) => !v.isJunior && (!savedCandidates || savedCandidates.includes(v.id)));
-    if (!eligible.length) return null;
-    options = eligible.map((v) => ({
-      id: String(v.id),
-      label: v.isPlayer ? `👑 ${playerCityName}（玩家）` : `👑 ${v.name}（威望 ${v.diplomacyScore}）`,
-      diplomacyScore: v.diplomacyScore,
-      leaderId: v.id,
-    }));
+    const eligible = new Map(voters.filter((v) => !v.isJunior).map((v) => [v.id, v]));
+    const candidateOrder = savedCandidates ?? [...eligible.keys()];
+    options = candidateOrder.flatMap((id) => eligible.has(id) ? [allianceLeaderOption(eligible.get(id))] : []);
+    // 舊備份可能未收錄晚入盟的合資格成員，由同步程序補入仍在期限內的選舉。
+    if (!options.length && !extra.restored) return null;
     title = "聯盟首領選舉投票";
   } else if (type === "demote") {
     const targetCity = cities[extra.targetCityIndex];
@@ -2690,7 +2723,7 @@ function resolveAllianceVote(allianceId) {
   const winner = votesCast > 0 ? sorted[0] : null;
   const tallySummary = sorted.map((o) => `${o.label} ${formatVoteScore(totals[o.id])}票`).join(" ／ ") +
     ` ／ 棄權 ${formatVoteScore(totals[ABSTAIN_VOTE])}票 ／ 未投 ${notVoted.length}城` +
-    (excludedWeight ? ` ／ 失效目標 ${formatVoteScore(excludedWeight)}票未計` : "");
+    (excludedWeight ? ` ／ 失效選項 ${formatVoteScore(excludedWeight)}票未計` : "");
   activeAllianceVotes.delete(allianceId);
   if (gov) {
     gov.lastVoteAt = time;
@@ -6130,8 +6163,9 @@ function renderAllianceVoteDialogContent() {
     activeVote.lastShownSeconds = null;
     updateVoteCountdown(activeVote);
     const choices = ballotChoices(activeVote);
-    if (bodyEl.dataset.activeBallot !== String(activeVote.id)) {
-      bodyEl.dataset.activeBallot = String(activeVote.id);
+    const ballotKey = `${activeVote.id}:${choices.map((o) => o.id).join(",")}`;
+    if (bodyEl.dataset.activeBallot !== ballotKey) {
+      bodyEl.dataset.activeBallot = ballotKey;
       bodyEl.innerHTML = "";
       for (const opt of choices) {
         const btn = document.createElement("button");
@@ -6166,14 +6200,14 @@ function renderAllianceVoteDialogContent() {
       btn.disabled = excluded.has(opt.id);
       btn.classList.toggle("voted", isPlayerChoice && !btn.disabled);
       setText(row.children[0], `${isPlayerChoice && !btn.disabled ? "✅ " : ""}${opt.label}`);
-      setText(row.children[1], btn.disabled ? "已成為我方或盟友" : `${formatVoteScore(score)} 票（${pct}%）`);
+      setText(row.children[1], btn.disabled ? (activeVote.type === "leader" ? "已不具候選資格" : "已成為我方或盟友") : `${formatVoteScore(score)} 票（${pct}%）`);
       if (bar.children[0].style.width !== `${pct}%`) bar.children[0].style.width = `${pct}%`;
       setText(list, btn.disabled
         ? (isPlayerChoice ? "你原先的票目前不計，可在截止前改投。" : "此選項目前不計票。")
         : (votersByOpt[opt.id] ?? []).map((v) => `${v.name}(${v.weight})`).join("、") || "尚無投票");
     }
     setText(bodyEl.children[choices.length], `尚未投票：${notVoted.length} 城。棄權與未投票都不計入決議；期限到就結算。` +
-      (excludedWeight ? ` 另有 ${formatVoteScore(excludedWeight)} 票投給目前失效的目標。` : ""));
+      (excludedWeight ? ` 另有 ${formatVoteScore(excludedWeight)} 票投給目前失效的選項。` : ""));
     setText(bodyEl.children[choices.length + 1], `參與表決名單（總票數 ${formatVoteScore(totalWeight)}）：` +
       activeVote.voterRoster.map((v) => `${v.name}（${councilVoterRole(v)} · ${formatVoteScore(v.weight)}票）`).join("、"));
     $("#av-withdraw").hidden = !Object.hasOwn(activeVote.votes, "player");
@@ -6393,7 +6427,7 @@ function renderAllianceTab() {
       desc: `由 ${activeVote.initiatorName} 發起，點擊查看即時加權票數並投下你的 1 票`,
       status: activeVote.votes.player === ABSTAIN_VOTE ? "已棄權 · 截止前可調整" :
         activeVote.votes.player ? (activeVote.options.some((o) => o.id === activeVote.votes.player &&
-          !allianceBallotOptionEligible(activeVote, o)) ? "原投目標目前無效 · 可改投" : "✅ 已投票 · 截止前可調整") :
+          !allianceBallotOptionEligible(activeVote, o)) ? (activeVote.type === "leader" ? "原投候選人已失去資格 · 可改投" : "原投目標目前無效 · 可改投") : "✅ 已投票 · 截止前可調整") :
           "尚未投票 · 可選擇不參與",
       cls: "domain-alliance highlight",
       disabled: false,
@@ -16233,6 +16267,10 @@ if (
     addUnit, startAirportDeparture, carrierAirBase, nearestAirBase,
     joinPlayerAlliance,
     stageAllianceOfferForTest(index) { allianceOffer = index; cities[index].scouted = true; updateUI(); },
+    stageLeaderElectionForTest(allianceId, initiatorId) {
+      return startAllianceVote(allianceId, "leader", initiatorId, {bypassCooldown:true});
+    },
+    advanceAllianceVoteClockForTest(seconds) { time += seconds; updateActiveAllianceVotes(); updateUI(); },
     advanceDiplomacyClockForTest(seconds) { time += seconds; updateDiplomaticCommitments(); },
     diplomacyForTest() { return {...playerDiplomacy}; },
     updateAllianceDefense,

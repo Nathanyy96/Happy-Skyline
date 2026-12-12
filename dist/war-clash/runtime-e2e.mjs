@@ -303,6 +303,8 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   setDefenseRaids: (value) => { allowRaids = value; },
   friendlyCount, armyLimit, income, updateUI,
   joinPlayerAlliance, allianceJoiningFee, updateDiplomaticCommitments, activePlayerAlly, cityDiplomacy, areUnitsAllied,
+  stageAllianceOffer(index) { allianceOffer = index; cities[index].scouted = true; updateUI(); },
+  openAllianceVoteDialog, castPlayerAllianceVote,
   get playerDiplomacy() { return playerDiplomacy; }, setPlayerCityName, renamePlayerAlliance, renameOwnedCity,
   getAllianceName, getAllianceVoters, getAllianceGovernance, isJuniorAlliedCity,
   startAllianceVote, castPlayerAllianceVote, resolveAllianceVote, advanceAllianceBallots, updateActiveAllianceVotes, computeVoteTally, getVoteCooldownRemaining,
@@ -1465,23 +1467,59 @@ test("AI 聯盟新成員可入冊，退出即取消票權，到期不吸收新�
   assert.ok(!vote.voterRoster.some((v) => v.id === after.index));
 });
 
-test("首領投票的新盟城能投票但不改候選名單，備份重讀同樣保留", () => {
-  const { wc, localStorageMock } = bootRealEngine();
-  const [first, late] = wc.cities.slice(0, 2);
-  wc.joinPlayerAlliance(first);
-  const allianceId = wc.playerAlliance;
-  const vote = wc.startAllianceVote(allianceId, "leader", "player");
+test("AI 首領選舉已開始後接受邀請：玩家主城與新獨立盟城可參選，既有選票與截止時間不變", () => {
+  const { wc, mockDoc, localStorageMock } = bootRealEngine();
+  const [sponsor, member, late, junior] = wc.cities;
+  const id = sponsor.index;
+  Object.assign(sponsor, {owned:false, allianceId:id, stock:500});
+  Object.assign(member, {owned:false, allianceId:id, stock:500});
+  Object.assign(late, {owned:false, allianceId:null, stock:500});
+  Object.assign(junior, {owned:true, autonomous:true, outpost:false, uprising:false, abandoned:false});
+  wc.money = 4200;
+  const vote = wc.startAllianceVote(id, "leader", sponsor.index, {bypassCooldown:true});
+  assert.ok(vote);
   const original = Array.from(vote.options, (option) => option.id);
+  assert.equal(original.includes("player"), false, "開票時玩家尚未入盟");
+  vote.votes[member.index] = String(sponsor.index);
   wc.time = vote.startedAt + 60;
+  wc.stageAllianceOffer(sponsor.index);
+  wc.selectCity(sponsor.index);
+  mockDoc.getElementById("allianceoffer").click();
+  assert.equal(wc.playerAlliance, id);
+  assert.equal(vote.voterRoster.find((v) => v.id === "player")?.weight, 1);
+  assert.ok(vote.options.some((o) => o.id === "player" && o.label.includes("玩家")), "接受邀請之後可推舉玩家主城");
+  assert.equal(vote.voterRoster.find((v) => v.id === junior.index)?.weight, .5);
+  assert.equal(vote.options.some((o) => o.leaderId === junior.index), false);
+  assert.ok(wc.castPlayerAllianceVote("player"));
+  assert.equal(wc.computeVoteTally(vote).totals.player, 1);
   assert.ok(wc.joinPlayerAlliance(late));
-  assert.ok(vote.voterRoster.some((v) => v.id === late.index));
-  assert.deepEqual(Array.from(vote.options, (option) => option.id), original);
+  assert.ok(vote.options.some((o) => o.leaderId === late.index));
+  assert.deepEqual(Array.from(vote.options, (option) => option.id).slice(0,original.length), original);
+  assert.equal(vote.votes[member.index], String(sponsor.index));
+  assert.equal(vote.deadline, vote.startedAt + 300);
   wc.save();
   const read = campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,
     campaign: JSON.parse(localStorageMock.getItem("warclash-save"))}));
-  const restored = bootRealEngine(read).wc.activeAllianceVotes.get(allianceId);
-  assert.ok(restored.voterRoster.some((v) => v.id === late.index));
-  assert.deepEqual(Array.from(restored.options, (option) => option.id), original);
+  const restoredEngine = bootRealEngine(read).wc;
+  const restored = restoredEngine.activeAllianceVotes.get(id);
+  assert.deepEqual(Array.from(restored.options, (o) => o.id), Array.from(vote.options, (o) => o.id));
+  assert.equal(restored.votes.player, "player");
+  assert.equal(restored.deadline, vote.deadline);
+  const oldSave = JSON.parse(localStorageMock.getItem("warclash-save"));
+  const oldVote = oldSave.activeAllianceVotes.find((r) => r.allianceId === id);
+  oldVote.leaderCandidateIds = oldVote.leaderCandidateIds.filter((id) => id !== "player");
+  delete oldVote.votes.player;
+  const oldImported = campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:oldSave}));
+  const recovered = bootRealEngine(oldImported).wc.activeAllianceVotes.get(id);
+  assert.ok(recovered.options.some((o) => o.id === "player"), "舊檔漏列候選人也要補入進行中的選舉");
+  assert.equal(recovered.votes[member.index], String(sponsor.index));
+  assert.equal(recovered.deadline, vote.deadline);
+  restoredEngine.time = restored.deadline;
+  assert.equal(restoredEngine.castPlayerAllianceVote("player"), false, "截止後不可再投");
+  const departed = restoredEngine.cities[sponsor.index];
+  departed.allianceId = null;
+  restoredEngine.resolveAllianceVote(id);
+  assert.equal(restoredEngine.computeVoteTally(restored).excluded.has(String(sponsor.index)), true);
 });
 
 test("跨海外島作戰自動調動補給艦並補充艦隊彈藥", () => {
