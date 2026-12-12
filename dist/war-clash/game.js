@@ -4100,6 +4100,34 @@ function releaseTow(unit) {
   unit.tow.towing = false;
   unit.tow = null;
   unit.towRepairFallback = null;
+  unit.towPickupSite = null;
+}
+// 失能、撤軍和讀檔都可能清掉攻城目標。拖救按事故位置取得通行資格，不沿用舊戰線。
+function recoveryPickupSite(victim) {
+  const island = cityIsland(victim);
+  if (!island) return null;
+  const distance = (point) => Math.hypot(point.x - victim.x, point.z - victim.z);
+  const inside = (city) => cityIsland(city) === island &&
+    (distance(city) < cityPatrolScanRadius(city) ||
+      (city.harborOutpost?.post && distance(city.harborOutpost.post) < 15));
+  const ordered = cities[victim.target ?? victim.resumeTarget];
+  if (ordered && inside(ordered)) return ordered;
+  const incidentCity = cities.reduce((best, city) =>
+    inside(city) && (!best || distance(city) < distance(best)) ? city : best, null);
+  if (incidentCity) return incidentCity;
+  return resourceIslands.find((place) => place === island && place.outpost && distance(place) < 18) ??
+    buildings.find((port) => port.type === "port" && port.hp > 0 &&
+      portIsland(port) === island && distance(port) < 10) ?? null;
+}
+function awaitFieldRecovery(unit) {
+  if (unit.enemy || unit.type === "infantry" || unit.type === "recovery" ||
+      specs[unit.type]?.domain !== "land" || unit.hp >= unit.max * 0.28 ||
+      unit.ferry || unit.recoveryTransport || !cityIsland(unit)) return false;
+  // 只改救援狀態，不扣剩餘血量，也不移動傷車。
+  unit.disabled = true;
+  unit.mode = "disabled";
+  unit.mesh.rotation.z = 0.13;
+  return true;
 }
 function uprisingFacilityRestricted(unit, building) {
   const city = Number.isInteger(building.cityIndex) ? cities[building.cityIndex] : null;
@@ -13774,6 +13802,8 @@ function simulation(dt) {
       if (victim && !victim.dead) {
         u.tow = victim;
         victim.beingTowed = true;
+        if (!victim.towing && !u.towPickupSite)
+          u.towPickupSite = recoveryPickupSite(victim) ?? victim;
         const dest = victim.towing
           ? u.recoveryTransport ? u.rescuePickup : u.enemy ? enemyRepairFacility(u)
             : nearestServiceFacility(u, "repair", "land")
@@ -13793,21 +13823,19 @@ function simulation(dt) {
           const dx = recoverySite.x - u.x,
             dz = recoverySite.z - u.z,
             d = Math.hypot(dx, dz);
-          if (d > 2) {
-            const recoveryObjective = !victim.towing && cities[victim.target];
-            // 救援傷車是正式任務，允許進入該車所在的任務區；其他不相關據點仍應繞開。
-            const approach = recoveryObjective && Math.hypot(recoveryObjective.x - victim.x,
-              recoveryObjective.z - victim.z) <= cityPatrolScanRadius(recoveryObjective) + 20
-              ? recoveryObjective : recoverySite;
-            marchLandToward(u, recoverySite, dt, approach);
+          const handoffRadius = victim.towing && !u.recoveryTransport ? 5.5 : 2;
+          if (d > handoffRadius) {
+            // 只放行傷車所在的區域；其他城市、港站及據點仍照常避開。
+            marchLandToward(u, recoverySite, dt, victim.towing ? recoverySite : u.towPickupSite);
           } else if (!victim.towing) {
             victim.towing = true;
           } else if (u.recoveryTransport) {
             // Wait at the rendezvous until the recovery ferry arrives.
           } else {
+            // 在維修範圍內才卸車；保留實際位置，不傳送到設施中心。
             victim.disabled = false;
             releaseTow(u);
-            victim.hp = Math.max(10, victim.max * 0.12);
+            victim.hp = Math.max(victim.hp, 10, victim.max * 0.12);
             victim.mode = victim.enemy ? "guard" : "repair";
             const allySite = u.enemy && !victim.enemy ? facilityCity(recoverySite) : null;
             if (activePlayerAlly(allySite)) {
@@ -13825,6 +13853,8 @@ function simulation(dt) {
             victim.z = u.z + 1;
           }
         }
+        // 拖救優先；不能同一幀又按舊的維修／補給命令往反方向行駛。
+        continue;
       }
     }
     if (u.disabled) continue;
@@ -13880,6 +13910,7 @@ function simulation(dt) {
         ?? (autonomousCity?.owned
           ? autonomousCity.facilities.find((building) => building.type === facility && building.hp > 0) ?? autonomousCity
           : nearestServiceFacility(u, facility, s.domain));
+      if (!depot && facility === "repair" && awaitFieldRecovery(u)) continue;
       if (depot) {
         // 陸軍可在維修／補給站外接單。抵達判定須涵蓋設施自身的碰撞邊界。
         const arrivalRadius = s.domain === "land" ? 5.5 : 4;
@@ -13887,6 +13918,8 @@ function simulation(dt) {
         const detour = s.domain === "land" && cityAvoidanceWaypoint(u, position.x, position.z, null, position);
         const point = s.domain === "sea" ? navalWaypoint(u, position) : detour || position;
         const remaining = Math.hypot(position.x - u.x, position.z - u.z);
+        if (facility === "repair" && remaining > arrivalRadius && detour === u &&
+            observeProgress(u, depot, remaining, 12) && awaitFieldRecovery(u)) continue;
         if (remaining > arrivalRadius && !detour && observeProgress(u, point ?? position, point
           ? Math.hypot(point.x - u.x, point.z - u.z) : remaining, 12)) {
           if (s.domain === "sea") {
@@ -16223,7 +16256,9 @@ function updateBars() {
         cities[inspected.guardCity] : cities[inspected.ferryDestination]) ??
         resourceIslands[inspected.ferryIsland] ?? inspected.resourceTarget;
       const contact = inspected.localEngagement;
-      const rescueStatus = inspected.disabled ? (inspected.towing ? "失能，拖救車運送中" :
+      const rescueStatus = inspected.type === "recovery" && inspected.tow
+        ? (inspected.tow.towing ? "正在拖回受損載具" : "已出勤，前往失能載具")
+        : inspected.disabled ? (inspected.towing ? "失能，拖救車運送中" :
         inspected.beingTowed ? "失能，拖救車已出勤" : "失能，等待拖救") :
         inspected.alliedRepairCity != null && activePlayerAlly(cities[inspected.alliedRepairCity])
           ? `在盟城${cities[inspected.alliedRepairCity].name}維修` : null;
@@ -16529,6 +16564,7 @@ if (
     landAt: land,
     cityIsland,
     pointInCityDefenseZone,
+    cityPatrolScanRadius,
     avoidanceWaypointForTest(unit, ...destination) {
       const point = cityAvoidanceWaypoint(unit, ...destination);
       if (unit.landAvoidance) unit.cityAvoidance = unit.landAvoidance;

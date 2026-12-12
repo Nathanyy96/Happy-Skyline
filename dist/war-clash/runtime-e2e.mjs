@@ -3601,3 +3601,62 @@ test("先遣隊排隊後顯示缺兵工廠或補給站，設施就緒才完成�
   assert.equal(info.hidden,true,info.textContent);
   assert.equal(wc.units.filter(u=>!u.dead&&!u.enemy).length,initial+4);
 });
+
+test("前線裝甲救援：失能車沒有攻城目標時仍能進入事發警戒區，拖回後連續接救第二輛", () => {
+  const { wc } = bootRealEngine(undefined,true);
+  for (const u of wc.units) u.dead=true;
+  wc.setAutoMuster(false);
+  const site=wc.cities.find(c=>c.name==="灰石鎮");
+  const land=wc.cityIsland(site);
+  const radius=wc.cityPatrolScanRadius(site);
+  const scene=[...Array(24).keys()].map(i=>{
+    const dx=Math.cos(i*Math.PI/12),dz=Math.sin(i*Math.PI/12);
+    return { start:{x:site.x+dx*(radius+14),z:site.z+dz*(radius+14)},
+      victim:{x:site.x+dx*(radius-6),z:site.z+dz*(radius-6)}, dx,dz };
+  }).find(({start,victim})=>wc.cityIsland(start)===land&&wc.cityIsland(victim)===land&&
+    wc.cities.every(c=>c===site || !c._island || c._island!==land ||
+      Math.hypot(c.x-start.x,c.z-start.z)>wc.cityPatrolScanRadius(c)+3 &&
+      Math.hypot(c.x-victim.x,c.z-victim.z)>wc.cityPatrolScanRadius(c)+3));
+  assert.ok(scene);
+  const {start,victim:point,dx,dz}=scene;
+  const garage=wc.addBuilding("repair",start.x+dx*4,start.z+dz*4);
+  assert.ok(garage);
+  const truck=wc.addUnit("recovery",false,start.x,start.z,true);
+  const victims=[0,1].map(i=>Object.assign(wc.addUnit("tank",false,point.x-i*dx*3,point.z-i*dz*3,true),
+    {mode:"disabled",target:null,resumeTarget:null,disabled:true,hp:1}));
+  const shortest=Math.hypot(truck.x-victims[0].x,truck.z-victims[0].z);
+  for(let i=0;i<330 && !victims[0].towing;i++)wc.simulation(.10);
+  assert.ok(victims[0].towing || !victims[0].disabled,
+    `拖救車不能停在事故區外；原距離 ${shortest.toFixed(1)}，現距離 ${Math.hypot(truck.x-point.x,truck.z-point.z).toFixed(1)}`);
+  for(let i=0;i<350 && victims.some(u=>u.disabled);i++)wc.simulation(.10);
+  assert.ok(victims.every(u=>!u.disabled),"同一台拖救車應完成兩次實際拖回，第二台不能永遠等候");
+  assert.ok(victims.every(u=>Math.hypot(u.x-garage.x,u.z-garage.z)<8));
+});
+
+test("前線裝甲救援：重傷載具在外島找不到自己的維修點時會求拖救，不會停在自動送修狀態", () => {
+  const {wc}=bootRealEngine(undefined,true);
+  const home=wc.cityIsland(wc.base);
+  const alliedCity=wc.cities.find(c=>wc.cityIsland(c)!==home && c.landingPosition?.inland);
+  assert.ok(alliedCity);
+  for(const unit of wc.units)unit.dead=true;
+  wc.setAutoMuster(false);
+  assert.ok(wc.joinPlayerAlliance(alliedCity));
+  alliedCity.stock=650;
+  alliedCity.facilities=[];
+  assert.ok(wc.addCityFacility(alliedCity,"repair"));
+  const workshop=alliedCity.facilities.find(f=>f.type==="repair");
+  const tank=wc.addUnit("tank",false,workshop.x+2,workshop.z,true);
+  Object.assign(tank,{hp:tank.max*.20,mode:"repair",target:null,resumeTarget:null});
+  const hp=tank.hp;
+  wc.simulation(1/30);
+  assert.equal(tank.disabled,true,"沒有自軍維修點的重傷戰車應列入拖救，而非站在原地顯示送修");
+  assert.ok(tank.hp>=hp,"轉成等待拖救不會壓低剩餘血量");
+  wc.time+=1;
+  wc.updateReserveGarrisons();
+  const aid=wc.units.find(u=>u.type==="recovery"&&u.enemy&&u.guardCity===alliedCity.index);
+  assert.ok(aid,"正式盟城應動員現有維修設施");
+  for(let i=0;i<120 && tank.disabled;i++)wc.simulation(.1);
+  assert.equal(tank.disabled,false);
+  assert.ok(tank.hp>=hp);
+  assert.equal(tank.alliedRepairCity,alliedCity.index);
+});

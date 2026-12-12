@@ -56,3 +56,5 @@ jobs:
         run: node war-clash-assigned-route-browser-test.mjs
       - name: Check starter training prerequisites on desktop and mobile
         run: node war-clash-training-blockers-browser-test.mjs
+      - name: Check real frontline towing without a surviving city order
+        run: node war-clash-frontline-recovery-browser-test.mjs
