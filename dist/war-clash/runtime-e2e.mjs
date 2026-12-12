@@ -4117,3 +4117,35 @@ test("AI 城實體雷達可發現進入警戒範圍的敵軍，失效後失去�
   wc.updateEnemyPatrols();
   assert.equal(city.patrolContact, null, "沒有雷達或守軍，就不能憑空偵測");
 });
+
+test("實際協防計入玩家及 AI 威望；同批撤回再派、空案、載入後都不重複加分", () => {
+  const { wc, source, target, hostile, localStorageMock } = defenseFixture();
+  Object.assign(target, { owned:false, allianceId:wc.playerAlliance });
+  const voters = (engine) => Object.fromEntries(engine.getAllianceVoters(engine.playerAlliance)
+    .map(v => [v.id, [v.diplomacyScore, v.weight]]));
+  const start = voters(wc);
+  const make = () => wc.addUnit("attackheli", false, wc.base.x, wc.base.z, true);
+  const first = make();
+  assert.equal(wc.dispatchPlayerSupportToAlly(target.index), 1);
+  assert.equal(voters(wc).player[0], start.player[0], "和平調度不得刷威望");
+  Object.assign(first, { mode:"idle", guardCity:undefined });
+  wc.rivalMissions.set(hostile.index,{source:hostile.index,target:target.index,phase:"attack",deadline:500});
+  assert.equal(wc.updateAllianceDefense(true), 2);
+  assert.deepEqual(voters(wc)[source.index], [start[source.index][0] + 2, start[source.index][1]]);
+  assert.equal(wc.dispatchPlayerSupportToAlly(target.index), 1);
+  assert.deepEqual(voters(wc).player, [start.player[0] + 1, 1]);
+  const oldPlayerScore = voters(wc).player[0];
+  Object.assign(first, { mode:"idle", guardCity:undefined });
+  assert.equal(wc.dispatchPlayerSupportToAlly(target.index), 1);
+  assert.equal(voters(wc).player[0], oldPlayerScore);
+  make(); make();
+  assert.equal(wc.dispatchPlayerSupportToAlly(target.index), 2);
+  assert.equal(voters(wc).player[0], oldPlayerScore + 2);
+  assert.equal(wc.dispatchPlayerSupportToAlly(target.index), 0);
+  const state = JSON.parse(localStorageMock.getItem("warclash-save"));
+  const read = campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:state}));
+  assert.equal(read.allianceDiplomacy.player.defensePrestigeCalls[target.index].peak, 3);
+  const loaded = bootRealEngine(read,true).wc;
+  assert.deepEqual(voters(loaded).player, [oldPlayerScore + 2, 1]);
+  assert.deepEqual(voters(loaded)[source.index], [start[source.index][0] + 2, start[source.index][1]]);
+});

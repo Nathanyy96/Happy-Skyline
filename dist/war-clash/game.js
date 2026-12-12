@@ -2039,6 +2039,8 @@ const DIPLOMACY_REJOIN_SECONDS = 180;
 const DIPLOMACY_TRUST_SECONDS = 600;
 const DIPLOMACY_REVIEW_SECONDS = 30;
 const ALLIANCE_APPLICATION_RETRY_SECONDS = 90;
+const DEFENSE_PRESTIGE_MAX = 20;
+const DEFENSE_PRESTIGE_PER_CALL_MAX = 6;
 let playerDiplomacy = {};
 let aiDiplomacy = new Map();
 const cityDiplomacy = (city) => aiDiplomacy.get(city?.index) ?? {};
@@ -2101,7 +2103,38 @@ function cityDiplomacyScore(city) {
     city.diplomacyScore = 36 + h; // 36..99
     city.leadershipTrait = LEADERSHIP_TRAITS[(city.index + h) % LEADERSHIP_TRAITS.length];
   }
-  return city.diplomacyScore;
+  return city.diplomacyScore + (cityDiplomacy(city).defensePrestige ?? 0);
+}
+function playerDiplomacyScore() {
+  return 78 + Math.min(18, cities.filter((city) => city.owned && !city.abandoned).length * 3)
+    + (playerDiplomacy.defensePrestige ?? 0);
+}
+function recordDefensePrestige(origin, destination, newlySent) {
+  const until = alliedDefenseCalls.get(destination.index);
+  if (!newlySent || !(until > time) || !cityUnderAttack(destination.index)) return;
+  const player = origin === "player";
+  const record = player ? playerDiplomacy : cityDiplomacy(origin);
+  const current = record.defensePrestige ?? 0;
+  if (current >= DEFENSE_PRESTIGE_MAX) return;
+  // 同一次求援只計同時投入的最高數量；撤回、再派、重新載入都不能重複計分。
+  const deployed = units.reduce((sum, unit) => {
+    if (unit.dead || unit.disabled || (player ? unit.enemy || unit.allyTroop : !unit.enemy || unit.guardCity !== origin.index)) return sum;
+    const ferry = unit.ferry;
+    const ferryAid = ferry?.ferryDestination === destination.index &&
+      (player ? ferry.ferrySupport === true : ferry.raidGroup == null && ferry.guardCity === origin.index);
+    const fieldAid = player ? unit.mode === "guard" && unit.guardCity === destination.index :
+      unit.mode === "alliedSupport" && unit.target === destination.index;
+    return sum + Number(fieldAid || ferryAid);
+  }, 0);
+  const entries = record.defensePrestigeCalls ?? (record.defensePrestigeCalls = {});
+  const prev = entries[destination.index];
+  const peak = prev?.until === until ? prev.peak : 0;
+  const credited = prev?.until === until ? prev.credited : 0;
+  const increase = Math.max(0, Math.min(newlySent, DEFENSE_PRESTIGE_PER_CALL_MAX - credited, deployed - peak));
+  if (!increase) return;
+  record.defensePrestige = Math.min(DEFENSE_PRESTIGE_MAX, current + increase);
+  entries[destination.index] = { until, peak: deployed, credited: credited + increase };
+  if (!player) aiDiplomacy.set(origin.index, record);
 }
 function getAllianceVoters(allianceId) {
   if (allianceId == null) return [];
@@ -2115,7 +2148,7 @@ function getAllianceVoters(allianceId) {
       isJunior: false,
       role: "獨立主權",
       weight: 1,
-      diplomacyScore: 78 + Math.min(18, cities.filter((c) => c.owned && !c.abandoned).length * 3),
+      diplomacyScore: playerDiplomacyScore(),
       sovereignId: null,
       city: null,
     });
@@ -2162,7 +2195,7 @@ function electAllianceLeader(members, includePlayer = false) {
     pool.push({
       id: "player",
       name: playerCityName,
-      score: 78 * 1.35 + Math.min(35, money / 60) + 12,
+      score: (78 + (playerDiplomacy.defensePrestige ?? 0)) * 1.35 + Math.min(35, money / 60) + 12,
       city: null,
     });
   }
@@ -2399,7 +2432,7 @@ function allianceBallotOptionEligible(vote, option) {
 function allianceLeaderOption(voter) {
   return {
     id: String(voter.id),
-    label: voter.isPlayer ? `👑 ${voter.name}（玩家）` : `👑 ${voter.name}（威望 ${voter.diplomacyScore}）`,
+    label: `👑 ${voter.name}（${voter.isPlayer ? "玩家 · " : ""}威望 ${voter.diplomacyScore}）`,
     diplomacyScore: voter.diplomacyScore,
     leaderId: voter.id,
   };
@@ -5891,7 +5924,7 @@ function updateTarget() {
       : govInfo?.mode === "federation" ? `獨立城邦（1票 · 聯邦平分權力 · ${c.leadershipTrait}）`
       : govInfo?.mode === "hegemony"
         ? (govInfo.leaderId === selected
-          ? `👑 聯盟首領城市（1票 · 首領制 · ${c.leadershipTrait} · 威望 ${c.diplomacyScore}）`
+          ? `👑 聯盟首領城市（1票 · 首領制 · ${c.leadershipTrait} · 威望 ${cityDiplomacyScore(c)}）`
           : `獨立城邦（1票 · 首領制 · 盟主 ${allianceLeaderName(c.allianceId) ?? "未知"}）`)
       : `獨立城邦（1票 · ${c.leadershipTrait}）`;
   $("#targetdesc").textContent =
@@ -6253,6 +6286,7 @@ function dispatchPlayerSupportToAlly(destinationIndex = null) {
     u.target = null;
     u.rally = false;
   }
+  recordDefensePrestige("player", dest, sent);
   logBattle(`同盟協防：我軍派出 ${sent} 支部隊前往支援盟城 ${dest.name}！`, "ally", dest);
   notify(`已派出 ${sent} 支部隊前往支援盟城 ${dest.name}${transportSent ? "（含海運）" : ""}。`);
   updateTarget();
@@ -6427,7 +6461,7 @@ function renderAllianceVoteDialogContent() {
     titleEl.textContent = "🗳 表決聯盟首領人選";
     subEl.textContent = "僅獨立主權城市具備首領候選資格（次等盟城無指揮權，但可投 0.5 票參與選舉）：";
     bodyEl.innerHTML = eligible.map((v) =>
-      `<button type="button" class="av-opt-btn" data-start-leader="${v.id}"><div class="av-opt-row"><span>👑 ${v.name}${v.isPlayer ? "（玩家）" : ` · 威望 ${v.diplomacyScore}`}</span><span>推舉並投 1 票</span></div></button>`
+      `<button type="button" class="av-opt-btn" data-start-leader="${v.id}"><div class="av-opt-row"><span>👑 ${v.name}${v.isPlayer ? "（玩家）" : ""} · 威望 ${v.diplomacyScore}</span><span>推舉並投 1 票</span></div></button>`
     ).join("") + rosterHtml;
     bodyEl.querySelectorAll("[data-start-leader]").forEach((btn) => {
       btn.onclick = () => {
@@ -6530,12 +6564,12 @@ function renderAllianceTab() {
       const modePill = gov?.mode === "federation"
         ? `🤝 ${aName}（聯邦平分權力）`
         : `👑 ${aName}（首領：${lName}）`;
-      filterBar.innerHTML = `<span class="ally-summary-pill">${modePill} · 完整票 <b>${fullCount}</b>（含附屬獨立 ${affiliateCount}）· 自治 <b>${juniorCount}</b>（各 0.5 票）· 佔領／據點 ${noVoteOwned}（無票）${suspendedText} · 共 <b>${formatVoteScore(totalWeight)}</b> 票 · 🛡 盟軍備戰 <b>${reserveStats.reserved}/${reserveStats.maxAllowed}</b>（權重70%） · ${escapeHtmlText(jointLabel)}</span>`;
+      filterBar.innerHTML = `<span class="ally-summary-pill">${modePill} · 我方威望 <b>${playerDiplomacyScore()}</b> · 完整票 <b>${fullCount}</b>（含附屬獨立 ${affiliateCount}）· 自治 <b>${juniorCount}</b>（各 0.5 票）· 佔領／據點 ${noVoteOwned}（無票）${suspendedText} · 共 <b>${formatVoteScore(totalWeight)}</b> 票 · 🛡 盟軍備戰 <b>${reserveStats.reserved}/${reserveStats.maxAllowed}</b>（權重70%） · ${escapeHtmlText(jointLabel)}</span>`;
     } else {
       const localOverview = localOnly
         ? ` · 本地名冊：自治城市 <b>${juniorCount}</b> 座（各 0.5 票）· 佔領／據點 ${noVoteOwned}（無票）${suspendedText} · 共 <b>${formatVoteScore(totalWeight)}</b> 票（含主城 1 票）`
         : " · 暫無可用的外部盟友";
-      filterBar.innerHTML = `<span class="ally-summary-pill muted">主城：<b>${escapeHtmlText(playerCityName)}</b> · ${localOnly ? "尚未加入聯盟" : escapeHtmlText(getAllianceName(playerAlliance))}${localOverview}</span>`;
+      filterBar.innerHTML = `<span class="ally-summary-pill muted">主城：<b>${escapeHtmlText(playerCityName)}</b> · ${localOnly ? "尚未加入聯盟" : escapeHtmlText(getAllianceName(playerAlliance))} · 威望 <b>${playerDiplomacyScore()}</b>${localOverview}</span>`;
     }
   }
   $("#dockhint").textContent = allies.length
@@ -6547,7 +6581,7 @@ function renderAllianceTab() {
     id: "ally-guide",
     badge: "指南",
     title: "聯盟玩法與規則",
-    desc: "比較本地議會與正式聯盟，查票權、聯軍、入盟和退盟條件",
+    desc: "實際協防提高威望與首領選舉支持度，不增加票權。每次上限 6 分，累計最多 +20。",
     status: localOnly ? "目前：未對外結盟" : playerDiplomacy.exitAt ? "目前：退盟撤離中" : "目前：正式聯盟",
     cls: "domain-alliance",
     disabled: false,
@@ -10566,7 +10600,10 @@ function updateAllianceDefense(now = false, focusIndex = null) {
       const count = squad.length + embarked;
       committed += count;
       sent += count;
-      if (count) reply("接受協防，援軍已出發");
+      if (count) {
+        recordDefensePrestige(ally, city, count);
+        reply("接受協防，援軍已出發");
+      }
       else if (!away) reply("婉拒協防，目前無可走的陸路或運輸艦");
       if (count && (city.owned || playerAllied(city) || city.scouted))
         notify(`${ally.name} 派出 ${count} 支援軍前往 ${city.name}${embarked ? "（含海運）" : ""}。`);

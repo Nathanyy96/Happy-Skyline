@@ -372,6 +372,16 @@ export function cleanAllianceDiplomacy(value, time, cityCount) {
       ...(!isPlayer && date(record.warningAt, 0) && {warningAt:record.warningAt}),
       ...(!isPlayer && Number.isInteger(record.grievances) && record.grievances >= 0 &&
         record.grievances <= 6 && {grievances:record.grievances}),
+      ...(Number.isInteger(record.defensePrestige) && record.defensePrestige > 0 &&
+        record.defensePrestige <= 20 && {defensePrestige:record.defensePrestige}),
+      ...(record.defensePrestigeCalls && typeof record.defensePrestigeCalls === "object" && {
+        defensePrestigeCalls: Object.fromEntries(Object.entries(record.defensePrestigeCalls).slice(0, cityCount)
+          .filter(([id, info]) => /^(0|[1-9]\d*)$/.test(id) && cityId(Number(id)) &&
+            date(info?.until, ALLIED_DEFENSE_SECONDS) && info.until > time &&
+            Number.isInteger(info.peak) && info.peak > 0 && info.peak <= 1000 &&
+            Number.isInteger(info.credited) && info.credited > 0 && info.credited <= 6 && info.credited <= info.peak)
+          .map(([id, info]) => [id, {until:info.until, peak:info.peak, credited:info.credited}])),
+      }),
       // 舊版的全域 applyAfter 沒有城邦索引，不能帶到新版阻擋其他城市。
       ...(isPlayer && record.retryAfterByCity && typeof record.retryAfterByCity === "object" && {
         retryAfterByCity: Object.fromEntries(Object.entries(record.retryAfterByCity)
