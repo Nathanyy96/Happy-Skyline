@@ -171,16 +171,19 @@ await test("可直接訓練步兵並從地圖拆除設施", () => {
 await test("自動招募與陸海空訓練持續到預備役及部隊滿編", () => {
   t.setAutoMuster(true);
   t.resources({ recruits: 0, money: 70000 });
-  for (let i = 0; i < 26 && (g.units.length < 56 || t.saveState().recruits < 60); i++)
+  // Rescue vehicles have their own staffing rules and do not consume combat slots.
+  const combatRoster = () => g.units.filter(unit => !unit.dead && !unit.enemy &&
+    !unit.allyTroop && unit.autonomousHome == null && unit.type !== "recovery");
+  for (let i = 0; i < 26 && (combatRoster().length < 56 || t.saveState().recruits < 60); i++)
     step(36);
-  assert(g.units.length === 56, `fills the entire force (${g.units.length})`);
+  assert(combatRoster().length === 56, `fills the combat force (${combatRoster().length})`);
   assert(t.saveState().recruits === 60, "refills sixty reservists");
   for (const type of ["infantry", "tank", "attackheli", "interceptor", "landing", "carrier", "recovery"])
     assert(g.units.some((unit) => unit.type === type), `automatically produces ${type}`);
   assert(g.buildings.some((building) => building.type === "camp"), "recruiting camp is built");
-  g.units[0].dead = true;
+  combatRoster()[0].dead = true;
   step(15);
-  assert(g.units.length === 56, "replaces a lost unit");
+  assert(combatRoster().length === 56, "replaces a lost combat unit");
 });
 await test("裝甲救援車會自動出廠並接手失能載具", () => {
   t.setAutoMuster(true);

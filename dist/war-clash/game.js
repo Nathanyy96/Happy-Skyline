@@ -14197,8 +14197,10 @@ function isLandPointBlocked(u, x, z, vx, vz) {
       if (!bucket) continue;
       for (let i = 0; i < bucket.length; i++) {
         const b = bucket[i];
-        const rx = u.x - b.x, rz = u.z - b.z;
-        if (rx * rx + rz * rz < 16 && rx * vx + rz * vz >= 0) continue;
+        if (u) {
+          const rx = u.x - b.x, rz = u.z - b.z;
+          if (rx * rx + rz * rz < 16 && rx * vx + rz * vz >= 0) continue;
+        }
         const dx = x - b.x, dz = z - b.z;
         if (dx * dx + dz * dz < 13.5) return true;
       }
@@ -14250,6 +14252,20 @@ function steerLandUnit(u, vx, vz, step) {
     }
   }
   return { vx: 0, vz: 0, steered: true };
+}
+function ferryBoardingPoint(ramp) {
+  if (!isLandPointBlocked(null, ramp.x, ramp.z, 0, 0)) return ramp;
+  const island = cityIsland(ramp);
+  for (const radius of [4, 7, 10]) {
+    for (let i = 0; i < 8; i++) {
+      const angle = i * Math.PI / 4;
+      const x = ramp.x + Math.cos(angle) * radius;
+      const z = ramp.z + Math.sin(angle) * radius;
+      if (!groundCanMove(ramp, x, z) || !isSolidIslandLand(x, z) || cityIsland({ x, z }) !== island) continue;
+      if (!isLandPointBlocked(null, x, z, 0, 0)) return { x, z };
+    }
+  }
+  return ramp;
 }
 function moveFerryUnit(unit, x, z, dt, routeDestination = null) {
   if (Math.hypot(x - unit.x, z - unit.z) < 1.2) return true;
@@ -14454,9 +14470,10 @@ function updateFerries(dt) {
       if (ship.ferryStage === "rescueDeparture") {
         const waypoint = navalWaypoint(ship, dock);
         if (waypoint) moveFerryUnit(ship, waypoint.x, waypoint.z, dt);
-        moveFerryUnit(truck, homeInland.x, homeInland.z, dt, homeInland);
+        const boardingPoint = ferryBoardingPoint(homeInland);
+        moveFerryUnit(truck, boardingPoint.x, boardingPoint.z, dt, homeInland);
         if (Math.hypot(ship.x - dock.x, ship.z - dock.z) < 1.5 &&
-            Math.hypot(truck.x - homeInland.x, truck.z - homeInland.z) < 2) {
+            Math.hypot(truck.x - boardingPoint.x, truck.z - boardingPoint.z) < 2) {
           truck.mode = "aboard";
           ship.ferryStage = "rescueToIsland";
         }
@@ -14477,7 +14494,7 @@ function updateFerries(dt) {
       }
       if (ship.ferryStage === "rescueBoarding") {
         const shore = city.landingPosition.inland;
-        const { x: shoreX, z: shoreZ } = shore;
+        const { x: shoreX, z: shoreZ } = ferryBoardingPoint(shore);
         for (const unit of [truck, victim]) {
           if (unit.mode !== "embarking") continue;
           if (moveFerryUnit(unit, shoreX, shoreZ, dt, shore) ||
@@ -14716,11 +14733,11 @@ function updateFerries(dt) {
       }
     } else if (stage === "boarding" || stage === "pickup") {
       const inland = stage === "boarding" ? homeInland : destination.inland;
+      const goal = ferryBoardingPoint(inland);
       for (const unit of cargo) {
         if (unit.mode !== "embarking") continue;
-        const goal = inland;
         moveFerryUnit(unit, goal.x, goal.z, dt, inland);
-        const distance = Math.hypot(unit.x - inland.x, unit.z - inland.z);
+        const distance = Math.hypot(unit.x - goal.x, unit.z - goal.z);
         if (docked && distance < 2.8) {
           unit.mode = "aboard";
           unit.progressWatch = null;
