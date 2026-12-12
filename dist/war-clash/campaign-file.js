@@ -1,3 +1,4 @@
+export const CITY_INFRASTRUCTURE_TYPES = Object.freeze(["power", "repair", "supply", "factory", "arms", "camp", "refinery"]);
 import { WORLD_LAYOUT, knownCampaignLayout } from "./campaign-world.js";
 
 export const ALLY_INVITE_SECONDS = 35;
@@ -269,10 +270,18 @@ function validate(state) {
       (c.abandoned != null && typeof c.abandoned !== "boolean") ||
       (c.abandoned === true && !c.owned) ||
       (c.autonomous != null && (typeof c.autonomous !== "boolean" || c.autonomous && !c.owned)) ||
+      (c.aiFacilityWork != null && (!CITY_INFRASTRUCTURE_TYPES.includes(c.aiFacilityWork.type) ||
+        ![12, 24].includes(c.aiFacilityWork.remaining) ||
+        (c.aiFacilityWork.rebuild != null && (c.aiFacilityWork.rebuild !== true ||
+          !Number.isInteger(c.aiFacilityWork.slot))) ||
+        (c.aiFacilityWork.slot != null && (!Number.isInteger(c.aiFacilityWork.slot) ||
+          c.aiFacilityWork.slot < 0 || c.aiFacilityWork.slot >= 11)))) ||
       (c.facilities != null && (!Array.isArray(c.facilities) || c.facilities.length > 11 ||
         c.facilities.some((facility) => !facility || !BUILDINGS.has(facility.type) ||
           !Number.isFinite(facility.hp) || facility.hp < 0 || facility.hp > 500 ||
-          !Number.isFinite(facility.ammo) || facility.ammo < 0 || facility.ammo > 200))) ||
+          !Number.isFinite(facility.ammo) || facility.ammo < 0 || facility.ammo > 200 ||
+          (facility.aiSite != null && (!CITY_INFRASTRUCTURE_TYPES.includes(facility.type) ||
+            ![facility.aiSite.x, facility.aiSite.z].every(v => Number.isFinite(v) && Math.abs(v) < 3200)))))) ||
       (c.allianceId != null && (!Number.isInteger(c.allianceId) ||
         c.allianceId < 0 || c.allianceId >= state.cities.length))
     )
@@ -285,7 +294,7 @@ export function restoreCityRecords(cities, savedCities) {
   cities.forEach((city, index) => {
     if (savedCities[index]) {
       const { facilities, ...record } = savedCities[index];
-      Object.assign(city, { autonomous: false, abandoned: false, sharedBy: undefined }, record);
+      Object.assign(city, { autonomous: false, abandoned: false, sharedBy: undefined, aiFacilityWork: undefined }, record);
     }
     else Object.assign(city, {
       hp: city.max,
@@ -300,6 +309,7 @@ export function restoreCityRecords(cities, savedCities) {
       uprising: false,
       allianceId: undefined,
       rebuildDelay: 0,
+      aiFacilityWork: undefined,
       reserveRoster: undefined,
       requiresRescout: false,
       outpost: false,
@@ -514,8 +524,11 @@ export function readCampaignFile(json) {
       ...(Number.isFinite(city.lastDemoteVoteAt) && city.lastDemoteVoteAt >= 0 &&
         city.lastDemoteVoteAt <= state.time && { lastDemoteVoteAt: city.lastDemoteVoteAt }),
       ...(Array.isArray(city.wallHp) && { wallHp: [...city.wallHp] }),
-      ...(Array.isArray(city.facilities) && { facilities: city.facilities.map((facility) =>
-        fields(facility, ["type", "hp", "ammo"])) }),
+      ...(city.aiFacilityWork && { aiFacilityWork: fields(city.aiFacilityWork, ["type", "remaining", "slot", "rebuild"]) }),
+      ...(Array.isArray(city.facilities) && { facilities: city.facilities.map((facility) => ({
+        ...fields(facility, ["type", "hp", "ammo"]),
+        ...(facility.aiSite && { aiSite: fields(facility.aiSite, ["x", "z"]) }),
+      })) }),
     })),
     buildings: state.buildings.map((building) => fields(building, ["type", "x", "z", "hp", "ammo"])),
     units: state.units.map((unit) => {

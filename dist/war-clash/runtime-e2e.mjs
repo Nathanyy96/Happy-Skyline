@@ -313,7 +313,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   elevateAutonomousCity, proposeDemoteElevatedCity,
   commitUnitsToAlliedReserve, releaseUnitsFromAlliedReserve, deployAllianceJointReserve,
   updateAllianceJointReserves, updateAllianceGovernanceVotes, getPlayerAlliedReserveStats, getAllianceJointOrderStatus, updateRivalMission, syncAiAlliedReserves, scheduleReserveVisits, reserveVisitMovement, reserveFulfilsMinimum,
-  updateFuelEconomy, triggerCityUprising, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab,
+  updateFuelEconomy, triggerCityUprising, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab, updateRivalCityEconomy, aiLocalInfrastructurePower, findAiCityFacilitySite,
   capture, occupyForCity, updateAutonomousSupport, addUnit, addCityFacility, order, save, loadCampaignState, playerVoyageStatus, selectCity, selectResourceIsland, damageUnit, queryCombatGrid, COMBAT_GRID_CELL,
   populateCombatGrids, allWorldFacilities, facilityCombatMarks, positionFacilityCombatMarks, updateDefensiveFacilities, isBuildingPowered, updateEnemyPatrols, batchUnitModel, updateSpecialIslandsAndSalvage, get supplyStock() { return supplyStock; },
   ALLIED_RESERVE_MAX_RATIO, ALLIED_RESERVE_WEIGHT, UPRISING_CAPTURE_SECONDS, simulation, addBuilding, base, updateSmallIslandLabel, animateSmallIslandInhabitants, updateSmallIslandInhabitantActions, bribePirateStronghold, isPirateBribeActive, salvageDrops, shots, get pirateBribedByPlayer() { return pirateBribedByPlayer; }, set pirateBribedByPlayer(v) { pirateBribedByPlayer = v; }, get pirateBribeUntil() { return pirateBribeUntil; }, set pirateBribeUntil(v) { pirateBribeUntil = v; }, PIRATE_BRIBE_DURATION, isLandPointBlocked, syncCityUpgradeVisuals, buildSpecs,
@@ -4898,4 +4898,114 @@ test("接管的城市內功能設施：使用真實戰場座標命中，及時�
   wc.time+=8;
   wc.positionFacilityCombatMarks(1e9,true);
   assert.equal(wc.facilityCombatMarks.size,0,"圖標不會永久留在場上");
+});
+
+test("世界戰役：AI 修復原址維修中心需付庫存和工期，受攻及存讀不會跳工，也不重複發車", () => {
+  let {wc,localStorageMock}=bootRealEngine(undefined,true);
+  const city=wc.cities.find(c=>c.facilities.some(f=>f.type==="repair" && f.localRescuePost));
+  const id=city.index;
+  const repair=city.facilities.find(f=>f.type==="repair");
+  const location=[repair.x,repair.z];
+  wc.updateReserveGarrisons();
+  assert.equal(wc.units.filter(u=>!u.dead && u.type==="recovery" && u.guardCity===id).length,1);
+  repair.hp=0;
+  city.stock=50;
+  wc.time=12; wc.updateRivalCityEconomy();
+  assert.equal(city.aiFacilityWork,undefined,"城庫不足不能開工");
+  assert.equal(repair.hp,0);
+  city.stock=490;
+  wc.time=24; wc.updateRivalCityEconomy();
+  assert.equal(city.aiFacilityWork?.type,"repair");
+  assert.equal(city.aiFacilityWork?.remaining,24);
+  assert.equal(repair.hp,0,"付費後仍需工期");
+  assert.ok(city.stock<490-wc.buildSpecs.repair.cost*.8+100,"成本出自城市庫存而不是玩家資金");
+  city.alliedDefenseDamageUntil=38;
+  wc.time=36; wc.updateRivalCityEconomy();
+  assert.equal(city.aiFacilityWork.remaining,24,"受攻不消耗工期");
+  wc.time=48; wc.updateRivalCityEconomy();
+  assert.equal(city.aiFacilityWork.remaining,12);
+  const stockAtSave=city.stock;
+  wc.save();
+  const saved=campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,
+    campaign:JSON.parse(localStorageMock.getItem("warclash-save"))}));
+  ({wc}=bootRealEngine(saved,true));
+  const restored=wc.cities[id], restoredRepair=restored.facilities.find(f=>f.type==="repair");
+  assert.equal(restored.aiFacilityWork.remaining,12);
+  assert.equal(restored.stock,stockAtSave);
+  assert.equal(restoredRepair.hp,0);
+  wc.time=60; wc.updateRivalCityEconomy();
+  assert.equal(restoredRepair.hp,restoredRepair.max);
+  assert.deepEqual([restoredRepair.x,restoredRepair.z],location);
+  assert.equal(restored.facilities.filter(f=>f.type==="repair").length,1);
+  wc.updateReserveGarrisons();
+  assert.equal(wc.units.filter(u=>!u.dead && u.type==="recovery" && u.guardCity===id).length,1);
+});
+
+test("世界戰役：AI 缺必要設施才在原生地圖找空陸地施工，保留位置、庫存和玩家建設權", () => {
+  let {wc,localStorageMock}=bootRealEngine(undefined,true);
+  const target=wc.cities.find(c=>!c.facilities.some(f=>f.type==="factory") &&
+    c.facilities.some(f=>["supply","arms","refinery"].includes(f.type)) &&
+    wc.aiLocalInfrastructurePower(c)>=15 && wc.findAiCityFacilitySite(c));
+  assert.ok(target,"必須從未重排的世界地圖找到真實城鎮");
+  const ordinary=wc.cities.find(c=>c!==target && c.facilities.some(f=>f.type==="repair"));
+  const defeated=wc.cities.find(c=>c!==target && c!==ordinary && c.facilities.some(f=>f.type==="repair"));
+  const uprising=wc.cities.find(c=>c!==target && c!==ordinary && c!==defeated && c.facilities.some(f=>f.type==="repair"));
+  const findShop=c=>c.facilities.find(f=>f.type==="repair");
+  Object.assign(ordinary,{owned:true,autonomous:false,stock:500});
+  Object.assign(defeated,{hp:0,stock:500});
+  Object.assign(uprising,{owned:true,autonomous:true,uprising:true,stock:500});
+  for(const city of [ordinary,defeated,uprising]) findShop(city).hp=0;
+  target.stock=500;
+  target.fortressTier=2; // 遊戲既有的 AI 升格條件；不移動城市、不改變任何地形。
+  const id=target.index, allowance=wc.money;
+  wc.time=120; wc.updateRivalCityEconomy();
+  assert.equal(target.aiFacilityWork?.type,"factory");
+  assert.equal(target.facilities.some(f=>f.type==="factory"),false,"不瞬間新增");
+  for(const city of [ordinary,defeated,uprising]) {
+    assert.equal(city.aiFacilityWork,undefined);
+    assert.equal(findShop(city).hp,0);
+  }
+  assert.equal(wc.money,allowance,"獨立或自治規則都不能更動玩家資金");
+  wc.time=132; wc.updateRivalCityEconomy();
+  wc.time=144; wc.updateRivalCityEconomy();
+  const facility=target.facilities.find(f=>f.type==="factory");
+  assert.ok(facility?.hp===facility.max);
+  assert.notEqual(facility.x,target.x);
+  assert.equal(wc.cityIsland(facility),wc.cityIsland(target));
+  assert.ok(Math.hypot(facility.x-target.x,facility.z-target.z)<=56);
+  assert.ok(target.facilities.every(f=>f===facility || Math.hypot(f.x-facility.x,f.z-facility.z)>=8));
+  const point=[facility.x,facility.z];
+  wc.save();
+  const saved=campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,
+    campaign:JSON.parse(localStorageMock.getItem("warclash-save"))}));
+  ({wc}=bootRealEngine(saved,true));
+  const matches=wc.cities[id].facilities.filter(f=>f.type==="factory");
+  assert.equal(matches.length,1);
+  assert.deepEqual([matches[0].x,matches[0].z],point);
+  assert.equal(wc.cities[id].stock,saved.cities[id].stock);
+});
+
+
+test("世界戰役：發電站完工後才補足低電力，讓城庫另排補給站", () => {
+  const {wc}=bootRealEngine(undefined,true);
+  const city=wc.cities.find(c=>!c.facilities.some(f=>f.type==="power") &&
+    !c.facilities.some(f=>["supply","refinery","arms"].includes(f.type)) &&
+    wc.aiLocalInfrastructurePower(c)<5 && wc.findAiCityFacilitySite(c));
+  assert.ok(city,"使用真實開局設施及地形，不重排世界");
+  city.fortressTier=2;
+  city.stock=490;
+  wc.time=120; wc.updateRivalCityEconomy();
+  assert.equal(city.aiFacilityWork?.type,"power");
+  assert.equal(city.facilities.some(f=>f.type==="supply"),false);
+  wc.time=132; wc.updateRivalCityEconomy();
+  wc.time=144; wc.updateRivalCityEconomy();
+  assert.ok(city.facilities.some(f=>f.type==="power" && f.hp>0));
+  assert.ok(wc.aiLocalInfrastructurePower(city)>=5);
+  assert.equal(city.facilities.some(f=>f.type==="supply"),false);
+  city.stock=490;
+  wc.time=156; wc.updateRivalCityEconomy();
+  assert.equal(city.aiFacilityWork?.type,"supply");
+  wc.time=168; wc.updateRivalCityEconomy();
+  wc.time=180; wc.updateRivalCityEconomy();
+  assert.ok(city.facilities.some(f=>f.type==="supply" && f.hp>0));
 });

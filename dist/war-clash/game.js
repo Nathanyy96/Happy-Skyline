@@ -1,5 +1,5 @@
 import { gameStorage, persistCampaignRestore } from "./storage.js";
-import { ALLIED_DEFENSE_SECONDS, ALLY_INVITE_SECONDS, PLAYER_HQ_DEFENSE, HQ_DEFENSE_DAMAGE_SECONDS, MAX_TRAINING_SLOTS, cleanAllianceVoteRecords, cleanAllianceJointOrders, cleanAllianceDiplomacy, cleanPlayerVoyageReports, isFerryType, restoreCityRecords } from "./campaign-file.js";
+import { ALLIED_DEFENSE_SECONDS, ALLY_INVITE_SECONDS, PLAYER_HQ_DEFENSE, HQ_DEFENSE_DAMAGE_SECONDS, CITY_INFRASTRUCTURE_TYPES, MAX_TRAINING_SLOTS, cleanAllianceVoteRecords, cleanAllianceJointOrders, cleanAllianceDiplomacy, cleanPlayerVoyageReports, isFerryType, restoreCityRecords } from "./campaign-file.js";
 import { WORLD_BASE, WORLD_LAYOUT, chooseCampaignLayout, savedCampaignLayout, createWorldLandmasses, placeWorldCities, worldContains, worldWaterClear, coastDistance, worldBerth, worldWaterWaypoints, worldLandClear, worldGroundRoute } from "./campaign-world.js";
 import * as THREE from "./vendor/three.module.js";
 import { createMilitaryModel, optimizeStatic } from "./models.js";
@@ -6313,12 +6313,17 @@ function updateTarget() {
   if (!c.owned && c.dynastyName) $("#targetdesc").textContent += ` · 強權王朝【${c.dynastyName}】`;
   if (!c.owned && c.maritimePower) $("#targetdesc").textContent += " · 海島海軍強權（重裝艦隊反登陸，建議聯軍合攻）";
   if (c.owned && c.abandoned) $("#targetdesc").textContent += " · 已撤出駐軍，仍屬我方（穩定度持續變化）";
-  if (c.owned) {
+  if (c.owned || c.scouted) {
     const facilities = (c.facilities ?? []).filter((facility) => facility.hp > 0)
       .map((facility) => buildSpecs[facility.type]?.name).filter(Boolean);
-    if (facilities.length) $("#targetdesc").textContent += ` · 接管軍事基地：${facilities.join("、")}`;
+    if (facilities.length) $("#targetdesc").textContent +=
+      ` · ${c.owned ? "接管軍事基地" : "現役設施"}：${facilities.join("、")}`;
   }
 
+  if ((c.owned || c.scouted) && c.aiFacilityWork) {
+    const job = c.aiFacilityWork;
+    $("#targetdesc").textContent += ` · 城市工程：${buildSpecs[job.type]?.name ?? "設施"}${c.uprising || cityUnderAttack(c.index) ? "（暫停）" : "（施工中）"}`;
+  }
   if ((c.owned || c.scouted) && c.civicBuildings?.length) {
     const civicNames = c.civicBuildings.map((k) => civicBuildingSpecs[k]?.name).filter(Boolean);
     if (civicNames.length) $("#targetdesc").textContent += ` · 功能建築：${civicNames.join("、")}`;
@@ -7890,14 +7895,15 @@ function restoreAlliedTroop(unit, home) {
   scene.add(unit.mesh);
   Object.assign(unit, { mode: "guard", target: null, guardCity: home.index, formation: null });
 }
-function addCityFacility(city, fType, restoredSlot = null) {
+function addCityFacility(city, fType, restoredSlot = null, aiSite = null) {
   const restoring = Number.isInteger(restoredSlot);
   if (!city || !buildSpecs[fType] || (city.facilities?.length ?? 0) >= (restoring ? 11 : 8)) return false;
   if (!restoring && city.facilities.some((f) => f.type === fType && f.hp > 0)) return false;
   const slotIdx = restoring ? restoredSlot : city.facilities.length;
   const angle = (slotIdx / 8) * Math.PI * 2 + 0.4;
   const radius = 11 + (slotIdx >= 4 ? 5 : 0);
-  const off = { x: Math.cos(angle) * radius, z: Math.sin(angle) * radius };
+  const off = aiSite ? { x: aiSite.x - city.x, z: aiSite.z - city.z } :
+    { x: Math.cos(angle) * radius, z: Math.sin(angle) * radius };
   const fMesh = buildingModel(fType);
   fMesh.scale.setScalar(fType === "airfield" ? 0.44 : 0.68);
   fMesh.position.set(off.x, 0.2, off.z);
@@ -7908,9 +7914,10 @@ function addCityFacility(city, fType, restoredSlot = null) {
     cityIndex: city.index,
     x: city.x + off.x,
     z: city.z + off.z,
+    aiSite: aiSite ? { x: aiSite.x, z: aiSite.z } : undefined,
     hp: 500,
     max: 500,
-    ammo: 40,
+    ammo: aiSite ? 0 : 40,
     cooldown: 0,
     mesh: fMesh,
   });
@@ -9959,7 +9966,7 @@ function save() {
           hp,
           ammo,
         })),
-        cities: cities.map(({ hp, fort, owned, scouted, stock, stability, uprising, uprisingCapture, alliedDefenseDamageUntil, autonomousAlertUntil, allianceId, rebuildDelay, reserveRoster, requiresRescout, outpost, outpostRecruitAt, formerAllianceId, sharedBy, abandoned, autonomous, elevatedAlly, demoteDefiance, nation, aiOutpost, aiSubordinate, aiElevatedAlly, sovereignCity, isRelocatedCapital, nukeSubUnlocked, fortressTier, dynastyName, maritimePower, customName, lastDemoteVoteAt, facilities }) => ({
+        cities: cities.map(({ hp, fort, owned, scouted, stock, stability, uprising, uprisingCapture, alliedDefenseDamageUntil, autonomousAlertUntil, allianceId, rebuildDelay, reserveRoster, requiresRescout, outpost, outpostRecruitAt, formerAllianceId, sharedBy, abandoned, autonomous, elevatedAlly, demoteDefiance, nation, aiOutpost, aiSubordinate, aiElevatedAlly, sovereignCity, isRelocatedCapital, nukeSubUnlocked, fortressTier, dynastyName, maritimePower, customName, lastDemoteVoteAt, facilities, aiFacilityWork }) => ({
           hp,
           fort,
           owned,
@@ -9979,7 +9986,8 @@ function save() {
           lastDemoteVoteAt: Number.isFinite(lastDemoteVoteAt) && lastDemoteVoteAt >= 0 ? lastDemoteVoteAt : undefined,
           nation, aiOutpost: !!aiOutpost, aiSubordinate: !!aiSubordinate, aiElevatedAlly: !!aiElevatedAlly, sovereignCity: Number.isInteger(sovereignCity) ? sovereignCity : undefined, isRelocatedCapital: !!isRelocatedCapital, nukeSubUnlocked: !!nukeSubUnlocked,
           fortressTier: fortressTier ?? 1, dynastyName: dynastyName || undefined, maritimePower: !!maritimePower, customName: customName || undefined,
-          facilities: facilities.map(({ type, hp, ammo }) => ({ type, hp, ammo })),
+          facilities: facilities.map(({ type, hp, ammo, aiSite }) => ({ type, hp, ammo, aiSite })),
+          aiFacilityWork,
           formerAllianceId,
           sharedBy,
           abandoned,
@@ -10242,13 +10250,35 @@ function loadCampaignState(s) {
     cities.forEach((c, i) => {
       c.stock = Number.isFinite(c.stock) ? c.stock : 500;
       const savedFacilities = [...(s.cities[i]?.facilities ?? [])];
+      // AI 新設施保留經驗證的施工位置，不改動地圖原始建築或重複讀入。
+      for (const facility of c.facilities.filter(f => f.aiSite)) c.mesh.remove(facility.mesh);
+      if (c.facilities.some(f => f.aiSite)) {
+        c.facilities = c.facilities.filter(f => !f.aiSite);
+        cityFacilityRevision++;
+        operationalFacilityKey = "";
+      }
+      if (c.aiFacilityWork) c.aiFacilityWork = { ...c.aiFacilityWork };
       // 依設施種類復原，不讓新增的基本救援站把舊存檔的動態設施向後擠掉。
       const matchingSlots = new Map();
       for (const [slot, savedFacility] of savedFacilities.entries()) {
         const occurrence = (matchingSlots.get(savedFacility.type) ?? 0) + 1;
         matchingSlots.set(savedFacility.type, occurrence);
-        if (c.facilities.filter(f => f.type === savedFacility.type).length < occurrence)
-          addCityFacility(c, savedFacility.type, slot);
+        if (c.facilities.filter(f => f.type === savedFacility.type).length < occurrence) {
+          const site = savedFacility.aiSite;
+          if (!site) addCityFacility(c, savedFacility.type, slot);
+          else if (Math.hypot(site.x - c.x, site.z - c.z) <= 56 &&
+              cityIsland(site) === cityIsland(c) && isSolidIslandLand(site.x, site.z))
+            addCityFacility(c, savedFacility.type, slot, site);
+        }
+      }
+      if (Number.isInteger(c.aiFacilityWork?.slot)) {
+        const slot = c.aiFacilityWork.slot;
+        const type = c.aiFacilityWork.type;
+        const occurrence = savedFacilities.slice(0, slot).filter(f => f.type === type).length;
+        const installed = savedFacilities[slot]?.type === type
+          ? c.facilities.filter(f => f.type === type)[occurrence] : null;
+        if (installed) c.aiFacilityWork.slot = c.facilities.indexOf(installed);
+        else c.aiFacilityWork = undefined;
       }
       for (const facility of c.facilities) {
         facility.hp = facility.max;
@@ -11305,10 +11335,118 @@ function seedCityReserve(index) {
 }
 let nextReserveCheck = 0;
 let updateSiegeSmokeNext = 0;
+const CITY_INFRASTRUCTURE_STOCK_FLOOR = 70;
+function aiLocalInfrastructurePower(city) {
+  let available = 40 + (city.civicBuildings?.includes("powergrid") ? 12 : 0);
+  let demand = 0;
+  for (const facility of city.facilities) {
+    if (facility.hp <= 0) continue;
+    if (facility.type === "power") available += 80;
+    demand += facility.localRescuePost ? 0 : powerCosts[facility.type] ?? 0;
+  }
+  return available - demand;
+}
+function findAiCityFacilitySite(city) {
+  const island = cityIsland(city);
+  if (!island || city.facilities.length >= 8) return null;
+  const reserved = [city.harborOutpost?.post, city.landingPosition?.inland, ...city.facilities, ...buildings].filter(Boolean);
+  for (const radius of [22, 28, 35, 43, 52]) for (let step = 0; step < 16; step++) {
+    const angle = (step + city.index * 0.31) * Math.PI / 8;
+    const site = { x: city.x + Math.cos(angle) * radius, z: city.z + Math.sin(angle) * radius };
+    if (!clearOfOtherCities(city, site.x, site.z, 28) || cityBuildingAt(site.x, site.z, 3) ||
+        reserved.some(p => Math.hypot(site.x - p.x, site.z - p.z) < 8) ||
+        ![[0,0],[-2.5,-2.5],[-2.5,2.5],[2.5,-2.5],[2.5,2.5]].every(([dx,dz]) =>
+          cityIsland({x:site.x+dx,z:site.z+dz}) === island)) continue;
+    return site;
+  }
+  return null;
+}
+function nextAiCityFacilityWork(city) {
+  const existing = (type) => city.facilities.find(f => f.type === type);
+  // 有原地基就先修復，不另占用一個據點；復原後才考慮擴建。
+  let type = CITY_INFRASTRUCTURE_TYPES.find(key => existing(key)?.hp <= 0);
+  if (!type) type = CITY_INFRASTRUCTURE_TYPES.find(key => {
+    const facility = existing(key);
+    return facility?.hp > 0 && facility.hp < facility.max * 0.6;
+  });
+  if (!type && !city.owned && time >= 120) {
+    const established = (city.fortressTier ?? 1) >= 2 || city.isRelocatedCapital ||
+      city.dynastyName || city.name.includes("首");
+    if (!existing("repair")) type = "repair";
+    else if (established && !existing("power") && aiLocalInfrastructurePower(city) < 0) type = "power";
+    else if (established && !["supply","arms","refinery"].some(key => existing(key)?.hp > 0)) type = "supply";
+    else if (established && !existing("factory")) type = "factory";
+    else if ((city.fortressTier ?? 1) >= 2 && existing("factory")?.hp > 0 && !existing("arms"))
+      type = "arms";
+  }
+  if (!type) return null;
+  let facility = existing(type);
+  const demand = facility?.localRescuePost ? 0 : powerCosts[type] ?? 0;
+  if (type !== "power" && (!facility || facility.hp <= 0) && demand > 0 && aiLocalInfrastructurePower(city) < demand) {
+    if (existing("power")?.hp > 0 || city.owned && !existing("power")) return null;
+    type = "power";
+    facility = existing(type);
+  }
+  if (!facility && !findAiCityFacilitySite(city)) return null;
+  const price = buildSpecs[type].cost;
+  const cost = !facility ? price : facility.hp <= 0 ? Math.ceil(price * .8) :
+    Math.max(25, Math.ceil(price * .55 * (1 - facility.hp / facility.max)));
+  if (city.stock < cost + CITY_INFRASTRUCTURE_STOCK_FLOOR) return null;
+  return { cost, job: { type, remaining: facility?.hp > 0 ? 12 : 24,
+    slot: facility ? city.facilities.indexOf(facility) : undefined,
+    rebuild: facility?.hp <= 0 || undefined } };
+}
+function updateAiCityInfrastructure(city) {
+  if (city.abandoned || city.hp <= 0 || (city.owned && !city.autonomous)) {
+    city.aiFacilityWork = undefined;
+    return;
+  }
+  if (city.uprising || cityUnderAttack(city.index) || time - (city.lastFortAssaultAt ?? -Infinity) < cityEconomyInterval) return;
+  const job = city.aiFacilityWork;
+  if (job && !CITY_INFRASTRUCTURE_TYPES.includes(job.type)) {
+    city.aiFacilityWork = undefined;
+    return;
+  }
+  if (!job) {
+    const plan = nextAiCityFacilityWork(city);
+    if (plan) {
+      city.stock -= plan.cost;
+      city.aiFacilityWork = plan.job;
+    }
+    return;
+  }
+  const facility = Number.isInteger(job.slot) ? city.facilities[job.slot] : null;
+  if (Number.isInteger(job.slot) && (facility?.type !== job.type || facility.hp <= 0 && !job.rebuild) ||
+      job.slot == null && city.facilities.some(f => f.type === job.type)) {
+    city.aiFacilityWork = undefined;
+    return;
+  }
+  // 失去供電時不能完工；放棄現有施工計畫，下一輪可以優先安排發電站。
+  const demand = facility?.localRescuePost ? 0 : powerCosts[job.type] ?? 0;
+  if (job.type !== "power" && (!facility || facility.hp <= 0) && demand > 0 &&
+      aiLocalInfrastructurePower(city) < demand) {
+    city.aiFacilityWork = undefined;
+    return;
+  }
+  job.remaining -= cityEconomyInterval;
+  if (job.remaining > 0) return;
+  city.aiFacilityWork = undefined;
+  const rebuilding = facility?.hp <= 0;
+  if (facility) {
+    facility.hp = rebuilding ? facility.max : Math.min(facility.max, facility.hp + facility.max * .6);
+    facility.mesh.visible = !!(city.owned || city.scouted);
+  } else {
+    const site = findAiCityFacilitySite(city);
+    if (!site || !addCityFacility(city, job.type, null, site)) return;
+  }
+  if (city.owned || city.scouted)
+    logBattle(`${city.name} 已${!facility ? "建成" : rebuilding ? "重建" : "修復"}${buildSpecs[job.type].name}。`, city.owned || playerAllied(city) ? "ally" : "info", city);
+}
 function updateRivalCityEconomy() {
   if (time < nextCityEconomy) return;
   nextCityEconomy = (Math.floor(time / cityEconomyInterval) + 1) * cityEconomyInterval;
   for (const [index, city] of cities.entries()) {
+    updateAiCityInfrastructure(city);
     if (city.owned && (!city.autonomous || city.uprising)) continue;
     const operational = (type) => city.facilities.some((facility) => facility.type === type && facility.hp > 0);
     const tier = city.fortressTier ?? 1;
@@ -11417,7 +11555,7 @@ function playerAlliedRecoveryPosts() {
     const existing = reachable.filter(c => workshop(c) && c.stock >= CITY_RECOVERY_TRUCK_STOCK)
       .sort((a,b) => distance(a) - distance(b))[0];
     // 先使用同一陸地上已有的維修設施；沒有維修中心時，可由盟城用自己的庫存建立。
-    const construction = existing ? null : reachable.filter(c => !workshop(c) &&
+    const construction = existing ? null : reachable.filter(c => !c.facilities.some(f => f.type === "repair") &&
       c.facilities.length < 8 && c.stock >= buildSpecs.repair.cost + CITY_RECOVERY_TRUCK_STOCK &&
       !cityUnderAttack(c.index)).sort((a,b) => distance(a) - distance(b))[0];
     const sponsor = existing ?? construction;
@@ -11493,7 +11631,7 @@ function updateReserveGarrisons() {
     const city = cities[index];
     if (!city || city.owned) continue;
     let repair = city.facilities.find((facility) => facility.type === "repair" && facility.hp > 0);
-    if (alliedRecoveryPosts.has(index) && !repair &&
+    if (alliedRecoveryPosts.has(index) && !repair && !city.facilities.some(f => f.type === "repair") &&
         city.stock >= buildSpecs.repair.cost + CITY_RECOVERY_TRUCK_STOCK && addCityFacility(city, "repair")) {
       city.stock -= buildSpecs.repair.cost;
       repair = city.facilities.find((f) => f.type === "repair" && f.hp > 0);
@@ -11995,7 +12133,7 @@ function updateRivalDynastiesAndIslandFortresses() {
       syncCityUpgradeVisuals(c);
       addCityFacility(c, "port");
       addCityFacility(c, "airfield");
-      addCityFacility(c, "factory");
+      // 兵工廠改由城市的預算與工程工期處理，舊廠遺址不可用擴城繞過重建。
     }
     // Maintain strong anti-landing coastal naval defense fleet (destroyers, cruisers, subs, carriers)
     const desiredFleet = (c.fortressTier ?? 1) >= 3 ? 5 : 3;
@@ -17946,6 +18084,7 @@ if (
         c.sharedBy = undefined;
         c.allianceChangedAt = undefined;
         c.rebuildDelay = 0;
+        c.aiFacilityWork = undefined;
         c.lastFortAssaultAt = c.lastFortRepairAt = c.lastFortRepairKind = undefined;
         c.alertUntil = 0;
         c.patrolContact = null;
