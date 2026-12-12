@@ -335,7 +335,7 @@ export function installNavigation({
       ctx.strokeRect(px - 3, py - 3, 6, 6);
     }
     for (const u of units) {
-      if (!u.mesh.visible) continue;
+      if (!(u.tacticalVisible ?? u.mesh.visible)) continue;
       const [x, y] = point(u.x, u.z);
       ctx.fillStyle = u.enemy ? "#df997b" : "#d9ee91";
       ctx.fillRect(x, y, 2, 2);

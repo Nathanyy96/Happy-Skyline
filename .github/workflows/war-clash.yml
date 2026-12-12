@@ -50,3 +50,5 @@ jobs:
         run: node war-clash-harbors-browser-test.mjs
       - name: Check recovery with automatic recruitment switched off
         run: node war-clash-rescue-browser-test.mjs
+      - name: Check offscreen rendering without affecting combat
+        run: node war-clash-offscreen-performance-browser-test.mjs

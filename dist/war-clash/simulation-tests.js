@@ -54,6 +54,21 @@ async function test(name, fn) {
   draw();
   await new Promise((r) => setTimeout(r, 0));
 }
+// 這些場景檢查戰術顯示及批次容量，不把鏡頭範圍混進驗證。
+function testWithoutCameraCull(name, fn) {
+  return test(name, async () => {
+    const checkbox = document.querySelector("#hideoffscreenbattle");
+    const previous = checkbox.checked;
+    try {
+      checkbox.checked = false;
+      checkbox.dispatchEvent(new Event("change"));
+      await fn();
+    } finally {
+      checkbox.checked = previous;
+      checkbox.dispatchEvent(new Event("change"));
+    }
+  });
+}
 // 以下舊版經濟測試固定在只有基地設施供電的環境；現代城市加成另行驗證。
 function useBaseEconomyFixture() {
   for (const city of g.cities) city.civicBuildings = [];
@@ -1031,7 +1046,7 @@ await test("40 型獨立模型均有有效幾何、邊界與材質", () => {
   }
   assert(count === 40, `目前遊戲規格有 ${count} 型，不是預期的 40 型`);
 });
-await test("敵軍超過 260 支仍可部署完整玩家編制並保留戰役存檔", () => {
+await testWithoutCameraCull("敵軍超過 260 支仍可部署完整玩家編制並保留戰役存檔", () => {
   for (let i = 0; i < 300; i++) g.addUnit("tank", true, 150, 80);
   assert(g.units.length === 300, "enemy deployments do not share the player cap");
   for (let i = 0; i < 70; i++) g.addUnit("tank");
@@ -1950,7 +1965,7 @@ await test("艦艇撤退和整補可使用就近的己方外島軍港", () => {
     ship.ammo >= t.specs.ship.ammo - 0.01 && distance < 5,
     `the ship docks and completes maintenance (mode ${ship.mode}, HP ${ship.hp}, ammo ${ship.ammo}, distance ${distance})`);
 });
-await test("偵查保留兵力情報，只有交戰敵軍顯示模型及生命條", () => {
+await testWithoutCameraCull("偵查保留兵力情報，只有交戰敵軍顯示模型及生命條", () => {
   const friendly = g.addUnit("tank", false, 0, 0);
   friendly.mode = "guard";
   friendly.lastCombatAt = t.saveState().time;
@@ -2025,7 +2040,7 @@ await test("待命顯示遵從玩家設定，省效能模式保留交戰與任�
     idleSetting.dispatchEvent(new Event("change"));
   }
 });
-await test("和平待命與巡邏移出繪圖場景，受威脅、下令與整補會立即顯示", () => {
+await testWithoutCameraCull("和平待命與巡邏移出繪圖場景，受威脅、下令與整補會立即顯示", () => {
   const checkbox = document.querySelector("#showidleunits");
   const previous = checkbox.checked;
   const setDisplay = (enabled) => {

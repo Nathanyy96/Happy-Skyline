@@ -7865,6 +7865,7 @@ function acquirePooledMesh(pool, color) {
     const m = pool.pop();
     m.material = material;
     m.visible = true;
+    if (m.parent !== scene) scene.add(m);
     return m;
   }
   const m = new THREE.Mesh(spheregeo, material);
@@ -8832,6 +8833,18 @@ garrisonLabel.innerHTML = '<input type="checkbox" id="autogarrison"> 閒置部�
 logistics.append(garrisonLabel);
 const garrisonSetting = $("#autogarrison");
 let showIdleUnits = gameStorage.getItem("warclash-show-idle") === "1";
+let hideOffscreenBattle = gameStorage.getItem("warclash-hide-offscreen") !== "0";
+const offscreenLabel = document.createElement("label");
+offscreenLabel.htmlFor = "hideoffscreenbattle";
+offscreenLabel.innerHTML = '<input type="checkbox" id="hideoffscreenbattle"> 鏡頭外戰鬥不繪製（戰事照常）';
+$(".logistics").append(offscreenLabel);
+const offscreenToggle = $("#hideoffscreenbattle");
+offscreenToggle.checked = hideOffscreenBattle;
+offscreenToggle.onchange = () => {
+  hideOffscreenBattle = offscreenToggle.checked;
+  gameStorage.setItem("warclash-hide-offscreen", hideOffscreenBattle ? "1" : "0");
+  cityLabelsDirty = true;
+};
 const idleLabel = document.createElement("label");
 idleLabel.innerHTML = '<input type="checkbox" id="showidleunits"> 顯示待命與未參戰守軍（可能降低幀率）';
 logistics.append(idleLabel);
@@ -16136,6 +16149,26 @@ function uploadActiveInstanceMatrices(batch) {
   matrices.addUpdateRange(0, batch.count * matrices.itemSize);
   matrices.needsUpdate = true;
 }
+const battlefieldCullSphere = new THREE.Sphere(new THREE.Vector3(), 12);
+function drawBattleObject(mesh, enabled) {
+  mesh.visible = enabled;
+  if (enabled && mesh.parent !== scene) { scene.add(mesh); return true; }
+  if (!enabled && mesh.parent === scene) scene.remove(mesh);
+  return false;
+}
+function updateBattleEffectsVisibility() {
+  for (const batch of [shots, effects]) for (const item of batch) {
+    const mesh = item.mesh;
+    if (!hideOffscreenBattle) {
+      drawBattleObject(mesh, true);
+      continue;
+    }
+    battlefieldCullSphere.center.copy(mesh.position);
+    battlefieldCullSphere.radius = 12;
+    // 只省略畫面，不刪彈、也不用鏡頭位置決定命中或傷害。
+    drawBattleObject(mesh, unitFrustum.intersectsSphere(battlefieldCullSphere));
+  }
+}
 function updateBars() {
   if (inspected) {
     if (inspected.dead) {
@@ -16203,11 +16236,12 @@ function updateBars() {
   [healthBackgrounds, friendlyHealth, enemyHealth, alliedHealth] = healthBatches;
   for (const batch of unitModelBatches.values()) batch.count = 0;
   const batchModels = qualityMode === 1 || (qualityMode === 0 && (autoLow > 0 || busyBattlefield));
-  if (batchModels) {
+  if (batchModels || hideOffscreenBattle) {
     camera.updateMatrixWorld();
     unitViewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     unitFrustum.setFromProjectionMatrix(unitViewProjection);
   }
+  updateBattleEffectsVisibility();
   barTransform.quaternion.copy(camera.quaternion);
   for (const u of units) {
     const inCombat = time - (u.lastCombatAt ?? -Infinity) < 6;
@@ -16236,17 +16270,17 @@ function updateBars() {
        (u.ferryStage && u.raidGroup == null && u.ferryDestination != null &&
          ["boarding", "outbound", "crossing", "arrival", "pickup", "returnDock", "returnSea", "returnCoast"].includes(u.ferryStage)));
     const mesh = u.mesh;
-    mesh.visible = visible && !resting;
-    if (!mesh.visible) {
-      // 單設 visible=false 仍會讓 Three.js 更新整棵模型的世界矩陣。
-      if (mesh.parent === scene) scene.remove(mesh);
-      continue;
+    // 戰術可見性不取決於鏡頭；小地圖繼續根據這欄顯示。
+    u.tacticalVisible = visible && !resting;
+    let draw = u.tacticalVisible;
+    if (draw && hideOffscreenBattle) {
+      battlefieldCullSphere.center.set(u.x, mesh.position.y + 2, u.z);
+      battlefieldCullSphere.radius = specs[u.type].domain === "sea" ? 33 :
+        specs[u.type].domain === "air" ? 23 : 13;
+      draw = unitFrustum.intersectsSphere(battlefieldCullSphere);
     }
-    if (mesh.parent !== scene) {
-      scene.add(mesh);
-      // 重新進入場景時更新子模型，避免批次繪圖沿用隱藏前的矩陣。
-      u._matX = undefined;
-    }
+    if (drawBattleObject(mesh, draw)) u._matX = undefined;
+    if (!draw) continue;
     batchUnitModel(u, batchModels);
 
     barTransform.position.copy(u.mesh.position);
