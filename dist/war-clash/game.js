@@ -13395,6 +13395,36 @@ function rebuildFacilitySpatialGrid(list) {
     bucket.push(b);
   }
 }
+function nearestEnemyFacilityTarget(unit, range, raid, defendedCity) {
+  const minX = Math.floor((unit.x - range) / facilityGridCell);
+  const maxX = Math.floor((unit.x + range) / facilityGridCell);
+  const minZ = Math.floor((unit.z - range) / facilityGridCell);
+  const maxZ = Math.floor((unit.z + range) / facilityGridCell);
+  let nearest = null;
+  let nearestDistance = range;
+  for (let gx = minX; gx <= maxX; gx++) {
+    const rowBase = (gx + 512) * 1024;
+    for (let gz = minZ; gz <= maxZ; gz++) {
+      const bucket = facilitySpatialGrid.get(rowBase + gz + 512);
+      if (!bucket) continue;
+      for (const facility of bucket) {
+        const city = cities[facility.cityIndex];
+        if (facility.hp <= 0 || (facility.cityIndex != null && !city?.owned)) continue;
+        const distance = Math.hypot(facility.x - unit.x, facility.z - unit.z);
+        if (distance > nearestDistance || distance >= range) continue;
+        if (!raid && (!defendedCity || defendedCity.owned ||
+            pointOnNeighborSide(defendedCity, city, facility.x, facility.z) ||
+            Math.hypot(facility.x - defendedCity.x, facility.z - defendedCity.z) >= 34 ||
+            Math.hypot(facility.x - base.x, facility.z - base.z) <= 26 || protectsFacility(facility))) continue;
+        // Preserve facility order when the previous stable distance sort would tie.
+        if (distance === nearestDistance && worldFacilities.indexOf(facility) >= worldFacilities.indexOf(nearest)) continue;
+        nearest = facility;
+        nearestDistance = distance;
+      }
+    }
+  }
+  return nearest;
+}
 function isLandPointBlocked(u, x, z, vx, vz) {
   if (!land(x, z)) return true;
   if (cityBuildingAt(x, z, 0.42)) return true;
@@ -16300,18 +16330,7 @@ function simulation(dt) {
           ((u.mode === "raid" && allowRaids && fighting) || u.mode === "guard")) {
         const raid = u.mode === "raid";
         const defendedCity = cities[u.guardCity];
-        const b = worldFacilities
-          .filter((b) => b.hp > 0 && (b.cityIndex == null || cities[b.cityIndex]?.owned) &&
-            Math.hypot(b.x - u.x, b.z - u.z) < s.range &&
-            (raid || (defendedCity && !defendedCity.owned &&
-              !pointOnNeighborSide(defendedCity, cities[b.cityIndex], b.x, b.z) &&
-              Math.hypot(b.x - defendedCity.x, b.z - defendedCity.z) < 34 &&
-              Math.hypot(b.x - base.x, b.z - base.z) > 26 && !protectsFacility(b))))
-          .sort(
-            (a, b) =>
-              Math.hypot(a.x - u.x, a.z - u.z) -
-              Math.hypot(b.x - u.x, b.z - u.z),
-          )[0];
+        const b = nearestEnemyFacilityTarget(u, s.range, raid, defendedCity);
         if (b) {
           u.lastCombatAt = time;
           u.ammo--;
