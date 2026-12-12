@@ -1,9 +1,16 @@
 name: War Clash release checks
 on:
   push:
+    branches: [main, 'war-clash/v*']
     paths: ['dist/war-clash/**', 'dist/index.html', 'server.cjs', 'war-clash-*.cjs', 'war-clash-*.mjs', '.github/workflows/war-clash.yml']
   pull_request:
-    paths: ['dist/war-clash/**', 'server.cjs', 'war-clash-*.cjs', 'war-clash-*.mjs']
+    paths: ['dist/war-clash/**', 'dist/index.html', 'server.cjs', 'war-clash-*.cjs', 'war-clash-*.mjs', '.github/workflows/war-clash.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -40,6 +47,8 @@ jobs:
         run: node war-clash-diplomacy-browser-test.mjs
       - name: Check mobile in-game confirmations and campaign restore
         run: node war-clash-confirmation-browser-test.mjs
+      - name: Check backup controls with tactics open across viewport sizes
+        run: node war-clash-mobile-save-browser-test.mjs
       - name: Check player eligibility in an election already in progress
         run: node war-clash-leader-election-browser-test.mjs
       - name: Check stalled movement continuity and explicit idle visibility
