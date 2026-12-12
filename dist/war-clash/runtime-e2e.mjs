@@ -290,7 +290,11 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
 ;globalThis.__WC__ = {
   get time() { return time; }, set time(v) { time = v; },
   seedVoteRandom: (value) => { seed = value; },
-  mapBounds,
+  mapBounds, nearestEnemyFacilityTarget,
+  indexFacilitiesForTest(facilities) {
+    worldFacilities = facilities;
+    rebuildFacilitySpatialGrid(facilities);
+  },
   startAirportDeparture, nearestAirBase, carrierAirBase, guardPost, landingShore,
   get money() { return money; }, set money(v) { money = v; },
   get fuelStock() { return fuelStock; }, set fuelStock(v) { fuelStock = v; },
@@ -4898,4 +4902,22 @@ test("接管的城市內功能設施：使用真實戰場座標命中，及時�
   wc.time+=8;
   wc.positionFacilityCombatMarks(1e9,true);
   assert.equal(wc.facilityCombatMarks.size,0,"圖標不會永久留在場上");
+});
+
+test("敵軍設施選擇跨網格邊界並保留同距離優先順序", () => {
+  const { wc } = bootRealEngine();
+  const unit = { x: 32, z: 0 };
+  const first = { x: 36, z: 0, hp: 10 };
+  const tied = { x: 28, z: 0, hp: 10 };
+  const destroyed = { x: 33, z: 0, hp: 0 };
+  const unowned = { x: 31, z: 0, hp: 10, cityIndex: 1 };
+  wc.cities[1].owned = false;
+  wc.indexFacilitiesForTest([first, tied, destroyed, unowned]);
+  assert.equal(wc.nearestEnemyFacilityTarget(unit, 10, true), first);
+  assert.equal(wc.nearestEnemyFacilityTarget(unit, 4, true), null, "maximum range is exclusive");
+  assert.equal(wc.nearestEnemyFacilityTarget(unit, 10, false, null), null);
+  first.hp = 0;
+  assert.equal(wc.nearestEnemyFacilityTarget(unit, 10, true), tied);
+  wc.cities[1].owned = true;
+  assert.equal(wc.nearestEnemyFacilityTarget(unit, 10, true), unowned);
 });
