@@ -1,5 +1,5 @@
 import { gameStorage, persistCampaignRestore } from "./storage.js";
-import { ALLIED_DEFENSE_SECONDS, ALLY_INVITE_SECONDS, PLAYER_HQ_DEFENSE, HQ_DEFENSE_DAMAGE_SECONDS, CITY_INFRASTRUCTURE_TYPES, FORT_REPAIR_SECONDS, cleanFortRepairElapsed, MAX_TRAINING_SLOTS, CITY_GROUND_TRAINING, cleanCityTraining, cleanAllianceVoteRecords, cleanAllianceJointOrders, cleanAllianceDiplomacy, cleanPlayerVoyageReports, isFerryType, restoreCityRecords } from "./campaign-file.js";
+import { AIR_OPERATION_PHASE_LIMITS, ALLIED_DEFENSE_SECONDS, ALLY_INVITE_SECONDS, PLAYER_HQ_DEFENSE, HQ_DEFENSE_DAMAGE_SECONDS, CITY_INFRASTRUCTURE_TYPES, FORT_REPAIR_SECONDS, cleanFortRepairElapsed, MAX_TRAINING_SLOTS, CITY_GROUND_TRAINING, cleanCityTraining, cleanAllianceVoteRecords, cleanAllianceJointOrders, cleanAllianceDiplomacy, cleanPlayerVoyageReports, isFerryType, restoreCityRecords } from "./campaign-file.js";
 import { WORLD_BASE, WORLD_LAYOUT, chooseCampaignLayout, savedCampaignLayout, createWorldLandmasses, placeWorldCities, worldContains, worldWaterClear, coastDistance, worldBerth, worldWaterWaypoints, worldLandClear, worldGroundRoute } from "./campaign-world.js";
 import * as THREE from "./vendor/three.module.js";
 import { createMilitaryModel, optimizeStatic } from "./models.js";
@@ -8825,24 +8825,23 @@ function showAirportAircraft(u, dx, dz, pitch = 0) {
 function aircraftStripHalf(u, airport) {
   return ["heli", "transportheli", "attackheli", "gunship"].includes(u.type) ? 0 : airport.half;
 }
-const AIR_RESUME_TIMES = Object.freeze({ approach: 0, landing: 2.2, refuel: 0.5, takeoff: 2.6 });
 function serializeAirOperation(op, altitude, rtb, savedUnitIndex, savedBuildingIndex) {
-  if (!op || !Number.isFinite(altitude) || !Object.hasOwn(AIR_RESUME_TIMES, op.phase)) return undefined;
+  if (!op || !Number.isFinite(altitude) || !Object.hasOwn(AIR_OPERATION_PHASE_LIMITS, op.phase)) return undefined;
   const airport = op.airport;
   const kind = airport.isCarrier ? "carrier" : airport.ref ? "airfield" : "city";
   const index = kind === "carrier" ? savedUnitIndex.get(airport.ref) :
     kind === "airfield" ? savedBuildingIndex.get(airport.ref) : airport.cityIndex;
   if (!Number.isInteger(index)) return undefined;
   return { kind, index, phase: op.phase,
-    elapsed: clamp(op.elapsed, 0, AIR_RESUME_TIMES[op.phase]), altitude, rtb: rtb === true,
+    elapsed: clamp(op.elapsed, 0, AIR_OPERATION_PHASE_LIMITS[op.phase]), altitude, rtb: rtb === true,
     initialAltitude: op.phase === "landing" ? op.initialAltitude : undefined,
     fromCenter: op.phase === "takeoff" && op.fromCenter === true || undefined };
 }
 function restoreAirOperation(u, record, restoredUnits) {
   if (!u || specs[u.type].domain !== "air" || u.disabled || u.mode === "aboard" ||
-      !record || !Object.hasOwn(AIR_RESUME_TIMES, record.phase) ||
+      !record || typeof record.phase !== "string" || !Object.hasOwn(AIR_OPERATION_PHASE_LIMITS, record.phase) ||
       !Number.isInteger(record.index) || record.index < 0 ||
-      !Number.isFinite(record.elapsed) || record.elapsed < 0 || record.elapsed > AIR_RESUME_TIMES[record.phase] ||
+      !Number.isFinite(record.elapsed) || record.elapsed < 0 || record.elapsed > AIR_OPERATION_PHASE_LIMITS[record.phase] ||
       !Number.isFinite(record.altitude)) return;
   const carrier = record.kind === "carrier" ? restoredUnits[record.index] : null;
   const building = record.kind === "airfield" ? buildings[record.index] : null;

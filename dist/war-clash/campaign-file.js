@@ -64,6 +64,31 @@ const TYPES = new Set([
   "stealthjet",
   "gunship",
 ]);
+const AIRCRAFT_TYPES = new Set(["jet", "heli", "attackheli", "transportheli", "interceptor",
+  "bomber", "drone", "stealthjet", "gunship", "tanker"]);
+export const AIR_OPERATION_PHASE_LIMITS = Object.freeze({ approach: 0, landing: 2.2, refuel: 0.5, takeoff: 2.6 });
+function cleanAircraftOperation(unit, state) {
+  const op = unit.aircraftOperation;
+  if (!AIRCRAFT_TYPES.has(unit.type) || unit.disabled || unit.hp <= 0 || unit.mode === "aboard" ||
+      !op || typeof op.phase !== "string" || !Object.hasOwn(AIR_OPERATION_PHASE_LIMITS, op.phase) ||
+      !Number.isInteger(op.index) || op.index < 0 ||
+      !Number.isFinite(op.elapsed) || op.elapsed < 0 || op.elapsed > AIR_OPERATION_PHASE_LIMITS[op.phase] ||
+      typeof op.rtb !== "boolean" || (op.phase === "takeoff" && op.rtb) ||
+      (op.fromCenter != null && (op.phase !== "takeoff" || typeof op.fromCenter !== "boolean"))) return undefined;
+  const { kind, index, phase, elapsed, altitude, initialAltitude, rtb } = op;
+  const minY = kind === "carrier" ? 1.45 : 0.65;
+  if (!Number.isFinite(altitude) || altitude < minY || altitude > 10 ||
+      (phase === "landing" ? !Number.isFinite(initialAltitude) || initialAltitude < altitude || initialAltitude > 10
+        : initialAltitude != null)) return undefined;
+  const site = kind === "city" ? state.cities[index] : kind === "airfield" ? state.buildings[index] :
+    kind === "carrier" ? state.units[index] : null;
+  if (!site || site.hp <= 0 || (kind === "city" ? site.abandoned || site.uprising :
+      site.type !== kind || kind === "carrier" && site.disabled)) return undefined;
+  // 所有權與地圖實際基地在遊戲還原時再次判斷；備份不接受座標或非白名單資料。
+  return { kind, index, phase, elapsed, altitude, rtb,
+    ...(phase === "landing" && { initialAltitude }),
+    ...(phase === "takeoff" && op.fromCenter === true && { fromCenter:true }) };
+}
 const BUILDINGS = new Set([
   "hq",
   "factory",
@@ -557,6 +582,10 @@ export function readCampaignFile(json) {
         "reserveCity", "originCity", "autonomousHome",
         "sharedAlliedNukeSub", "originNation", "kills", "vetLevel",
         "alliedReserve", "alliedReserveLockedUntil", "allianceOrderLocked"]);
+      const aircraftOperation = cleanAircraftOperation(unit, state);
+      if (aircraftOperation) result.aircraftOperation = aircraftOperation;
+      if (unit.type === "carrier" && Number.isFinite(unit.carrierYaw) &&
+          Math.abs(unit.carrierYaw) < 2 * Math.PI) result.carrierYaw = unit.carrierYaw;
       if (Number.isFinite(unit.safePassageUntil) && unit.safePassageUntil > state.time &&
           unit.safePassageUntil <= state.time + 75) result.safePassageUntil = unit.safePassageUntil;
       if (result.resumeTarget != null && (!Number.isInteger(result.resumeTarget) || result.resumeTarget < 0 || result.resumeTarget >= state.cities.length))
