@@ -8331,7 +8331,7 @@ function enemyRepairFacility(unit, anchor = unit) {
       Math.hypot(anchor.x - nearest.x, anchor.z - nearest.z) ? repair : nearest;
   }, null);
 }
-function towRepairDestination(truck, victim) {
+function towRepairDestination(truck, victim, inPlace = false) {
   const island = cityIsland(truck);
   if (!island) return null;
   const home = cities[truck.guardCity];
@@ -8343,7 +8343,7 @@ function towRepairDestination(truck, victim) {
     (f.type === "hq" || f.type === "repair") && cityIsland(f) === island &&
     operationalBuildings().includes(f) && !uprisingFacilityRestricted(null, f);
   const playerFallback = !truck.enemy || (!victim.enemy && activePlayerAlly(home));
-  if (current && (truck.enemy && cityWorkshop(current) || playerFallback && playerWorkshop(current))) return current;
+  if (!inPlace && current && (truck.enemy && cityWorkshop(current) || playerFallback && playerWorkshop(current))) return current;
   const eligible = [];
   if (truck.enemy && home) {
     for (const c of cities) if (enemyRepairEligible(c,home,island)) {
@@ -8358,10 +8358,13 @@ function towRepairDestination(truck, victim) {
     allRepair.sort((a,b) => Math.hypot(truck.x-a.x,truck.z-a.z) - Math.hypot(truck.x-b.x,truck.z-b.z));
     eligible.push(...allRepair,...(hq?[hq]:[]));
   } else eligible.sort((a,b) => Math.hypot(truck.x-a.x,truck.z-a.z) - Math.hypot(truck.x-b.x,truck.z-b.z));
-  truck.towRepairRoute = eligible.find(site => !truck.failedTowRepairSites?.has(site) &&
+  const destination = eligible.find(site => !truck.failedTowRepairSites?.has(site) &&
+    (!inPlace || site.type === "repair" &&
+      (site.x - victim.x) ** 2 + (site.z - victim.z) ** 2 < facilityBlockRadiusSquared) &&
     (Math.hypot(truck.x-site.x,truck.z-site.z) <= 5.5 ||
-     landAvoidanceWaypoint(truck,site.x,site.z,null,site) !== truck)) ?? null;
-  return truck.towRepairRoute;
+     !inPlace && landAvoidanceWaypoint(truck,site.x,site.z,null,site) !== truck)) ?? null;
+  if (!inPlace) truck.towRepairRoute = destination;
+  return destination;
 }
 function navalSupportRange(type) {
   return specs[type].aircraftRange ?? specs[type].range;
@@ -14091,6 +14094,7 @@ let worldFacilities = [];
 const facilitySpatialGrid = new Map();
 const facilityBucketPool = [];
 const facilityGridCell = 32;
+const facilityBlockRadiusSquared = 13.5;
 function rebuildFacilitySpatialGrid(list) {
   for (const bucket of facilitySpatialGrid.values()) {
     bucket.length = 0;
@@ -14221,7 +14225,7 @@ function isLandPointBlocked(u, x, z, vx, vz) {
           if (rx * rx + rz * rz < 16 && rx * vx + rz * vz >= 0) continue;
         }
         const dx = x - b.x, dz = z - b.z;
-        if (dx * dx + dz * dz < 13.5) return true;
+        if (dx * dx + dz * dz < facilityBlockRadiusSquared) return true;
       }
     }
   }
@@ -15769,20 +15773,28 @@ function simulation(dt) {
         victim.beingTowed = true;
         if (!victim.towing && !u.towPickupSite)
           u.towPickupSite = recoveryPickupSite(victim) ?? victim;
+        // A city can install a workshop over a stationary casualty when it changes hands.
+        // Its crew can hand the vehicle over in place after reaching that same workshop.
+        let onSiteWorkshop = null;
+        if (!u.recoveryTransport && !victim.towing && Math.hypot(u.x - victim.x, u.z - victim.z) <= 5.5 + Math.sqrt(facilityBlockRadiusSquared) &&
+            isLandPointBlocked(null, victim.x, victim.z, 0, 0)) {
+          onSiteWorkshop = towRepairDestination(u, victim, true);
+        }
         const recoverySite = victim.towing
           ? u.recoveryTransport ? u.rescuePickup : towRepairDestination(u, victim)
-          : victim;
+          : onSiteWorkshop ?? victim;
         if (recoverySite) {
           const dx = recoverySite.x - u.x,
             dz = recoverySite.z - u.z,
             d = Math.hypot(dx, dz);
-          const handoffRadius = victim.towing && !u.recoveryTransport ? 5.5 : 2;
+          const workshopHandoff = !u.recoveryTransport && (victim.towing || onSiteWorkshop !== null);
+          const handoffRadius = workshopHandoff ? 5.5 : 2;
           if (d > handoffRadius) {
             // 只放行傷車所在的區域；其他城市、港站及據點仍照常避開。
             if (u.towLocalDetour?.site !== recoverySite) u.towLocalDetour = null;
             const localDetour = !!u.towLocalDetour;
             if (localDetour && followGroundRecoveryDetour(u,victim,recoverySite,dt)) continue;
-            if (!localDetour) marchLandToward(u, recoverySite, dt, victim.towing ? recoverySite : u.towPickupSite);
+            if (!localDetour) marchLandToward(u, recoverySite, dt, victim.towing || onSiteWorkshop ? recoverySite : u.towPickupSite);
             if (localDetour || recoveryTowStalled(u, recoverySite)) {
               u.towLocalDetour = null;
               if (!localDetour && startGroundRecoveryDetour(u,victim,recoverySite)) continue;
@@ -15797,7 +15809,7 @@ function simulation(dt) {
               cancelGroundRecovery(u, "拖救路線受阻");
               continue;
             }
-          } else if (!victim.towing) {
+          } else if (!victim.towing && !onSiteWorkshop) {
             victim.towing = true;
             u.recoveryTowWatch = null;
             u.recoveryTowMotion = null;
