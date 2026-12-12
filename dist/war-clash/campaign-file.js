@@ -1,4 +1,8 @@
 export const CITY_INFRASTRUCTURE_TYPES = Object.freeze(["power", "repair", "supply", "factory", "arms", "camp", "refinery"]);
+export const FORT_REPAIR_SECONDS = 12;
+export function cleanFortRepairElapsed(value) {
+  return Number.isFinite(value) && value >= 0 && value < FORT_REPAIR_SECONDS ? value : undefined;
+}
 import { WORLD_LAYOUT, knownCampaignLayout } from "./campaign-world.js";
 
 export const ALLY_INVITE_SECONDS = 35;
@@ -523,6 +527,9 @@ export function readCampaignFile(json) {
         "customName", "elevatedAlly", "demoteDefiance", "aiSubordinate", "aiElevatedAlly", "sovereignCity"]),
       ...(Number.isFinite(city.lastDemoteVoteAt) && city.lastDemoteVoteAt >= 0 &&
         city.lastDemoteVoteAt <= state.time && { lastDemoteVoteAt: city.lastDemoteVoteAt }),
+      ...(cleanFortRepairElapsed(city.fortRepairElapsed) != null && { fortRepairElapsed: city.fortRepairElapsed }),
+      ...(Number.isFinite(city.lastFortAssaultAt) && city.lastFortAssaultAt <= state.time &&
+        city.lastFortAssaultAt >= Math.max(0,state.time-2) && { lastFortAssaultAt: city.lastFortAssaultAt }),
       ...(Array.isArray(city.wallHp) && { wallHp: [...city.wallHp] }),
       ...(city.aiFacilityWork && { aiFacilityWork: fields(city.aiFacilityWork, ["type", "remaining", "slot", "rebuild"]) }),
       ...(Array.isArray(city.facilities) && { facilities: city.facilities.map((facility) => ({

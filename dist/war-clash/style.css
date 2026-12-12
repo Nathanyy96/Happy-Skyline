@@ -479,6 +479,13 @@ footer button {
 .overview-active .city-label .city-alliance {
   display: none;
 }
+.city-label .city-fort-work {
+  display: block;
+  color: #f3dd9c;
+  font-size: 10px;
+  font-style: normal;
+}
+.city-label .city-fort-work[hidden] { display: none; }
 #citylabels {
   position: absolute;
   inset: 0;
