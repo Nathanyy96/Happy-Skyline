@@ -5667,17 +5667,38 @@ function dispatchToResourceIsland(isl) {
   updateTarget();
   save();
 }
+let focusedHarborCity = null;
+const focusedHarborLabel = document.createElement("div");
+focusedHarborLabel.id = "focused-harbor-label";
+focusedHarborLabel.hidden = true;
+$("#citylabels").append(focusedHarborLabel);
 $("#focusharbor")?.addEventListener("click", () => {
   const city = !selectedResourceIsland && cities[selected];
   const post = city?.harborOutpost?.post;
   if (!post) return;
+  focusedHarborCity = city.index;
+  focusedHarborLabel.textContent = `⚓ ${city.name}港口據點`;
   focus.set(post.x, 0, post.z);
-  zoom = Math.min(zoom, 115);
+  zoom = Math.min(zoom, 86);
   cameraUpdate();
+  positionCityLabels();
+  notify(`已定位 ${city.name} 的專屬港口：青色標記是海上泊位。`, "info", post);
 });
 function updateTarget() {
   const harborButton = $("#focusharbor");
-  if (harborButton) harborButton.hidden = !!selectedResourceIsland || !cities[selected]?.harborOutpost;
+  if (harborButton) {
+    const city = !selectedResourceIsland && cities[selected];
+    harborButton.hidden = !city?.harborOutpost;
+    if (city?.harborOutpost) {
+      const distance = Math.round(Math.hypot(city.x - city.harborOutpost.post.x, city.z - city.harborOutpost.post.z));
+      harborButton.title = `${city.name}的專屬港口 · 離市中心 ${distance} 格`;
+      harborButton.setAttribute("aria-label", `定位${city.name}港口據點`);
+    }
+    if (focusedHarborCity !== city?.index) {
+      focusedHarborCity = null;
+      focusedHarborLabel.hidden = true;
+    }
+  }
   const defenseButton = $("#requestdefense");
   if (defenseButton) {
     const city = selectedResourceIsland ? null : cities[selected];
@@ -9982,7 +10003,7 @@ function stopOutgoingAllianceAssignments(departingCity = null) {
         recallUnit(u);
       } else if (theirSupport && !units.some((ship) => !ship.dead && ship.enemy &&
           ship.guardCity === u.guardCity && ship.ferryDestination === u.target && ship.ferryStage === "aidStandby")) {
-        Object.assign(u, {mode:"guard", target:null});
+        Object.assign(u, {mode:"alliedDefenseReturn", target:null});
       }
     }
   }
@@ -10302,7 +10323,8 @@ function updateAllianceDefense(now = false, focusIndex = null) {
         specs[u.type].damage > 0 && !specs[u.type].antiAir && !u.ferry && !u.allianceOrderLocked);
       const reserves = ready();
       const away = units.filter((unit) => unit.enemy && !unit.dead && !unit.disabled && unit.guardCity === source &&
-        (unit.mode === "alliedSupport" || unit.mode === "embarking" || unit.mode === "aboard")).length;
+        (unit.mode === "alliedSupport" || unit.mode === "alliedDefenseReturn" ||
+          unit.mode === "embarking" || unit.mode === "aboard")).length;
       const sameLand = cityIsland(city) === cityIsland(ally);
       const keep = reserves.length + away >= 3 ? 2 : 1;
       let slots = Math.min(6 - away, reserves.length - keep, 14 - committed);
@@ -12582,7 +12604,9 @@ function recallFerry(ship, reason = "航行條件已變更") {
     for (const unit of units) {
       if (unit.ferry !== ship || unit.mode === "aboard") continue;
       unit.ferry = null;
-      unit.mode = unit.disabled ? "disabled" : "retreat";
+      unit.mode = unit.disabled ? "disabled" : ship.enemy
+        ? (ship.raidGroup == null ? "alliedDefenseHold" : "raidRetreat")
+        : "retreat";
       if (!unit.dead) left++;
     }
     if (ordinaryPlayerFerry(ship) && left) {
@@ -12845,11 +12869,16 @@ function updateFerries(dt) {
     if (returning) {
       if (docked) {
         for (const unit of cargo) {
-          unit.x = homeInland.x;
-          unit.z = homeInland.z;
+          const wasAboard = unit.mode === "aboard";
+          // 舊存檔或被中止的接運可能仍連到艦艇；未登船者不得在返航時被傳送。
+          if (wasAboard) {
+            unit.x = homeInland.x;
+            unit.z = homeInland.z;
+          }
           unit.ferry = null;
           if (invading) unit.raidGroup = undefined;
-          unit.mode = unit.disabled ? "disabled" : unit.enemy ? "guard" : "idle";
+          unit.mode = unit.disabled ? "disabled" : unit.enemy
+            ? (wasAboard ? "guard" : "alliedDefenseHold") : (wasAboard ? "idle" : "retreat");
         }
         const left = ship.ferryLeftAshore ?? 0;
         const lost = Math.max(0, (ship.ferryManifestSize ?? cargo.length) - cargo.length - left);
@@ -12869,13 +12898,10 @@ function updateFerries(dt) {
         const goal = inland;
         moveFerryUnit(unit, goal.x, goal.z, dt, inland);
         const distance = Math.hypot(unit.x - inland.x, unit.z - inland.z);
-        const hasSafetyDetour = unit.landAvoidance?.blocked || !!unit.landAvoidance?.route.length;
-        if (docked && (distance < 2.8 || (!ordinaryPlayerFerry(ship) && !hasSafetyDetour &&
-            cityIsland(unit) === cityIsland(inland) && observeProgress(unit, inland, distance, 12)))) {
+        if (docked && distance < 2.8) {
           unit.mode = "aboard";
           unit.progressWatch = null;
-        } else if (docked && (ordinaryPlayerFerry(ship) || hasSafetyDetour) &&
-            observeProgress(unit, inland, distance, 35)) {
+        } else if (docked && observeProgress(unit, inland, distance, 35)) {
           // 沒到碼頭的部隊不能瞬移上船；保留它並中止受阻的航次。
           recallFerry(ship, "陸軍無法抵達登船點");
           break;
@@ -14352,7 +14378,7 @@ function simulation(dt) {
             units.some((ship) => !ship.dead && ship.enemy && ship.guardCity === u.guardCity &&
               ship.ferryDestination === u.target && ship.ferryStage === "aidStandby")) continue;
         u.target = null;
-        u.mode = "guard";
+        u.mode = "alliedDefenseReturn";
         continue;
       }
       if (s.domain === "sea") {
@@ -14364,6 +14390,26 @@ function simulation(dt) {
         tx = city.x + u.offsetX;
         tz = city.z + u.offsetZ;
       }
+    } else if (u.enemy && u.mode === "alliedDefenseReturn") {
+      const home = cities[u.guardCity];
+      if (!home || home.owned || (s.domain === "land" && cityIsland(u) !== cityIsland(home))) {
+        u.mode = "alliedDefenseHold";
+        continue;
+      }
+      const berth = s.domain === "sea" ? home.navalPosition : null;
+      const anchor = berth ?? guardPost(u, home);
+      if (Math.hypot(anchor.x - u.x, anchor.z - u.z) < 2.2) {
+        u.mode = "guard";
+        continue;
+      }
+      const point = s.domain === "sea" ? navalWaypoint(u, anchor) : anchor;
+      tx = point?.x ?? u.x;
+      tz = point?.z ?? u.z;
+      navalTravel = s.domain === "sea" && !!point;
+    } else if (u.enemy && u.mode === "alliedDefenseHold") {
+      // 等候接運時不假裝已返城；維持原地，仍可按正常規則還擊。
+      tx = u.x;
+      tz = u.z;
     } else if (u.enemy && u.mode === "inciteUprising") {
       if (!city?.owned || city.uprising) {
         u.mode = "guard";
@@ -14760,7 +14806,7 @@ function simulation(dt) {
           (b.x - u.x) ** 2 + (b.z - u.z) ** 2 < s.range ** 2)) fighting = true;
     if (
       (!fighting || (closingForSuppression && u.mode === "suppress") ||
-        (detour && !engagingCity) || navalTravel || u.mode === "raidRetreat" ||
+        (detour && !engagingCity) || navalTravel || u.mode === "raidRetreat" || u.mode === "alliedDefenseReturn" ||
         (!u.enemy && u.mode === "retreat")) &&
       d > 1 &&
       !["resupply", "repair"].includes(u.mode) &&
@@ -15389,6 +15435,17 @@ function positionCityLabels() {
     mesh.material = lowDetail ? economical : detailed;
   }
   const wideOverview = !overviewActive && zoom > 1800;
+  const selectedPort = focusedHarborCity === selected && !selectedResourceIsland
+    ? cities[focusedHarborCity]?.harborOutpost?.post : null;
+  if (selectedPort && !overviewActive && zoom < 480) {
+    const p = labelProjection.set(selectedPort.x, 7, selectedPort.z).project(camera);
+    const x = (p.x * .5 + .5) * width, y = (-p.y * .5 + .5) * height;
+    focusedHarborLabel.hidden = p.z < -1 || p.z > 1 || x < 0 || x > width || y < 92 || y > height - 18;
+    if (!focusedHarborLabel.hidden) {
+      focusedHarborLabel.style.left = `${clamp(x, 79, width - 79)}px`;
+      focusedHarborLabel.style.top = `${clamp(y, 112, Math.max(120, bottom - 18))}px`;
+    }
+  } else focusedHarborLabel.hidden = true;
   for (let i = 0; i < islandEntries.length; i++) {
     const entry = islandEntries[i];
     entry.group.visible = cityFrustum.intersectsSphere(entry.bounds);
@@ -15916,6 +15973,8 @@ const statusNames = {
   raid: "敵軍突擊",
   uprising: "城市叛軍",
   alliedSupport: "盟友援軍",
+  alliedDefenseReturn: "協防結束，返抵駐地途中",
+  alliedDefenseHold: "留在原島，等待接運",
   allyReturn: "盟軍返航",
   autonomousSupport: "自治城市援軍",
   ferry: "海運陸軍",
@@ -16082,7 +16141,8 @@ function updateBars() {
         inspected.landAvoidance.target === inspected.target && inspected.landAvoidance.mode === inspected.mode;
       const replanning = retry && retry.until > time && retry.target === inspected.target &&
         retry.mode === inspected.mode && Math.hypot(inspected.x - retry.x, inspected.z - retry.z) < 2;
-      const orderTarget = cities[inspected.target] ?? cities[inspected.ferryDestination] ??
+      const orderTarget = cities[inspected.target] ?? (inspected.mode === "alliedDefenseReturn" ?
+        cities[inspected.guardCity] : cities[inspected.ferryDestination]) ??
         resourceIslands[inspected.ferryIsland] ?? inspected.resourceTarget;
       const contact = inspected.localEngagement;
       const rescueStatus = inspected.disabled ? (inspected.towing ? "失能，拖救車運送中" :
@@ -16144,11 +16204,13 @@ function updateBars() {
       inCombat ||
       (u.airOperation && (u.allyTroop || playerAllied(post))) ||
       u.mode === "uprising" ||
-      u.mode === "alliedSupport" || u.ferryStage === "aidStandby" ||
+      ["alliedSupport", "alliedDefenseReturn", "alliedDefenseHold"].includes(u.mode) ||
+      (u.mode === "embarking" && u.ferry?.ferryStage === "pickup" && u.ferry.raidGroup == null) ||
+      u.ferryStage === "aidStandby" ||
       (u.type === "recovery" && !!u.tow) ||
       u.recoveryMission ||
        (u.ferryStage && u.raidGroup == null && u.ferryDestination != null &&
-         ["boarding", "outbound", "crossing", "arrival"].includes(u.ferryStage)));
+         ["boarding", "outbound", "crossing", "arrival", "pickup", "returnDock", "returnSea", "returnCoast"].includes(u.ferryStage)));
     const mesh = u.mesh;
     mesh.visible = visible && !resting;
     if (!mesh.visible) {

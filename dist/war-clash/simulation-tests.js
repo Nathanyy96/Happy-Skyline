@@ -599,10 +599,20 @@ await test("鄰近城市會結盟，並派現有駐軍支援盟友", () => {
   const support = guards.find((unit) => unit.mode === "alliedSupport");
   assert(support?.target === 0 && guards.filter((unit) => unit.mode === "guard").length === 2,
     "one existing soldier group reinforces while two remain at home");
+  const away = {x:support.x,z:support.z};
   lead.mode = "idle";
   lead.target = null;
   step(0.2);
-  assert(support.mode === "guard" && support.guardCity === 1, "reinforcements return when the threat ends");
+  assert(support.mode === "alliedDefenseReturn" && support.guardCity === 1 &&
+    Math.hypot(support.x-away.x,support.z-away.z) < 1.5, "守軍從原位撤回，不跳回 C 城");
+  t.updateHealthBars();
+  assert(support.mesh.visible,"撤離中的增援仍要顯示");
+  for(let i=0;i<60 && support.mode==="alliedDefenseReturn";i++) {
+    const prev={x:support.x,z:support.z};
+    step(0.25);
+    assert(Math.hypot(support.x-prev.x,support.z-prev.z)<2.5,"行軍過程沒有座標跳位");
+  }
+  assert(support.mode==="guard" && support.guardCity===1,"到達前不算入留守兵力");
 });
 await test("聯盟可跨島擴張，城市標籤顯示目前的成員數", () => {
   const [first, second] = g.cities;

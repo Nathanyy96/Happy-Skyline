@@ -46,3 +46,5 @@ jobs:
         run: node war-clash-movement-continuity-browser-test.mjs
       - name: Check actual allied recovery after a city is captured
         run: node war-clash-allied-recovery-browser-test.mjs
+      - name: Check harbor marker and selected city's berth on mobile
+        run: node war-clash-harbors-browser-test.mjs

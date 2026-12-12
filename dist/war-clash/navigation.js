@@ -153,8 +153,8 @@ export function installNavigation({
   map.className = "minimap";
   map.id = "strategic-map";
   map.tabIndex = 0;
-  map.setAttribute("aria-label", "戰略小地圖：青色圓點是目前視角，點選城市定位，或使用方向鍵移動鏡頭");
-  map.title = "青色圓點是目前視角；點選小地圖可移動鏡頭";
+  map.setAttribute("aria-label", "戰略小地圖：青色小點是港口，淺色圓圈是目前視角。點選城市定位，或使用方向鍵移動鏡頭");
+  map.title = "青色小點是港口；點選小地圖可移動鏡頭";
   const app = $("#app");
   app.append(map);
   const ctx = map.getContext("2d");
@@ -320,6 +320,19 @@ export function installNavigation({
         ctx.closePath();
         ctx.stroke();
       }
+    }
+    // 地圖圖例：城市同色方塊以外，小青點表示實際海上泊位。
+    ctx.fillStyle = "#66cde7";
+    for (const city of cities) {
+      if (!city.harborOutpost?.berth) continue;
+      const [px, py] = point(city.harborOutpost.berth.x, city.harborOutpost.berth.z);
+      ctx.fillRect(px - 1, py - 1, 2, 2);
+    }
+    const selectedPort = cities[getSelectedCity()]?.harborOutpost?.berth;
+    if (selectedPort) {
+      const [px, py] = point(selectedPort.x, selectedPort.z);
+      ctx.strokeStyle = "#b2f3ff";
+      ctx.strokeRect(px - 3, py - 3, 6, 6);
     }
     for (const u of units) {
       if (!u.mesh.visible) continue;

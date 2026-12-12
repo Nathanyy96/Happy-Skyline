@@ -2796,3 +2796,20 @@ aside.target.collapsed .target-title {
     padding: 2px 6px;
   }
 }
+
+/* 只標出目前定位的港口，不在全圖同時堆疊 84 個文字標籤。 */
+#focused-harbor-label {
+  position: absolute;
+  z-index: 4;
+  transform: translate(-50%, -105%);
+  padding: 5px 10px;
+  border: 1px solid #6bdfff;
+  border-radius: 7px;
+  color: #d4fcff;
+  background: #102a34ed;
+  box-shadow: 0 2px 10px #0009;
+  white-space: nowrap;
+  pointer-events: none;
+  font-size: 13px;
+}
+#focused-harbor-label[hidden] { display: none; }

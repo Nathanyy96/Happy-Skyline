@@ -3228,6 +3228,51 @@ test("勝利後升格城市會恢復正常戰役規則，目標欄不會指示�
   assert.equal(mockDoc.getElementById("objective").textContent, "目標：偵查並佔領" + enemy.name);
 });
 
+test("玩家撤出 B 城時，C 城跨海援軍未抵碼頭不可瞬移登船", () => {
+  const {wc,mockDoc} = bootRealEngine(undefined,true);
+  const B = wc.cities.find(c => !c.owned && c.landingPosition && c.island === wc.cities[0].island) ?? wc.cities[0];
+  const C = wc.cities.find(c => !c.owned && c.landingPosition && wc.cityIsland(c) !== wc.cityIsland(B));
+  assert.ok(C);
+  for (const u of wc.units) u.dead=true;
+  Object.assign(B,{owned:false,allianceId:C.index});
+  Object.assign(C,{owned:false,allianceId:C.index});
+  const d=B.landingPosition, inland=d.inland;
+  const points = [[18,0],[-18,0],[0,18],[0,-18],[14,14],[-14,14]].map(([x,z])=>({x:inland.x+x,z:inland.z+z}));
+  const pos=points.find(p=>{if(wc.cityIsland(p)!==wc.cityIsland(inland))return false;
+    const provisional={...p,type:"tank",enemy:true,mode:"embarking",guardCity:C.index};
+    return !wc.landAvoidanceWaypoint(provisional,inland.x,inland.z,null,inland);
+  });
+  assert.ok(pos,"找到從陸上到碼頭至少相隔 18 格的接運測試位置");
+  const attacker=wc.addUnit("tank",false,B.x+12,B.z,true);
+  Object.assign(attacker,{target:B.index,mode:"attack"});
+  const reinforcement=wc.addUnit("tank",true,pos.x,pos.z,true);
+  Object.assign(reinforcement,{mode:"alliedSupport",target:B.index,guardCity:C.index});
+  const ferry=wc.addUnit("landing",true,d.x,d.z,true);
+  Object.assign(ferry,{mode:"ferry",ferryStage:"aidStandby",ferryDestination:B.index,guardCity:C.index});
+  mockDoc.getElementById("retreat").click();
+  wc.updateFerries(1/30);
+  assert.equal(reinforcement.mode,"embarking","玩家撤退後 C 城援軍必須到 B 城的碼頭登船");
+  assert.equal(ferry.ferryStage,"pickup");
+  const start={x:reinforcement.x,z:reinforcement.z};
+  const speed=wc.specs.tank.speed;
+  wc.specs.tank.speed=0;
+  try {
+    reinforcement.progressWatch={mode:"embarking",goal:inland,time:wc.time,distance:Math.hypot(start.x-inland.x,start.z-inland.z)};
+    wc.time+=13;
+    wc.updateFerries(1/30);
+    assert.equal(reinforcement.mode,"embarking","不是玩家的部隊也不可用逾時直接登船");
+    assert.ok(Math.hypot(reinforcement.x-start.x,reinforcement.z-start.z)<0.1);
+    wc.time+=24;
+    wc.updateFerries(1/30);
+    assert.equal(reinforcement.ferry,null);
+    assert.equal(reinforcement.mode,"alliedDefenseHold","到不了碼頭時援軍留在原島待接運");
+    assert.ok(Math.hypot(reinforcement.x-start.x,reinforcement.z-start.z)<0.1);
+    assert.ok(!reinforcement.dead);
+  } finally {
+    wc.specs.tank.speed=speed;
+  }
+});
+
 test("盟軍佔領 A 城後不會脫盟；沒有維修中心也會動員拖救仍在原地的玩家戰車", () => {
   let {wc, localStorageMock} = bootRealEngine(undefined, true);
   const land = wc.cityIsland(wc.base);

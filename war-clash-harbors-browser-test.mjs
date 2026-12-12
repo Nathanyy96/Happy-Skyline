@@ -48,6 +48,26 @@ try {
     assert.equal(new Set(first.all.map(v => `${v.x},${v.z}`)).size, 84);
     assert.equal(new Set(first.all.map(v => `${v.lx},${v.lz}`)).size, 84);
     assert.deepEqual(first.markers, Array.from({ length: 3 }, () => [true, 84, true]));
+    if (layout === "continents-v1") {
+      await page.setViewportSize({width:390,height:844});
+      for (const index of [0, 25, 74]) {
+        const city = await page.evaluate((i)=>{
+          const g=window.warClash;
+          g.selectCity(i);
+          const p=g.cities[i].harborOutpost.post;
+          return {name:g.cities[i].name,x:p.x,z:p.z};
+        }, index);
+        const control=page.locator("#focusharbor");
+        assert.match(await control.getAttribute("aria-label"),new RegExp(city.name));
+        await control.click();
+        const label=page.locator("#focused-harbor-label");
+        await label.waitFor();
+        assert.match(await label.textContent(),new RegExp(city.name+"港口據點"));
+        const v=await page.evaluate(()=>window.warClash.test.cameraView());
+        assert.equal(v.x,city.x);assert.equal(v.z,city.z);
+      }
+      assert.match(await page.locator("#strategic-map").getAttribute("aria-label"),/青色小點是港口/);
+    }
     await page.reload({ waitUntil: "domcontentloaded", timeout: 90000 });
     await page.waitForFunction(() => !!window.warClash?.test);
     assert.deepEqual(await read(), first);
