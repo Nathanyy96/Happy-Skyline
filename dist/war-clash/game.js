@@ -3363,7 +3363,8 @@ function queueTraining(types, cost, facility = null) {
   recruits -= types.length;
   for (const type of types) training.push({ type, remaining: 12, facility,
     facilityCity: Number.isInteger(productionFacility?.cityIndex) ? productionFacility.cityIndex : undefined });
-  notify("已加入訓練佇列，完成後部署。");
+  const note = training.find(trainingReady) ? "完成後部署。" : `${trainingBlockedText(training[0])}。`;
+  notify(`已加入訓練佇列。${note}`);
   updateUI();
 }
 function canTrain(entry) {
@@ -3375,6 +3376,19 @@ function canTrain(entry) {
   }
   return operationalBuildings().some((building) =>
     building.type === entry.facility && building.hp > 0);
+}
+function trainingRequirement(entry) {
+  return entry.facility || specs[entry.type]?.need;
+}
+function trainingReady(entry) {
+  return canTrain(entry) && hasPoweredFacility(trainingRequirement(entry));
+}
+function trainingBlockedText(entry) {
+  const type = trainingRequirement(entry);
+  const name = buildSpecs[type]?.name ?? "可用生產設施";
+  if (!canTrain(entry) || !operationalBuildings().some((b) => b.type === type && b.hp > 0))
+    return `暫停：需要${name}`;
+  return `暫停：${name}未供電`;
 }
 function trainingRate(entry) {
   let techLabs = 0;
@@ -9170,11 +9184,11 @@ function updateUI() {
   const trainingInfo = $("#traininginfo");
   trainingInfo.hidden = training.length === 0;
   if (training.length) {
-    const available = training.find(canTrain);
+    const available = training.find(trainingReady);
     const next = available ?? training[0];
     const seconds = Math.ceil(next.remaining / trainingRate(next));
-    const status = !available ? `暫停：需${buildSpecs[next.facility].name}`
-      : !hasPower ? "缺電暫停" : seconds > 0 ? `剩 ${seconds} 秒${Number.isInteger(next.facilityCity) ? " · 城市設施加速" : ""}` : "等待部署空間";
+    const status = !available ? trainingBlockedText(next)
+      : seconds > 0 ? `剩 ${seconds} 秒${Number.isInteger(next.facilityCity) ? " · 城市設施加速" : ""}` : "等待部署空間";
     trainingInfo.textContent = `訓練 ${training.length} · ${specs[next.type].name} ${status}`;
   }
   setText($("#money"), Math.floor(money).toLocaleString());
@@ -13590,7 +13604,7 @@ function simulation(dt) {
     updateAttackOrders(true);
   }
   if (training.length) {
-    const index = training.findIndex((entry) => canTrain(entry) && hasPoweredFacility(entry.facility || specs[entry.type]?.need));
+    const index = training.findIndex(trainingReady);
     if (index !== -1) {
       const entry = training[index];
       entry.remaining = Math.max(0, entry.remaining - dt * trainingRate(entry));

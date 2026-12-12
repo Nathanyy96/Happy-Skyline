@@ -3578,3 +3578,26 @@ test("目標城的盟軍增援不是路過守軍，部隊能改打真正參戰�
   assert.equal(attacker.ammo,ammo-1);
   assert.equal(attacker.target,target.index,"當下改打援軍不應清掉正式目的地");
 });
+
+test("先遣隊排隊後顯示缺兵工廠或補給站，設施就緒才完成部署", () => {
+  const { wc, mockDoc } = bootRealEngine(undefined,true);
+  wc.setAutoMuster(false);
+  const { x,z } = wc.base;
+  wc.addBuilding("camp",x+12,z+5);
+  const info=mockDoc.getElementById("traininginfo");
+  mockDoc.getElementById("quickarmy").click();
+  assert.match(info.textContent,/訓練 4.*暫停：需要兵工廠/);
+  for(let i=0;i<40;i++)wc.simulation(0.5);
+  const initial=wc.units.filter(u=>!u.dead&&!u.enemy).length;
+  wc.addBuilding("power",x+22,z-5);
+  wc.addBuilding("factory",x-15,z+8);
+  for(let i=0;i<86;i++)wc.simulation(0.5);
+  wc.updateUI();
+  assert.match(info.textContent,/訓練 1.*暫停：需要前線補給站/);
+  assert.equal(wc.units.filter(u=>!u.dead&&!u.enemy).length,initial+3);
+  wc.addBuilding("supply",x+4,z-16);
+  for(let i=0;i<30;i++)wc.simulation(0.5);
+  wc.updateUI();
+  assert.equal(info.hidden,true,info.textContent);
+  assert.equal(wc.units.filter(u=>!u.dead&&!u.enemy).length,initial+4);
+});
