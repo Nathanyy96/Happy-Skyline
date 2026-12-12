@@ -14557,6 +14557,84 @@ function facilityContactEligible(city, unit) {
   if (!unit.enemy) return !unit.allyTroop || (home !== city && !citiesAllied(city, home));
   return !!home && city !== home && !citiesAllied(city, home) && orderedAgainstCity(unit, city);
 }
+// 只在功能設施真正扣耐久時建立標記，不掃描街景或全地圖建築。
+const facilityCombatMarks = new Map();
+const FACILITY_MARK_LIMIT = 10;
+const FACILITY_MARK_SECONDS = 7;
+const facilityMarkProjection = new THREE.Vector3();
+let nextFacilityMarkFrame = 0;
+function facilityCombatName(facility) {
+  return facility.type === "hq" ? "指揮總部" : buildSpecs[facility.type]?.name || "功能設施";
+}
+function refreshFacilityCombatMark(mark, facility) {
+  const destroyed = facility.hp <= 0;
+  setText(mark.status,`${destroyed ? "已摧毀" : "受擊"} · ${Math.ceil(facility.hp)} / ${Math.ceil(facility.max)}`);
+  const width = `${clamp(facility.hp / facility.max,0,1) * 100}%`;
+  if (mark.fill.style.width !== width) mark.fill.style.width = width;
+  mark.el.classList.toggle("destroyed",destroyed);
+}
+function applyFacilityCombatDamage(facility, amount) {
+  if (facility.hp <= 0 || !(amount > 0)) return false;
+  facility.hp = Math.max(0, facility.hp - amount);
+  const city = facilityCity(facility);
+  if (city && !city.owned && !city.scouted) return true;
+  const name = facilityCombatName(facility);
+  const label = city ? `${city.name} · ${name}` : name;
+  const destroyed = facility.hp === 0, hp = Math.ceil(facility.hp), max = Math.ceil(facility.max);
+  if (destroyed || time >= (facility.nextDamageBattleLog ?? -Infinity)) {
+    facility.nextDamageBattleLog = time + 14;
+    logBattle(destroyed ? `設施已摧毀：${label}（0 / ${max}）` :
+      `設施遭到命中：${label}（${hp} / ${max}）`, "warn", facility);
+  }
+  let mark = facilityCombatMarks.get(facility);
+  if (!mark) {
+    if (facilityCombatMarks.size >= FACILITY_MARK_LIMIT) {
+      const oldest = facilityCombatMarks.keys().next().value;
+      facilityCombatMarks.get(oldest).el.remove();
+      facilityCombatMarks.delete(oldest);
+    }
+    const el = document.createElement("div");
+    el.className = "facility-hit-label";
+    el.hidden = true;
+    const caption = document.createElement("b"), status = document.createElement("small");
+    const gauge = document.createElement("i"), fill = document.createElement("span");
+    gauge.append(fill);
+    el.append(caption, status, gauge);
+    $("#citylabels").append(el);
+    mark = {el,caption,status,fill};
+  } else {
+    facilityCombatMarks.delete(facility);
+  }
+  setText(mark.caption,name);
+  refreshFacilityCombatMark(mark,facility);
+  mark.until = time + FACILITY_MARK_SECONDS;
+  facilityCombatMarks.set(facility,mark);
+  return true;
+}
+function positionFacilityCombatMarks(frameAt, galleryActive) {
+  if (!facilityCombatMarks.size || frameAt < nextFacilityMarkFrame) return;
+  nextFacilityMarkFrame = frameAt + 90;
+  const bottom = dock.offsetTop > 120 ? dock.offsetTop - 10 : innerHeight - 28;
+  for (const [facility,mark] of facilityCombatMarks) {
+    if (time >= mark.until) {
+      mark.el.remove();
+      facilityCombatMarks.delete(facility);
+      continue;
+    }
+    refreshFacilityCombatMark(mark,facility);
+    const city = facilityCity(facility);
+    if (galleryActive || overviewActive || zoom >= 480 || (city && !city.owned && !city.scouted)) {
+      mark.el.hidden = true;
+      continue;
+    }
+    const p = facilityMarkProjection.set(facility.x,9,facility.z).project(camera);
+    const x = (p.x * .5 + .5) * innerWidth, y = (.5 - p.y * .5) * innerHeight;
+    mark.el.hidden = p.z < -1 || p.z > 1 || x < 65 || x > innerWidth - 65 || y < 125 || y > bottom;
+    if (mark.el.hidden) continue;
+    mark.el.style.left = `${Math.round(x)}px`;
+    mark.el.style.top = `${Math.round(y)}px`;
+  }
+}
 function updateDefensiveFacilities(facilities, dt, hasPower) {
   const radars = [];
   let playerPoweredFacilities;
@@ -16239,13 +16317,14 @@ function simulation(dt) {
           u.ammo--;
           projectile(
             u.mesh.position.clone(),
-            b.mesh.position.clone().add(new THREE.Vector3(0, 1, 0)),
+            // 城市內設施的模型座標屬於父城市；命中點要用戰場座標。
+            _projB.set(b.x, (b.mesh.position.y ?? 0) + 1, b.z),
             "#ef9372",
             () => {
-              if (raid ? !allowRaids || u.mode !== "raid" : defendedCity.owned || protectsFacility(b)) return;
+              if (b.hp <= 0 || (raid ? !allowRaids || u.mode !== "raid" : defendedCity.owned || protectsFacility(b))) return;
               if (cities[b.cityIndex]?.owned) cities[b.cityIndex].alliedDefenseDamageUntil = time + 15;
               if (b.type === "hq") hqDefenseDamageUntil = time + HQ_DEFENSE_DAMAGE_SECONDS;
-              b.hp -= s.damage * Math.pow(1.14, -upgradeLevel) * (raid && protectsFacility(b) ? 0.45 : 1);
+              applyFacilityCombatDamage(b, s.damage * Math.pow(1.14, -upgradeLevel) * (raid && protectsFacility(b) ? 0.45 : 1));
               if (b.type === "hq" && campaignDefeated()) showDefeat();
             },
           );
@@ -16771,6 +16850,7 @@ function frame(now) {
   const galleryActive = navigation?.isActive();
   const viewChanged = cityLabelsDirty || densityChanged;
   if (!galleryActive && cityLabelsDirty) positionCityLabels();
+  if (facilityCombatMarks.size) positionFacilityCombatMarks(now,galleryActive);
   if (battlePaused || galleryActive) {
     frames = 0;
     perf = 0;
@@ -17889,6 +17969,9 @@ if (
       }
       dismissAllyInvite();
       battleLogEntries.length = 0;
+      for (const mark of facilityCombatMarks.values()) mark.el.remove();
+      facilityCombatMarks.clear();
+      nextFacilityMarkFrame = 0;
       unreadEventCount = 0;
       updateEventBadge();
       updateCityAlliances._seed = undefined;

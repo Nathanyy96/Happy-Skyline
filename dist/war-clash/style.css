@@ -2822,3 +2822,29 @@ aside.target.collapsed .target-title {
   line-height: 1.35;
   color: #e6d9b7;
 }
+
+
+/* 實際結算的設施命中，短暫釘在畫面中的設施上方。 */
+.facility-hit-label {
+  position:absolute;
+  transform:translate(-50%,-100%);
+  text-align:center;
+  background:#202627f5;
+  color:#ffe6cb;
+  border:1px solid #fbb86c;
+  border-radius:6px;
+  padding:4px 8px;
+  line-height:1.25;
+  min-width:88px;
+  white-space:nowrap;
+  pointer-events:none;
+  z-index:3;
+}
+.facility-hit-label[hidden] { display:none; }
+.facility-hit-label b, .facility-hit-label small, .facility-hit-label i {
+  display:block;
+  font-size:12px;
+}
+.facility-hit-label i { height:3px; background:#4a3531; overflow:hidden; margin-top:3px; }
+.facility-hit-label i span { display:block; height:100%; background:#ffba74; }
+.facility-hit-label.destroyed { border-color:#fb9379; color:#ffd0c9; }

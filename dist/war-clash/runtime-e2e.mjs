@@ -315,7 +315,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   updateAllianceJointReserves, updateAllianceGovernanceVotes, getPlayerAlliedReserveStats, getAllianceJointOrderStatus, updateRivalMission, syncAiAlliedReserves, scheduleReserveVisits, reserveVisitMovement, reserveFulfilsMinimum,
   updateFuelEconomy, triggerCityUprising, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab,
   capture, occupyForCity, updateAutonomousSupport, addUnit, addCityFacility, order, save, loadCampaignState, playerVoyageStatus, selectCity, selectResourceIsland, damageUnit, queryCombatGrid, COMBAT_GRID_CELL,
-  populateCombatGrids, allWorldFacilities, updateDefensiveFacilities, isBuildingPowered, updateEnemyPatrols, batchUnitModel, updateSpecialIslandsAndSalvage, get supplyStock() { return supplyStock; },
+  populateCombatGrids, allWorldFacilities, facilityCombatMarks, positionFacilityCombatMarks, updateDefensiveFacilities, isBuildingPowered, updateEnemyPatrols, batchUnitModel, updateSpecialIslandsAndSalvage, get supplyStock() { return supplyStock; },
   ALLIED_RESERVE_MAX_RATIO, ALLIED_RESERVE_WEIGHT, UPRISING_CAPTURE_SECONDS, simulation, addBuilding, base, updateSmallIslandLabel, animateSmallIslandInhabitants, updateSmallIslandInhabitantActions, bribePirateStronghold, isPirateBribeActive, salvageDrops, shots, get pirateBribedByPlayer() { return pirateBribedByPlayer; }, set pirateBribedByPlayer(v) { pirateBribedByPlayer = v; }, get pirateBribeUntil() { return pirateBribeUntil; }, set pirateBribeUntil(v) { pirateBribeUntil = v; }, PIRATE_BRIBE_DURATION, isLandPointBlocked, syncCityUpgradeVisuals, buildSpecs,
 };`;
 
@@ -4819,4 +4819,83 @@ test("灰石鎮偵查按鈕完成後，戰報區分城鎮耐久與駐軍支數",
   const msg=mockDoc.getElementById("toast").textContent;
   assert.match(msg,/灰石鎮偵查完成：工事耐久 80，城鎮耐久 180／\d+/);
   assert.doesNotMatch(msg,/守軍 180/);
+});
+
+function facilityFightFixture() {
+  const ctx = bootRealEngine(undefined,true), {wc} = ctx;
+  for (const unit of wc.units) unit.dead = true;
+  const city = wc.cities.find(c => !c.owned && c.facilities.some(f => f.type === "factory") &&
+    Math.hypot(c.x-wc.base.x,c.z-wc.base.z)>120);
+  Object.assign(city,{owned:false,scouted:true,allianceId:undefined,fort:2000,maxfort:2000,
+    abandoned:false,uprising:false,reserveRoster:[],stock:0});
+  const factory = city.facilities.find(f=>f.type==="factory");
+  return {...ctx,city,factory};
+}
+test("建築命中分流：實際玩家城砲戰只傷工事、敵襲可傷害未受保護的功能設施",()=>{
+  const {wc,city,factory} = facilityFightFixture();
+  wc.setDefenseRaids(false);
+  const attacker=wc.addUnit("tank",false,city.x+8,city.z+4,true);
+  Object.assign(attacker,{mode:"suppress",target:city.index});
+  const oldFort=city.fort, oldFacility=factory.hp;
+  for(let i=0;i<44;i++) wc.simulation(1/20);
+  assert.ok(city.fort<oldFort,"城防懲罰與攻城炮手真實執行");
+  assert.equal(factory.hp,oldFacility,"壓制工事不是命中廠房；功能設施不能假報中彈");
+  assert.equal(wc.facilityCombatMarks.size,0,"不把城市工事受損標成設施被打");
+
+  attacker.dead=true;
+  const placed=wc.addBuilding("repair",city.x+4,city.z);
+  const startingHp=placed.hp;
+  const owner=wc.cities.find(c=>!c.owned&&c!==city);
+  const addRaid=(facility,id)=>[0,1].map(i=>Object.assign(wc.addUnit("tank",true,facility.x+1+i,facility.z,true),
+    {mode:"raid",raidGroup:id,guardCity:owner.index,target:null}));
+  const raiders = addRaid(placed,1234);
+  wc.setDefenseRaids(true);
+  for(let i=0;i<44;i++) wc.simulation(1/20);
+  assert.ok(raiders.some(u=>u.ammo<wc.specs.tank.ammo));
+  assert.ok(placed.hp<startingHp && placed.hp>0,"實際命中操作設施");
+  wc.positionFacilityCombatMarks(1000,true);
+  const marker=wc.facilityCombatMarks.get(placed);
+  assert.match(marker.caption.textContent,/維修/);
+  assert.equal(marker.status.textContent,`受擊 · ${Math.ceil(placed.hp)} / ${placed.max}`);
+  assert.equal(wc.battleLogEntries.filter(e=>e.rawText.includes("設施遭到命中：") && e.rawText.includes("維修")).length,1);
+});
+
+test("敵軍命中會停用玩家建造的真實建築",()=>{
+  const {wc,city} = facilityFightFixture();
+  const owner=wc.cities.find(c=>!c.owned&&c!==city);
+  const addRaid=(facility,id)=>[0,1].map(i=>Object.assign(wc.addUnit("tank",true,facility.x+1+i,facility.z,true),
+    {mode:"raid",raidGroup:id,guardCity:owner.index,target:null}));
+  wc.setDefenseRaids(true);
+  const placed=wc.addBuilding("factory",city.x+4,city.z);
+  placed.hp=12;
+  addRaid(placed,2234);
+  for(let i=0;i<44;i++) wc.simulation(1/20);
+  assert.equal(placed.hp,0);
+  assert.match(wc.facilityCombatMarks.get(placed).status.textContent,/已摧毀 · 0/);
+  assert.ok(!wc.buildings.includes(placed),"被摧毀的功能設施停用，不在可運作建築名冊");
+
+});
+test("接管的城市內功能設施：使用真實戰場座標命中，及時停用並標示",()=>{
+  const {wc,city,factory} = facilityFightFixture();
+  const owner=wc.cities.find(c=>!c.owned&&c!==city);
+  city.owned=true;
+  factory.hp=83;
+  wc.setDefenseRaids(true);
+  for(const i of [1,2]) Object.assign(wc.addUnit("tank",true,factory.x+i,factory.z,true),
+    {mode:"raid",raidGroup:3234,guardCity:owner.index,target:null});
+  let shot;
+  for(let i=0;i<30&&!shot;i++) {
+    wc.simulation(.02);
+    shot = wc.shots.find(p=>Math.hypot(p.end.x-factory.x,p.end.z-factory.z)<.01);
+  }
+  assert.ok(shot,"子模型的本地座標不能被誤用為戰場命中點");
+  assert.ok(shot.duration<1,"鄰近施設不能在數十秒後才結算中彈");
+  for(let i=0;i<44;i++) wc.simulation(1/20);
+  assert.ok(factory.hp<=0,"接管的嵌入式城市工廠也真正失去耐久");
+  assert.equal(factory.mesh.visible,false);
+  assert.match(wc.facilityCombatMarks.get(factory).caption.textContent,/兵工廠/);
+  assert.ok(wc.battleLogEntries.some(e=>e.rawText.includes(`設施已摧毀：${city.name} · 兵工廠`)));
+  wc.time+=8;
+  wc.positionFacilityCombatMarks(1e9,true);
+  assert.equal(wc.facilityCombatMarks.size,0,"圖標不會永久留在場上");
 });
