@@ -7549,8 +7549,16 @@ function airfieldRunwayFits(x, z, island = cityIsland({ x, z })) {
   // 新世界海岸線可能凹陷，除了角落之外也要檢查跑道長邊不會越過岸線。
   if (worldCampaign) return corners.every((point, index) =>
     worldLandClear(island, point, corners[(index + 1) % corners.length]));
-  // 舊群島是橢圓，四角都在同一島即可保證矩形完整在陸地。
-  return corners.every((point) => cityIsland(point) === island);
+  // 舊群島的實際海岸受島形起伏影響，不能用 cityIsland 的粗略橢圓。
+  // 直接抽樣同一島的實際輪廓；不認列浮橋或鄰近島嶼。
+  for (let i = 0; i <= 6; i++) for (let j = 0; j <= 24; j++) {
+    const px = x + 1.3 + i * 0.9, pz = z - 13 + j;
+    if (px <= island.minX || px >= island.maxX || pz <= island.minZ || pz >= island.maxZ) return false;
+    const nx = (px - island.x) * island.invRX, nz = (pz - island.z) * island.invRZ;
+    const rf = islandRadiusFactor(island, Math.atan2(nz, nx));
+    if (nx * nx + nz * nz >= rf * rf) return false;
+  }
+  return true;
 }
 function placementIssue(key, x, z, ignoreBuilding = null) {
   if (buildings.length >= 120) return "已達建築上限 120。";
