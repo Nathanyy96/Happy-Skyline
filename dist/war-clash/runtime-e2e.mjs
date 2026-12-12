@@ -3771,3 +3771,82 @@ test("自治城叛變：實際名冊與地圖票權同步，陸空軍倒戈但�
   assert.match(badge.textContent, /0\.5 票/);
   assert.doesNotMatch(mockDoc.getElementById("defense").textContent, /暫停調用/);
 });
+test("無城市的資源島可等待運輸、沿海路接回失能車，跨海中途存檔可續行", () => {
+  let { wc, localStorageMock } = bootRealEngine(undefined, true);
+  const islandIndex = wc.resourceIslands.findIndex(isl => isl.resourceIsland &&
+    isl !== wc.cityIsland(wc.base) && !wc.cities.some(c => wc.cityIsland(c) === isl));
+  assert.ok(islandIndex >= 0, "必須是沒有城市的資源島");
+  const island = wc.resourceIslands[islandIndex];
+  const p = island.landingPosition.inland;
+  for (const u of wc.units) u.dead = true;
+  wc.setAutoMuster(false);
+  let truck = wc.addUnit("recovery", false, wc.ferryDock.inland.x, wc.ferryDock.inland.z, true);
+  let victim = wc.addUnit("heavy", false, p.x, p.z, true);
+  Object.assign(victim, { disabled: true, hp: 1, mode: "disabled" });
+  wc.simulation(1/30);
+  assert.equal(victim.recoveryWaitReason, "等待可用運輸艦");
+  assert.deepEqual([victim.x, victim.z], [p.x, p.z]);
+  let ship = wc.addUnit("troopship", false, wc.ferryDock.x, wc.ferryDock.z, true);
+  const realBerth = island.landingPosition;
+  // 即使有船，泊位在陸地上也不可預約或搬動傷車。
+  island.landingPosition = { x: island.x, z: island.z, inland: p };
+  wc.time += 0.6;
+  wc.simulation(1/30);
+  assert.equal(victim.recoveryWaitReason, "沒有連通的救援航線");
+  assert.equal(ship.recoveryMission, undefined);
+  assert.deepEqual([victim.x, victim.z], [p.x, p.z]);
+  island.landingPosition = realBerth;
+  wc.time += 0.6;
+  wc.simulation(1/30);
+  assert.equal(ship.recoveryMission, true);
+  assert.equal(ship.ferryIsland, islandIndex);
+  assert.equal(ship.ferryDestination, undefined);
+  assert.equal(ship.rescueTruck, truck);
+  assert.equal(ship.rescueVictim, victim);
+  wc.updateFerries(1/30);
+  assert.equal(ship.ferryStage, "rescueToIsland");
+  const sail = (stage, limit) => {
+    let steps = 0;
+    while (ship.ferryStage === stage && steps++ < limit) {
+      const { x, z } = ship;
+      wc.updateFerries(0.25);
+      assert.ok(Math.hypot(ship.x - x, ship.z - z) < 15, "船體沿航線逐步移動");
+    }
+    return steps;
+  };
+  const reload = (stage) => {
+    wc.save();
+    const saved = campMod.readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1,
+      campaign: JSON.parse(localStorageMock.getItem("warclash-save")) }));
+    const before = [ship.x, ship.z];
+    ({ wc, localStorageMock } = bootRealEngine(saved, true));
+    ship = wc.units.find(u => u.type === "troopship" && u.recoveryMission);
+    assert.ok(ship, "存檔保留跨海救援任務");
+    assert.equal(ship.ferryStage, stage);
+    assert.equal(ship.ferryIsland, islandIndex);
+    assert.deepEqual([ship.x, ship.z], before);
+    ({ rescueTruck: truck, rescueVictim: victim } = ship);
+    assert.equal(truck.ferry, ship);
+    if (stage === "rescueReturn") assert.equal(victim.ferry, ship);
+    wc.setAutoMuster(false);
+  };
+  for (let step = 0; step < 25; step++) wc.updateFerries(0.25);
+  assert.ok(Math.hypot(ship.x - wc.ferryDock.x, ship.z - wc.ferryDock.z) > 10);
+  assert.deepEqual([victim.x, victim.z], [p.x, p.z], "拖車未抵達之前傷車不動");
+  reload("rescueToIsland");
+  assert.ok(sail("rescueToIsland", 2000) > 10);
+  assert.equal(ship.ferryStage, "rescueWaiting");
+  assert.equal(wc.cityIsland(truck), wc.cityIsland(victim));
+  for (let step = 0; step < 150 && ship.ferryStage !== "rescueReturn"; step++) wc.simulation(1/30);
+  assert.equal(ship.ferryStage, "rescueReturn");
+  assert.equal(truck.mode, "aboard");
+  assert.equal(victim.mode, "aboard");
+  for (let step = 0; step < 25; step++) wc.updateFerries(0.25);
+  assert.ok(Math.hypot(ship.x - island.landingPosition.x, ship.z - island.landingPosition.z) > 10);
+  reload("rescueReturn");
+  assert.ok(sail("rescueReturn", 2000) > 10);
+  assert.equal(ship.ferryStage, undefined);
+  assert.equal(victim.ferry, null);
+  assert.equal(truck.tow, victim);
+  assert.equal(wc.cityIsland(victim), wc.cityIsland(wc.base), "傷車靠泊後才回到主島");
+});

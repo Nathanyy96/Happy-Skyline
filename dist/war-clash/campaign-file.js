@@ -164,10 +164,12 @@ function validate(state) {
     if (
       !TYPES.has(u.type) ||
       typeof u.enemy !== "boolean" ||
-      (u.ferryIsland != null && (u.enemy || u.ferryDestination != null ||
+      (u.ferryIsland != null && (u.ferryDestination != null ||
         !Number.isInteger(u.ferryIsland) || u.ferryIsland < 0 || u.ferryIsland >= 7 ||
         !isFerryType(u.type) ||
-        !["boarding", "outbound", "crossing", "arrival", "pickup", "returnCoast", "returnDock", "returnSea"].includes(u.ferryStage))) ||
+        !(u.recoveryMission === true
+          ? ["rescueDeparture", "rescueToIsland", "rescueWaiting", "rescueBoarding", "rescueReturn"].includes(u.ferryStage)
+          : !u.enemy && ["boarding", "outbound", "crossing", "arrival", "pickup", "returnCoast", "returnDock", "returnSea"].includes(u.ferryStage)))) ||
       (u.ferryManifestSize != null && (!isFerryType(u.type) || !Number.isInteger(u.ferryManifestSize) ||
         u.ferryManifestSize < 1 || u.ferryManifestSize > 8)) ||
       (u.ferryLeftAshore != null && (u.enemy || !isFerryType(u.type) ||
