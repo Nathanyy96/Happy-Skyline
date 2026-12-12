@@ -312,7 +312,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   startAllianceVote, castPlayerAllianceVote, resolveAllianceVote, advanceAllianceBallots, updateActiveAllianceVotes, computeVoteTally, getVoteCooldownRemaining,
   elevateAutonomousCity, proposeDemoteElevatedCity,
   commitUnitsToAlliedReserve, releaseUnitsFromAlliedReserve, deployAllianceJointReserve,
-  updateAllianceJointReserves, getPlayerAlliedReserveStats, getAllianceJointOrderStatus, updateRivalMission, syncAiAlliedReserves,
+  updateAllianceJointReserves, updateAllianceGovernanceVotes, getPlayerAlliedReserveStats, getAllianceJointOrderStatus, updateRivalMission, syncAiAlliedReserves,
   updateFuelEconomy, triggerCityUprising, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab,
   capture, occupyForCity, updateAutonomousSupport, addUnit, addCityFacility, order, save, loadCampaignState, playerVoyageStatus, selectCity, selectResourceIsland, damageUnit, queryCombatGrid, COMBAT_GRID_CELL,
   populateCombatGrids, allWorldFacilities, updateDefensiveFacilities, isBuildingPowered, updateEnemyPatrols, batchUnitModel, updateSpecialIslandsAndSalvage, get supplyStock() { return supplyStock; },
@@ -494,12 +494,13 @@ test("E2E-G5. 盟軍備戰共管軍（35%上限、70%編制權重實減、60s鎖
     t.mode = "idle"; t.guardCity = null;
   }
   const fcBefore = wc.friendlyCount();
+  const alreadyContributed = wc.getPlayerAlliedReserveStats().reserved;
   wc.commitUnitsToAlliedReserve();
   const reserved = wc.units.filter((u) => !u.enemy && !u.dead && u.alliedReserve);
   const totalCombat = wc.units.filter((u) => !u.enemy && !u.dead && !u.allyTroop && u.autonomousHome == null).length;
   assert.ok(reserved.length >= 1 && reserved.length <= Math.max(1, Math.floor(totalCombat * 0.35)), "編入數須在 35% 上限內");
   const fcAfter = wc.friendlyCount();
-  const expectedDrop = Math.round(reserved.length * 0.3 * 10) / 10;
+  const expectedDrop = Math.round((reserved.length - alreadyContributed) * 0.3 * 10) / 10;
   assert.ok(Math.abs((fcBefore - fcAfter) - expectedDrop) < 0.15, `權重 70% 應減少 ${expectedDrop}，實際減少 ${fcBefore - fcAfter}`);
 
   // 60 秒內不可撤出
@@ -1933,21 +1934,29 @@ test("聯合開發付款與三艘交付同步入帳，缺編制時不扣款不�
   wc.money = 2000;
   wc.joinPlayerAlliance(wc.cities[0]);
   wc.joinPlayerAlliance(wc.cities[1]);
-  while (wc.friendlyCount() < wc.armyLimit() - 2)
+  // 共管軍佔 0.7 編制；先補到真正不足 3 個名額，再移走 1 支未共管的戰車。
+  while (wc.armyLimit() - wc.friendlyCount() >= 3)
     wc.addUnit("tank", false, wc.base.x, wc.base.z, true);
   const button = mockDoc.getElementById("nukesubdev");
   const count = wc.friendlyCount();
+  const countHulls = () => wc.units.filter(u => !u.dead && !u.enemy && ["submarine","ssbn"].includes(u.type)).length;
+  assert.ok(wc.armyLimit() - count >= 2 && wc.armyLimit() - count < 3);
+  const originalHulls = countHulls();
   button.click();
   assert.equal(wc.money, 2000);
   assert.equal(wc.friendlyCount(), count);
+  assert.equal(countHulls(), originalHulls, "拒絕研發不得交付部分艦艇");
   assert.equal(button.hidden, false);
-  const tank = wc.units.find((u) => u.type === "tank" && !u.enemy);
+  const tank = wc.units.find(u => u.type === "tank" && !u.enemy && !u.dead && !u.alliedReserve);
   tank.dead = true;
+  assert.equal(wc.friendlyCount(), count - 1);
+  assert.ok(wc.armyLimit() - wc.friendlyCount() >= 3);
   button.click();
   assert.equal(wc.money, 1100);
   assert.equal(wc.friendlyCount(), count + 2);
+  assert.equal(countHulls(), originalHulls + 3);
   assert.equal(mockDoc.getElementById("money").textContent, "1,100");
-  assert.equal(mockDoc.getElementById("army").textContent, `${wc.armyLimit()} / ${wc.armyLimit()}`);
+  assert.equal(mockDoc.getElementById("army").textContent, `${count + 2} / ${wc.armyLimit()}`);
   assert.match(mockDoc.getElementById("unitinfo").textContent, /攻擊型 1／戰略型 1／盟軍共用 1/);
   assert.equal(button.hidden, true);
   button.click();
@@ -2078,12 +2087,13 @@ test("共管軍撤回統一只數自有部隊；AI 援軍不撤，分開顯示�
   Object.assign(ai, {alliedReserve:true, allyTroop:true, allyHome:ally.index});
   wc.time += 65;
   const stats = wc.getPlayerAlliedReserveStats();
-  assert.equal(stats.unlocked, 13);
-  assert.equal(stats.releasedCapacity, 3.9);
+  assert.equal(stats.unlocked, 12);
+  assert.equal(stats.releasedCapacity, 3.6);
   assert.equal(stats.aiReserved, 1);
   const used = wc.friendlyCount();
-  assert.equal(wc.releaseUnitsFromAlliedReserve(), 13);
-  assert.ok(Math.abs(wc.friendlyCount() - used - 3.9) < 0.01);
+  assert.equal(wc.releaseUnitsFromAlliedReserve(), 12);
+  assert.ok(Math.abs(wc.friendlyCount() - used - 3.6) < 0.01);
+  assert.equal(wc.getPlayerAlliedReserveStats().reserved,1);
   assert.equal(ai.alliedReserve, true);
   assert.equal(wc.getPlayerAlliedReserveStats().unlocked, 0);
 });
@@ -2694,7 +2704,8 @@ function verifyAffiliateHarborRetention(anotherAlly) {
   assert.equal(vessel.hp, hp);
   assert.equal(vessel.ammo, ammo);
   assert.equal(vessel.disabled, disabled);
-  assert.equal(wc.friendlyCount(), 1);
+  assert.equal(!!playerTank.alliedReserve, anotherAlly, "正式同盟仍存在時唯一可用戰車履行最低份額");
+  assert.equal(wc.friendlyCount(), anotherAlly ? wc.ALLIED_RESERVE_WEIGHT : 1, "本地港防艦不侵佔總部編制");
   assert.ok(wc.areUnitsAllied(playerTank, vessel));
   assert.ok(wc.battleLogEntries.some(e => JSON.stringify(e).includes("港防艦保留於原港")));
   wc.save();
@@ -4276,4 +4287,92 @@ test("總部協防：跨海援軍到總部卸載，威脅解除後接運原隊�
   assert.equal(ship.ferryStage,undefined);
   assert.ok(unloaded.every(u=>u.mode==="guard" && !u.dead && !u.ferry &&
     wc.cityIsland(u)===wc.cityIsland(ally)),"船應接回當初在總部卸載的原隊");
+});
+
+test("共管軍最低編入：本地議會不受約束，正式盟城無兵掛待補，有兵只補 1 支", () => {
+  const {wc} = bootRealEngine(undefined,true);
+  for (const unit of wc.units) unit.dead = true;
+  for (const c of wc.cities) c.allianceId = undefined;
+  const [ally, other, independent] = wc.cities.filter(c=>!c.owned);
+  const make = (type,city=null,attributes={}) => Object.assign(
+    wc.addUnit(type, !!city, city?.x ?? wc.base.x, city?.z ?? wc.base.z, true),
+    {mode:city ? "guard" : "idle", guardCity:city?.index},attributes);
+  const own = make("tank");
+  assert.equal(wc.syncAiAlliedReserves(),false);
+  assert.equal(own.alliedReserve,undefined);
+  assert.equal(wc.getPlayerAlliedReserveStats().required,false);
+  assert.ok(wc.joinPlayerAlliance(ally));
+  other.allianceId = wc.playerAlliance;
+  independent.allianceId = wc.playerAlliance + 100; // 沒有其他盟城的單獨旗標不是正式同盟
+  const solitary = make("tank",independent);
+  const wounded = make("tank",ally,{hp:1});
+  const repair = make("tank",ally,{mode:"repair"});
+  const empty = make("tank",other,{ammo:0});
+  const eligible = make("tank",other);
+  wc.updateAllianceGovernanceVotes();
+  assert.equal(own.alliedReserve,true,"總部確實將一支既存可用部隊編入");
+  assert.equal(eligible.alliedReserve,true,"單一可用 AI 戰車也能履行最低份額");
+  assert.ok([solitary,wounded,repair,empty].every(u=>!u.alliedReserve));
+  assert.deepEqual(Array.from(wc.getPlayerAlliedReserveStats().missingCities,c=>c.index),[ally.index]);
+  const healthy = make("tank",ally);
+  wc.time += 2.1;
+  wc.updateAllianceGovernanceVotes();
+  assert.equal(healthy.alliedReserve,true);
+  assert.equal(wc.getPlayerAlliedReserveStats().missingCities.length,0);
+  const extra = make("tank");
+  wc.time += 2.1;
+  wc.updateAllianceGovernanceVotes();
+  assert.equal(wc.getPlayerAlliedReserveStats().reserved,1);
+  assert.equal(extra.alliedReserve,undefined,"玩家的額外編入不會自動增加");
+});
+
+test("共管軍最低份額：重傷換人不造兵、鎖定聯軍不搶回、撤回留一支且備份能續用", () => {
+  let {wc,localStorageMock}=bootRealEngine(undefined,true);
+  for (const u of wc.units) u.dead=true;
+  for (const c of wc.cities) c.allianceId=undefined;
+  const ally = wc.cities.find(c=>!c.owned);
+  const make = (i) => Object.assign(wc.addUnit("tank",false,wc.base.x+i,wc.base.z,true),{mode:"idle"});
+  const first=make(1), relief=make(2);
+  assert.ok(wc.joinPlayerAlliance(ally));
+  const id=wc.playerAlliance;
+  assert.equal(first.alliedReserve,true);
+  assert.equal(wc.getPlayerAlliedReserveStats().maxAllowed,1);
+  Object.assign(first,{hp:1, disabled:true, mode:"disabled"});
+  const count=wc.units.length;
+  wc.syncAiAlliedReserves(null,true);
+  assert.equal(wc.units.length,count);
+  assert.equal(first.alliedReserve,false);
+  assert.equal(relief.alliedReserve,true);
+  const reserveBeforeDeath=relief.alliedReserveLockedUntil;
+  relief.dead=true;
+  wc.syncAiAlliedReserves(null,true);
+  assert.equal(wc.getPlayerAlliedReserveStats().missing,true);
+  const replacement=make(3);
+  wc.time+=1;
+  wc.syncAiAlliedReserves(null,true);
+  assert.ok(replacement.alliedReserveLockedUntil>reserveBeforeDeath);
+  Object.assign(replacement,{allianceOrderLocked:true,allianceOrderId:id,hp:1});
+  wc.allianceJointTargets.set(id,{targetIndex:wc.cities.find(c=>c!==ally && !c.owned).index});
+  const extra=make(4);
+  wc.syncAiAlliedReserves(null,true);
+  assert.equal(replacement.allianceOrderLocked,true);
+  assert.equal(replacement.alliedReserve,true);
+  assert.ok(!extra.alliedReserve,"上限只有一支時，不能靠挪動已鎖定的部隊填補");
+  assert.equal(wc.releaseUnitsFromAlliedReserve(),undefined);
+  wc.allianceJointTargets.delete(id);
+  Object.assign(replacement,{allianceOrderLocked:false,allianceOrderId:undefined,hp:replacement.max});
+  for (let i=5;i<13;i++) make(i);
+  wc.commitUnitsToAlliedReserve(2);
+  wc.time+=65;
+  assert.equal(wc.releaseUnitsFromAlliedReserve(),2);
+  assert.equal(wc.getPlayerAlliedReserveStats().reserved,1);
+  wc.save();
+  const state=JSON.parse(localStorageMock.getItem("warclash-save"));
+  const portable=campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:state}));
+  ({wc}=bootRealEngine(portable,true));
+  assert.equal(wc.getPlayerAlliedReserveStats().reserved,1);
+  wc.syncAiAlliedReserves(null,true);
+  assert.equal(wc.getPlayerAlliedReserveStats().reserved,1);
+  assert.equal(wc.getPlayerAlliedReserveStats().unlocked,0);
+  assert.equal(wc.getPlayerAlliedReserveStats().missing,false);
 });
