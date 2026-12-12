@@ -313,7 +313,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   elevateAutonomousCity, proposeDemoteElevatedCity,
   commitUnitsToAlliedReserve, releaseUnitsFromAlliedReserve, deployAllianceJointReserve,
   updateAllianceJointReserves, updateAllianceGovernanceVotes, getPlayerAlliedReserveStats, getAllianceJointOrderStatus, updateRivalMission, syncAiAlliedReserves, scheduleReserveVisits, reserveVisitMovement, reserveFulfilsMinimum,
-  updateFuelEconomy, triggerCityUprising, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab, updateRivalCityEconomy, queueCityGroundTraining, updateCityGroundTraining, cityTrainingFacility, cityTrainingHasPower, aiLocalInfrastructurePower, findAiCityFacilitySite,
+  updateFuelEconomy, triggerCityUprising, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab, updateRivalCityEconomy, queueCityGroundTraining, queueCityTraining, queueCityProductionWork, updateCityGroundTraining, cityTrainingFacility, cityTrainingHasPower, aiLocalInfrastructurePower, findAiCityFacilitySite,
   capture, occupyForCity, updateAutonomousSupport, addUnit, addCityFacility, order, save, loadCampaignState, playerVoyageStatus, selectCity, selectResourceIsland, damageUnit, queryCombatGrid, COMBAT_GRID_CELL,
   populateCombatGrids, allWorldFacilities, facilityCombatMarks, positionFacilityCombatMarks, updateDefensiveFacilities, isBuildingPowered, updateEnemyPatrols, batchUnitModel, updateSpecialIslandsAndSalvage, get supplyStock() { return supplyStock; },
   ALLIED_RESERVE_MAX_RATIO, ALLIED_RESERVE_WEIGHT, UPRISING_CAPTURE_SECONDS, simulation, addBuilding, base, updateSmallIslandLabel, animateSmallIslandInhabitants, updateSmallIslandInhabitantActions, bribePirateStronghold, isPirateBribeActive, salvageDrops, shots, get pirateBribedByPlayer() { return pirateBribedByPlayer; }, set pirateBribedByPlayer(v) { pirateBribedByPlayer = v; }, get pirateBribeUntil() { return pirateBribeUntil; }, set pirateBribeUntil(v) { pirateBribeUntil = v; }, PIRATE_BRIBE_DURATION, isLandPointBlocked, syncCityUpgradeVisuals, buildSpecs,
@@ -5536,5 +5536,106 @@ test("普通攻城投射物不追打途中移動的設施，也不在新停火�
     for(let i=0;i<24;i++) wc.simulation(.025);
     assert.equal(factory.hp,factory.max);
     assert.ok(!wc.facilityCombatMarks.has(factory));
+  }
+});
+
+
+test("成熟獨立城市使用同一本地預算與工位排程新艦及新機，保留待命名冊而不免費瞬間出兵", () => {
+  const {wc}=bootRealEngine(undefined,true);
+  const city=wc.cities[0], i=city.index;
+  city.fortressTier=2; city.maritimePower=true; city.reserveRoster=[];
+  city.owned=false; city.abandoned=false; city.uprising=false; city.hp=city.max; city.stock=900;
+  wc.rivalMissions.clear();
+  for(const u of wc.units) if(u.guardCity===i) u.dead=true;
+  for(const type of ["infantry","tank","tank","tank"]) {
+    const unit=wc.addUnit(type,true,city.x,city.z,true);
+    Object.assign(unit,{guardCity:i,mode:"guard"});
+  }
+  for(const kind of ["port","power","airfield"]){
+    city.stock=900;
+    assert.equal(wc.queueCityProductionWork(city,kind),true,kind);
+    assert.equal(city.facilities.some(f=>f.type===kind),false,kind);
+    wc.updateCityGroundTraining(23);
+    assert.equal(city.facilities.some(f=>f.type===kind),false,kind);
+    wc.updateCityGroundTraining(1);
+    assert.equal(city.facilities.some(f=>f.type===kind),true,kind);
+    assert.equal(city.aiFacilityWork,undefined,kind);
+  }
+  const produced=type=>wc.units.filter(u=>!u.dead&&u.enemy&&u.originCity===i&&u.type===type);
+  city.stock=850;
+  wc.time=576;
+  wc.updateRivalCityEconomy();
+  assert.equal(city.cityTraining.type,"ship");
+  assert.equal(city.cityTraining.remaining,32);
+  assert.ok(city.stock<850,"新船排程要扣本地庫存");
+  assert.equal(produced("ship").length,0);
+  wc.updateCityGroundTraining(7);
+  const port=city.facilities.find(f=>f.type==="port");
+  const hp=port.hp;
+  port.hp=0;
+  wc.updateCityGroundTraining(15);
+  assert.equal(city.cityTraining.remaining,25,"工位停工不扣時、不跳到別城");
+  assert.equal(produced("ship").length,0);
+  port.hp=hp;
+  const berth=city.navalPosition;
+  wc.addUnit("carrier",true,berth.x,berth.z,true);
+  wc.updateCityGroundTraining(24);
+  assert.equal(produced("ship").length,0);
+  wc.updateCityGroundTraining(1);
+  const [ship]=produced("ship");
+  assert.ok(ship && !wc.isSolidIslandLand(ship.x,ship.z));
+  assert.ok(Math.hypot(ship.x-berth.x,ship.z-berth.z)>1,"泊位已佔，改選同一港口的安全水面");
+  assert.ok(Math.hypot(ship.x-city.navalPosition.x,ship.z-city.navalPosition.z)<=32);
+  const second=wc.addUnit("ship",true,ship.x+20,ship.z);
+  Object.assign(second,{guardCity:i,mode:"guard"});
+  city.stock=850;
+  wc.time=648;
+  wc.updateRivalCityEconomy();
+  assert.equal(city.cityTraining.type,"jet");
+  assert.equal(city.cityTraining.remaining,30);
+  assert.ok(city.stock<850,"新機排程要扣本地庫存");
+  wc.updateCityGroundTraining(29);
+  assert.equal(produced("jet").length,0);
+  wc.updateCityGroundTraining(1);
+  const [jet]=produced("jet");
+  assert.equal(jet.flightState,"takeoff");
+  assert.equal(jet.airOperation.airport,city.airBase);
+});
+
+
+test("空海軍地方產線：新舊地圖各 84 城可用真正的本地工位製造戰機與巡防艦", () => {
+  for(const world of [true,false]){
+    const {wc}=bootRealEngine(undefined,world);
+    wc.units.length=0; wc.rivalMissions.clear();
+    const claims=wc.cities;
+    for(const city of claims) city.reserveRoster=[];
+    const missing=[];
+    for(const kind of ["power","airfield","port"]){
+      for(const city of claims){
+        city.stock=500;
+        if(city.facilities.some(f=>f.type===kind&&f.hp>0)) continue;
+        if(!wc.queueCityProductionWork(city,kind)) missing.push([city.name,kind,"無可建工位"]);
+      }
+      wc.updateCityGroundTraining(24);
+      for(const city of claims) if(!city.facilities.some(f=>f.type===kind&&f.hp>0))
+        missing.push([city.name,kind,"未完工"]);
+    }
+    for(const type of ["jet","ship"]){
+      for(const city of claims){
+        city.stock=500;
+        if(!wc.queueCityTraining(city,type)) missing.push([city.name,type,"無法排程"]);
+      }
+      wc.updateCityGroundTraining(type==="jet"?30:32);
+      for(const city of claims){
+        const unit=wc.units.find(u=>u.type===type&&u.originCity===city.index&&!u.dead);
+        if(!unit) missing.push([city.name,type,"未製成"]);
+        else if(type==="jet"&&unit.airOperation?.airport!==city.airBase)
+          missing.push([city.name,type,"並未從本城機場起飛"]);
+        else if(type==="ship"&&(wc.isSolidIslandLand(unit.x,unit.z)||
+                Math.hypot(unit.x-city.navalPosition.x,unit.z-city.navalPosition.z)>32))
+          missing.push([city.name,type,"出廠水域錯誤"]);
+      }
+    }
+    assert.deepEqual(missing,[],`${wc.campaignLayout}：${JSON.stringify(missing)}`);
   }
 });

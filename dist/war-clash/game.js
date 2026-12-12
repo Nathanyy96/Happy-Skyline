@@ -1,5 +1,5 @@
 import { gameStorage, persistCampaignRestore } from "./storage.js";
-import { AIR_OPERATION_PHASE_LIMITS, ALLIED_DEFENSE_SECONDS, ALLY_INVITE_SECONDS, PLAYER_HQ_DEFENSE, HQ_DEFENSE_DAMAGE_SECONDS, CITY_INFRASTRUCTURE_TYPES, FORT_REPAIR_SECONDS, cleanFortRepairElapsed, MAX_TRAINING_SLOTS, CITY_GROUND_TRAINING, cleanCityTraining, cleanAllianceVoteRecords, cleanAllianceJointOrders, cleanAllianceDiplomacy, cleanPlayerVoyageReports, isFerryType, restoreCityRecords } from "./campaign-file.js";
+import { AIR_OPERATION_PHASE_LIMITS, ALLIED_DEFENSE_SECONDS, ALLY_INVITE_SECONDS, PLAYER_HQ_DEFENSE, HQ_DEFENSE_DAMAGE_SECONDS, CITY_INFRASTRUCTURE_TYPES, FORT_REPAIR_SECONDS, cleanFortRepairElapsed, MAX_TRAINING_SLOTS, CITY_GROUND_TRAINING, CITY_TRAINING, CITY_PRODUCTION_WORK, cleanCityTraining, cleanAllianceVoteRecords, cleanAllianceJointOrders, cleanAllianceDiplomacy, cleanPlayerVoyageReports, isFerryType, restoreCityRecords } from "./campaign-file.js";
 import { WORLD_BASE, WORLD_LAYOUT, chooseCampaignLayout, savedCampaignLayout, createWorldLandmasses, placeWorldCities, worldContains, worldWaterClear, coastDistance, worldBerth, worldWaterWaypoints, worldLandClear, worldGroundRoute } from "./campaign-world.js";
 import * as THREE from "./vendor/three.module.js";
 import { createMilitaryModel, optimizeStatic } from "./models.js";
@@ -8000,8 +8000,9 @@ function addCityFacility(city, fType, restoredSlot = null, aiSite = null) {
   const radius = 11 + (slotIdx >= 4 ? 5 : 0);
   const off = aiSite ? { x: aiSite.x - city.x, z: aiSite.z - city.z } :
     { x: Math.cos(angle) * radius, z: Math.sin(angle) * radius };
-  const fMesh = buildingModel(fType);
-  fMesh.scale.setScalar(fType === "airfield" ? 0.44 : 0.68);
+  // 城市已經有跑道；新航空工位是獨立的維修／組裝機庫而非第二條裝飾跑道。
+  const fMesh = buildingModel(fType === "airfield" && aiSite ? "factory" : fType);
+  fMesh.scale.setScalar(fType === "airfield" && !aiSite ? 0.44 : 0.68);
   fMesh.position.set(off.x, 0.2, off.z);
   fMesh.visible = !!(city.owned || city.scouted);
   city.mesh.add(fMesh);
@@ -10464,7 +10465,8 @@ function loadCampaignState(s) {
         if (c.facilities.filter(f => f.type === savedFacility.type).length < occurrence) {
           const site = savedFacility.aiSite;
           if (!site) addCityFacility(c, savedFacility.type, slot);
-          else if (Math.hypot(site.x - c.x, site.z - c.z) <= 56 &&
+          else if ((savedFacility.type === "port" ? isCityShipyardSite(c,site) :
+              Math.hypot(site.x - c.x, site.z - c.z) <= 56) &&
               cityIsland(site) === cityIsland(c) && isSolidIslandLand(site.x, site.z))
             addCityFacility(c, savedFacility.type, slot, site);
         }
@@ -11555,17 +11557,25 @@ function aiInfrastructureHasPower(city, type, facility) {
   const demand = facility?.localRescuePost ? 0 : powerCosts[type] ?? 0;
   return demand <= 0 || aiLocalInfrastructurePower(city) >= demand;
 }
-function findAiCityFacilitySite(city) {
+function findAiCityFacilitySite(city, avoidRunway = false, ensureSolidLand = avoidRunway) {
   const island = cityIsland(city);
   if (!island || city.facilities.length >= 8) return null;
   const reserved = [city.harborOutpost?.post, city.landingPosition?.inland, ...city.facilities, ...buildings].filter(Boolean);
-  for (const radius of [22, 28, 35, 43, 52]) for (let step = 0; step < 16; step++) {
-    const angle = (step + city.index * 0.31) * Math.PI / 8;
+  // 產線機庫要避開既有跑道、電站與街廓；狹窄舊島允許較細的候選格，但不放寬足跡規則。
+  const steps=avoidRunway?48:16;
+  for (const radius of avoidRunway?[14,18,22,25,28,31,35,39,43,47,52,55]:[22,28,35,43,52])
+    for (let step=0;step<steps;step++) {
+    const angle=(step+city.index*.31)*2*Math.PI/steps;
     const site = { x: city.x + Math.cos(angle) * radius, z: city.z + Math.sin(angle) * radius };
+    if (avoidRunway && city.airBase) {
+      const b=city.airBase, dx=site.x-b.x,dz=site.z-b.z;
+      if (Math.abs(dx*b.dx+dz*b.dz)<b.half+9 && Math.abs(dx*b.dz-dz*b.dx)<9) continue;
+    }
     if (!clearOfOtherCities(city, site.x, site.z, 28) || cityBuildingAt(site.x, site.z, 3) ||
         reserved.some(p => Math.hypot(site.x - p.x, site.z - p.z) < 8) ||
         ![[0,0],[-2.5,-2.5],[-2.5,2.5],[2.5,-2.5],[2.5,2.5]].every(([dx,dz]) =>
-          cityIsland({x:site.x+dx,z:site.z+dz}) === island)) continue;
+          cityIsland({x:site.x+dx,z:site.z+dz}) === island &&
+          (!ensureSolidLand || isSolidIslandLand(site.x+dx,site.z+dz)))) continue;
     return site;
   }
   return null;
@@ -11611,14 +11621,60 @@ function nextAiCityFacilityWork(city) {
     slot: facility ? city.facilities.indexOf(facility) : undefined,
     rebuild: facility?.hp <= 0 || undefined } };
 }
-function updateAiCityInfrastructure(city) {
-  if (city.abandoned || city.hp <= 0 || (city.owned && !city.autonomous)) {
+function isCityShipyardSite(city, site) {
+  const post=city.harborOutpost?.post;
+  return !!post && Math.hypot(site.x-post.x,site.z-post.z)<1;
+}
+function cityNavalDeploymentPoint(city, type, checkTraffic = true) {
+  const berth=city.harborOutpost?.berth;
+  if (!berth || !waterRouteClear(berth,berth)) return null;
+  const radius=shipHullRadius(type);
+  const safe=(x,z)=>seaHullClear(x,z,radius) && waterRouteClear(berth,{x,z}) &&
+    (!checkTraffic || !units.some(u=>!u.dead && specs[u.type]?.domain === "sea" &&
+      Math.hypot(x-u.x,z-u.z)<radius+shipHullRadius(u.type)+1));
+  if (safe(berth.x,berth.z)) return {x:berth.x,z:berth.z};
+  for(let ring=4;ring<=32;ring+=4) for(let step=0;step<16;step++){
+    const angle=step*Math.PI/8;
+    const x=berth.x+ring*Math.cos(angle),z=berth.z+ring*Math.sin(angle);
+    if(safe(x,z)) return {x,z};
+  }
+  return null;
+}
+function cityProductionWorkPlan(city,type) {
+  if (!city || !Object.hasOwn(CITY_PRODUCTION_WORK,type)) return null;
+  const existing=city.facilities.find(f=>f.type===type && (type!=="port" || isCityShipyardSite(city,f))) ??
+    (type==="port" ? city.facilities.find(f=>f.type===type) : null);
+  const relocate=type==="port" && !!existing && !isCityShipyardSite(city,existing);
+  if (existing?.hp>0 && !relocate) return null;
+  if (type==="port" && !cityNavalDeploymentPoint(city,"ship",false)) return null;
+  const site=type==="port" ? city.harborOutpost?.post : findAiCityFacilitySite(city,type==="airfield",true);
+  if (!existing && (!site || city.facilities.length>=8 ||
+      city.facilities.some(f=>f.type===type && f.hp>0))) return null;
+  const cost=existing && !relocate ? Math.ceil(CITY_PRODUCTION_WORK[type]*.8) : CITY_PRODUCTION_WORK[type];
+  return {cost,job:{type,remaining:24,owner:cityTrainingOwner(city),
+    slot: existing ? city.facilities.indexOf(existing) : undefined,
+    rebuild:existing?.hp<=0 || undefined,relocate:relocate || undefined}};
+}
+function queueCityProductionWork(city,type) {
+  if (!city || city.aiFacilityWork || city.abandoned || city.uprising || city.hp<=0 || cityUnderAttack(city.index)) return false;
+  const plan=cityProductionWorkPlan(city,type);
+  if (!plan || city.stock<plan.cost+CITY_INFRASTRUCTURE_STOCK_FLOOR ||
+      (type==="airfield" && !cityTrainingHasPower(city,{type}))) return false;
+  city.stock-=plan.cost;
+  city.aiFacilityWork=plan.job;
+  return true;
+}
+function updateAiCityInfrastructure(city, paidDt = null) {
+  if (city.abandoned || city.hp <= 0 || (city.owned && !city.autonomous && city.aiFacilityWork?.owner==null) ||
+      (city.aiFacilityWork?.owner!=null && city.aiFacilityWork.owner!==cityTrainingOwner(city))) {
     city.aiFacilityWork = undefined;
     return;
   }
   if (city.uprising || cityUnderAttack(city.index) || time - (city.lastFortAssaultAt ?? -Infinity) < cityEconomyInterval) return;
   const job = city.aiFacilityWork;
-  if (job && !CITY_INFRASTRUCTURE_TYPES.includes(job.type)) {
+  if ((job?.owner!=null) !== (paidDt!=null)) return 0;
+  if (job && !(job.owner==null ? CITY_INFRASTRUCTURE_TYPES.includes(job.type) :
+      Object.hasOwn(CITY_PRODUCTION_WORK,job.type))) {
     city.aiFacilityWork = undefined;
     return;
   }
@@ -11633,29 +11689,43 @@ function updateAiCityInfrastructure(city) {
   }
   const facility = Number.isInteger(job.slot) ? city.facilities[job.slot] : null;
   if (Number.isInteger(job.slot) && (facility?.type !== job.type || facility.hp <= 0 && !job.rebuild) ||
-      job.slot == null && city.facilities.some(f => f.type === job.type)) {
+      job.slot == null && city.facilities.some(f => f.type === job.type &&
+        (job.type!=="port" || isCityShipyardSite(city,f)))) {
     city.aiFacilityWork = undefined;
     return;
   }
   // 失去供電時不能完工；放棄現有施工計畫，下一輪可以優先安排發電站。
   if (job.type !== "power" && (!facility || facility.hp <= 0) &&
-      !aiInfrastructureHasPower(city,job.type,facility)) {
+      !(job.owner!=null && job.type==="airfield" ? cityTrainingHasPower(city,{type:job.type}) :
+        aiInfrastructureHasPower(city,job.type,facility))) {
+    if(job.owner!=null) return; // 本城已付款，暫停等恢復，不重扣工程預算。
     city.aiFacilityWork = undefined;
     return;
   }
-  job.remaining -= cityEconomyInterval;
+  const paidSite=job.owner!=null && job.type==="port" ? city.harborOutpost?.post : null;
+  if (job.owner!=null && (!facility && city.facilities.length>=8 ||
+      job.type==="port" && !cityNavalDeploymentPoint(city,"ship",false))) return;
+  const site=facility ? null : paidSite ?? findAiCityFacilitySite(city,job.owner!=null && job.type==="airfield",job.owner!=null);
+  if(job.owner!=null && !facility && !site) return;
+  job.remaining = Math.max(0, job.remaining - (paidDt ?? cityEconomyInterval));
   if (job.remaining > 0) return;
   city.aiFacilityWork = undefined;
   const rebuilding = facility?.hp <= 0;
   if (facility) {
+    if(job.relocate===true && paidSite){
+      Object.assign(facility,{x:paidSite.x,z:paidSite.z,aiSite:{x:paidSite.x,z:paidSite.z}});
+      facility.mesh.position.set(paidSite.x-city.x,.2,paidSite.z-city.z);
+      cityFacilityRevision++;
+      operationalFacilityKey="";
+    }
     facility.hp = rebuilding ? facility.max : Math.min(facility.max, facility.hp + facility.max * .6);
     facility.mesh.visible = !!(city.owned || city.scouted);
   } else {
-    const site = findAiCityFacilitySite(city);
     if (!site || !addCityFacility(city, job.type, null, site)) return;
   }
   if (city.owned || city.scouted)
     logBattle(`${city.name} 已${!facility ? "建成" : rebuilding ? "重建" : "修復"}${buildSpecs[job.type].name}。`, city.owned || playerAllied(city) ? "ally" : "info", city);
+  if(job.owner!=null) return 0;
   const next = nextAiCityFacilityWork(city);
   return next?.mandatory ? next.cost + CITY_INFRASTRUCTURE_STOCK_FLOOR : 0;
 }
@@ -11667,8 +11737,8 @@ function cityTrainingSites(city, type) {
   if (!island) return [];
   const usable = f => f.type === type && f.hp > 0 && cityIsland(f) === island &&
     isSolidIslandLand(f.x,f.z);
-  const local = city.facilities.filter(usable);
-  if (!city.owned) return local;
+  const local = city.facilities.filter(f=>usable(f) && (type!=="port" || isCityShipyardSite(city,f)));
+  if (!city.owned || type==="port") return local;
   // 直接用建設列在本城附近落地的基地也可支援；不可借用鄰城或總部的遠方設施。
   for (const f of buildings) {
     if (f.type !== type || f.hp <= 0) continue;
@@ -11681,9 +11751,11 @@ function cityTrainingSites(city, type) {
   }
   return local;
 }
-function cityTrainingFacility(city, type) {
-  const detail = CITY_GROUND_TRAINING[type];
-  return detail ? cityTrainingSites(city,detail.facility)[0] ?? null : null;
+function cityTrainingFacility(city,type,site=null) {
+  const detail=CITY_TRAINING[type];
+  if (!detail) return null;
+  const facilities=cityTrainingSites(city,detail.facility);
+  return (site ? facilities.find(f=>Math.hypot(site.x-f.x,site.z-f.z)<.05) : facilities[0]) ?? null;
 }
 function cityTrainingHasPower(city, facility) {
   // 本地基礎電力可維持小型訓練營，重型生產需要本地電源。
@@ -11691,66 +11763,119 @@ function cityTrainingHasPower(city, facility) {
     cityTrainingSites(city,"power").length * 80;
   return available >= (powerCosts[facility.type] ?? 0);
 }
-function cityGroundTrainingBlock(city, type) {
+function cityTrainingBlock(city, type) {
   if (city.uprising || city.abandoned || city.hp <= 0) return "城市暫停生產";
-  const detail = CITY_GROUND_TRAINING[type];
-  const facility = cityTrainingFacility(city, type);
+  const detail = CITY_TRAINING[type];
+  const site=city.cityTraining?.type===type ? city.cityTraining.site : null;
+  const facility = cityTrainingFacility(city,type,site);
   if (!facility) return `需要本城可用的${buildSpecs[detail.facility].name}`;
   if (!cityTrainingHasPower(city, facility)) return `本城${buildSpecs[detail.facility].name}缺電`;
+  if (detail.facility==="airfield" && !cityTrainingAirstrip(city,facility)) return "缺少本城可安全起飛的跑道";
+  if (detail.facility==="port" && !cityNavalDeploymentPoint(city,type,false)) return "本城造船廠缺少可用下水航道";
   return "";
 }
-function queueCityGroundTraining(city, type) {
-  if (!city || !Object.hasOwn(CITY_GROUND_TRAINING, type) || city.cityTraining || cityGroundTrainingBlock(city, type))
+function queueCityTraining(city, type) {
+  if (!city || !Object.hasOwn(CITY_TRAINING, type) || city.cityTraining || cityTrainingBlock(city, type))
     return false;
-  const detail = CITY_GROUND_TRAINING[type];
+  const detail = CITY_TRAINING[type];
   if (city.stock < detail.cost || (city.owned && !city.autonomous &&
       friendlyCount() + combatTrainingCount() + 1 > armyLimit() + 1e-6)) return false;
+  const facility=cityTrainingFacility(city,type);
   city.stock -= detail.cost;
-  city.cityTraining = { type, remaining: detail.seconds, owner: cityTrainingOwner(city) };
+  const site=specs[type].domain==="land" ? undefined : {x:facility.x,z:facility.z};
+  city.cityTraining = { type, remaining: detail.seconds, owner: cityTrainingOwner(city),...(site && {site}) };
   return true;
+}
+function queueCityGroundTraining(city,type) {
+  return Object.hasOwn(CITY_GROUND_TRAINING,type) && queueCityTraining(city,type);
 }
 function showCityGroundTraining(city) {
   const status = $("#citytrainingstatus");
+  const section = $("#cityairsea");
   const canOrder = !!city?.owned && !city.autonomous && !city.abandoned && !city.uprising;
   for (const type of ["infantry", "tank"]) {
     const btn = $(`#citytrain${type}`);
     if (!btn) continue;
     btn.hidden = !canOrder;
     if (!canOrder) continue;
-    const detail = CITY_GROUND_TRAINING[type];
-    const block = cityGroundTrainingBlock(city, type);
+    const detail = CITY_TRAINING[type];
+    const block = cityTrainingBlock(city, type);
     btn.disabled = !!city.cityTraining || !!block || city.stock < detail.cost ||
       friendlyCount() + combatTrainingCount() + 1 > armyLimit() + 1e-6;
     btn.title = block || `本城庫存 ${Math.floor(city.stock)} · ${detail.seconds} 秒 · 完成後在本城生產設施部署`;
+  }
+  if (section) section.hidden = !canOrder;
+  if (canOrder) {
+    for (const type of ["heli","jet","landing","ship"]) {
+      const btn = $(`#citytrain${type}`);
+      if(!btn) continue;
+      const detail=CITY_TRAINING[type], block=cityTrainingBlock(city,type);
+      btn.disabled=!!city.cityTraining || !!block || city.stock<detail.cost ||
+        friendlyCount()+combatTrainingCount()+1>armyLimit()+1e-6;
+      btn.title=block || `${detail.seconds} 秒 · 從本城工位起飛或下水`;
+    }
+    for(const [type,name] of [["airfield","航空工位"],["port","造船廠"],["power","發電站"]]) {
+      const btn=$(`#citybuild${type}`);
+      if(!btn) continue;
+      const plan=cityProductionWorkPlan(city,type);
+      const power=type!=="airfield" || cityTrainingHasPower(city,{type});
+      btn.disabled=!!city.aiFacilityWork || !plan || !power ||
+        city.stock < (plan?.cost??0)+CITY_INFRASTRUCTURE_STOCK_FLOOR || cityUnderAttack(city.index);
+      setText(btn,`本城排程${plan?.job.relocate?"遷建":plan?.job.rebuild?"重建":"建造"}${name}${plan?` · 庫存 ${plan.cost}`:""}`);
+      btn.title=!plan?"無可用工位、工程已完成或無出海航道":!power?"航空工位需本城足夠供電":
+        `城市工程 · 保留基本庫存 ${CITY_INFRASTRUCTURE_STOCK_FLOOR}`;
+    }
+    const a=cityTrainingBlock(city,"jet"), b=cityTrainingBlock(city,"ship");
+    setText($("#cityairseastatus"),`城市跑道與泊位不等於生產。空軍：${a||"可生產"}；海軍：${b||"可生產"}。`);
   }
   if (!status) return;
   status.hidden = !city || (!city.owned && !city.scouted && !playerAllied(city));
   if (status.hidden) return;
   const job = city.cityTraining;
   const unavailable = !job && canOrder ? ["infantry", "tank"].map(type => {
-    const block=cityGroundTrainingBlock(city,type);
+    const block=cityTrainingBlock(city,type);
     return block ? `${specs[type].name}：${block}` : "";
   }).filter(Boolean).join("；") : "";
   const info = job
-    ? `${specs[job.type].name} · ${cityGroundTrainingBlock(city,job.type) || (job.remaining > 0
+    ? `${specs[job.type].name} · ${cityTrainingBlock(city,job.type) || (job.remaining > 0
       ? `剩 ${Math.ceil(job.remaining)} 秒`
       : "完成，等待安全部署或編制空額")}`
     : unavailable || "無排程";
-  setText(status, `本城陸軍生產：${info} · 庫存 ${Math.floor(city.stock)}`);
+  setText(status, `本城軍事生產：${info} · 庫存 ${Math.floor(city.stock)}`);
 }
-function orderCityGroundTraining(type) {
+function orderCityTraining(type) {
   const city = !selectedResourceIsland && cities[selected];
   if (!city?.owned || city.autonomous || campaignDefeated()) return;
-  if (!queueCityGroundTraining(city,type)) {
-    notify(cityGroundTrainingBlock(city,type) || "本城訓練中，或本城庫存／全軍編制不足。");
+  if (!queueCityTraining(city,type)) {
+    notify(cityTrainingBlock(city,type) || "本城訓練中，或本城庫存／全軍編制不足。");
     return;
   }
-  notify(`${city.name}開始訓練${specs[type].name}（使用本城庫存 ${CITY_GROUND_TRAINING[type].cost}）。`, "info", city);
+  notify(`${city.name}開始訓練${specs[type].name}（使用本城庫存 ${CITY_TRAINING[type].cost}）。`, "info", city);
   showCityGroundTraining(city);
   save();
 }
-$("#citytraininfantry")?.addEventListener("click", () => orderCityGroundTraining("infantry"));
-$("#citytraintank")?.addEventListener("click", () => orderCityGroundTraining("tank"));
+for(const type of Object.keys(CITY_TRAINING)) $(`#citytrain${type}`)?.addEventListener("click",()=>orderCityTraining(type));
+for(const type of Object.keys(CITY_PRODUCTION_WORK)) $(`#citybuild${type}`)?.addEventListener("click",()=>{
+  const city=!selectedResourceIsland && cities[selected];
+  if (!city?.owned || city.autonomous || campaignDefeated() || !queueCityProductionWork(city,type)) return;
+  notify(`${city.name}開始本城${buildSpecs[type].name}工程，已支付本地庫存。`,"info",city);
+  updateTarget();
+  save();
+});
+function cityTrainingAirstrip(city,facility) {
+  if(city.facilities.includes(facility)) return canUseCityAirBase({enemy:!city.owned,guardCity:city.index},city) ? city.airBase : null;
+  // 玩家獨立興建的跑道也必須在本城同一實際地塊，不能借用海岸、浮橋或鄰城。
+  if (!airfieldRunwayFits(facility.x,facility.z,cityIsland(city))) return null;
+  if (!worldCampaign) {
+    const island=cityIsland(city);
+    for(let i=0;i<=6;i++) for(let j=0;j<=24;j++) {
+      const x=facility.x+1.3+i*.9,z=facility.z-13+j;
+      const nx=(x-island.x)*island.invRX,nz=(z-island.z)*island.invRZ;
+      if(nx*nx+nz*nz>=islandRadiusFactor(island,Math.atan2(nz,nx))**2) return null;
+    }
+  }
+  return constructionAirBase(facility);
+}
 function cityTrainingDeploymentPoint(city, facility) {
   // 部隊要走出本城實際工位；沒有相連陸地則不改用總部傳送。
   const island = cityIsland(city);
@@ -11765,39 +11890,68 @@ function cityTrainingDeploymentPoint(city, facility) {
 }
 function updateCityGroundTraining(dt) {
   for (const city of cities) {
+    if (city.aiFacilityWork?.owner!=null) updateAiCityInfrastructure(city,dt);
     const job = city.cityTraining;
     if (!job) continue;
     if (job.owner !== cityTrainingOwner(city) || city.abandoned) {
       delete city.cityTraining;
       continue;
     }
-    if (cityGroundTrainingBlock(city,job.type)) continue;
+    if (cityTrainingBlock(city,job.type)) continue;
     job.remaining = Math.max(0, job.remaining - dt);
     if (job.remaining) continue;
     if (city.owned && city.autonomous && autonomousGarrison(city.index).length >=
           (autonomousDefenseAlert(city) ? AUTONOMOUS_ALERT_GARRISON : AUTONOMOUS_PEACE_GARRISON)) continue;
     if (city.owned && !city.autonomous && friendlyCount() + 1 > armyLimit() + 1e-6) continue;
-    const facility = cityTrainingFacility(city,job.type);
-    const gate = cityTrainingDeploymentPoint(city,facility);
+    const facility = cityTrainingFacility(city,job.type,job.site);
+    const domain=specs[job.type].domain;
+    const runway=domain==="air" ? cityTrainingAirstrip(city,facility) : null;
+    const gate=domain==="sea" ? cityNavalDeploymentPoint(city,job.type) :
+      domain==="air" ? runway : cityTrainingDeploymentPoint(city,facility);
     if (!gate) continue;
-    const unit = addUnit(job.type, !city.owned, gate.x, gate.z, city.owned && city.autonomous);
+    // 水上部署點已依船體和航路驗證；不可由普通生成器擅自改到別處。
+    const unit = addUnit(job.type, !city.owned, gate.x, gate.z, domain==="sea" || city.owned && city.autonomous);
     if (!unit) continue;
     Object.assign(unit, { mode: "guard", guardCity: city.index, originCity: city.index,
       autonomousHome: city.owned && city.autonomous ? city.index : undefined,
       reserveCity: !city.owned ? city.index : undefined });
+    if(runway) startAirportDeparture(unit,runway);
     delete city.cityTraining;
     if (city.owned || playerAllied(city)) logBattle(`${city.name}完成${specs[job.type].name}訓練，已由本城設施部署。`,"info",city);
   }
+}
+function aiCityProductionBudget(city, reconstructionBudget) {
+  return Math.max(city.owned ? 0 : 200,reconstructionBudget??0);
+}
+function tryMatureCityAirSeaProduction(city,index,minimum,cityCmdCount,groundCount,airCount,seaCount) {
+  // 地面編制與必要重建先有保障；只有成熟且有足夠庫存的地方政府偶爾增加空海軍。
+  if (time<540 || cityCmdCount<1 || groundCount<3 ||
+      !((city.fortressTier??1)>=2 || city.maritimePower || city.isRelocatedCapital) ||
+      (Math.floor(time/cityEconomyInterval)+index)%6!==0) return false;
+  const types=city.maritimePower && seaCount<2 ? ["ship","jet"] : ["jet"];
+  for (const type of types) {
+    if(type==="jet" && airCount>=2) continue;
+    const detail=CITY_TRAINING[type];
+    if(city.stock>=minimum+detail.cost && queueCityTraining(city,type)) return true;
+    if(city.aiFacilityWork || cityTrainingFacility(city,type)) continue;
+    const plan=cityProductionWorkPlan(city,detail.facility);
+    if(plan && city.stock>=minimum+plan.cost) queueCityProductionWork(city,detail.facility);
+  }
+  return false;
 }
 function updateRivalCityEconomy() {
   if (time < nextCityEconomy) return;
   nextCityEconomy = (Math.floor(time / cityEconomyInterval) + 1) * cityEconomyInterval;
   const standing = new Map(), commanders = new Map();
+  const ground = new Map(), aircraft = new Map(), ships = new Map();
   for (const unit of units) {
     if (unit.dead || !(specs[unit.type]?.damage > 0)) continue;
     const cityId = unit.autonomousHome ?? (unit.allyTroop ? unit.allyHome : unit.enemy ? unit.guardCity : null);
     if (!Number.isInteger(cityId)) continue;
     standing.set(cityId, (standing.get(cityId) ?? 0) + 1);
+    const domain=specs[unit.type].domain;
+    const branch=domain==="sea"?ships:domain==="air"?aircraft:ground;
+    branch.set(cityId,(branch.get(cityId)??0)+1);
     if (unit.type === "infantry") commanders.set(cityId, (commanders.get(cityId) ?? 0) + 1);
   }
   for (const [index, city] of cities.entries()) {
@@ -11820,7 +11974,9 @@ function updateRivalCityEconomy() {
     const cityActiveFronts = rivalMissions.has(index) ? 1 : 0;
     const choices = cityCmdCount < Math.max(1, cityActiveFronts) ? ["infantry", "tank"] : ["tank", "infantry"];
     // 新訓練不應反覆侵蝕重建必要設施的城市預算；既有守軍動員不變。
-    const minimum = Math.max(city.owned ? 0 : 200, reconstructionBudget);
+    const minimum = aiCityProductionBudget(city,reconstructionBudget);
+    if (tryMatureCityAirSeaProduction(city,index,minimum,cityCmdCount,ground.get(index)??0,
+        aircraft.get(index)??0,ships.get(index)??0)) continue;
     for (const type of choices) {
       if (city.stock >= minimum + CITY_GROUND_TRAINING[type].cost && queueCityGroundTraining(city,type)) break;
     }
@@ -12486,8 +12642,9 @@ function updateRivalDynastiesAndIslandFortresses() {
       c.max = Math.round(bMax * 1.4);
       c.hp = Math.min(c.max, c.hp + 40);
       syncCityUpgradeVisuals(c);
-      addCityFacility(c, "port");
-      addCityFacility(c, "airfield");
+      // 標準設施可在實際位置施工時，改用地方工程預算，不再隨升格瞬間贈送。
+      for(const type of ["port","airfield"]) if(!cityProductionWorkPlan(c,type) &&
+          c.facilities.every(f=>f.type!==type)) addCityFacility(c,type);
       // 兵工廠改由城市的預算與工程工期處理，舊廠遺址不可用擴城繞過重建。
     }
     // Maintain strong anti-landing coastal naval defense fleet (destroyers, cruisers, subs, carriers)
@@ -12498,6 +12655,20 @@ function updateRivalDynastiesAndIslandFortresses() {
         ? ["cruiser", "destroyer", "dieselsub", "carrier"]
         : ["destroyer", "dieselsub", "ship"];
       const pick = navalTypes[navalGuards.length % navalTypes.length];
+      if(pick==="ship") {
+        // 標準巡防艦有實體產線時才替換舊分支；進階艦種與既有海軍動員留待同功能替換。
+        const site=cityTrainingFacility(c,pick), work=cityProductionWorkPlan(c,"port");
+        if(site || work) {
+          const reconstruction=nextAiCityFacilityWork(c);
+          const minimum=aiCityProductionBudget(c,reconstruction?.mandatory ?
+            reconstruction.cost+CITY_INFRASTRUCTURE_STOCK_FLOOR : 0);
+          const roster=(c.reserveRoster?.length??0)+units.reduce((n,u)=>n+Number(!u.dead &&
+            u.enemy && (u.allyHome??u.guardCity)===i && specs[u.type]?.damage>0),0);
+          if(site && roster<50 && c.stock>=minimum+CITY_TRAINING[pick].cost) queueCityTraining(c,pick);
+          else if(!site && work && c.stock>=minimum+work.cost) queueCityProductionWork(c,"port");
+          continue;
+        }
+      }
       const angle = navalGuards.length * 1.3;
       const open = findOpenSeaSpot(c.navalPosition.x + Math.cos(angle) * 18, c.navalPosition.z + Math.sin(angle) * 18, shipHullRadius(pick));
       const ship = addUnit(pick, true, open.x, open.z);
@@ -18151,6 +18322,7 @@ if (
     buildSpecs,
     simulate: simulation,
     addUnit, startAirportDeparture, carrierAirBase, nearestAirBase,
+    cityTrainingFacility, cityTrainingAirstrip, cityNavalDeploymentPoint, cityProductionWorkPlan,
     joinPlayerAlliance,
     stageAllianceOfferForTest(index) { allianceOffer = index; cities[index].scouted = true; updateUI(); },
     stageLeaderElectionForTest(allianceId, initiatorId) {

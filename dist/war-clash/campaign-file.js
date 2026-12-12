@@ -13,11 +13,23 @@ export const CITY_GROUND_TRAINING = Object.freeze({
   infantry: Object.freeze({facility:"camp",cost:60,seconds:12}),
   tank: Object.freeze({facility:"factory",cost:120,seconds:20}),
 });
+export const CITY_TRAINING = Object.freeze({
+  ...CITY_GROUND_TRAINING,
+  heli: Object.freeze({facility:"airfield",cost:180,seconds:24}),
+  jet: Object.freeze({facility:"airfield",cost:240,seconds:30}),
+  landing: Object.freeze({facility:"port",cost:160,seconds:24}),
+  ship: Object.freeze({facility:"port",cost:260,seconds:32}),
+});
+export const CITY_PRODUCTION_WORK = Object.freeze({airfield:360,port:300,power:280});
 export function cleanCityTraining(value) {
-  if (!value || !Object.hasOwn(CITY_GROUND_TRAINING,value.type) || typeof value.owner !== "string" ||
+  if (!value || !Object.hasOwn(CITY_TRAINING,value.type) || typeof value.owner !== "string" ||
       value.owner.length > 120 || !Number.isFinite(value.remaining) || value.remaining < 0 ||
-      value.remaining > CITY_GROUND_TRAINING[value.type].seconds) return undefined;
-  return {type:value.type,owner:value.owner,remaining:value.remaining};
+      value.remaining > CITY_TRAINING[value.type].seconds) return undefined;
+  const site=value.site;
+  if (site!=null && (!Number.isFinite(site.x)||!Number.isFinite(site.z)||
+      Math.abs(site.x)>10000||Math.abs(site.z)>10000)) return undefined;
+  return {type:value.type,owner:value.owner,remaining:value.remaining,
+    ...(site!=null && {site:{x:site.x,z:site.z}})};
 }
 const FERRY_TYPES = new Set(["landing", "troopship", "supplyship", "carrier"]);
 export const isFerryType = (type) => FERRY_TYPES.has(type);
@@ -309,8 +321,13 @@ function validate(state) {
       (c.abandoned != null && typeof c.abandoned !== "boolean") ||
       (c.abandoned === true && !c.owned) ||
       (c.autonomous != null && (typeof c.autonomous !== "boolean" || c.autonomous && !c.owned)) ||
-      (c.aiFacilityWork != null && (!CITY_INFRASTRUCTURE_TYPES.includes(c.aiFacilityWork.type) ||
-        ![12, 24].includes(c.aiFacilityWork.remaining) ||
+      (c.aiFacilityWork != null && (!(c.aiFacilityWork.owner == null ? CITY_INFRASTRUCTURE_TYPES.includes(c.aiFacilityWork.type) :
+          typeof c.aiFacilityWork.owner === "string" && c.aiFacilityWork.owner.length <= 120 &&
+            Object.hasOwn(CITY_PRODUCTION_WORK,c.aiFacilityWork.type)) ||
+        (c.aiFacilityWork.owner == null ? ![12,24].includes(c.aiFacilityWork.remaining) :
+          !Number.isFinite(c.aiFacilityWork.remaining) || c.aiFacilityWork.remaining<=0 || c.aiFacilityWork.remaining>24) ||
+        (c.aiFacilityWork.relocate != null && (c.aiFacilityWork.relocate !== true ||
+          c.aiFacilityWork.type!=="port" || c.aiFacilityWork.owner==null || !Number.isInteger(c.aiFacilityWork.slot))) ||
         (c.aiFacilityWork.rebuild != null && (c.aiFacilityWork.rebuild !== true ||
           !Number.isInteger(c.aiFacilityWork.slot))) ||
         (c.aiFacilityWork.slot != null && (!Number.isInteger(c.aiFacilityWork.slot) ||
@@ -319,7 +336,7 @@ function validate(state) {
         c.facilities.some((facility) => !facility || !BUILDINGS.has(facility.type) ||
           !Number.isFinite(facility.hp) || facility.hp < 0 || facility.hp > 500 ||
           !Number.isFinite(facility.ammo) || facility.ammo < 0 || facility.ammo > 200 ||
-          (facility.aiSite != null && (!CITY_INFRASTRUCTURE_TYPES.includes(facility.type) ||
+          (facility.aiSite != null && (!CITY_INFRASTRUCTURE_TYPES.includes(facility.type) && !Object.hasOwn(CITY_PRODUCTION_WORK,facility.type) ||
             ![facility.aiSite.x, facility.aiSite.z].every(v => Number.isFinite(v) && Math.abs(v) < 3200)))))) ||
       (c.allianceId != null && (!Number.isInteger(c.allianceId) ||
         c.allianceId < 0 || c.allianceId >= state.cities.length))
@@ -567,7 +584,7 @@ export function readCampaignFile(json) {
       ...(Number.isFinite(city.lastFortAssaultAt) && city.lastFortAssaultAt <= state.time &&
         city.lastFortAssaultAt >= Math.max(0,state.time-2) && { lastFortAssaultAt: city.lastFortAssaultAt }),
       ...(Array.isArray(city.wallHp) && { wallHp: [...city.wallHp] }),
-      ...(city.aiFacilityWork && { aiFacilityWork: fields(city.aiFacilityWork, ["type", "remaining", "slot", "rebuild"]) }),
+      ...(city.aiFacilityWork && { aiFacilityWork: fields(city.aiFacilityWork, ["type", "remaining", "slot", "rebuild", "owner", "relocate"]) }),
       ...(Array.isArray(city.facilities) && { facilities: city.facilities.map((facility) => ({
         ...fields(facility, ["type", "hp", "ammo"]),
         ...(facility.aiSite && { aiSite: fields(facility.aiSite, ["x", "z"]) }),
