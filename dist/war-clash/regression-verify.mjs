@@ -651,7 +651,7 @@ test("47. Elevated autonomous ally, demotion vote + 30s defiance uprising, split
   assert.match(gameJs, /function commitUnitsToAlliedReserve\(requested = 1\)/);
   assert.match(gameJs, /function releaseUnitsFromAlliedReserve\(\)/);
   assert.match(gameJs, /function deployAllianceJointReserve\(allianceId, targetIndex\)/);
-  assert.match(gameJs, /function syncAiAlliedReserves\(alliance = null\)/);
+  assert.match(gameJs, /function syncAiAlliedReserves\(alliance = null, minimumOnly = false\)/);
   assert.match(gameJs, /if \(u\.allianceOrderLocked && u\.target !== city\.index\) \{ unavailable\.lock\+\+; continue; \}/);
   assert.match(gameJs, /id: "ally-reserve-commit"/);
   assert.match(gameJs, /id: "ally-reserve-release"/);

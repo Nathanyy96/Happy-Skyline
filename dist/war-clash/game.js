@@ -2402,8 +2402,8 @@ function joinPlayerAlliance(city, silent = false) {
   if (activeVote && time < activeVote.deadline && syncAllianceVoterRoster(activeVote)) {
     renderAllianceVoteDialogContent();
   }
+  syncAiAlliedReserves(alliance);
   if (!silent) {
-    syncAiAlliedReserves(alliance);
     updateUI();
     save();
   }
@@ -2926,8 +2926,43 @@ function updateActiveAllianceVotes() {
 function isPlayerReserveCombatUnit(unit) {
   return !unit.enemy && !unit.dead && !unit.allyTroop && unit.autonomousHome == null && specs[unit.type]?.damage > 0;
 }
+function eligibleReserveCity(city) {
+  return !!city && !city.owned && city.allianceId != null && !city.uprising && !city.abandoned &&
+    !cityDiplomacy(city).exitAt;
+}
+function playerReserveMinimumRequired() {
+  return playerAlliance != null && !playerDiplomacy.exitAt &&
+    cities.some(c => c.allianceId === playerAlliance && eligibleReserveCity(c));
+}
+function reserveIsHealthy(unit) {
+  return !unit.dead && !unit.disabled && !unit.beingTowed && !unit.recoveryTransport &&
+    !unit.rtb && !["disabled", "repair", "resupply"].includes(unit.mode) &&
+    unit.ammo >= 1 && unit.hp > unit.max * .35;
+}
+function reserveCanBeAssigned(unit) {
+  return reserveIsHealthy(unit) && !unit.ferry && !unit.ferryStage && !unit.allianceOrderLocked &&
+    !(unit.safePassageUntil > time) && !unit.rally && ["idle", "guard"].includes(unit.mode);
+}
+function reserveFulfilsMinimum(unit, allianceId) {
+  return unit.alliedReserve && reserveIsHealthy(unit) && (reserveCanBeAssigned(unit) ||
+    unit.allianceOrderLocked && unit.allianceOrderId === allianceId && allianceJointTargets.has(allianceId));
+}
+function reserveCap(count) {
+  return count ? Math.max(1, Math.floor(count * ALLIED_RESERVE_MAX_RATIO)) : 0;
+}
+function assignAllyReserve(unit) {
+  unit.alliedReserve = true;
+  unit.alliedReserveLockedUntil = time + ALLIED_RESERVE_LOCK_SECONDS;
+}
 function getWithdrawablePlayerReserves(reserved, opActive) {
-  return opActive ? [] : reserved.filter((u) => !u.allianceOrderLocked && time >= (u.alliedReserveLockedUntil ?? 0));
+  if (opActive) return [];
+  const unlocked = reserved.filter(u => !u.allianceOrderLocked && time >= (u.alliedReserveLockedUntil ?? 0));
+  if (!playerReserveMinimumRequired() || !unlocked.length) return unlocked;
+  const contributors = reserved.filter(u => reserveFulfilsMinimum(u, playerAlliance));
+  const mustKeep = contributors.length ? contributors : reserved;
+  // 已鎖定且仍可履行義務的部隊不用再扣第二支；否則保留一支。
+  if (mustKeep.some(u => !unlocked.includes(u))) return unlocked;
+  return unlocked.filter(u => u !== mustKeep[0]);
 }
 function reserveCapacityDelta(count) {
   return Math.round(count * (1 - ALLIED_RESERVE_WEIGHT) * 10) / 10;
@@ -2935,16 +2970,27 @@ function reserveCapacityDelta(count) {
 function getPlayerAlliedReserveStats() {
   const combat = units.filter(isPlayerReserveCombatUnit);
   const reserved = combat.filter((u) => u.alliedReserve);
-  const maxAllowed = combat.length ? Math.max(1, Math.floor(combat.length * ALLIED_RESERVE_MAX_RATIO)) : 0;
+  const maxAllowed = reserveCap(combat.length);
   const opActive = playerAlliance != null && allianceJointTargets.has(playerAlliance);
   const unlocked = getWithdrawablePlayerReserves(reserved, opActive);
-  const ready = combat.filter((u) => !u.disabled && !u.alliedReserve && !u.ferry && !u.ferryStage &&
-    ["idle", "guard"].includes(u.mode)).length;
-  const aiReserved = units.filter((u) => !u.dead && u.alliedReserve &&
-    (u.enemy && playerAllied(cities[u.guardCity]) || u.allyTroop && playerAllied(cities[u.allyHome]))).length;
+  const ready = combat.filter(u => !u.alliedReserve && reserveCanBeAssigned(u)).length;
+  const required = playerReserveMinimumRequired();
+  const missing = required && !reserved.some(u => reserveFulfilsMinimum(u, playerAlliance));
+  const members = cities.filter(c => c.allianceId === playerAlliance && eligibleReserveCity(c));
+  const memberIds = new Set(members.map(c => c.index));
+  const contributing = new Set();
+  let aiReserved = 0;
+  for (const u of units) {
+    if (u.dead || !u.alliedReserve) continue;
+    const index = u.allyTroop ? u.allyHome : u.enemy ? u.guardCity : null;
+    if (!memberIds.has(index)) continue;
+    aiReserved++;
+    if (specs[u.type]?.damage > 0 && reserveFulfilsMinimum(u, playerAlliance)) contributing.add(index);
+  }
+  const missingCities = members.filter(c => !contributing.has(c.index));
   return { total: combat.length, reserved: reserved.length, maxAllowed, unlocked: unlocked.length,
     releasedCapacity: reserveCapacityDelta(unlocked.length),
-    opActive, ready: Math.max(0, Math.min(ready, maxAllowed - reserved.length)), aiReserved };
+    opActive, required, missing, missingCities, ready: Math.max(0, Math.min(ready, maxAllowed - reserved.length)), aiReserved };
 }
 function openAlliedReservePicker() {
   const {ready} = getPlayerAlliedReserveStats();
@@ -2965,18 +3011,14 @@ function commitUnitsToAlliedReserve(requested = 1) {
   if (playerDiplomacy.exitAt) return notify("撤離期間不能再編入共管軍。");
   if (playerAlliance == null) return notify("需先加入聯盟才能編入盟軍備戰部隊。");
   const combat = units.filter(isPlayerReserveCombatUnit);
-  const maxAllowed = combat.length ? Math.max(1, Math.floor(combat.length * ALLIED_RESERVE_MAX_RATIO)) : 0;
+  const maxAllowed = reserveCap(combat.length);
   const current = combat.filter((u) => u.alliedReserve).length;
   const slots = Math.min(Math.max(0, maxAllowed - current),
     Number.isInteger(requested) ? Math.max(0, requested) : 1);
   if (slots <= 0) return notify(`已達盟軍備戰上限（最多 ${Math.round(ALLIED_RESERVE_MAX_RATIO * 100)}% 部隊，目前 ${current}/${maxAllowed} 支）。`);
-  const candidates = combat.filter((u) => !u.disabled && !u.alliedReserve && !u.ferry && !u.ferryStage &&
-    ["idle", "guard"].includes(u.mode)).slice(0, slots);
+  const candidates = combat.filter(u => !u.alliedReserve && reserveCanBeAssigned(u)).slice(0, slots);
   if (!candidates.length) return notify("目前沒有可編入盟軍備戰的可用作戰部隊。");
-  for (const u of candidates) {
-    u.alliedReserve = true;
-    u.alliedReserveLockedUntil = time + ALLIED_RESERVE_LOCK_SECONDS;
-  }
+  for (const u of candidates) assignAllyReserve(u);
   const activeOp = allianceJointTargets.get(playerAlliance);
   if (activeOp) deployAllianceJointReserve(playerAlliance, activeOp.targetIndex);
   logBattle(`盟軍備戰：我方將 ${candidates.length} 支部隊編入聯盟共管軍（權重降為 70%，聯盟作戰時強制優先服從聯盟指令）！`, "ally", base);
@@ -2995,7 +3037,8 @@ function releaseUnitsFromAlliedReserve() {
   const reserved = units.filter((u) => isPlayerReserveCombatUnit(u) && u.alliedReserve);
   if (!reserved.length) return notify("目前沒有編入盟軍備戰的我方部隊。");
   const unlocked = getWithdrawablePlayerReserves(reserved, opActive);
-  if (!unlocked.length) return notify("盟軍備戰部隊尚在編入冷卻期內，或仍在執行聯軍任務。");
+  if (!unlocked.length) return notify(playerReserveMinimumRequired() && reserved.length === 1
+    ? "正式聯盟至少要保留 1 支可用部隊；退盟可解除共管義務。" : "盟軍備戰部隊尚在編入冷卻期內，或仍在執行聯軍任務。");
   for (const u of unlocked) {
     u.alliedReserve = false;
     u.alliedReserveLockedUntil = 0;
@@ -3218,29 +3261,68 @@ function updateAllianceJointReserves() {
     } else dispatchJointOrder(aid, op);
   }
 }
-function syncAiAlliedReserves(alliance = null) {
-  // 和玩家一樣可少量捐編，遇襲先保留兵力；不能劃走出征與海運中的單位。
-  for (let i = 0; i < cities.length; i++) {
-    const c = cities[i];
-    if (c.owned || c.allianceId == null || c.uprising || c.abandoned || cityDiplomacy(c).exitAt ||
-        c.allianceId === playerAlliance && playerDiplomacy.exitAt ||
-        (alliance != null && c.allianceId !== alliance) || cityUnderAttack(i)) continue;
-    const combat = units.filter((u) => !u.dead && !u.disabled && specs[u.type]?.damage > 0 &&
-      (u.enemy && u.guardCity === i || u.allyTroop && u.allyHome === i));
-    const guards = combat.filter((u) => u.enemy && u.guardCity === i && u.mode === "guard" &&
-      !u.ferry && !u.ferryStage && u.ammo >= 1 && u.hp > u.max * .35);
-    const cap = Math.max(0, Math.floor(combat.length * ALLIED_RESERVE_MAX_RATIO));
-    const goal = Math.max(0, Math.min(cap, guards.length - 2, c.stock >= 120 ? 2 : 1));
-    let cur = combat.filter((u) => u.alliedReserve).length;
-    if (cur < goal) {
-      for (const u of guards) {
-        if (u.alliedReserve || u.allianceOrderLocked) continue;
-        u.alliedReserve = true;
-        u.alliedReserveLockedUntil = time + ALLIED_RESERVE_LOCK_SECONDS;
-        if (++cur >= goal) break;
+function ensureReserveMinimum(combat, cap, allianceId) {
+  if (combat.some(u => reserveFulfilsMinimum(u, allianceId))) return false;
+  const candidate = combat.find(u => !u.alliedReserve && reserveCanBeAssigned(u));
+  if (!candidate || !cap) return false;
+  const toReplace = combat.filter(u => u.alliedReserve).length - cap + 1;
+  if (toReplace > 0) {
+    // 失格名額可移交給健康替補；已在進行聯軍任務的部隊不解除鎖定。
+    const unavailable = combat.filter(u => u.alliedReserve && !u.allianceOrderLocked);
+    if (unavailable.length < toReplace) return false;
+    for (const u of unavailable.slice(0, toReplace)) {
+      u.alliedReserve = false;
+      u.alliedReserveLockedUntil = 0;
+    }
+  }
+  assignAllyReserve(candidate);
+  return true;
+}
+function syncAiAlliedReserves(alliance = null, minimumOnly = false) {
+  const groups = new Map(), roster = new Map();
+  const allMembers = cities.filter(eligibleReserveCity);
+  for (const c of allMembers) {
+    const members = groups.get(c.allianceId) ?? [];
+    members.push(c);
+    groups.set(c.allianceId, members);
+  }
+  for (const unit of units) {
+    if (unit.dead || !(specs[unit.type]?.damage > 0)) continue;
+    const index = unit.allyTroop ? unit.allyHome : unit.enemy ? unit.guardCity : null;
+    if (index == null) continue;
+    const combat = roster.get(index) ?? [];
+    combat.push(unit);
+    roster.set(index, combat);
+  }
+  let changed = false;
+  const playerActive = playerAlliance != null && !playerDiplomacy.exitAt && groups.has(playerAlliance);
+  if (playerActive && (alliance == null || alliance === playerAlliance)) {
+    const combat = units.filter(isPlayerReserveCombatUnit);
+    changed = ensureReserveMinimum(combat, reserveCap(combat.length), playerAlliance);
+  }
+  for (const [id, members] of groups) {
+    if (alliance != null && id !== alliance || members.length < 2 && !(playerActive && id === playerAlliance)) continue;
+    for (const c of members) {
+      const combat = roster.get(c.index) ?? [];
+      const cap = reserveCap(combat.filter(u => !u.disabled).length);
+      changed = ensureReserveMinimum(combat, cap, id) || changed;
+      // 捐編一支不代表離城。出征仍檢查本城遇襲；額外捐編仍保留兩支守軍。
+      if (minimumOnly || cityUnderAttack(c.index) || cap <= 1) continue;
+      const guards = combat.filter(u => u.enemy && u.guardCity === c.index && u.mode === "guard" &&
+        (reserveCanBeAssigned(u) || reserveFulfilsMinimum(u,id)));
+      const goal = Math.min(cap, guards.length - 2, c.stock >= 120 ? 2 : 1);
+      let current = combat.filter(u => u.alliedReserve).length;
+      for (const guard of guards) {
+        if (current >= goal) break;
+        if (guard.alliedReserve || !reserveCanBeAssigned(guard)) continue;
+        assignAllyReserve(guard);
+        current++;
+        changed = true;
       }
     }
   }
+  if (changed && tab === "alliance") renderAllianceTab();
+  return changed;
 }
 function activateAffiliateCity(city, joinAlliance = true) {
   if (!city.owned || !city.autonomous || city.outpost || city.abandoned || city.uprising) return false;
@@ -6701,8 +6783,10 @@ function renderAllianceTab() {
       id: "ally-reserve-commit",
       badge: "70%權重",
       title: "編入盟軍備戰（共管軍）",
-      desc: "每城最多劃入 35% 部隊享 70% 編制權重；平時自控，聯盟開戰時強制優先執行聯盟目標",
-      status: !allies.length ? "🔒 需先結盟" : `我方 ${reserveStats.reserved} / ${reserveStats.maxAllowed} 支 · AI 盟城共提供 ${reserveStats.aiReserved} 支`,
+      desc: "正式盟城有可用兵力時自動編入至少 1 支；其餘由玩家選擇，最多 35%（首支例外）。",
+      status: !allies.length ? "🔒 需先結盟" :
+        `我方 ${reserveStats.reserved} / ${reserveStats.maxAllowed} 支${reserveStats.missing ? "（缺 1 支可用部隊，待自動補編）" : ""} · AI 盟城共提供 ${reserveStats.aiReserved} 支` +
+        (reserveStats.missingCities.length ? ` · 待補：${reserveStats.missingCities.map(c=>c.name).join("、")}` : ""),
       cls: "domain-alliance",
       disabled: !allies.length || !reserveStats.ready,
       onClick: openAlliedReservePicker,
@@ -6711,7 +6795,7 @@ function renderAllianceTab() {
       id: "ally-reserve-release",
       badge: "撤回",
       title: "撤出盟軍備戰",
-      desc: "將未鎖定的盟軍備戰部隊調回自有編制（作戰期間與編入後 60 秒內不可撤出）",
+      desc: "保留最低 1 支，其餘未鎖定部隊可撤回；編入後 60 秒或聯軍作戰期間不可撤。",
       status: !allies.length ? "🔒 需先結盟" : reserveStats.opActive && !reserveStats.unlocked ? "🔒 聯軍作戰中，鎖定部隊不可撤回" :
         `可撤回 ${reserveStats.unlocked} 支${reserveStats.unlocked ? ` · 編制占用 +${reserveStats.releasedCapacity}` : ""}`,
       cls: "domain-alliance",
@@ -11505,8 +11589,13 @@ function handleAICapitalShiftAndExile(lostCity, prevNation) {
   }
 }
 let nextAllianceVoteCheck = 135;
+let nextReserveMinimumCheck = 0;
 function updateAllianceGovernanceVotes() {
   if (resetting) return;
+  if (time >= nextReserveMinimumCheck || time < nextReserveMinimumCheck - 2) {
+    nextReserveMinimumCheck = time + 2;
+    if (syncAiAlliedReserves(null, true)) save();
+  }
   updateActiveAllianceVotes();
   if (time < nextAllianceVoteCheck) return;
   nextAllianceVoteCheck = time + 90;
