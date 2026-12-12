@@ -1888,7 +1888,10 @@ function landAvoidanceWaypoint(unit, x, z, refuge = null, routeDestination = nul
     }
     if (!route.length && onIsland && worldCampaign && !hazards.some(h =>
         (goal.x-h.x)**2 + (goal.z-h.z)**2 < h.radius**2)) {
-      route = worldGroundRoute(island, unit, goal, safe).slice(0, -1);
+      const ordinary = worldGroundRoute(island, unit, goal, safe);
+      // 救援優先用普通網格；狹窄的真實陸路才補做細網格，仍驗證每段地形與警戒圈。
+      route = (ordinary.length || unit.type !== "recovery" ? ordinary :
+        worldGroundRoute(island, unit, goal, safe, 12)).slice(0, -1);
     }
     blocked = !route.length;
   }
@@ -3326,11 +3329,14 @@ const outpostBonus = () => Math.min(24, 2 * (cities.filter((city) => city.owned 
 const fortressBonus = () => Math.min(36, cities.reduce((sum, city) =>
   sum + (city.owned && (city.fortressTier ?? 1) >= 2 ? ((city.fortressTier ?? 1) === 3 ? 6 : 3) : 0), 0));
 const armyLimit = () => 56 + 4 * upgradeLevel + outpostBonus() + fortressBonus();
+const isCombatRosterType = type => type !== "recovery";
+const combatTrainingCount = () => training.reduce((n, entry) => n + Number(isCombatRosterType(entry.type)), 0);
 function friendlyCount() {
   let count = 0;
   for (let i = 0; i < units.length; i++) {
     const unit = units[i];
-    if (!unit.enemy && !unit.dead && !unit.allyTroop && unit.autonomousHome == null) {
+    if (!unit.enemy && !unit.dead && !unit.allyTroop && unit.autonomousHome == null &&
+        isCombatRosterType(unit.type)) {
       count += unit.alliedReserve ? ALLIED_RESERVE_WEIGHT : 1;
     }
   }
@@ -3358,9 +3364,10 @@ function queueTraining(types, cost, facility = null) {
   if (facility && !productionFacility) return notify(`沒有可用的${buildSpecs[facility].name}。`);
   if (money < cost) return notify("資金不足。");
   if (recruits < types.length) return notify("預備役不足。建造步兵訓練營後可招募。");
-  const freeSlots = Math.max(0, Math.floor(armyLimit() - friendlyCount() - training.length + 1e-6));
-  if (freeSlots < types.length)
-    return notify(`訓練需 ${types.length} 個編制空額，目前有 ${freeSlots} 個。已部署的可用部隊不需空額即可出兵。`);
+  const combatSlots = types.filter(isCombatRosterType).length;
+  const freeSlots = Math.max(0, Math.floor(armyLimit() - friendlyCount() - combatTrainingCount() + 1e-6));
+  if (freeSlots < combatSlots)
+    return notify(`訓練需 ${combatSlots} 個編制空額，目前有 ${freeSlots} 個。已部署的可用部隊不需空額即可出兵。`);
   money -= cost;
   recruits -= types.length;
   for (const type of types) training.push({ type, remaining: 12, facility,
@@ -4088,7 +4095,7 @@ function powerBalance(excludedBuilding = null) {
     const city = cities[building.cityIndex];
     if (city?.uprising) continue;
     if (building.type === "power") available += 80;
-    used += powerCosts[building.type] ?? 0;
+    used += building.localRescuePost ? 0 : powerCosts[building.type] ?? 0;
   }
   for (let i = 0; i < cities.length; i++) {
     const city = cities[i];
@@ -4100,9 +4107,11 @@ function releaseTow(unit) {
   if (!unit.tow) return;
   unit.tow.beingTowed = false;
   unit.tow.towing = false;
+  if (unit.tow.disabled) unit.tow.recoveryInterruptedAt = time;
   unit.tow = null;
   unit.towRepairFallback = null;
   unit.towPickupSite = null;
+  unit.recoveryTowWatch = null;
 }
 // 失能、撤軍和讀檔都可能清掉攻城目標。拖救按事故位置取得通行資格，不沿用舊戰線。
 function recoveryPickupSite(victim) {
@@ -4120,6 +4129,58 @@ function recoveryPickupSite(victim) {
   return resourceIslands.find((place) => place === island && place.outpost && distance(place) < 18) ??
     buildings.find((port) => port.type === "port" && port.hp > 0 &&
       portIsland(port) === island && distance(port) < 10) ?? null;
+}
+function recoveryCrewHome(truck) {
+  const station = truck.recoveryStationKey;
+  return cities[station?.startsWith("c:") ? Number(station.slice(2)) :
+    truck.autonomousHome ?? truck.guardCity ?? truck.originCity];
+}
+function recoveryCrewOnHold(truck) {
+  const city = recoveryCrewHome(truck);
+  return !!city && (city.uprising || city.abandoned);
+}
+const recoveryRouteRetries = new WeakMap();
+function delayRecoveryPair(truck, victim, seconds) {
+  let retries = recoveryRouteRetries.get(truck);
+  if (!retries) recoveryRouteRetries.set(truck, retries = new WeakMap());
+  retries.set(victim, time + seconds);
+}
+function recoveryPairDeferred(truck, victim) {
+  return time < (recoveryRouteRetries.get(truck)?.get(victim) ?? -Infinity);
+}
+function recoveryRouteAvailable(truck, victim, incident = recoveryPickupSite(victim) ?? victim) {
+  if (recoveryCrewOnHold(truck) || recoveryPairDeferred(truck, victim) ||
+      !canRecoverUnit(truck, victim) || cityIsland(truck) !== cityIsland(victim)) return false;
+  if (Math.hypot(truck.x - victim.x, truck.z - victim.z) <= 2) return true;
+  if (landAvoidanceWaypoint(truck, victim.x, victim.z, null, incident) !== truck) return true;
+  delayRecoveryPair(truck, victim, 3);
+  return false;
+}
+function recoveryTowStalled(truck, goal) {
+  const plan = truck.landAvoidance;
+  if (plan?.blocked && Math.hypot(plan.x - goal.x, plan.z - goal.z) < 3) return true;
+  const waypoint = plan?.route[plan.step] ?? goal;
+  const distance = Math.hypot(truck.x - waypoint.x, truck.z - waypoint.z);
+  const watch = truck.recoveryTowWatch;
+  if (!watch || watch.goal !== goal || Math.hypot(watch.x - waypoint.x, watch.z - waypoint.z) > 3 ||
+      distance < watch.distance - 0.5) {
+    truck.recoveryTowWatch = { goal, x:waypoint.x, z:waypoint.z, distance, time };
+    return false;
+  }
+  return time - watch.time >= 8;
+}
+function cancelGroundRecovery(truck) {
+  const victim = truck.tow;
+  if (victim) {
+    delayRecoveryPair(truck, victim, 18);
+    releaseTow(truck);
+  }
+  if (truck.recoveryTransport) {
+    const ship = units.find(s => s.recoveryMission && s.rescueTruck === truck);
+    if (ship?.ferryStage === "rescueWaiting")
+      releaseFerry(ship, units.filter(u => !u.dead && u.ferry === ship));
+  }
+  truck.landAvoidance = null;
 }
 function awaitFieldRecovery(unit) {
   if (unit.enemy || unit.type === "infantry" || unit.type === "recovery" ||
@@ -4187,7 +4248,7 @@ function computePowerAllocation(excludedBuilding = null) {
     if (b === excludedBuilding || b.hp <= 0) continue;
     const city = cities[b.cityIndex];
     if (city?.uprising) continue;
-    const cost = powerCosts[b.type] ?? 0;
+    const cost = b.localRescuePost ? 0 : powerCosts[b.type] ?? 0;
     if (cost <= 0) {
       poweredSet.add(b);
     } else {
@@ -5169,6 +5230,8 @@ for (const [i, c] of cities.entries()) {
     if (assignedTypes.length >= targetFacCount) break;
     if (!assignedTypes.includes(cand)) assignedTypes.push(cand);
   }
+  const addedRescuePost = !assignedTypes.includes("repair");
+  if (addedRescuePost) assignedTypes.push("repair");
   const baseFacRing = Math.min(22, Math.max(13, Math.min(c.districtHalfWidth, c.districtHalfDepth) + 2.8));
   const candidateFacOffsets = [
     facilityOffset,
@@ -5206,6 +5269,7 @@ for (const [i, c] of cities.entries()) {
       max: 500,
       ammo: 0,
       cooldown: 0,
+      localRescuePost: fType === "repair" && addedRescuePost,
       mesh: fMesh,
     });
   }
@@ -6026,7 +6090,7 @@ function updateTarget() {
   });
 }
 function addUnit(type, enemy = false, x = null, z = null, restoring = false) {
-  if (!restoring && !enemy && friendlyCount() >= armyLimit()) return null;
+  if (!restoring && !enemy && isCombatRosterType(type) && friendlyCount() >= armyLimit()) return null;
   const s = specs[type],
     mesh = createMilitaryModel(type, enemy ? (x > 130 ? 2 : x > 0 ? 3 : 1) : 0);
   const isSea = s.domain === "sea";
@@ -7375,10 +7439,11 @@ function restoreAlliedTroop(unit, home) {
   scene.add(unit.mesh);
   Object.assign(unit, { mode: "guard", target: null, guardCity: home.index, formation: null });
 }
-function addCityFacility(city, fType) {
-  if (!city || !buildSpecs[fType] || (city.facilities?.length ?? 0) >= 8) return false;
-  if (city.facilities.some((f) => f.type === fType && f.hp > 0)) return false;
-  const slotIdx = city.facilities.length;
+function addCityFacility(city, fType, restoredSlot = null) {
+  const restoring = Number.isInteger(restoredSlot);
+  if (!city || !buildSpecs[fType] || (city.facilities?.length ?? 0) >= (restoring ? 11 : 8)) return false;
+  if (!restoring && city.facilities.some((f) => f.type === fType && f.hp > 0)) return false;
+  const slotIdx = restoring ? restoredSlot : city.facilities.length;
   const angle = (slotIdx / 8) * Math.PI * 2 + 0.4;
   const radius = 11 + (slotIdx >= 4 ? 5 : 0);
   const off = { x: Math.cos(angle) * radius, z: Math.sin(angle) * radius };
@@ -9213,12 +9278,17 @@ function updateUI() {
   recruitButton.textContent = `預備役 ${recruits} · ${recruitStatus}`;
   const friendly = units.filter((u) => !u.enemy && !u.dead);
   const nuclearRoster = playerNukeSubUnlocked ? nuclearSubRosterLabel(friendly) : "";
+  const ownCombatants = friendly.filter(u => !u.allyTroop && u.autonomousHome == null &&
+    isCombatRosterType(u.type) && specs[u.type]?.damage > 0);
+  const available = ownCombatants.filter(u => u.mode === "idle" && u.guardCity == null &&
+    !u.ferry && !u.ferryStage && !u.allianceOrderLocked && readyToFight(u)).length;
+  const disabled = ownCombatants.filter(u => u.disabled || u.mode === "disabled").length;
+  const servicing = ownCombatants.filter(u => !u.disabled && u.mode !== "disabled" &&
+    (["resupply","repair"].includes(u.mode) || u.hp <= u.max * 0.35 || u.ammo < 1)).length;
+  const recovery = friendly.filter(u => u.type === "recovery").length;
   setText($("#unitinfo"),
-    "待命 " +
-    friendly.filter((u) => !u.allyTroop && u.mode === "idle").length +
-    " · 補給/維修 " +
-    friendly.filter((u) => !u.allyTroop && ["resupply", "repair", "disabled"].includes(u.mode))
-      .length +
+    `待命可用 ${available} 支 · 失能 ${disabled} 支 · 傷損/整補 ${servicing} 支` +
+    (recovery ? ` · 後勤救援 ${recovery} 台` : "") +
     (friendly.some((u) => u.allyTroop) ? ` · 盟軍 ${friendly.filter((u) => u.allyTroop).length}` : "") +
     (nuclearRoster ? ` · 核潛艦 ${nuclearRoster}` : ""));
   const trainingInfo = $("#traininginfo");
@@ -9234,6 +9304,7 @@ function updateUI() {
   setText($("#money"), Math.floor(money).toLocaleString());
   setText($("#income"), "+" + incomeAmount(income()));
   setText($("#army"), friendlyCount() + " / " + armyLimit());
+  $("#army").title = "作戰編制：包含編制內失能部隊，不含救援車";
   let n = 0;
   for (let i = 0; i < cities.length; i++) if (cities[i].owned) n++;
   setText($("#progress"), n + " / " + cities.length);
@@ -9396,6 +9467,7 @@ function save() {
               fuel,
               launchCarrier,
               recoveryTransport,
+              recoveryStationKey,
               recoveryMission,
               alliedRepairCity,
               rescueTruck,
@@ -9454,6 +9526,7 @@ function save() {
               kills: kills || 0,
               vetLevel: vetLevel || 0,
               recoveryTransport: recoveryTransport || undefined,
+              recoveryStationKey: type === "recovery" ? recoveryStationKey : undefined,
               recoveryMission: recoveryMission || undefined,
               alliedRepairCity: !enemy && Number.isInteger(alliedRepairCity) ? alliedRepairCity : undefined,
               rescueTruckIndex: savedUnitIndex.get(rescueTruck),
@@ -9490,6 +9563,7 @@ function save() {
   }
 }
 function loadCampaignState(s) {
+  recoveryStationCrews.clear();
   if (
     s &&
     s.version === 3 &&
@@ -9609,12 +9683,21 @@ function loadCampaignState(s) {
     playerAlliance = Number.isInteger(s.playerAlliance) && cities[s.playerAlliance] ? s.playerAlliance : null;
     cities.forEach((c, i) => {
       c.stock = Number.isFinite(c.stock) ? c.stock : 500;
-      const savedFacilities = s.cities[i]?.facilities;
-      for (const [slot, facility] of c.facilities.entries()) {
+      const savedFacilities = [...(s.cities[i]?.facilities ?? [])];
+      // 依設施種類復原，不讓新增的基本救援站把舊存檔的動態設施向後擠掉。
+      const matchingSlots = new Map();
+      for (const [slot, savedFacility] of savedFacilities.entries()) {
+        const occurrence = (matchingSlots.get(savedFacility.type) ?? 0) + 1;
+        matchingSlots.set(savedFacility.type, occurrence);
+        if (c.facilities.filter(f => f.type === savedFacility.type).length < occurrence)
+          addCityFacility(c, savedFacility.type, slot);
+      }
+      for (const facility of c.facilities) {
         facility.hp = facility.max;
         facility.ammo = 0;
-        const savedFacility = savedFacilities?.[slot];
-        if (savedFacility && savedFacility.type === facility.type) {
+        const index = savedFacilities.findIndex((record) => record.type === facility.type);
+        const savedFacility = index >= 0 ? savedFacilities.splice(index,1)[0] : null;
+        if (savedFacility) {
           facility.hp = clamp(Number.isFinite(savedFacility.hp) ? savedFacility.hp : facility.hp, 0, facility.max);
           facility.ammo = clamp(Number.isFinite(savedFacility.ammo) ? savedFacility.ammo : facility.ammo, 0, 200);
         }
@@ -9703,6 +9786,7 @@ function loadCampaignState(s) {
         reserveCity: u.enemy && Number.isInteger(u.reserveCity) && cities[u.reserveCity]
           ? u.reserveCity : undefined,
         recoveryTransport: u.recoveryTransport === true,
+        recoveryStationKey: u.type === "recovery" && typeof u.recoveryStationKey === "string" ? u.recoveryStationKey : undefined,
         fuel: specs[u.type].domain === "air" && Number.isFinite(u.fuel) ? clamp(u.fuel, 0, specs[u.type].fuelMax ?? 100) : undefined,
         originCity: Number.isInteger(u.originCity) && cities[u.originCity] ? u.originCity : undefined,
         sharedAlliedNukeSub: u.sharedAlliedNukeSub === true,
@@ -9972,7 +10056,7 @@ const AUTONOMOUS_ALERT_GARRISON = 8;
 const AUTONOMOUS_ALERT_HOLD = 25;
 function autonomousGarrison(index) {
   return units.filter((unit) => !unit.dead && unit.autonomousHome === index &&
-    specs[unit.type].domain !== "sea");
+    isCombatRosterType(unit.type) && specs[unit.type].domain !== "sea");
 }
 function autonomousDefenseAlert(city) {
   return !!city && (city.autonomousAlertUntil ?? 0) > time;
@@ -10541,6 +10625,60 @@ function peacetimeGarrisonSize(city) {
 }
 const ALLY_RECOVERY_RANGE = 220;
 const CITY_RECOVERY_TRUCK_STOCK = 45;
+const recoveryStationCrews = new Map();
+const buildingRecoveryKey = building => `b:${building.x.toFixed(2)},${building.z.toFixed(2)}`;
+function recoveryStationFacility(key) {
+  if (key?.startsWith("c:")) return cities[Number(key.slice(2))]?.facilities.find(f => f.type === "repair" && f.hp > 0);
+  if (key?.startsWith("b:")) return buildings.find(b => b.type === "repair" && b.hp > 0 && buildingRecoveryKey(b) === key);
+  return null;
+}
+function updateRecoveryStations() {
+  const stations = [];
+  for (const city of cities) {
+    if (city.abandoned || city.uprising) continue;
+    // 基本設施隨開局地圖生成；沒有資料的舊城同樣有一座。
+    if (!city.facilities.some(f => f.type === "repair")) addCityFacility(city, "repair", city.facilities.length);
+    const facility = city.facilities.find(f => f.type === "repair" && f.hp > 0);
+    if (facility) stations.push({key:`c:${city.index}`,city,facility,enemy:!city.owned});
+  }
+  for (const facility of buildings) {
+    if (facility.type === "repair" && facility.hp > 0) stations.push({key:buildingRecoveryKey(facility),city:null,facility,enemy:false});
+  }
+  const keys = new Set(stations.map(s => s.key));
+  const crew = units.filter(u => u.type === "recovery" && !u.dead);
+  const assigned = new Set();
+  for (const unit of crew) {
+    if (unit.recoveryStationKey && !keys.has(unit.recoveryStationKey) &&
+        !recoveryStationFacility(unit.recoveryStationKey)) unit.recoveryStationKey = undefined;
+  }
+  for (const {key,city,facility,enemy} of stations) {
+    let unit = crew.find(u=>u.recoveryStationKey === key && u.enemy === enemy && !assigned.has(u));
+    if (!unit) {
+      // 接編同城／同基地的現役車，包括仍待救的失能車，避免配發重複名額。
+      unit = crew.find(u=>u.recoveryStationKey == null && u.enemy === enemy && !assigned.has(u) &&
+        (city ? u.guardCity === city.index || u.autonomousHome === city.index || u.originCity === city.index
+          : u.guardCity == null && cityIsland(u) === cityIsland(facility) &&
+            Math.hypot(u.x-facility.x,u.z-facility.z) < 45));
+    }
+    if (unit) {
+      unit.recoveryStationKey = key;
+      assigned.add(unit);
+      recoveryStationCrews.set(key,{unit,enemy});
+      continue;
+    }
+    const last = recoveryStationCrews.get(key);
+    if (last?.enemy === enemy) {
+      if (!last.replaceAfter) last.replaceAfter = time + 30;
+      if (time < last.replaceAfter || facilityStock(facility) < CITY_RECOVERY_TRUCK_STOCK) continue;
+      consumeFacilityStock(facility,CITY_RECOVERY_TRUCK_STOCK);
+    }
+    unit = addUnit("recovery",enemy,facility.x,facility.z,true);
+    Object.assign(unit,{mode:enemy || city ? "guard" : "idle",guardCity:city?.index,
+      autonomousHome:city?.autonomous ? city.index : undefined,originCity:city?.index,recoveryStationKey:key});
+    assigned.add(unit);
+    recoveryStationCrews.set(key,{unit,enemy});
+  }
+}
 function playerAlliedRecoveryPosts() {
   const posts = new Set();
   if (playerAlliance == null || playerDiplomacy.exitAt) return posts;
@@ -10600,7 +10738,7 @@ function updateReserveGarrisons() {
   const helpingAllies = new Map();
   const peacePresent = (index) => (standing.get(index) ?? 0) + (helpingAllies.get(index) ?? 0);
   for (const unit of units) {
-    if (!unit.enemy || unit.dead || unit.guardCity == null) continue;
+    if (!unit.enemy || unit.dead || unit.guardCity == null || !isCombatRosterType(unit.type)) continue;
     deployed.set(unit.guardCity, (deployed.get(unit.guardCity) ?? 0) + 1);
     if (!unit.disabled && unit.mode === "guard")
       standing.set(unit.guardCity, (standing.get(unit.guardCity) ?? 0) + 1);
@@ -10614,7 +10752,7 @@ function updateReserveGarrisons() {
     const index = unit.reserveCity;
     const home = cities[index];
     if (!home || home.owned || unit.dead || unit.disabled || unit.mode !== "guard" ||
-        unit.guardCity !== index || frontline.has(index) || spotting.has(index) ||
+        !isCombatRosterType(unit.type) || unit.guardCity !== index || frontline.has(index) || spotting.has(index) ||
         (standing.get(index) ?? 0) <= peacetimeGarrisonSize(home) ||
         Math.hypot(unit.x - home.x, unit.z - home.z) > 27) continue;
     const spec = specs[unit.type];
@@ -10625,6 +10763,7 @@ function updateReserveGarrisons() {
     deployed.set(index, deployed.get(index) - 1);
   }
   const alliedRecoveryPosts = playerAlliedRecoveryPosts();
+  updateRecoveryStations();
   const activated = new Set([...frontline, ...spotting, ...alliedRecoveryPosts]);
   for (const [index, city] of cities.entries()) {
     if (!city.owned && city.reserveRoster?.length && peacePresent(index) < peacetimeGarrisonSize(city)) activated.add(index);
@@ -10643,17 +10782,7 @@ function updateReserveGarrisons() {
       repair = city.facilities.find((f) => f.type === "repair" && f.hp > 0);
       logBattle(`${city.name} 建立戰地維修中心，準備回收失能盟軍載具。`, "ally", city);
     }
-    if ((frontline.has(index) || alliedRecoveryPosts.has(index)) && repair &&
-        city.stock >= CITY_RECOVERY_TRUCK_STOCK && !units.some((unit) =>
-        unit.enemy && !unit.dead && !unit.disabled && unit.type === "recovery" && unit.guardCity === index)) {
-      const truck = addUnit("recovery", true, repair.x, repair.z);
-      if (truck) {
-        Object.assign(truck, { mode: "guard", guardCity: index, reserveCity: index });
-        city.stock -= CITY_RECOVERY_TRUCK_STOCK;
-        if (alliedRecoveryPosts.has(index)) logBattle(`${city.name} 已派出裝甲救援拖車。`, "ally", city);
-      }
-    }
-    if (frontline.has(index) && repair && city.stock >= 300 &&
+    if (frontline.has(index) && repair && !repair.localRescuePost && city.stock >= 300 &&
         waterRouteClear(city.landingPosition, city.landingPosition) &&
         !units.some((unit) => unit.enemy && !unit.dead && unit.type === "carrier" && unit.guardCity === index)) {
       const dock = city.landingPosition;
@@ -11415,7 +11544,7 @@ function nuclearSubRosterLabel(friendly = units) {
 function alliedNuclearDevelopmentStatus() {
   if (playerNukeSubUnlocked) return `科技已解鎖 · ${nuclearSubRosterLabel()}`;
   if (playerAlliance == null || cities.filter(activePlayerAlly).length < 2) return "需總部與至少 2 座 AI 盟城";
-  if (friendlyCount() + training.length + ALLIED_NUCLEAR_DELIVERY_SIZE > armyLimit())
+  if (friendlyCount() + combatTrainingCount() + ALLIED_NUCLEAR_DELIVERY_SIZE > armyLimit())
     return "需 3 個空餘編制名額（含訓練佇列）才能一次交付";
   if (money < ALLIED_NUCLEAR_RESEARCH_COST) return "研發需 $900，目前資金不足";
   return "付款 $900 即時解鎖並交付 3 艘";
@@ -11439,7 +11568,7 @@ function developAlliedNuclearSub() {
   if (campaignDefeated()) return showDefeat();
   const partners = cities.filter(activePlayerAlly);
   if (playerNukeSubUnlocked || playerAlliance == null || partners.length < 2 ||
-      friendlyCount() + training.length + ALLIED_NUCLEAR_DELIVERY_SIZE > armyLimit() ||
+      friendlyCount() + combatTrainingCount() + ALLIED_NUCLEAR_DELIVERY_SIZE > armyLimit() ||
       money < ALLIED_NUCLEAR_RESEARCH_COST) return notify(alliedNuclearDevelopmentStatus());
   // 先確認編制足以完整交付；資金、科技與艦艇在同一次操作更新。
   const attackSub = addUnit("submarine", false, fleetHarbor.x, fleetHarbor.z);
@@ -11841,7 +11970,7 @@ function triggerCityUprising(index, sponsorCity = null, isDemoteDefiance = false
     let slot = 0;
     for (const unit of units) {
       // 港防艦不參與爭奪陸上市中心，守在原港等治理結果。
-      if (unit.dead || unit.autonomousHome !== index || specs[unit.type].domain === "sea") continue;
+      if (unit.dead || unit.autonomousHome !== index || unit.type === "recovery" || specs[unit.type].domain === "sea") continue;
       scene.remove(unit.mesh);
       unit.mesh = createMilitaryModel(unit.type, city.x > 130 ? 2 : city.x > 0 ? 3 : 1);
       // Push autonomous rebels out to perimeter (15u) so they cannot 0-second insta-capture the center
@@ -12199,7 +12328,7 @@ function trainAutomatically(type, anchor = base) {
   if (queued) return `訓練${specs[queued.type].name} · 剩 ${Math.ceil(queued.remaining / trainingRate(queued))} 秒`;
   const spec = specs[type];
   const facility = type === "infantry" ? "hq" : spec.need;
-  if (friendlyCount() + training.length >= armyLimit())
+  if (isCombatRosterType(type) && friendlyCount() + combatTrainingCount() >= armyLimit())
     return "等待作戰部隊返回或可用兵力名額";
   const status = (facility === "hq" || findOperationalFacility(facility, anchor)
     ? "" : prepareFacility(facility, anchor)) || preparePower(anchor);
@@ -12275,10 +12404,11 @@ function recoveryStagingArea() {
     const island = cityIsland(unit);
     if (!island) continue;
     const rescueVehicle = units.some((vehicle) => vehicle.type === "recovery" && !vehicle.enemy &&
-      !vehicle.dead && !vehicle.disabled && !vehicle.recoveryTransport && cityIsland(vehicle) === island);
+      !vehicle.dead && !vehicle.disabled && !vehicle.tow && !vehicle.recoveryTransport &&
+      recoveryRouteAvailable(vehicle, unit));
     if (rescueVehicle) continue;
     const staging = island === cityIsland(base) ? base :
-      cities.find((city) => city.owned && cityIsland(city) === island);
+      cities.find((city) => city.owned && !city.uprising && !city.abandoned && cityIsland(city) === island);
     if (staging) return staging;
     if (units.some((vehicle) => isFerry(vehicle) && !vehicle.enemy && !vehicle.dead &&
         !vehicle.disabled && vehicle.ferryStage && vehicle.ferryDestination != null &&
@@ -12317,7 +12447,7 @@ function connectedRecoveryBerths(from, to) {
 }
 function dispatchCarrierRecovery(enemy) {
   const trucks = units.filter((unit) => unit.type === "recovery" && unit.enemy === enemy &&
-    !unit.dead && !unit.disabled && !unit.tow && !unit.recoveryTransport && !unit.ferry && !unit.ferryStage);
+    !unit.dead && !unit.disabled && !recoveryCrewOnHold(unit) && !unit.tow && !unit.recoveryTransport && !unit.ferry && !unit.ferryStage);
   if (enemy && !trucks.length) return false;
   const order = { troopship:0, landing:1, supplyship:2, carrier:3 };
   const ships = units.filter((vessel) => isFerry(vessel) && vessel.enemy === enemy &&
@@ -12331,12 +12461,12 @@ function dispatchCarrierRecovery(enemy) {
     if (victim.enemy !== enemy && !activePlayerAlly(cities[victim.guardCity]) && !enemy) continue;
     const island = cityIsland(victim);
     if (!island ||
-        trucks.some((truck) => cityIsland(truck) === island && canRecoverUnit(truck, victim) &&
+        trucks.some((truck) => recoveryRouteAvailable(truck, victim) &&
           (!enemy || enemyRepairFacility(truck)))) continue;
     const destinations = recoveryBerths(victim, island);
     let departureFound = false, shipFound = false;
     for (const truck of trucks) {
-      if (cityIsland(truck) === island || !canRecoverUnit(truck, victim)) continue;
+      if (cityIsland(truck) === island || recoveryPairDeferred(truck, victim) || !canRecoverUnit(truck, victim)) continue;
       const source = enemy ? cities[truck.guardCity] : null;
       if (enemy && !enemyRepairFacility(truck)) continue;
       const departures = enemy ? source?.landingPosition?.inland ? [{ dock: source.landingPosition }] : []
@@ -12373,7 +12503,7 @@ function dispatchCarrierRecovery(enemy) {
 function updateMuster() {
   if (recruits < reserveLimit) recruitAutomatically();
   const rescueSite = recoveryStagingArea();
-  if (rescueSite && friendlyCount() + training.length < armyLimit()) {
+  if (rescueSite) {
     const trainingSite = cityIsland(rescueSite) === cityIsland(base) || rescueSite.remoteRescueSite
       ? base : rescueSite;
     musterProgress = trainAutomatically("recovery", trainingSite);
@@ -13817,6 +13947,28 @@ function simulation(dt) {
     if (victim && (unit.dead || unit.disabled || victim.dead || !victim.disabled))
       releaseTow(unit);
   }
+  const fieldCasualties = units.filter(candidate => candidate.disabled && !candidate.dead && specs[candidate.type]?.domain === "land")
+    .sort((a,b) => (b.recoveryInterruptedAt ?? -1) - (a.recoveryInterruptedAt ?? -1));
+  const recoveryAssignments = new Map();
+  if (fieldCasualties.length) {
+    const responders = units.filter(unit => unit.type === "recovery" && !unit.dead && !unit.disabled &&
+      !unit.tow && !unit.ferry && !unit.ferryStage && !unit.recoveryTransport && !recoveryCrewOnHold(unit) &&
+      (!unit.enemy || enemyRepairFacility(unit)));
+    for (const casualty of fieldCasualties) {
+      if (casualty.beingTowed || casualty.recoveryTransport || casualty.ferry) continue;
+      const island = cityIsland(casualty);
+      if (!island) continue;
+      let nearest = null, best = Infinity;
+      const incident = recoveryPickupSite(casualty) ?? casualty;
+      for (const unit of responders) {
+        if (unit === casualty || recoveryAssignments.has(unit) || !canRecoverUnit(unit,casualty) ||
+            cityIsland(unit) !== island) continue;
+        const distance = (unit.x-casualty.x)**2 + (unit.z-casualty.z)**2;
+        if (distance < best && recoveryRouteAvailable(unit, casualty, incident)) { nearest = unit; best = distance; }
+      }
+      if (nearest) recoveryAssignments.set(nearest,casualty);
+    }
+  }
   for (const u of units) {
     if (u.dead || u.ferry || u.ferryStage) continue;
     const s = specs[u.type];
@@ -13863,6 +14015,7 @@ function simulation(dt) {
       continue;
     }
     if (u.type === "recovery" && !u.disabled) {
+      if (recoveryCrewOnHold(u)) { cancelGroundRecovery(u); continue; }
       if (u.enemy && !u.recoveryTransport && !enemyRepairFacility(u)) continue;
       if (u.tow && !canRecoverUnit(u, u.tow)) releaseTow(u);
       let victim = u.tow;
@@ -13871,9 +14024,9 @@ function simulation(dt) {
           ? units.find((ship) => ship.recoveryMission && ship.rescueTruck === u)?.rescueVictim
           : null;
         let nearest = Infinity;
-        for (const candidate of units) {
+        for (const candidate of fieldCasualties) {
           if (candidate === u || !canRecoverUnit(u, candidate) || candidate.dead ||
-              (reserved ? candidate !== reserved : candidate.recoveryTransport) ||
+              (reserved ? candidate !== reserved : candidate.recoveryTransport || recoveryAssignments.get(u) !== candidate) ||
               !candidate.disabled || candidate.beingTowed ||
               specs[candidate.type].domain !== "land" || cityIsland(candidate) !== cityIsland(u)) continue;
           const dx = candidate.x - u.x;
@@ -13913,13 +14066,21 @@ function simulation(dt) {
           if (d > handoffRadius) {
             // 只放行傷車所在的區域；其他城市、港站及據點仍照常避開。
             marchLandToward(u, recoverySite, dt, victim.towing ? recoverySite : u.towPickupSite);
+            if (recoveryTowStalled(u, recoverySite)) {
+              // 本車不可把傷車一直鎖在無路可走的任務；其他合格的車仍可接手。
+              if (victim.towing) { victim.x = u.x - 2; victim.z = u.z + 1; }
+              cancelGroundRecovery(u);
+              continue;
+            }
           } else if (!victim.towing) {
             victim.towing = true;
+            u.recoveryTowWatch = null;
           } else if (u.recoveryTransport) {
             // Wait at the rendezvous until the recovery ferry arrives.
           } else {
             // 在維修範圍內才卸車；保留實際位置，不傳送到設施中心。
             victim.disabled = false;
+            victim.recoveryInterruptedAt = null;
             releaseTow(u);
             victim.hp = Math.max(victim.hp, 10, victim.max * 0.12);
             victim.mode = victim.enemy ? "guard" : "repair";
@@ -13938,10 +14099,13 @@ function simulation(dt) {
             victim.x = u.x - 2;
             victim.z = u.z + 1;
           }
-        }
+        } else cancelGroundRecovery(u);
         // 拖救優先；不能同一幀又按舊的維修／補給命令往反方向行駛。
         continue;
       }
+      const station = recoveryStationFacility(u.recoveryStationKey);
+      if (station && u.mode !== "retreat" && cityIsland(u) === cityIsland(station) &&
+          Math.hypot(station.x-u.x,station.z-u.z)>5.5) marchLandToward(u,station,dt);
     }
     if (u.disabled) continue;
     if (["recon", "drone", "radartruck"].includes(u.type)) {
@@ -14414,6 +14578,8 @@ function simulation(dt) {
     if (u.dead || u.mode === "aboard" || u.enemy && u.type === "recovery" && u.tow ||
         u.enemy && u.hp < u.max * 0.5 && specs[u.type].domain === "land" && enemyRepairFacility(u)) continue;
     const s = specs[u.type];
+    if (u.type === "recovery" && u.recoveryStationKey && !u.disabled &&
+        !u.ferry && !u.recoveryTransport && u.mode !== "retreat") continue;
     if (u.disabled) {
       u.mesh.position.set(u.x, 0.25, u.z);
       continue;
@@ -14459,6 +14625,7 @@ function simulation(dt) {
               // 指定城戰線不因距離近就轉向別城守軍；仍可還擊，也要接戰目標城的增援。
               if (assignedCityAttack && v !== recentAttacker && unrelatedCityContact(v, u.target)) continue;
               let score = distance;
+              if (v.type === "recovery" && v.recoveryStationKey && !v.tow && !v.recoveryTransport) score += maxRangeSq;
               if (v === recentAttacker) score *= 0.18;
               else if (s.domain === "sea" && domain === "sea" && specs[v.type].damage > 0) score *= 0.35;
               else if (domain === s.domain && specs[v.type].damage > 0) score *= 0.55;
@@ -15270,7 +15437,7 @@ function simulation(dt) {
       cities[carrier.target] && !cities[carrier.target].owned &&
       Math.hypot(carrier.x - cities[carrier.target].x, carrier.z - cities[carrier.target].z) <= specs.carrier.aircraftRange &&
       !carrier.unloaded &&
-      friendlyCount() + training.length + 2 <= armyLimit() && recruits >= 2
+      friendlyCount() + combatTrainingCount() + 2 <= armyLimit() && recruits >= 2
     ) {
       recruits -= 2;
       carrier.unloaded = true;
@@ -16182,7 +16349,7 @@ const barOffset = new THREE.Vector3();
 const transportTypes = new Set(["landing", "transport", "transportheli"]);
 function transportCapacityMessage() {
   if (recruits < 3) return "需要 3 名預備役";
-  if (friendlyCount() + training.length + 3 > armyLimit()) return "等待 3 支部隊名額";
+  if (friendlyCount() + combatTrainingCount() + 3 > armyLimit()) return "等待 3 支部隊名額";
   return "";
 }
 function transportStatus(unit) {
@@ -16342,14 +16509,16 @@ function updateBars() {
         cities[inspected.guardCity] : cities[inspected.ferryDestination]) ??
         resourceIslands[inspected.ferryIsland] ?? inspected.resourceTarget;
       const contact = inspected.localEngagement;
-      const rescueStatus = inspected.type === "recovery" && inspected.tow
+      const isolated = inspected.type === "recovery" && recoveryCrewOnHold(inspected) && !inspected.ferry;
+      const rescueStatus = isolated ? "所屬救援站暫停派車，待城市恢復" :
+        inspected.type === "recovery" && inspected.tow
         ? (inspected.tow.towing ? "正在拖回受損載具" : "已出勤，前往失能載具")
         : inspected.disabled ? (inspected.towing ? "失能，拖救車運送中" :
         inspected.beingTowed ? "失能，拖救車已出勤" : inspected.recoveryTransport ? "失能，跨海拖救已派出" :
         `失能，${inspected.recoveryWaitReason ?? "等待拖救"}`) :
         inspected.alliedRepairCity != null && activePlayerAlly(cities[inspected.alliedRepairCity])
           ? `在盟城${cities[inspected.alliedRepairCity].name}維修` : null;
-      const status = "狀態：" + (routeBlocked ? "無安全陸路，等待重新規劃" : replanning ? "行進受阻，重新規劃路線" :
+      const status = "狀態：" + (isolated ? rescueStatus : routeBlocked ? "無安全陸路，等待重新規劃" : replanning ? "行進受阻，重新規劃路線" :
         rescueStatus ?? (inspected.rally ? "集結等待隊友" : (navalStatus ?? statusNames[inspected.mode] ?? inspected.mode))) +
         (orderTarget ? ` · 目標：${orderTarget.name}` : "") +
         (contact && !contact.dead && !contact.disabled && orderTarget ? ` · 接觸敵軍：${specs[contact.type].name}` : "") +
@@ -16665,6 +16834,7 @@ if (
     },
     damageUnit,
     inspectUnit,
+    updateUI,
     addBuilding,
     order,
     selectCity,
@@ -16839,6 +17009,7 @@ if (
         scene.remove(u.mesh);
       }
       units.length = 0;
+      recoveryStationCrews.clear();
       resetCombatGrids();
       for (const b of buildings) scene.remove(b.mesh);
       buildings.length = 0;

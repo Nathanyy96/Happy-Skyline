@@ -296,7 +296,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   get fuelStock() { return fuelStock; }, set fuelStock(v) { fuelStock = v; },
   get playerAlliance() { return playerAlliance; },
   get playerCityName() { return playerCityName; }, get won() { return won; },
-  landAvoidanceWaypoint, warningZoneIntersects, cityPatrolScanRadius, advanceUnit, specs,
+  triggerCityUprising, landAvoidanceWaypoint, warningZoneIntersects, cityPatrolScanRadius, advanceUnit, specs,
   campaignLayout, islands, cities, units, buildings, navalRoute, updateFerries, dispatchArmyEvacuations, placementIssue, developedIncome, cityStockCap, resourceIslands, waterRouteClear, ferryDock, groundCanMove, isSolidIslandLand, cityIsland, navalWaypoint, seaHullClear, retreatDestination,
   allianceGovernance, activeAllianceVotes, allianceJointTargets, attackOrders, updateAttackOrders, updatePlayerWarAttrition, showAllyInvite, rivalMissions, updateResourceIslandsAndAlliedOffensives,
   battleLogEntries, updateCityAlliances, alliedDefenseCalls, updateAllianceDefense, needsAlliedSupport, dispatchPlayerSupportToAlly,
@@ -3350,7 +3350,7 @@ test("盟軍佔領 A 城後不會脫盟；沒有維修中心也會動員拖救�
   wc.updateReserveGarrisons();
   assert.ok(target.facilities.some((f) => f.type==="repair" && f.hp>0));
   assert.ok(wc.units.some((u) => u.type==="recovery" && u.enemy && u.guardCity===target.index));
-  assert.ok(target.stock < 600, "維修中心與拖車都使用盟城庫存，不免費生成");
+  assert.equal(target.stock,600,"每城的首次救援站及配置車是基本設備，不扣調度庫存");
   wc.simulation(1/30);
   assert.ok(armor.beingTowed || !armor.disabled, "不是只顯示通知，已有實體拖車接單");
   for(let i=0;i<900 && armor.disabled;i++) wc.simulation(1/30);
@@ -3383,9 +3383,11 @@ test("交戰期間同島盟城派車救援，但不會替無盟約的城市拖�
   wc.updateReserveGarrisons();
   const truck=wc.units.find(u=>u.type==="recovery" && u.enemy && u.guardCity===ally.index);
   assert.ok(truck,"不必等目標城被佔領，同島後方正式盟城就應動員拖車");
-  assert.equal(wc.units.some(u=>u.type==="recovery" && u.enemy && u.guardCity===neutral.index),false);
+  const neutralRescue=wc.units.find(u=>u.type==="recovery" && u.enemy && u.guardCity===neutral.index);
+  assert.ok(neutralRescue,"無盟約城市也有自家的基本救援車");
   wc.simulation(1/30);
-  assert.equal(truck.tow,disabled);
+  assert.ok(truck.tow===disabled);
+  assert.ok(neutralRescue.tow!==disabled,"派車權限不是全圖所有陣營共享");
 });
 
 test("拖救車失能會放開拖車，另一輛救援車可以接手", () => {
@@ -3849,4 +3851,169 @@ test("無城市的資源島可等待運輸、沿海路接回失能車，跨海�
   assert.equal(victim.ferry, null);
   assert.equal(truck.tow, victim);
   assert.equal(wc.cityIsland(victim), wc.cityIsland(wc.base), "傷車靠泊後才回到主島");
+});
+
+test("各城市至少一座救援站，每站配置一台救援車，不占玩家或自治城作戰編制", () => {
+  const {wc,localStorageMock}=bootRealEngine(undefined,true);
+  for(const u of wc.units)u.dead=true;
+  wc.setAutoMuster(false);
+  const own=wc.cities.find(c=>c.name==="灰石鎮");
+  const free=wc.cities.find(c=>c.name==="紅河鎮");
+  const ally=wc.cities.find(c=>c!==own&&c!==free);
+  Object.assign(own,{owned:true,uprising:false,abandoned:false});
+  Object.assign(free,{owned:true,autonomous:true,uprising:false,abandoned:false});
+  wc.joinPlayerAlliance(ally);
+  wc.addBuilding("power",wc.base.x+12,wc.base.z);
+  const site=wc.addBuilding("repair",wc.base.x+22,wc.base.z);
+  const existing=wc.addUnit("recovery",false,site.x,site.z,true);
+  for(let i=0;i<wc.armyLimit();i++) wc.addUnit("tank",false,wc.base.x+2,wc.base.z+20,true);
+  assert.equal(wc.friendlyCount(),wc.armyLimit(),"救援車不應占用坦克編制");
+  wc.time+=1;
+  wc.updateReserveGarrisons();
+  const crew=(code)=>wc.units.filter(u=>!u.dead&&u.type==="recovery"&&u.recoveryStationKey===code);
+  assert.equal(wc.cities.filter(c=>c.facilities.some(f=>f.type==="repair")).length,84);
+  for(const city of wc.cities){
+    const trucks=crew(`c:${city.index}`);
+    assert.equal(trucks.length,1,`每城一台：${city.name}`);
+    assert.equal(trucks[0].enemy,!city.owned);
+  }
+  assert.ok(existing.recoveryStationKey?.startsWith("b:"),"既有救援車應被接編，不另配一台");
+  assert.equal(crew(existing.recoveryStationKey).length,1);
+  assert.equal(wc.friendlyCount(),wc.armyLimit());
+  assert.equal(crew(`c:${free.index}`)[0].autonomousHome,free.index);
+  wc.time+=1;
+  wc.updateReserveGarrisons();
+  assert.ok(wc.cities.every(city=>crew(`c:${city.index}`).length===1),"不用每次更新都再配一台");
+  wc.save();
+  const state=campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,
+    campaign:JSON.parse(localStorageMock.getItem("warclash-save"))}));
+  const reload=bootRealEngine(state,true).wc;
+  reload.time+=1;
+  reload.updateReserveGarrisons();
+  assert.equal(reload.units.filter(u=>!u.dead&&u.type==="recovery"&&u.recoveryStationKey===`c:${free.index}`).length,1);
+});
+
+test("救援車失能仍占本站配置，不會靠無限免費重發；被摧毀後以庫存補車", () => {
+  const {wc}=bootRealEngine(undefined,true);
+  const city=wc.cities.find(c=>c.name==="灰石鎮");
+  city.stock=245;
+  for(const u of wc.units)u.dead=true;
+  wc.time+=1;wc.updateReserveGarrisons();
+  const station=`c:${city.index}`;
+  const crew=()=>wc.units.filter(u=>!u.dead&&u.recoveryStationKey===station);
+  assert.equal(crew().length,1);
+  const first=crew()[0];const initial=city.stock;
+  first.disabled=true;first.mode="disabled";
+  wc.time+=10;wc.updateReserveGarrisons();
+  assert.equal(crew().length,1);
+  first.dead=true;
+  wc.time+=1;wc.updateReserveGarrisons();
+  assert.equal(crew().length,0);
+  wc.time+=31;wc.updateReserveGarrisons();
+  assert.equal(crew().length,1);
+  assert.notEqual(crew()[0],first);
+  assert.equal(city.stock,initial-45,"補車使用本城庫存");
+});
+
+test("可用部隊不混入失能、傷損或維修部隊，救援車另列後勤", () => {
+  const {wc,mockDoc}=bootRealEngine(undefined,true);
+  for(const u of wc.units)u.dead=true;
+  const {x,z}=wc.base;
+  wc.addUnit("tank",false,x+1,z);
+  Object.assign(wc.addUnit("tank",false,x+3,z),{mode:"disabled",disabled:true,hp:1});
+  Object.assign(wc.addUnit("tank",false,x+5,z),{mode:"repair",hp:25});
+  Object.assign(wc.addUnit("tank",false,x+7,z),{mode:"idle",hp:30});
+  Object.assign(wc.addUnit("tank",false,x+9,z),{mode:"resupply",ammo:0});
+  Object.assign(wc.addUnit("tank",false,x+11,z),{mode:"attack",target:0});
+  wc.addUnit("recovery",false,x+15,z);
+  wc.updateUI();
+  assert.match(mockDoc.getElementById("unitinfo").textContent,/待命可用 1 支 · 失能 1 支 · 傷損\/整補 3 支 · 後勤救援 1 台/);
+  assert.match(mockDoc.getElementById("army").textContent,/^6 \/ /);
+});
+
+test("起義救援站只停本城；卡在無關警戒圈的出勤車會解單，留給另一站接手", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  wc.setAutoMuster(false);
+  for (const u of wc.units) u.dead = true;
+  const { x, z } = wc.base;
+  const ground = wc.cityIsland(wc.base);
+  const loc = (dx, dz) => ({ x:x+dx, z:z+dz });
+  const incident = wc.cities[1], blocker = wc.cities[2], uprising = wc.cities[3];
+  for (const c of wc.cities) c._island = null;
+  for (const [c, p] of [[incident,loc(62,18)], [blocker,loc(50,18)], [uprising,loc(120,-75)]]) {
+    Object.assign(c, p, { _island: ground, _nearestCityDist:90, _defHullCache:null,
+      buildingLots:[], harborOutpost:null, advancedDefense:false });
+  }
+  assert.ok([loc(50,18),loc(50,49),loc(50,68),loc(56,18)].every(p=>wc.cityIsland(p)===ground));
+  uprising.owned = true;
+  uprising.autonomous = true;
+  uprising.stock = 0;
+  const make = (type, p, extra = {}) => Object.assign(wc.addUnit(type,false,p.x,p.z,true), extra);
+  const parked = make("recovery",loc(56,18), { autonomousHome:uprising.index, recoveryStationKey:`c:${uprising.index}` });
+  const bad = make("recovery",loc(50,49));
+  const eligible = make("recovery",loc(50,68), { guardCity:blocker.index, originCity:blocker.index });
+  const victim = make("tank",loc(50,18), { disabled:true, hp:1, mode:"disabled", target:incident.index });
+  const parkedAt = [parked.x, parked.z], crashAt = [victim.x, victim.z];
+  wc.triggerCityUprising(uprising.index);
+  assert.equal(parked.enemy,false,"本城站車停用，不翻陣營、不被重新投放到城郊");
+  assert.deepEqual([parked.x,parked.z],parkedAt);
+  const route = wc.landAvoidanceWaypoint(bad,victim.x,victim.z,null,incident);
+  assert.equal(route,bad,"實際警戒圈擋住首輛車，不是猜測路徑");
+  assert.ok(bad.landAvoidance.hazards.some(h=>h.x===blocker.x&&h.z===blocker.z));
+  assert.notEqual(wc.landAvoidanceWaypoint(eligible,victim.x,victim.z,null,incident),eligible,"另一輛本區車有原本就合法的路線");
+  // 模擬在源城變更、警戒圈新增前，舊命令已把傷車鎖給最近的一台。
+  Object.assign(bad,{ tow:victim, towPickupSite:incident });
+  victim.beingTowed = true;
+  wc.simulation(1/30);
+  assert.equal(bad.tow,null,"遇到無安全陸路必須解除傷車的舊預約");
+  assert.equal(victim.beingTowed,false);
+  assert.deepEqual([victim.x,victim.z],crashAt);
+  wc.simulation(1/30);
+  assert.equal(eligible.tow,victim,"未起義的另一城主動接手");
+  for(let i=0;i<420 && !victim.towing;i++) {
+    wc.simulation(1/30);
+    assert.ok(Math.hypot(bad.x-blocker.x,bad.z-blocker.z)>=wc.cityPatrolScanRadius(blocker),
+      "未獲授權的車仍無權闖入後備警戒圈");
+  }
+  assert.ok(victim.towing || !victim.disabled, "新車須真的在地圖上走到傷車，不只顯示派遣");
+  assert.deepEqual([parked.x,parked.z],parkedAt);
+});
+
+test("救援車會重找可走的窄陸橋，不因粗網格把兩座半島誤判不通", () => {
+  const { wc } = bootRealEngine(undefined,true);
+  wc.setAutoMuster(false);
+  for(const u of wc.units)u.dead=true;
+  // 製作不與正式地圖重疊的純測試島；下方只有一條 14u 的真實陸橋。
+  const ox = -1900, oz = 1904;
+  const outline = [[0,0],[140,0],[140,86],[110,86],[110,14],[30,14],[30,86],[0,86]]
+    .map(([x,z])=>({x:ox+x,z:oz+z}));
+  const edgeRows = new Map();
+  const edges = outline.map((a,i) => {
+    const b = outline[(i+1)%outline.length];
+    const edge = { a,b,minX:Math.min(a.x,b.x),maxX:Math.max(a.x,b.x),
+      minZ:Math.min(a.z,b.z),maxZ:Math.max(a.z,b.z) };
+    for(let r=Math.floor(edge.minZ/24);r<=Math.floor(edge.maxZ/24);r++){
+      if(!edgeRows.has(r))edgeRows.set(r,[]);
+      edgeRows.get(r).push(edge);
+    }
+    return edge;
+  });
+  const island = { id:"測試窄陸橋",x:ox+70,z:oz+43,minX:ox,maxX:ox+140,minZ:oz,maxZ:oz+86, outline, edgeRows, edges };
+  wc.islands.unshift(island);
+  const p = {x:ox+18,z:oz+70}, q={x:ox+122,z:oz+70};
+  assert.equal(wc.cityIsland(p),island);
+  assert.equal(wc.cityIsland(q),island);
+  assert.equal(worldMod.worldLandClear(island,p,q),false,"不能穿越中間的水域");
+  assert.equal(worldMod.worldGroundRoute(island,p,q).length,0,"這個狹路恰好不在既有粗網格上");
+  const rig=wc.addUnit("recovery",false,p.x,p.z,true);
+  const victim=Object.assign(wc.addUnit("tank",false,q.x,q.z,true),{ hp:1,disabled:true,mode:"disabled" });
+  const point=wc.landAvoidanceWaypoint(rig,q.x,q.z,null,victim);
+  assert.ok(point && point!==rig,"細網格可重規劃到窄陸橋");
+  for(let i=0;i<950 && !victim.towing;i++){
+    const last={x:rig.x,z:rig.z};
+    wc.simulation(1/30);
+    assert.equal(wc.cityIsland(rig),island,"每一步都必須在實際陸地");
+    assert.ok(Math.hypot(rig.x-last.x,rig.z-last.z)<2,"不能瞬移");
+  }
+  assert.ok(victim.towing || !victim.disabled,"道路不只是規劃出來，救援車要走到傷車");
 });

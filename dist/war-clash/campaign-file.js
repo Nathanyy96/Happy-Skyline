@@ -201,6 +201,8 @@ function validate(state) {
       (u.alliedRepairCity != null && (u.enemy || !Number.isInteger(u.alliedRepairCity) ||
         u.alliedRepairCity < 0 || u.alliedRepairCity >= state.cities.length)) ||
       (u.recoveryTransport != null && typeof u.recoveryTransport !== "boolean") ||
+      (u.recoveryStationKey != null && (u.type !== "recovery" || typeof u.recoveryStationKey !== "string" ||
+        !/^(?:c:[0-9]{1,3}|b:-?[0-9]{1,5}\.[0-9]{2},-?[0-9]{1,5}\.[0-9]{2})$/.test(u.recoveryStationKey))) ||
       (u.recoveryMission != null && (typeof u.recoveryMission !== "boolean" || !isFerryType(u.type))) ||
       (u.rescueTruckIndex != null && (!Number.isInteger(u.rescueTruckIndex) || u.rescueTruckIndex < 0 || u.rescueTruckIndex >= state.units.length)) ||
       (u.rescueVictimIndex != null && (!Number.isInteger(u.rescueVictimIndex) || u.rescueVictimIndex < 0 || u.rescueVictimIndex >= state.units.length)) ||
@@ -478,7 +480,7 @@ export function readCampaignFile(json) {
     units: state.units.map((unit) => {
       const result = fields(unit, ["type", "enemy", "x", "z", "hp", "ammo", "target", "mode",
         "disabled", "reserve", "unloaded", "formation", "resumeTarget", "raidGroup", "guardCity", "guardPostX", "guardPostZ",
-        "allyTroop", "allyHome", "jointOccupation", "recoveryTransport", "recoveryMission", "alliedRepairCity", "rescueTruckIndex", "rescueVictimIndex", "rescuePickup", "rally", "rallyX", "rallyZ", "towIndex", "towAttached", "ferryIndex", "ferryStage", "ferrySupport", "fuel", "launchCarrierIndex",
+        "allyTroop", "allyHome", "jointOccupation", "recoveryTransport", "recoveryStationKey", "recoveryMission", "alliedRepairCity", "rescueTruckIndex", "rescueVictimIndex", "rescuePickup", "rally", "rallyX", "rallyZ", "towIndex", "towAttached", "ferryIndex", "ferryStage", "ferrySupport", "fuel", "launchCarrierIndex",
         "ferryDestination", "ferryIsland", "ferryOriginCity", "ferryManifestSize", "ferryLeftAshore", "resourceGuardIsland",
         "reserveCity", "originCity", "autonomousHome",
         "sharedAlliedNukeSub", "originNation", "kills", "vetLevel",

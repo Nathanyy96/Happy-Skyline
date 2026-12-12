@@ -60,3 +60,5 @@ jobs:
         run: node war-clash-frontline-recovery-browser-test.mjs
       - name: Check responsive autonomous defense mobilization and stand-down
         run: node war-clash-autonomous-alert-browser-test.mjs
+      - name: Check city rescue stations and available army counts
+        run: node war-clash-recovery-roster-browser-test.mjs

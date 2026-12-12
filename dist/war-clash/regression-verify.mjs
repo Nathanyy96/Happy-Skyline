@@ -189,7 +189,7 @@ test("7. 0.5.9 跨島戰術浮橋、3D 海上基建視覺與原住民搶修／�
 test("8. 0.6.0 強權王朝崛起、海島海軍反登陸聯盟與玩家島嶼強城擴建驗證", () => {
   const navSrc = fs.readFileSync(path.join(dir, "navigation.js"), "utf8");
   assert.ok(gameSrc.includes("function updateRivalDynastiesAndIslandFortresses()"), "應實裝強權王朝與海島強權成長系統");
-  assert.ok(gameSrc.includes("function addCityFacility(city, fType)"), "應支援於城市動態增建多座海陸空基地設施");
+  assert.match(gameSrc, /function addCityFacility\(city, fType(?:, restoredSlot = null)?\)/, "應支援於城市動態增建多座海陸空基地設施");
   assert.ok(gameSrc.includes("upgradecity: [\"擴建強城 Lv.2 $700\""), "玩家應可於城市面板升級 Lv.2/Lv.3 強城");
   assert.ok(gameSrc.includes("const maxPortsOnIsland = cities.some"), "強城所在島嶼應支援最多 2 座港口");
   assert.ok(gameSrc.includes("const desiredFleet = (c.fortressTier ?? 1) >= 3 ? 5 : 3;"), "海島強權應主動編列強力海軍反登陸艦隊");

@@ -197,7 +197,7 @@ const LAND_STEP = 32;
 const LAND_DIRECTIONS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
 function landDistance(a, b) { return Math.hypot(a.x - b.x, a.z - b.z); }
 
-export function worldGroundRoute(island, from, to, mayTraverse = null) {
+export function worldGroundRoute(island, from, to, mayTraverse = null, gridStep = LAND_STEP) {
   const clear = (a, b) => (!mayTraverse || mayTraverse(a, b)) && worldLandClear(island, a, b);
   if (clear(from, to)) return [to];
   if (!worldContains(island, from.x, from.z) || !worldContains(island, to.x, to.z)) return [];
@@ -205,13 +205,13 @@ export function worldGroundRoute(island, from, to, mayTraverse = null) {
   const get = (ix, iz) => {
     const key = ix + ":" + iz;
     if (!nodes.has(key)) {
-      const x = ix * LAND_STEP, z = iz * LAND_STEP;
+      const x = ix * gridStep, z = iz * gridStep;
       nodes.set(key, worldContains(island, x, z) ? { x, z, ix, iz, g: Infinity, done: false } : null);
     }
     return nodes.get(key);
   };
   const nearest = (p, departure) => {
-    const ix = Math.round(p.x / LAND_STEP), iz = Math.round(p.z / LAND_STEP);
+    const ix = Math.round(p.x / gridStep), iz = Math.round(p.z / gridStep);
     const list = [];
     for (let x = ix - 2; x <= ix + 2; x++) for (let z = iz - 2; z <= iz + 2; z++) {
       const candidate = get(x, z);
