@@ -1,5 +1,5 @@
 import { gameStorage, persistCampaignRestore } from "./storage.js";
-import { ALLIED_DEFENSE_SECONDS, ALLY_INVITE_SECONDS, PLAYER_HQ_DEFENSE, HQ_DEFENSE_DAMAGE_SECONDS, CITY_INFRASTRUCTURE_TYPES, FORT_REPAIR_SECONDS, cleanFortRepairElapsed, MAX_TRAINING_SLOTS, cleanAllianceVoteRecords, cleanAllianceJointOrders, cleanAllianceDiplomacy, cleanPlayerVoyageReports, isFerryType, restoreCityRecords } from "./campaign-file.js";
+import { ALLIED_DEFENSE_SECONDS, ALLY_INVITE_SECONDS, PLAYER_HQ_DEFENSE, HQ_DEFENSE_DAMAGE_SECONDS, CITY_INFRASTRUCTURE_TYPES, FORT_REPAIR_SECONDS, cleanFortRepairElapsed, MAX_TRAINING_SLOTS, CITY_GROUND_TRAINING, cleanCityTraining, cleanAllianceVoteRecords, cleanAllianceJointOrders, cleanAllianceDiplomacy, cleanPlayerVoyageReports, isFerryType, restoreCityRecords } from "./campaign-file.js";
 import { WORLD_BASE, WORLD_LAYOUT, chooseCampaignLayout, savedCampaignLayout, createWorldLandmasses, placeWorldCities, worldContains, worldWaterClear, coastDistance, worldBerth, worldWaterWaypoints, worldLandClear, worldGroundRoute } from "./campaign-world.js";
 import * as THREE from "./vendor/three.module.js";
 import { createMilitaryModel, optimizeStatic } from "./models.js";
@@ -3710,7 +3710,8 @@ const fortressBonus = () => Math.min(36, cities.reduce((sum, city) =>
   sum + (city.owned && (city.fortressTier ?? 1) >= 2 ? ((city.fortressTier ?? 1) === 3 ? 6 : 3) : 0), 0));
 const armyLimit = () => 56 + 4 * upgradeLevel + outpostBonus() + fortressBonus();
 const isCombatRosterType = type => type !== "recovery";
-const combatTrainingCount = () => training.reduce((n, entry) => n + Number(isCombatRosterType(entry.type)), 0);
+const combatTrainingCount = () => training.reduce((n, entry) => n + Number(isCombatRosterType(entry.type)), 0) +
+  cities.reduce((n, city) => n + Number(city.owned && !city.autonomous && !!city.cityTraining), 0);
 function friendlyCount() {
   let count = 0;
   for (let i = 0; i < units.length; i++) {
@@ -6309,6 +6310,7 @@ function updateTarget() {
     }
   }
   updateDefenseRequestControls();
+  showCityGroundTraining(selectedResourceIsland ? null : cities[selected]);
   if (selectedResourceIsland) {
     const isl = selectedResourceIsland;
     ring.position.set(isl.x, 0.25, isl.z);
@@ -9079,6 +9081,7 @@ function capture(c) {
   c.elevatedAlly = false;
   c.demoteDefiance = false;
   if (prevNation) handleAICapitalShiftAndExile(c, prevNation);
+  delete c.cityTraining;
   alliedDefenseCalls.delete(c.index);
   manualDefenseCalls.delete(c.index);
   c.alliedDefenseDamageUntil = 0;
@@ -9936,6 +9939,7 @@ function updateUI() {
   if (!selectedResourceIsland) updateFortRepairReadout(cities[selected]);
   updateFortRepairLabels();
   updateBuildingCounts();
+  showCityGroundTraining(selectedResourceIsland ? null : cities[selected]);
   const island = selectedResourceIsland;
   const voyage = playerVoyageStatus(island ? resourceIslands.indexOf(island) : selected, !!island);
   if (voyage && (island || !cities[selected]?.owned)) setText($("#attackhint"), voyage);
@@ -10150,7 +10154,7 @@ function save() {
           hp,
           ammo,
         })),
-        cities: cities.map(({ hp, fort, owned, scouted, stock, stability, uprising, uprisingCapture, alliedDefenseDamageUntil, autonomousAlertUntil, allianceId, rebuildDelay, fortRepairElapsed, lastFortAssaultAt, reserveRoster, requiresRescout, outpost, outpostRecruitAt, formerAllianceId, sharedBy, abandoned, autonomous, elevatedAlly, demoteDefiance, nation, aiOutpost, aiSubordinate, aiElevatedAlly, sovereignCity, isRelocatedCapital, nukeSubUnlocked, fortressTier, dynastyName, maritimePower, customName, lastDemoteVoteAt, facilities, aiFacilityWork }) => ({
+        cities: cities.map(({ hp, fort, owned, scouted, stock, stability, uprising, uprisingCapture, alliedDefenseDamageUntil, autonomousAlertUntil, allianceId, rebuildDelay, fortRepairElapsed, lastFortAssaultAt, reserveRoster, cityTraining, requiresRescout, outpost, outpostRecruitAt, formerAllianceId, sharedBy, abandoned, autonomous, elevatedAlly, demoteDefiance, nation, aiOutpost, aiSubordinate, aiElevatedAlly, sovereignCity, isRelocatedCapital, nukeSubUnlocked, fortressTier, dynastyName, maritimePower, customName, lastDemoteVoteAt, facilities, aiFacilityWork }) => ({
           hp,
           fort,
           owned,
@@ -10167,6 +10171,7 @@ function save() {
           fortRepairElapsed,
           lastFortAssaultAt: lastFortAssaultAt >= 0 && time-lastFortAssaultAt < 2 ? lastFortAssaultAt : undefined,
           reserveRoster,
+          cityTraining: cleanCityTraining(cityTraining),
           requiresRescout,
           outpost, outpostRecruitAt, autonomous, elevatedAlly: !!elevatedAlly, demoteDefiance: !!demoteDefiance,
           lastDemoteVoteAt: Number.isFinite(lastDemoteVoteAt) && lastDemoteVoteAt >= 0 ? lastDemoteVoteAt : undefined,
@@ -10520,6 +10525,7 @@ function loadCampaignState(s) {
           ? Math.min(i, formerAlly) : undefined;
       delete c.allyIndex;
       c.reserveRoster = Array.isArray(c.reserveRoster) ? c.reserveRoster.filter(validReserveEntry).slice(0, 50) : undefined;
+      c.cityTraining = cleanCityTraining(s.cities[i]?.cityTraining);
       c.defMesh.visible = c.scouted && c.fort > 0;
       for (const facility of c.facilities) facility.mesh.visible = (c.owned || c.scouted) && facility.hp > 0;
       operationalFacilityKey = "";
@@ -10902,23 +10908,23 @@ function replenishAutonomousGarrison(index) {
   city.reserveRoster ??= [];
   const garrison = autonomousGarrison(index);
   const capacity = autonomousDefenseAlert(city) ? AUTONOMOUS_ALERT_GARRISON : AUTONOMOUS_PEACE_GARRISON;
-  for (let slot = garrison.length; slot < capacity; slot++) {
-    const needsAircraft = slot === 3 && !garrison.some((unit) => specs[unit.type].domain === "air");
-    const air = needsAircraft
+  for (let slot = garrison.length; slot < capacity && city.reserveRoster.length; slot++) {
+    const wantsAircraft = slot === 3 && !garrison.some((unit) => specs[unit.type].domain === "air");
+    const air = wantsAircraft
       ? city.reserveRoster.findIndex((entry) => specs[typeof entry === "string" ? entry : entry[0]].domain === "air")
       : -1;
-    const trainAircraft = needsAircraft && air < 0 && city.stock >= 120;
-    const entry = trainAircraft ? "attackheli" : city.reserveRoster.splice(air >= 0 ? air : 0, 1)[0];
-    if (trainAircraft) city.stock -= 120;
-    if (!entry && city.stock < 60) break;
-    if (!entry) city.stock -= 60;
-    const localType = city.facilities.some((facility) => facility.type === "factory" && facility.hp > 0) ? "tank" : "infantry";
-    const [type, hp, ammo] = Array.isArray(entry) ? entry : [entry ?? localType];
+    const at = air >= 0 ? air : 0;
+    const entry = city.reserveRoster[at];
+    const [type, hp, ammo] = Array.isArray(entry) ? entry : [entry];
+    if (specs[type].domain === "sea") {
+      // 不從陸上生成已訓練海軍；留給港口調度。
+      break;
+    }
     const unit = addUnit(type, false, city.x + (slot % 4 - 1.5) * 3, city.z + 5 + Math.floor(slot / 4) * 4, true);
+    city.reserveRoster.splice(at, 1);
     Object.assign(unit, { autonomousHome: index, originCity: index, guardCity: index, mode: "guard" });
     if (hp != null) unit.hp = Math.min(unit.max, hp);
     if (ammo != null) unit.ammo = Math.min(specs[type].ammo, ammo);
-    // 自治城補充的空軍也要從自家機場起飛，不能直接出現在空中。
     startAirportDeparture(unit, city.airBase);
   }
 }
@@ -11536,6 +11542,12 @@ function aiLocalInfrastructurePower(city) {
   }
   return available - demand;
 }
+function aiInfrastructureHasPower(city, type, facility) {
+  // 訓練設施與實際生產共用本城供電（不改動其他舊設施的既有行為）。
+  if (type === "camp" || type === "factory") return cityTrainingHasPower(city, { type });
+  const demand = facility?.localRescuePost ? 0 : powerCosts[type] ?? 0;
+  return demand <= 0 || aiLocalInfrastructurePower(city) >= demand;
+}
 function findAiCityFacilitySite(city) {
   const island = cityIsland(city);
   if (!island || city.facilities.length >= 8) return null;
@@ -11559,11 +11571,18 @@ function nextAiCityFacilityWork(city) {
     const facility = existing(key);
     return facility?.hp > 0 && facility.hp < facility.max * 0.6;
   });
-  if (!type && !city.owned && time >= 120) {
+  if (!type && time >= 120 + (city.index % 7) * cityEconomyInterval) {
+    const factory = cityTrainingFacility(city, "tank");
+    const needsCamp = !existing("camp") && !cityTrainingFacility(city, "infantry") &&
+      (!factory || !cityTrainingHasPower(city, factory));
+    if (needsCamp) type = "camp"; // 獨立與自治城可以用本城庫存設營，直轄城仍由玩家決定。
+  }
+  if (!type && !city.owned && time >= 120 + (city.index % 7) * cityEconomyInterval) {
     const established = (city.fortressTier ?? 1) >= 2 || city.isRelocatedCapital ||
       city.dynastyName || city.name.includes("首");
     if (!existing("repair")) type = "repair";
-    else if (established && !existing("power") && aiLocalInfrastructurePower(city) < 0) type = "power";
+    else if (established && !existing("power") && (aiLocalInfrastructurePower(city) < 0 ||
+        existing("factory")?.hp > 0 && !cityTrainingHasPower(city, {type:"factory"}))) type = "power";
     else if (established && !["supply","arms","refinery"].some(key => existing(key)?.hp > 0)) type = "supply";
     else if (established && !existing("factory")) type = "factory";
     else if ((city.fortressTier ?? 1) >= 2 && existing("factory")?.hp > 0 && !existing("arms"))
@@ -11571,8 +11590,7 @@ function nextAiCityFacilityWork(city) {
   }
   if (!type) return null;
   let facility = existing(type);
-  const demand = facility?.localRescuePost ? 0 : powerCosts[type] ?? 0;
-  if (type !== "power" && (!facility || facility.hp <= 0) && demand > 0 && aiLocalInfrastructurePower(city) < demand) {
+  if (type !== "power" && (!facility || facility.hp <= 0) && !aiInfrastructureHasPower(city,type,facility)) {
     if (existing("power")?.hp > 0 || city.owned && !existing("power")) return null;
     type = "power";
     facility = existing(type);
@@ -11612,9 +11630,8 @@ function updateAiCityInfrastructure(city) {
     return;
   }
   // 失去供電時不能完工；放棄現有施工計畫，下一輪可以優先安排發電站。
-  const demand = facility?.localRescuePost ? 0 : powerCosts[job.type] ?? 0;
-  if (job.type !== "power" && (!facility || facility.hp <= 0) && demand > 0 &&
-      aiLocalInfrastructurePower(city) < demand) {
+  if (job.type !== "power" && (!facility || facility.hp <= 0) &&
+      !aiInfrastructureHasPower(city,job.type,facility)) {
     city.aiFacilityWork = undefined;
     return;
   }
@@ -11632,36 +11649,170 @@ function updateAiCityInfrastructure(city) {
   if (city.owned || city.scouted)
     logBattle(`${city.name} 已${!facility ? "建成" : rebuilding ? "重建" : "修復"}${buildSpecs[job.type].name}。`, city.owned || playerAllied(city) ? "ally" : "info", city);
 }
+function cityTrainingOwner(city) {
+  return city.owned ? city.autonomous ? "自治" : "直轄" : `城邦:${city.nation ?? ""}`;
+}
+function cityTrainingSites(city, type) {
+  const island = cityIsland(city);
+  if (!island) return [];
+  const usable = f => f.type === type && f.hp > 0 && cityIsland(f) === island &&
+    isSolidIslandLand(f.x,f.z);
+  const local = city.facilities.filter(usable);
+  if (!city.owned) return local;
+  // 直接用建設列在本城附近落地的基地也可支援；不可借用鄰城或總部的遠方設施。
+  for (const f of buildings) {
+    if (f.type !== type || f.hp <= 0) continue;
+    const distance = Math.hypot(f.x-city.x,f.z-city.z);
+    if ((distance > 48 && !withinDevelopmentPad(city,f.x,f.z)) ||
+        distance >= Math.hypot(f.x-base.x,f.z-base.z) || !usable(f)) continue;
+    if (cities.some(other => other !== city && other.owned && !other.abandoned &&
+        Math.hypot(f.x-other.x,f.z-other.z) < distance)) continue;
+    local.push(f);
+  }
+  return local;
+}
+function cityTrainingFacility(city, type) {
+  const detail = CITY_GROUND_TRAINING[type];
+  return detail ? cityTrainingSites(city,detail.facility)[0] ?? null : null;
+}
+function cityTrainingHasPower(city, facility) {
+  // 本地基礎電力可維持小型訓練營，重型生產需要本地電源。
+  const available = 5 + (city.civicBuildings?.includes("powergrid") ? 12 : 0) +
+    cityTrainingSites(city,"power").length * 80;
+  return available >= (powerCosts[facility.type] ?? 0);
+}
+function cityGroundTrainingBlock(city, type) {
+  if (city.uprising || city.abandoned || city.hp <= 0) return "城市暫停生產";
+  const detail = CITY_GROUND_TRAINING[type];
+  const facility = cityTrainingFacility(city, type);
+  if (!facility) return `需要本城可用的${buildSpecs[detail.facility].name}`;
+  if (!cityTrainingHasPower(city, facility)) return `本城${buildSpecs[detail.facility].name}缺電`;
+  return "";
+}
+function queueCityGroundTraining(city, type) {
+  if (!city || !Object.hasOwn(CITY_GROUND_TRAINING, type) || city.cityTraining || cityGroundTrainingBlock(city, type))
+    return false;
+  const detail = CITY_GROUND_TRAINING[type];
+  if (city.stock < detail.cost || (city.owned && !city.autonomous &&
+      friendlyCount() + combatTrainingCount() + 1 > armyLimit() + 1e-6)) return false;
+  city.stock -= detail.cost;
+  city.cityTraining = { type, remaining: detail.seconds, owner: cityTrainingOwner(city) };
+  return true;
+}
+function showCityGroundTraining(city) {
+  const status = $("#citytrainingstatus");
+  const canOrder = !!city?.owned && !city.autonomous && !city.abandoned && !city.uprising;
+  for (const type of ["infantry", "tank"]) {
+    const btn = $(`#citytrain${type}`);
+    if (!btn) continue;
+    btn.hidden = !canOrder;
+    if (!canOrder) continue;
+    const detail = CITY_GROUND_TRAINING[type];
+    const block = cityGroundTrainingBlock(city, type);
+    btn.disabled = !!city.cityTraining || !!block || city.stock < detail.cost ||
+      friendlyCount() + combatTrainingCount() + 1 > armyLimit() + 1e-6;
+    btn.title = block || `本城庫存 ${Math.floor(city.stock)} · ${detail.seconds} 秒 · 完成後在本城生產設施部署`;
+  }
+  if (!status) return;
+  status.hidden = !city || (!city.owned && !city.scouted && !playerAllied(city));
+  if (status.hidden) return;
+  const job = city.cityTraining;
+  const unavailable = !job && canOrder ? ["infantry", "tank"].map(type => {
+    const block=cityGroundTrainingBlock(city,type);
+    return block ? `${specs[type].name}：${block}` : "";
+  }).filter(Boolean).join("；") : "";
+  const info = job
+    ? `${specs[job.type].name} · ${cityGroundTrainingBlock(city,job.type) || (job.remaining > 0
+      ? `剩 ${Math.ceil(job.remaining)} 秒`
+      : "完成，等待安全部署或編制空額")}`
+    : unavailable || "無排程";
+  setText(status, `本城陸軍生產：${info} · 庫存 ${Math.floor(city.stock)}`);
+}
+function orderCityGroundTraining(type) {
+  const city = !selectedResourceIsland && cities[selected];
+  if (!city?.owned || city.autonomous || campaignDefeated()) return;
+  if (!queueCityGroundTraining(city,type)) {
+    notify(cityGroundTrainingBlock(city,type) || "本城訓練中，或本城庫存／全軍編制不足。");
+    return;
+  }
+  notify(`${city.name}開始訓練${specs[type].name}（使用本城庫存 ${CITY_GROUND_TRAINING[type].cost}）。`, "info", city);
+  showCityGroundTraining(city);
+  save();
+}
+$("#citytraininfantry")?.addEventListener("click", () => orderCityGroundTraining("infantry"));
+$("#citytraintank")?.addEventListener("click", () => orderCityGroundTraining("tank"));
+function cityTrainingDeploymentPoint(city, facility) {
+  // 部隊要走出本城實際工位；沒有相連陸地則不改用總部傳送。
+  const island = cityIsland(city);
+  const angle = Math.atan2(city.z - facility.z, city.x - facility.x);
+  for (let i = 0; i < 8; i++) {
+    const heading = angle + i * Math.PI / 4;
+    const x = facility.x + 5 * Math.cos(heading), z = facility.z + 5 * Math.sin(heading);
+    if (isSolidIslandLand(x,z) && cityIsland({x,z}) === island &&
+        !city.facilities.some(f => f.hp > 0 && Math.hypot(f.x-x,f.z-z) < 3.5)) return {x,z};
+  }
+  return null;
+}
+function updateCityGroundTraining(dt) {
+  for (const city of cities) {
+    const job = city.cityTraining;
+    if (!job) continue;
+    if (job.owner !== cityTrainingOwner(city) || city.abandoned) {
+      delete city.cityTraining;
+      continue;
+    }
+    if (cityGroundTrainingBlock(city,job.type)) continue;
+    job.remaining = Math.max(0, job.remaining - dt);
+    if (job.remaining) continue;
+    if (city.owned && city.autonomous && autonomousGarrison(city.index).length >=
+          (autonomousDefenseAlert(city) ? AUTONOMOUS_ALERT_GARRISON : AUTONOMOUS_PEACE_GARRISON)) continue;
+    if (city.owned && !city.autonomous && friendlyCount() + 1 > armyLimit() + 1e-6) continue;
+    const facility = cityTrainingFacility(city,job.type);
+    const gate = cityTrainingDeploymentPoint(city,facility);
+    if (!gate) continue;
+    const unit = addUnit(job.type, !city.owned, gate.x, gate.z, city.owned && city.autonomous);
+    if (!unit) continue;
+    Object.assign(unit, { mode: "guard", guardCity: city.index, originCity: city.index,
+      autonomousHome: city.owned && city.autonomous ? city.index : undefined,
+      reserveCity: !city.owned ? city.index : undefined });
+    delete city.cityTraining;
+    if (city.owned || playerAllied(city)) logBattle(`${city.name}完成${specs[job.type].name}訓練，已由本城設施部署。`,"info",city);
+  }
+}
 function updateRivalCityEconomy() {
   if (time < nextCityEconomy) return;
   nextCityEconomy = (Math.floor(time / cityEconomyInterval) + 1) * cityEconomyInterval;
+  const standing = new Map(), commanders = new Map();
+  for (const unit of units) {
+    if (unit.dead || !(specs[unit.type]?.damage > 0)) continue;
+    const cityId = unit.autonomousHome ?? (unit.allyTroop ? unit.allyHome : unit.enemy ? unit.guardCity : null);
+    if (!Number.isInteger(cityId)) continue;
+    standing.set(cityId, (standing.get(cityId) ?? 0) + 1);
+    if (unit.type === "infantry") commanders.set(cityId, (commanders.get(cityId) ?? 0) + 1);
+  }
   for (const [index, city] of cities.entries()) {
     updateAiCityInfrastructure(city);
-    if (city.owned && (!city.autonomous || city.uprising)) continue;
+    if (city.uprising || city.abandoned || city.hp <= 0) continue;
     const operational = (type) => city.facilities.some((facility) => facility.type === type && facility.hp > 0);
     const tier = city.fortressTier ?? 1;
     const isDynasty = !!city.dynastyName;
     const stockCap = worldCampaign ? cityStockCap(city) : isDynasty || tier >= 2 ? 900 : 500;
     const production = (operational("arms") ? 80 : operational("supply") || operational("refinery") ? 40 : 20)
       * (tier === 3 ? 1.65 : tier === 2 ? 1.3 : 1) * (isDynasty ? 1.25 : 1) * (1 + 0.10 * urbanGrowth(city));
-    city.stock = Math.min(stockCap, city.stock + production);
-    const roster = city.reserveRoster;
-    const standing = units.filter((unit) => !unit.dead &&
-      (unit.enemy && unit.guardCity === index || unit.autonomousHome === index)).length;
-    if (!roster || standing + roster.length >= 50) continue;
-    const cityCmdCount = units.filter((u) => u.enemy && !u.dead && u.guardCity === index && u.type === "infantry").length +
-      roster.filter((e) => (Array.isArray(e) ? e[0] : e) === "infantry").length;
+    city.stock += Math.max(0, Math.min(production, stockCap - city.stock));
+    if (city.cityTraining || city.owned && !city.autonomous) continue;
+    const roster = city.reserveRoster ?? [];
+    const count = standing.get(index) ?? 0;
+    const ceiling = city.owned ? (autonomousDefenseAlert(city) ? AUTONOMOUS_ALERT_GARRISON : AUTONOMOUS_PEACE_GARRISON) : 50;
+    if (count + roster.length >= ceiling) continue;
+    const cityCmdCount = (commanders.get(index) ?? 0) +
+      roster.filter(entry => (Array.isArray(entry) ? entry[0] : entry) === "infantry").length;
     const cityActiveFronts = rivalMissions.has(index) ? 1 : 0;
-    const elitePool = tier >= 3
-      ? ["railguntank", "heavy", "stealthjet", "sam", "mlrs"]
-      : tier === 2 || isDynasty
-        ? ["heavy", "tank", "gunship", "sam", "artillery"]
-        : [operational("factory") ? "tank" : "apc"];
-    const type = cityCmdCount < Math.max(1, cityActiveFronts) ? "infantry" : elitePool[Math.floor(rand() * elitePool.length)];
-    const cost = type === "infantry" ? (operational("camp") ? 40 : 60) : 120;
-    if (city.stock < 250 + cost) continue;
-    city.stock -= cost;
-    roster.push(type);
+    const choices = cityCmdCount < Math.max(1, cityActiveFronts) ? ["infantry", "tank"] : ["tank", "infantry"];
+    const minimum = city.owned ? 0 : 200;
+    for (const type of choices) {
+      if (city.stock >= minimum + CITY_GROUND_TRAINING[type].cost && queueCityGroundTraining(city,type)) break;
+    }
   }
 }
 function peacetimeGarrisonSize(city) {
@@ -11882,6 +12033,7 @@ function occupyForCity(target, attacker) {
     city.sovereignCity = undefined;
   }
   city.owned = false;
+  delete city.cityTraining;
   won = false;
   city.elevatedAlly = false;
   city.demoteDefiance = false;
@@ -15057,6 +15209,7 @@ function simulation(dt) {
   updateCityAlliances();
   updateAllianceDefense();
   updateRivalCityEconomy();
+  updateCityGroundTraining(dt);
   updateReserveGarrisons();
   const campPowered = hasPoweredFacility("camp");
   updateFuelEconomy(dt);
@@ -18226,6 +18379,7 @@ if (
         c.uprisingCapture = 0;
         c.allianceId = undefined;
         c.reserveRoster = [];
+        delete c.cityTraining;
         c.outpost = false;
         c.outpostRecruitAt = undefined;
         c.aiOutpost = false;

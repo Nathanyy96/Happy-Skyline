@@ -550,7 +550,8 @@ test("44. v0.9.6 全城對稱制度驗證（AI 城市同步套用步兵指揮光
   const src = fs.readFileSync(new URL("./game.js", import.meta.url), "utf8");
   assert.ok(src.includes("const cmdGrid = u.enemy ? enemyGrid : friendlyGrid;"), "infantry command aura symmetric for player & AI");
   assert.ok(src.includes('else if (u.enemy && ["rivalAttack", "raid"].includes(u.mode) && rivalMissions.size >= 3)'), "multi-front uncommanded penalty symmetric for AI");
-  assert.ok(src.includes("const cityCmdCount = units.filter("), "AI economy follows 1-command-squad-per-front + armor-first");
+  assert.ok(src.includes('cityCmdCount < Math.max(1, cityActiveFronts) ? ["infantry", "tank"] : ["tank", "infantry"]') &&
+    src.includes("queueCityGroundTraining(city,type)"), "AI 城市保留先補指揮班、後補裝甲，並使用本地耗時訓練");
   assert.ok(src.includes("else if (u.enemy && hc && !hc.owned) {"), "AI cities also trigger retaliationUntil when shot outside boundary");
   assert.ok(src.includes("allianceGovernance.clear();"), "resetState cleanly clears allianceGovernance & allied war fronts");
 });
