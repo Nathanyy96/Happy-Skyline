@@ -308,7 +308,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   stageAllianceOffer(index) { allianceOffer = index; cities[index].scouted = true; updateUI(); },
   openAllianceVoteDialog, castPlayerAllianceVote,
   get playerDiplomacy() { return playerDiplomacy; }, setPlayerCityName, renamePlayerAlliance, renameOwnedCity,
-  getAllianceName, getAllianceVoters, getAllianceGovernance, isJuniorAlliedCity,
+  getAllianceName, getAllianceVoters, getAllianceGovernance, isJuniorAlliedCity, prestigeBreakdown, notePrestigeCapture, trackIgnoredPrestige,
   startAllianceVote, castPlayerAllianceVote, resolveAllianceVote, advanceAllianceBallots, updateActiveAllianceVotes, computeVoteTally, getVoteCooldownRemaining,
   elevateAutonomousCity, proposeDemoteElevatedCity,
   commitUnitsToAlliedReserve, releaseUnitsFromAlliedReserve, deployAllianceJointReserve,
@@ -4161,12 +4161,17 @@ test("實際協防計入玩家及 AI 威望；同批撤回再派、空案、載�
   assert.equal(wc.dispatchPlayerSupportToAlly(target.index), 2);
   assert.equal(voters(wc).player[0], oldPlayerScore + 2);
   assert.equal(wc.dispatchPlayerSupportToAlly(target.index), 0);
+  wc.time += 4; // 同步刷新兩邊的現役兵力快照，避免剛增兵後拿舊分數與讀檔後的新分數相比。
+  const savedVoters = voters(wc);
+  wc.save();
   const state = JSON.parse(localStorageMock.getItem("warclash-save"));
   const read = campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:state}));
   assert.equal(read.allianceDiplomacy.player.defensePrestigeCalls[target.index].peak, 3);
   const loaded = bootRealEngine(read,true).wc;
-  assert.deepEqual(voters(loaded).player, [oldPlayerScore + 2, 1]);
-  assert.deepEqual(voters(loaded)[source.index], [start[source.index][0] + 2, start[source.index][1]]);
+  assert.equal(loaded.prestigeBreakdown("player").aid,3);
+  assert.equal(loaded.prestigeBreakdown(loaded.cities[source.index]).aid,2);
+  assert.deepEqual(voters(loaded).player, savedVoters.player);
+  assert.deepEqual(voters(loaded)[source.index], savedVoters[source.index]);
 });
 
 function headquartersDefenseFixture(overseas = false) {
@@ -4216,7 +4221,7 @@ test("總部協防：未佔城可手動求援，路過不觸發，陸軍實際�
   assert.equal(panel.hidden,true,"玩家自己的求援不能顯示成外部盟城邀請");
   assert.equal(request.disabled,true);
   assert.equal(wc.alliedDefenseCalls.size,1,"總部不是任一真實城的索引");
-  assert.equal(wc.getAllianceVoters(wc.playerAlliance).find(v=>v.id===ally.index)?.diplomacyScore, ally.diplomacyScore + dispatched.length);
+  assert.equal(wc.getAllianceVoters(wc.playerAlliance).find(v=>v.id===ally.index)?.prestige.aid, dispatched.length);
   const portable = campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,
     campaign:JSON.parse(localStorageMock.getItem("warclash-save"))}));
   const {wc:loaded} = bootRealEngine(portable,true);
@@ -4545,4 +4550,146 @@ test("寒川城盟軍拖救：原維修站失效後可按陸路改送另一座�
   for(let i=0;i<120&&victim.hp<=damage;i++) wc.simulation(.125);
   assert.ok(victim.hp>damage,"留在實際交接的維修站補修，不走回名冊中第一座");
   assert.ok(Math.hypot(victim.x-alternateShop.x,victim.z-alternateShop.z)<10);
+});
+
+test("動態威望：玩家與 AI 使用同一個兵力、治理及奪城規則；重佔不刷分，事件按遊戲時間衰減與讀檔保存", () => {
+  const {wc, localStorageMock} = bootRealEngine(undefined,true);
+  for(const u of wc.units) u.dead = true;
+  const [ai, conquered, rival, autonomous, dependency] = wc.cities;
+  for(const c of wc.cities) Object.assign(c,{owned:false, allianceId:undefined, aiSubordinate:false, uprising:false, abandoned:false});
+  wc.joinPlayerAlliance(ai);
+  wc.time = 72;
+  const make = (enemy, home) => {
+    const u=wc.addUnit("tank",enemy, home.x,home.z,true);
+    if(enemy) Object.assign(u,{mode:"guard",guardCity:home.index});
+    return u;
+  };
+  const troops = Array.from({length:9},()=>make(false,wc.base));
+  const aiTroops = Array.from({length:9},()=>make(true,ai));
+  for(const u of troops.slice(0,3)) u.alliedReserve = true;
+  for(const u of aiTroops.slice(0,3)) u.alliedReserve = true;
+  Object.assign(autonomous,{owned:true, autonomous:true, stability:85, hp:autonomous.max, stock:150, outpost:false});
+  Object.assign(dependency,{owned:false, aiSubordinate:true, sovereignCity:ai.index, hp:dependency.max, stock:150, aiOutpost:false});
+  const observed = p=>[p.force,p.government,p.reserves,p.captures,p.aid,p.missed];
+  assert.deepEqual(observed(wc.prestigeBreakdown("player")),[3,2,4,0,0,0]);
+  assert.deepEqual(observed(wc.prestigeBreakdown(ai)),[3,2,4,0,0,0]);
+
+  wc.capture(conquered);
+  assert.equal(wc.prestigeBreakdown("player").captures,3);
+  wc.notePrestigeCapture("player",conquered);
+  assert.equal(wc.prestigeBreakdown("player").captures,3);
+  wc.occupyForCity(rival.index,aiTroops[0]);
+  assert.equal(wc.prestigeBreakdown(ai).captures,3);
+  wc.notePrestigeCapture(ai,rival);
+  assert.equal(wc.prestigeBreakdown(ai).captures,3);
+
+  for(const u of troops.slice(0,3)) u.hp = 1;
+  for(const u of aiTroops.slice(0,3)) u.hp = 1;
+  autonomous.stability = 73;
+  dependency.stock = 99;
+  wc.time += 120;
+  assert.deepEqual(observed(wc.prestigeBreakdown("player")),[2,0,0,2,0,0]);
+  assert.deepEqual(observed(wc.prestigeBreakdown(ai)),[2,0,0,2,0,0]);
+  wc.save();
+  const saved = JSON.parse(localStorageMock.getItem("warclash-save"));
+  const read = campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:saved}));
+  const loaded = bootRealEngine(read,true).wc;
+  assert.equal(loaded.prestigeBreakdown("player").captures,2);
+  assert.equal(loaded.prestigeBreakdown(loaded.cities[ai.index]).captures,2);
+  loaded.notePrestigeCapture("player",loaded.cities[conquered.index]);
+  assert.equal(loaded.prestigeBreakdown("player").captures,2,"重讀也不得重刷同一城");
+  loaded.time += 240;
+  assert.equal(loaded.prestigeBreakdown("player").captures,0);
+});
+
+test("真正遇襲且有安全可達兵力：未援每場只扣一次；平亂、無路、無兵與自衛均不扣，重載不重扣", () => {
+  const {wc, localStorageMock} = bootRealEngine(undefined,true);
+  for(const u of wc.units) u.dead=true;
+  const hq = wc.headquartersDefenseSite();
+  const island=wc.cityIsland(hq), [ally,rival,home]=wc.cities;
+  for(const c of wc.cities) Object.assign(c,{_island:null,allianceId:undefined,x:c.x+5000,z:c.z+5000});
+  const set=(c,x,z,owned=false)=>Object.assign(c,{x:hq.x+x,z:hq.z+z,_island:island,owned,abandoned:false,
+    uprising:false,aiOutpost:false,aiSubordinate:false,_nearestCityDist:100,_defHullCache:null,harborOutpost:null,buildingLots:[]});
+  set(ally,76,20);set(rival,119,70);set(home,-88,20,true);
+  assert.ok(wc.joinPlayerAlliance(ally));
+  wc.time=100;
+  const troop=wc.addUnit("tank",false,hq.x+46,hq.z+16,true);
+  const threat=()=>wc.rivalMissions.set(rival.index,{source:rival.index,target:ally.index,phase:"attack",deadline:1000});
+  const record=()=>wc.prestigeBreakdown("player").missed;
+  const check=()=>wc.updateAllianceDefense(true);
+  check();
+  wc.time+=40;
+  check();
+  assert.equal(record(),0,"無真正威脅，不扣");
+  threat();
+  check();
+  wc.time+=35;
+  check();
+  assert.equal(record(),0);
+  wc.time+=1;
+  check();
+  assert.equal(record(),3);
+  wc.time+=40;
+  check();
+  assert.equal(record(),3,"同一次真實攻擊不能重扣");
+  wc.save();
+  const saved=JSON.parse(localStorageMock.getItem("warclash-save"));
+  const read=campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:saved}));
+  assert.equal(read.allianceDiplomacy.player.prestigeIgnoredThreats[ally.index],true);
+  wc.rivalMissions.clear(); check(); // 第一場戰鬥結束
+  threat(); troop.disabled=true; check(); wc.time+=40;check();
+  assert.equal(record(),3,"沒有可派部隊，不扣");
+  troop.disabled=false;
+  const old=troop.x;
+  troop.x+=5000;
+  check();wc.time+=40;check();
+  assert.ok(record()<=3,"沒有經驗證安全陸路，不扣");
+  troop.x=old;
+  home.alliedDefenseDamageUntil=wc.time+500;
+  check();wc.time+=40;check();
+  assert.ok(record()<=3,"正在自衛不扣");
+  home.alliedDefenseDamageUntil=0;
+  check();
+  const before=record();
+  wc.time+=36;
+  check();
+  assert.equal(record(),before+3,"另一次事件才可扣分");
+});
+
+test("AI 城也逾期未援扣威望；首領選票的候選總分及分項更新，不改已投選票或票重", () => {
+  const {wc} = bootRealEngine(undefined,true);
+  for(const u of wc.units) u.dead=true;
+  const island=wc.cityIsland(wc.base), [source,destination,rival,other]=wc.cities;
+  for(const c of wc.cities) Object.assign(c,{_island:null,allianceId:undefined,x:c.x+5000,z:c.z+5000});
+  const put=(c,x,z)=>Object.assign(c,{x:wc.base.x+x,z:wc.base.z+z,_island:island,owned:false,
+    allianceId:undefined,abandoned:false,uprising:false,aiSubordinate:false,aiOutpost:false,
+    _nearestCityDist:100,_defHullCache:null,harborOutpost:null,buildingLots:[]});
+  put(source,38,15); put(destination,75,20); put(rival,128,84); put(other,-78,20);
+  assert.ok(wc.joinPlayerAlliance(source));
+  destination.allianceId = wc.playerAlliance;
+  for(let i=0;i<3;i++) {
+    const u=wc.addUnit("tank",true,source.x+i,source.z,true);
+    Object.assign(u,{mode:"guard",guardCity:source.index});
+  }
+  wc.rivalMissions.set(rival.index,{source:rival.index,target:destination.index,phase:"attack",deadline:500});
+  wc.alliedDefenseCalls.set(destination.index,200);
+  wc.time=80;
+  wc.trackIgnoredPrestige(new Set([destination.index])); // 測試 AI 這次沒有執行通常的自動派援。
+  wc.time+=36;
+  wc.trackIgnoredPrestige(new Set([destination.index]));
+  assert.equal(wc.prestigeBreakdown(source).missed,3);
+  assert.equal(wc.prestigeBreakdown("player").missed,0,"沒有可派兵的玩家不扣分");
+
+  const vote=wc.startAllianceVote(wc.playerAlliance,"leader","player",{playerChoice:String(source.index)});
+  assert.ok(vote);
+  const option=vote.options.find(o=>o.leaderId===source.index);
+  assert.match(option.prestigeDetail,/未援 −3/);
+  const original=option.diplomacyScore;
+  wc.notePrestigeCapture(source,other);
+  wc.time+=2;
+  wc.updateActiveAllianceVotes();
+  assert.equal(option.diplomacyScore, original+3);
+  assert.match(option.prestigeDetail,/奪城 \+3/);
+  assert.equal(vote.votes.player,String(source.index));
+  assert.equal(vote.voterRoster.find(v=>v.id===source.index).weight,1);
 });

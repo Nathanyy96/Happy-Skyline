@@ -380,7 +380,27 @@ export function cleanAllianceDiplomacy(value, time, cityCount) {
       ...(!isPlayer && Number.isInteger(record.grievances) && record.grievances >= 0 &&
         record.grievances <= 6 && {grievances:record.grievances}),
       ...(Number.isInteger(record.defensePrestige) && record.defensePrestige > 0 &&
-        record.defensePrestige <= 20 && {defensePrestige:record.defensePrestige}),
+        record.defensePrestige <= 20 && {defensePrestige:record.defensePrestige,
+          defensePrestigeAt:date(record.defensePrestigeAt,0) ? record.defensePrestigeAt : time}),
+      ...Object.fromEntries([["capturePrestige",18],["missedPrestige",15]].flatMap(([key,limit]) =>
+        Number.isInteger(record[key]) && record[key] > 0 && record[key] <= limit
+          ? [[key,record[key]],[key+"At",date(record[key+"At"],0) ? record[key+"At"] : time]] : [])),
+      ...(date(record.prestigeGovernanceSince,0) && {prestigeGovernanceSince:record.prestigeGovernanceSince}),
+      ...(record.prestigeAidIncidents && typeof record.prestigeAidIncidents === "object" && {
+        prestigeAidIncidents:Object.fromEntries(Object.entries(record.prestigeAidIncidents).slice(0,cityCount+1)
+          .filter(([id,info]) => (id === PLAYER_HQ_DEFENSE || /^(0|[1-9]\d*)$/.test(id) && cityId(Number(id))) &&
+            Number.isInteger(info?.peak) && info.peak > 0 && info.peak <= 1000 &&
+            Number.isInteger(info.credited) && info.credited > 0 && info.credited <= 6 && info.credited <= info.peak)
+          .map(([id,info]) => [id,{peak:info.peak,credited:info.credited}])),
+      }),
+      ...(Array.isArray(record.prestigeCapturedCities) && {
+        prestigeCapturedCities:[...new Set(record.prestigeCapturedCities.filter(cityId))].slice(0,cityCount),
+      }),
+      ...(record.prestigeIgnoredThreats && typeof record.prestigeIgnoredThreats === "object" && {
+        prestigeIgnoredThreats:Object.fromEntries(Object.entries(record.prestigeIgnoredThreats).slice(0,cityCount+1)
+          .filter(([id,seen]) => seen === true &&
+            (id === PLAYER_HQ_DEFENSE || /^(0|[1-9]\d*)$/.test(id) && cityId(Number(id))))),
+      }),
       ...(record.defensePrestigeCalls && typeof record.defensePrestigeCalls === "object" && {
         defensePrestigeCalls: Object.fromEntries(Object.entries(record.defensePrestigeCalls).slice(0, cityCount + 1)
           .filter(([id, info]) => (id === PLAYER_HQ_DEFENSE || /^(0|[1-9]\d*)$/.test(id) && cityId(Number(id))) &&

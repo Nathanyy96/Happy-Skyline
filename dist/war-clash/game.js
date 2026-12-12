@@ -2095,26 +2095,111 @@ function cityVoteStatus(city) {
   const weight = cityVoteWeight(city);
   return weight ? `${weight} 票` : "無投票權";
 }
-function cityDiplomacyScore(city) {
-  if (!city) return 40;
-  if (!Number.isFinite(city.diplomacyScore)) {
-    // Deterministic cleverness/trust score independent of raw city size so smart small towns can be elected leader!
-    const h = ((city.index + 1) * 73 + Math.abs(Math.round(city.x * 3 + city.z * 5))) % 64;
-    city.diplomacyScore = 36 + h; // 36..99
-    city.leadershipTrait = LEADERSHIP_TRAITS[(city.index + h) % LEADERSHIP_TRAITS.length];
+const PRESTIGE_DECAY_SECONDS = 120;
+const PRESTIGE_MISSED_GRACE = 36;
+let nextPrestigePanelRefresh = 0;
+let prestigeRosterTick = null;
+let prestigeRoster = new Map();
+function earnedPrestige(record, field) {
+  const score = record[field] ?? 0;
+  return Math.max(0, score - Math.floor(Math.max(0, time - (record[field + "At"] ?? time)) / PRESTIGE_DECAY_SECONDS));
+}
+function applyEarnedPrestige(record, field, amount, limit) {
+  const current = earnedPrestige(record, field);
+  if (current >= limit) return;
+  const elapsed = record[field + "At"] == null ? 0 : time - record[field + "At"];
+  record[field] = Math.min(limit, current + amount);
+  record[field + "At"] = current ? time - Math.max(0, elapsed) % PRESTIGE_DECAY_SECONDS : time;
+}
+function prestigeActorRecord(actor) {
+  return actor === "player" ? playerDiplomacy : cityDiplomacy(actor);
+}
+function commitPrestigeActor(actor, record) {
+  if (actor !== "player") aiDiplomacy.set(actor.index, record);
+}
+function notePrestigeCapture(actor, target) {
+  if (!actor || !target || actor === target) return;
+  const record = prestigeActorRecord(actor);
+  const captures = record.prestigeCapturedCities ?? (record.prestigeCapturedCities = []);
+  if (captures.includes(target.index)) return;
+  captures.push(target.index);
+  applyEarnedPrestige(record, "capturePrestige", 3, 18);
+  commitPrestigeActor(actor, record);
+}
+function startPrestigeGovernance(city) {
+  const record = cityDiplomacy(city);
+  record.prestigeGovernanceSince = time;
+  aiDiplomacy.set(city.index,record);
+  prestigeRosterTick = null;
+}
+function prestigeReadiness() {
+  const tick = Math.floor(time / 4);
+  if (tick === prestigeRosterTick) return prestigeRoster;
+  prestigeRosterTick = tick;
+  prestigeRoster = new Map();
+  const data = (id) => {
+    if (!prestigeRoster.has(id)) prestigeRoster.set(id, {force:0, reserves:0, government:0});
+    return prestigeRoster.get(id);
+  };
+  const playerHasAlliance = playerReserveMinimumRequired();
+  for (const u of units) {
+    if (!(specs[u.type]?.damage > 0) || !reserveIsHealthy(u) || u.hp < u.max * .65 ||
+        u.ferry || u.ferryStage || u.mode === "aboard" || u.safePassageUntil > time) continue;
+    const home = cities[u.allyTroop ? u.allyHome : u.guardCity ?? u.originCity];
+    if (u.autonomousHome != null && !u.enemy) continue;
+    const id = u.enemy || u.allyTroop ? (home && !home.owned ? home.index : null) : "player";
+    if (id == null) continue;
+    data(id).force++;
+    if (u.alliedReserve && (reserveCanBeAssigned(u) || activeJointUnitOrder(u)) &&
+        (id === "player" ? playerHasAlliance : eligibleReserveCity(home))) data(id).reserves++;
   }
-  return city.diplomacyScore + (cityDiplomacy(city).defensePrestige ?? 0);
+  for (const c of cities) {
+    if (c.abandoned || c.uprising || c.outpost || c.aiOutpost || c.stock < 100 ||
+        c.hp < c.max * .75 || (c.alliedDefenseDamageUntil ?? 0) > time ||
+        time - (cityDiplomacy(c).prestigeGovernanceSince ?? -Infinity) < 180) continue;
+    if (c.owned && c.autonomous && (c.stability ?? 0) >= 75) data("player").government++;
+    else if (!c.owned && c.aiSubordinate && Number.isInteger(c.sovereignCity) &&
+        cities[c.sovereignCity] && !cities[c.sovereignCity].owned && !cityDiplomacy(c).exitAt)
+      data(c.sovereignCity).government++;
+  }
+  return prestigeRoster;
 }
-function playerDiplomacyScore() {
-  return 78 + Math.min(18, cities.filter((city) => city.owned && !city.abandoned).length * 3)
-    + (playerDiplomacy.defensePrestige ?? 0);
+function prestigeBreakdown(actor) {
+  const player = actor === "player";
+  if (!player && !actor) return { base:40, force:0, government:0, reserves:0, captures:0, aid:0, missed:0, total:40 };
+  if (!player && !Number.isFinite(actor.diplomacyScore)) {
+    const h = ((actor.index + 1) * 73 + Math.abs(Math.round(actor.x * 3 + actor.z * 5))) % 64;
+    actor.diplomacyScore = 36 + h;
+    actor.leadershipTrait = LEADERSHIP_TRAITS[(actor.index + h) % LEADERSHIP_TRAITS.length];
+  }
+  const base = player ? 78 : actor.diplomacyScore;
+  const record = prestigeActorRecord(actor);
+  const ready = prestigeReadiness().get(player ? "player" : actor.index);
+  const force = Math.min(12, Math.floor((ready?.force ?? 0) / 3));
+  const government = Math.min(10, (ready?.government ?? 0) * 2);
+  const reserves = Math.min(10, Math.max(0, (ready?.reserves ?? 0) - 1) * 2);
+  const captures = earnedPrestige(record, "capturePrestige");
+  const aid = earnedPrestige(record, "defensePrestige");
+  const missed = earnedPrestige(record, "missedPrestige");
+  return {base,force,government,reserves,captures,aid,missed,total:Math.max(0,base+force+government+reserves+captures+aid-missed)};
 }
+function prestigeDetail(p) {
+  return `基礎 ${p.base} · 可用兵力 +${p.force} · 治理 +${p.government} · 備戰 +${p.reserves} · 奪城 +${p.captures} · 協防 +${p.aid} · 未援 −${p.missed}`;
+}
+function selectedAllyPrestige() {
+  const city = selectedResourceIsland ? null : cities[selected];
+  if (!activePlayerAlly(city)) return "";
+  const p = prestigeBreakdown(city);
+  return `${city.name} 威望 ${p.total} · ${prestigeDetail(p)}`;
+}
+function cityDiplomacyScore(city) { return prestigeBreakdown(city).total; }
+function playerDiplomacyScore() { return prestigeBreakdown("player").total; }
 function recordDefensePrestige(origin, destination, newlySent) {
   const until = alliedDefenseCalls.get(destination.index);
   if (!newlySent || !(until > time) || !cityUnderAttack(destination.index)) return;
   const player = origin === "player";
   const record = player ? playerDiplomacy : cityDiplomacy(origin);
-  const current = record.defensePrestige ?? 0;
+  const current = earnedPrestige(record, "defensePrestige");
   if (current >= DEFENSE_PRESTIGE_MAX) return;
   // 同一次求援只計同時投入的最高數量；撤回、再派、重新載入都不能重複計分。
   const deployed = units.reduce((sum, unit) => {
@@ -2127,13 +2212,15 @@ function recordDefensePrestige(origin, destination, newlySent) {
     return sum + Number(fieldAid || ferryAid);
   }, 0);
   const entries = record.defensePrestigeCalls ?? (record.defensePrestigeCalls = {});
-  const prev = entries[destination.index];
-  const peak = prev?.until === until ? prev.peak : 0;
-  const credited = prev?.until === until ? prev.credited : 0;
+  const incidents = record.prestigeAidIncidents ?? (record.prestigeAidIncidents = {});
+  const prev = incidents[destination.index] ?? (entries[destination.index]?.until === until ? entries[destination.index] : null);
+  const peak = prev?.peak ?? 0;
+  const credited = prev?.credited ?? 0;
   const increase = Math.max(0, Math.min(newlySent, DEFENSE_PRESTIGE_PER_CALL_MAX - credited, deployed - peak));
   if (!increase) return;
-  record.defensePrestige = Math.min(DEFENSE_PRESTIGE_MAX, current + increase);
+  applyEarnedPrestige(record, "defensePrestige", increase, DEFENSE_PRESTIGE_MAX);
   entries[destination.index] = { until, peak: deployed, credited: credited + increase };
+  incidents[destination.index] = { peak:deployed, credited:credited + increase };
   if (!player) aiDiplomacy.set(origin.index, record);
 }
 function getAllianceVoters(allianceId) {
@@ -2149,6 +2236,7 @@ function getAllianceVoters(allianceId) {
       role: "獨立主權",
       weight: 1,
       diplomacyScore: playerDiplomacyScore(),
+      prestige: prestigeBreakdown("player"),
       sovereignId: null,
       city: null,
     });
@@ -2163,6 +2251,7 @@ function getAllianceVoters(allianceId) {
         role: juniorCityRoleLabel(c),
         weight: 0.5,
         diplomacyScore: cityDiplomacyScore(c),
+        prestige: prestigeBreakdown(c),
         sovereignId: "player",
         city: c,
       });
@@ -2183,6 +2272,7 @@ function getAllianceVoters(allianceId) {
       role: junior || c.elevatedAlly || c.aiElevatedAlly ? juniorCityRoleLabel(c) : "獨立城邦",
       weight,
       diplomacyScore: cityDiplomacyScore(c),
+      prestige: prestigeBreakdown(c),
       sovereignId: junior ? (Number.isInteger(c.sovereignCity) ? c.sovereignCity : null) : null,
       city: c,
     });
@@ -2195,7 +2285,7 @@ function electAllianceLeader(members, includePlayer = false) {
     pool.push({
       id: "player",
       name: playerCityName,
-      score: (78 + (playerDiplomacy.defensePrestige ?? 0)) * 1.35 + Math.min(35, money / 60) + 12,
+      score: playerDiplomacyScore(),
       city: null,
     });
   }
@@ -2204,7 +2294,7 @@ function electAllianceLeader(members, includePlayer = false) {
   for (let i = 0; i < list.length; i++) {
     const c = list[i];
     if (!c) continue;
-    const score = cityDiplomacyScore(c) * 1.35 + Math.min(35, (c.stock ?? 0) / 18) + (c.hp / Math.max(1, c.max)) * 12;
+    const score = cityDiplomacyScore(c);
     pool.push({ id: c.index, name: c.name, score, city: c });
   }
   if (!pool.length) return null;
@@ -2434,6 +2524,7 @@ function allianceLeaderOption(voter) {
     id: String(voter.id),
     label: `👑 ${voter.name}（${voter.isPlayer ? "玩家 · " : ""}威望 ${voter.diplomacyScore}）`,
     diplomacyScore: voter.diplomacyScore,
+    prestigeDetail: prestigeDetail(voter.prestige ?? prestigeBreakdown(voter.isPlayer ? "player" : voter.city)),
     leaderId: voter.id,
   };
 }
@@ -2451,7 +2542,7 @@ function syncAllianceLeaderOptions(vote, voters, allowNew) {
       }
     } else {
       const old = vote.options.find((o) => o.leaderId === v.id);
-      if (old.label !== option.label || old.diplomacyScore !== option.diplomacyScore) {
+      if (old.label !== option.label || old.diplomacyScore !== option.diplomacyScore || old.prestigeDetail !== option.prestigeDetail) {
         Object.assign(old, option);
         changed = true;
       }
@@ -2549,7 +2640,8 @@ function syncAllianceVoterRoster(vote, allowNew = time < vote.deadline) {
   const previous = new Map(vote.voterRoster.map((v) => [v.id, v]));
   const kept = vote.voterRoster.filter((v) => current.has(v.id)).map((v) => {
     const live = current.get(v.id);
-    return live.weight !== v.weight || live.role !== v.role || live.name !== v.name ? live : v;
+    return live.weight !== v.weight || live.role !== v.role || live.name !== v.name || live.diplomacyScore !== v.diplomacyScore ||
+      prestigeDetail(live.prestige) !== prestigeDetail(v.prestige ?? live.prestige) ? live : v;
   });
   const added = allowNew ? [...current.values()].filter((v) => !previous.has(v.id)) : [];
   // 投票權與被推舉的資格分開。截止前的正式盟員皆可列入首領候選；不重投也不延長時間。
@@ -6056,7 +6148,15 @@ $("#focusharbor")?.addEventListener("click", () => {
   positionCityLabels();
   notify(`已定位 ${city.name} 的專屬港口：青色標記是海上泊位。`, "info", post);
 });
+function updateSelectedAllyPrestigeChip() {
+  const el = $("#ally-city-prestige");
+  if (!el) return;
+  const detail = selectedAllyPrestige();
+  el.hidden = !detail;
+  setText(el,detail);
+}
 function updateTarget() {
+  updateSelectedAllyPrestigeChip();
   const harborButton = $("#focusharbor");
   if (harborButton) {
     const city = !selectedResourceIsland && cities[selected];
@@ -6597,7 +6697,7 @@ function renderAllianceVoteDialogContent() {
       const isPlayerChoice = activeVote.votes.player === opt.id;
       btn.disabled = excluded.has(opt.id);
       btn.classList.toggle("voted", isPlayerChoice && !btn.disabled);
-      setText(row.children[0], `${isPlayerChoice && !btn.disabled ? "✅ " : ""}${opt.label}`);
+      setText(row.children[0], `${isPlayerChoice && !btn.disabled ? "✅ " : ""}${opt.label}${opt.prestigeDetail ? ` · ${opt.prestigeDetail}` : ""}`);
       setText(row.children[1], btn.disabled ? (activeVote.type === "leader" ? "已不具候選資格" : "已成為我方或盟友") : `${formatVoteScore(score)} 票（${pct}%）`);
       if (bar.children[0].style.width !== `${pct}%`) bar.children[0].style.width = `${pct}%`;
       setText(list, btn.disabled
@@ -6680,7 +6780,7 @@ function renderAllianceVoteDialogContent() {
     titleEl.textContent = "🗳 表決聯盟首領人選";
     subEl.textContent = "僅獨立主權城市具備首領候選資格（次等盟城無指揮權，但可投 0.5 票參與選舉）：";
     bodyEl.innerHTML = eligible.map((v) =>
-      `<button type="button" class="av-opt-btn" data-start-leader="${v.id}"><div class="av-opt-row"><span>👑 ${v.name}${v.isPlayer ? "（玩家）" : ""} · 威望 ${v.diplomacyScore}</span><span>推舉並投 1 票</span></div></button>`
+      `<button type="button" class="av-opt-btn" data-start-leader="${v.id}"><div class="av-opt-row"><span>👑 ${v.name}${v.isPlayer ? "（玩家）" : ""} · 威望 ${v.diplomacyScore}</span><span>推舉並投 1 票</span></div><small>${escapeHtmlText(prestigeDetail(v.prestige))}</small></button>`
     ).join("") + rosterHtml;
     bodyEl.querySelectorAll("[data-start-leader]").forEach((btn) => {
       btn.onclick = () => {
@@ -6774,6 +6874,9 @@ function renderAllianceTab() {
   const reserveStats = getPlayerAlliedReserveStats();
   const jointOrder = getAllianceJointOrderStatus(playerAlliance);
   const targetEnemy = cities[jointOrder?.targetIndex];
+  const prestige = prestigeBreakdown("player");
+  const selectedPrestige = selectedAllyPrestige();
+  const prestigeLine = `<span class="ally-summary-pill" id="alliance-prestige"><b>威望 ${prestige.total}</b> · ${escapeHtmlText(prestigeDetail(prestige))}</span><span class="ally-summary-pill" id="ally-city-prestige"${selectedPrestige ? "" : " hidden"}>${escapeHtmlText(selectedPrestige)}</span>`;
   const jointLabel = targetEnemy ? `聯軍目標：${targetEnemy.name}${jointOrder.status ? `（${jointOrder.status}）` : ""}` :
     activeVote?.type === "attack" && !activeVote.resolved ? "聯軍目標：表決中" : "聯軍目標：尚未指定";
   if (filterBar) {
@@ -6783,12 +6886,12 @@ function renderAllianceTab() {
       const modePill = gov?.mode === "federation"
         ? `🤝 ${aName}（聯邦平分權力）`
         : `👑 ${aName}（首領：${lName}）`;
-      filterBar.innerHTML = `<span class="ally-summary-pill">${modePill} · 我方威望 <b>${playerDiplomacyScore()}</b> · 完整票 <b>${fullCount}</b>（含附屬獨立 ${affiliateCount}）· 自治 <b>${juniorCount}</b>（各 0.5 票）· 佔領／據點 ${noVoteOwned}（無票）${suspendedText} · 共 <b>${formatVoteScore(totalWeight)}</b> 票 · 🛡 盟軍備戰 <b>${reserveStats.reserved}/${reserveStats.maxAllowed}</b>（權重70%） · ${escapeHtmlText(jointLabel)}</span>`;
+      filterBar.innerHTML = `<span class="ally-summary-pill">${modePill} · 完整票 <b>${fullCount}</b>（含附屬獨立 ${affiliateCount}）· 自治 <b>${juniorCount}</b>（各 0.5 票）· 佔領／據點 ${noVoteOwned}（無票）${suspendedText} · 共 <b>${formatVoteScore(totalWeight)}</b> 票 · 🛡 盟軍備戰 <b>${reserveStats.reserved}/${reserveStats.maxAllowed}</b>（權重70%） · ${escapeHtmlText(jointLabel)}</span>${prestigeLine}`;
     } else {
       const localOverview = localOnly
         ? ` · 本地名冊：自治城市 <b>${juniorCount}</b> 座（各 0.5 票）· 佔領／據點 ${noVoteOwned}（無票）${suspendedText} · 共 <b>${formatVoteScore(totalWeight)}</b> 票（含主城 1 票）`
         : " · 暫無可用的外部盟友";
-      filterBar.innerHTML = `<span class="ally-summary-pill muted">主城：<b>${escapeHtmlText(playerCityName)}</b> · ${localOnly ? "尚未加入聯盟" : escapeHtmlText(getAllianceName(playerAlliance))} · 威望 <b>${playerDiplomacyScore()}</b>${localOverview}</span>`;
+      filterBar.innerHTML = `<span class="ally-summary-pill muted">主城：<b>${escapeHtmlText(playerCityName)}</b> · ${localOnly ? "尚未加入聯盟" : escapeHtmlText(getAllianceName(playerAlliance))}${localOverview}</span>${prestigeLine}`;
     }
   }
   $("#dockhint").textContent = allies.length
@@ -7760,6 +7863,7 @@ function setCityAutonomy(city) {
   const index = city.index;
   city.autonomous = !city.autonomous;
   if (city.autonomous) {
+    startPrestigeGovernance(city);
     city.stability = Math.max(70, city.stability ?? 70);
     city.abandoned = false;
     city.outpost = false;
@@ -8756,6 +8860,8 @@ function capture(c) {
   // Incapacitated defenders cannot contest occupation. Retire these stale map
   // objects as part of capture so they cannot keep a conquered city obstructed.
   for (const unit of defenders) unit.dead = true;
+  notePrestigeCapture("player", c);
+  startPrestigeGovernance(c);
   const prevNation = c.nation;
   c.formerAllianceId = c.allianceId;
   c.owned = true;
@@ -10257,6 +10363,8 @@ function loadCampaignState(s) {
     const savedDiplomacy = cleanAllianceDiplomacy(s.allianceDiplomacy, time, cities.length);
     playerDiplomacy = savedDiplomacy.player;
     aiDiplomacy = new Map(savedDiplomacy.ai);
+    prestigeRosterTick = null;
+    prestigeMissedWindows.clear();
     nextDiplomacyReview = savedDiplomacy.reviewAt;
     nextDiplomacyTick = time;
     for (const c of cities) if (c.owned && c.elevatedAlly && !c.demoteDefiance)
@@ -10847,6 +10955,83 @@ function updateCityAlliances() {
   }
   if (diplomacyChanged) updateTarget();
 }
+// 只對仍需要援助、確實可到達的協防機會計責任；海空航線不確定時不扣分。
+const prestigeMissedWindows = new Map();
+function hasPrestigeSupport(destination) {
+  return units.some(u => !u.dead && !u.disabled && (
+    u.enemy && canSupportCity(destination, cities[u.guardCity]) &&
+      (u.mode === "alliedSupport" && u.target === destination.index ||
+      u.ferry?.ferryDestination === destination.index && u.ferry.raidGroup == null) ||
+    !u.enemy && !u.allyTroop && !destination.owned && activePlayerAlly(destination) &&
+      (u.mode === "guard" && u.guardCity === destination.index ||
+      u.ferry?.ferrySupport && u.ferry.ferryDestination === destination.index)));
+}
+function verifiedPrestigeAidRoute(unit, destination) {
+  if (specs[unit.type]?.domain !== "land" || specs[unit.type].antiAir || !reserveIsHealthy(unit) ||
+      unit.ferry || unit.ferryStage || activeJointUnitOrder(unit) || unit.safePassageUntil > time) return false;
+  const island = cityIsland(unit);
+  if (!island || island !== cityIsland(destination) ||
+      Math.hypot(unit.x - destination.x, unit.z - destination.z) > 180) return false;
+  // 對複製的路線狀態查詢，不能移動玩家或洗掉真實命令。
+  const probe = {x:unit.x,z:unit.z,type:unit.type,mode:unit.mode,guardCity:unit.guardCity,
+    originCity:unit.originCity,target:null};
+  return landAvoidanceWaypoint(probe,destination.x,destination.z,null,destination) !== probe;
+}
+function trackIgnoredPrestige(threatened) {
+  const windows = new Set();
+  let changed = false;
+  const records = [playerDiplomacy, ...aiDiplomacy.values()];
+  const hqAttacked = cityUnderAttack(PLAYER_HQ_DEFENSE);
+  const isThreatened = (index) => index === PLAYER_HQ_DEFENSE ? hqAttacked : threatened.has(index);
+  const ongoing = new Set([...alliedDefenseCalls.keys()].filter(isThreatened));
+  for (const record of records) for (const events of [record.prestigeIgnoredThreats,record.prestigeAidIncidents]) if (events) {
+    for (const id of Object.keys(events)) {
+      const idx = id === PLAYER_HQ_DEFENSE ? id : Number(id);
+      // 求援重發但原戰鬥還沒結束，仍是同一次事件。
+      if (!isThreatened(idx)) {
+        delete events[id];
+        changed = true;
+      }
+    }
+  }
+  const playerBusy = hqAttacked || [...threatened].some(index => cities[index]?.owned);
+  for (const idx of ongoing) {
+    const destination = alliedDefenseDestination(idx);
+    if (!destination || !needsAlliedSupport(idx) || hasPrestigeSupport(destination) ||
+        destination.abandoned || destination.uprising || cityDiplomacy(destination).exitAt) continue;
+    const actors = supportingAllies(destination);
+    if (!playerBusy && !destination.owned && activePlayerAlly(destination)) actors.push("player");
+    for (const actor of actors) {
+      const player = actor === "player";
+      if (!player && (actor.abandoned || actor.uprising || threatened.has(actor.index))) continue;
+      const record = prestigeActorRecord(actor);
+      if (record.prestigeIgnoredThreats?.[idx] || record.prestigeAidIncidents?.[idx] ||
+          record.defensePrestigeCalls?.[idx]?.until === alliedDefenseCalls.get(idx)) continue;
+      const ready = player ? units.filter(u => isPlayerReserveCombatUnit(u) && u.mode === "idle" && u.guardCity == null) :
+        rivalGuards(actor.index).filter(u => reserveIsHealthy(u) && !specs[u.type].antiAir && !u.ferry);
+      // 電腦城保有守軍；玩家忙於自衛、無多餘兵力時也不列入。
+      if ((!player && ready.length <= (ready.length >= 3 ? 2 : 1)) ||
+          !ready.some(u => verifiedPrestigeAidRoute(u,destination))) continue;
+      const key = `${player ? "player" : actor.index}:${idx}`;
+      windows.add(key);
+      const since = prestigeMissedWindows.get(key);
+      if (since == null) {
+        prestigeMissedWindows.set(key,time);
+      } else if (time - since >= PRESTIGE_MISSED_GRACE) {
+        (record.prestigeIgnoredThreats ??= {})[idx] = true;
+        const before = earnedPrestige(record,"missedPrestige");
+        applyEarnedPrestige(record,"missedPrestige",3,15);
+        commitPrestigeActor(actor,record);
+        windows.delete(key);
+        changed = true;
+        const penalty = earnedPrestige(record,"missedPrestige") - before;
+        if (player && penalty > 0) logBattle(`${destination.name}仍需協防且我方有安全陸路及可用兵力，逾期未援：威望 −${penalty}。`,"warn",destination);
+      }
+    }
+  }
+  for (const key of prestigeMissedWindows.keys()) if (!windows.has(key)) prestigeMissedWindows.delete(key);
+  if (changed) save();
+}
 function updateAllianceDefense(now = false, focusIndex = null) {
   if (resetting || (!now && time < nextAllianceDefenseCheck)) return 0;
   nextAllianceDefenseCheck = time + 2;
@@ -10951,6 +11136,14 @@ function updateAllianceDefense(now = false, focusIndex = null) {
       if (count && (city.owned || playerAllied(city) || city.scouted))
         notify(`${ally.name} 派出 ${count} 支援軍前往 ${city.name}${embarked ? "（含海運）" : ""}。`);
     }
+  }
+  trackIgnoredPrestige(threatened);
+  if (tab === "alliance" && time >= nextPrestigePanelRefresh) {
+    const p = prestigeBreakdown("player");
+    const el = $("#alliance-prestige");
+    if (el) setText(el, `威望 ${p.total} · ${prestigeDetail(p)}`);
+    updateSelectedAllyPrestigeChip();
+    nextPrestigePanelRefresh = time + 4;
   }
   updateDefenseRequestControls();
   refreshPlayerDefenseInvite();
@@ -11209,6 +11402,8 @@ function occupyForCity(target, attacker) {
   if (!city.owned) city.formerAllianceId = city.allianceId;
   const origin = cities[attacker.guardCity];
   if (origin && !origin.owned) {
+    notePrestigeCapture(origin, city);
+    startPrestigeGovernance(city);
     if (!playerAllied(origin) && !allianceMembers(origin).length) {
       const occupied = new Set(cities.filter((member) => !member.owned && member !== origin)
         .map((member) => member.allianceId));
@@ -17385,6 +17580,9 @@ if (
       nextPlayerAllyReinforce = time;
       nextPlayerDefenseScan = time;
       nextForwardDistribute = time;
+      prestigeRosterTick = null;
+      nextPrestigePanelRefresh = 0;
+      prestigeMissedWindows.clear();
       nextReserveVisitCheck = time;
       reserveVisitCursor = 0;
       nextResourceContest = time + 65;
