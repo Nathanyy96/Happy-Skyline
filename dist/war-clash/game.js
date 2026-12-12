@@ -7448,6 +7448,17 @@ function hasBuildingSpace(key, x, z, ignoreBuilding = null) {
     return Math.hypot(building.x - x, building.z - z) >= clearance;
   });
 }
+// 跑道沿建築座標 +4 X、-1 Z，寬 5.4、長 24；原點在陸地並不代表跑道可用。
+function airfieldRunwayFits(x, z, island = cityIsland({ x, z })) {
+  if (!island) return false;
+  const corners = [[1.3, -13], [6.7, -13], [6.7, 11], [1.3, 11]].map(([dx, dz]) =>
+    ({ x: x + dx, z: z + dz }));
+  // 新世界海岸線可能凹陷，除了角落之外也要檢查跑道長邊不會越過岸線。
+  if (worldCampaign) return corners.every((point, index) =>
+    worldLandClear(island, point, corners[(index + 1) % corners.length]));
+  // 舊群島是橢圓，四角都在同一島即可保證矩形完整在陸地。
+  return corners.every((point) => cityIsland(point) === island);
+}
 function placementIssue(key, x, z, ignoreBuilding = null) {
   if (buildings.length >= 120) return "已達建築上限 120。";
   const controlledAnchors = [base, ...cities.filter((city) => city.owned && !city.uprising),
@@ -7460,6 +7471,12 @@ function placementIssue(key, x, z, ignoreBuilding = null) {
       !controlledAnchors.some((anchor) => Math.hypot(x - anchor.x, z - anchor.z) < 62 || withinDevelopmentPad(anchor, x, z)))) {
     return worldCampaign ? "請選擇己方陸地、已佔領城市的開發用地或受控小島。"
       : "請選擇基地、已佔領城市或受控小島周圍 62 格內的陸地。";
+  }
+  if (key === "airfield") {
+    const island = cityIsland({ x, z });
+    if (!island || !controlledAnchors.some((anchor) => cityIsland(anchor) === island &&
+          (Math.hypot(x - anchor.x, z - anchor.z) < 62 || withinDevelopmentPad(anchor, x, z))) ||
+        !airfieldRunwayFits(x, z, island)) return "空軍基地的整條跑道須位於同一片己方可建陸地。";
   }
   if (!hasBuildingSpace(key, x, z, ignoreBuilding)) return "此處已有建築，請選擇其他空地。";
   return !ignoreBuilding && money < buildSpecs[key].cost ? "資金不足。" : "";
@@ -7563,7 +7580,8 @@ function freeSpot(key, anchor = cities[selected].owned ? cities[selected] : base
     for (let a = 0; a < Math.PI * 2; a += 0.65) {
       const x = anchor.x + Math.cos(a) * radius,
         z = anchor.z + Math.sin(a) * radius;
-      if (land(x, z) && hasBuildingSpace(key, x, z))
+      if (land(x, z) && hasBuildingSpace(key, x, z) &&
+          (key !== "airfield" || !placementIssue(key, x, z)))
         return { x, z };
     }
   return null;
@@ -8709,10 +8727,51 @@ function showAirportAircraft(u, dx, dz, pitch = 0) {
   u.mesh.rotation.y = Math.atan2(dx, dz) + Math.PI;
   u.mesh.rotation.z = 0;
 }
+function aircraftStripHalf(u, airport) {
+  return ["heli", "transportheli", "attackheli", "gunship"].includes(u.type) ? 0 : airport.half;
+}
+const AIR_RESUME_TIMES = Object.freeze({ approach: 0, landing: 2.2, refuel: 0.5, takeoff: 2.6 });
+function serializeAirOperation(op, altitude, rtb, savedUnitIndex, savedBuildingIndex) {
+  if (!op || !Number.isFinite(altitude) || !Object.hasOwn(AIR_RESUME_TIMES, op.phase)) return undefined;
+  const airport = op.airport;
+  const kind = airport.isCarrier ? "carrier" : airport.ref ? "airfield" : "city";
+  const index = kind === "carrier" ? savedUnitIndex.get(airport.ref) :
+    kind === "airfield" ? savedBuildingIndex.get(airport.ref) : airport.cityIndex;
+  if (!Number.isInteger(index)) return undefined;
+  return { kind, index, phase: op.phase,
+    elapsed: clamp(op.elapsed, 0, AIR_RESUME_TIMES[op.phase]), altitude, rtb: rtb === true,
+    initialAltitude: op.phase === "landing" ? op.initialAltitude : undefined,
+    fromCenter: op.phase === "takeoff" && op.fromCenter === true || undefined };
+}
+function restoreAirOperation(u, record, restoredUnits) {
+  if (!u || specs[u.type].domain !== "air" || u.disabled || u.mode === "aboard" ||
+      !record || !Object.hasOwn(AIR_RESUME_TIMES, record.phase) ||
+      !Number.isInteger(record.index) || record.index < 0 ||
+      !Number.isFinite(record.elapsed) || record.elapsed < 0 || record.elapsed > AIR_RESUME_TIMES[record.phase] ||
+      !Number.isFinite(record.altitude)) return;
+  const carrier = record.kind === "carrier" ? restoredUnits[record.index] : null;
+  const building = record.kind === "airfield" ? buildings[record.index] : null;
+  const airport = carrier?.type === "carrier" ? carrierAirBase(carrier) :
+    building?.type === "airfield" ? constructionAirBase(building) :
+    record.kind === "city" ? cities[record.index]?.airBase : null;
+  if (!airBaseAvailable(u, airport) || record.altitude < airport.deckY || record.altitude > 10 ||
+      (record.phase === "landing" && (!Number.isFinite(record.initialAltitude) ||
+        record.initialAltitude < airport.deckY || record.initialAltitude > 10))) return;
+  u.airOperation = { airport, phase: record.phase, elapsed: record.elapsed,
+    half: aircraftStripHalf(u, airport), initialAltitude: record.initialAltitude,
+    fromCenter: record.phase === "takeoff" && record.fromCenter === true };
+  u.rtb = record.phase !== "takeoff" && record.rtb === true;
+  u.flightState = record.phase;
+  u.altitude = record.phase === "refuel" ? airport.deckY : record.altitude;
+  const pose = airStripPose(airport);
+  showAirportAircraft(u, pose.dx, pose.dz,
+    record.phase === "landing" ? -0.14 * (1 - record.elapsed / 2.2) :
+    record.phase === "takeoff" && u.airOperation.half && u.altitude > airport.deckY ? 0.2 : 0);
+}
 function startAirportDeparture(u, airport) {
   if (!u || specs[u.type].domain !== "air" || !airport) return;
   const pose = airStripPose(airport);
-  const half = ["heli", "transportheli", "attackheli", "gunship"].includes(u.type) ? 0 : airport.half;
+  const half = aircraftStripHalf(u, airport);
   u.airOperation = { phase: "takeoff", airport, elapsed: 0, half };
   u.flightState = "takeoff";
   u.x = pose.x - pose.dx * half;
@@ -8741,7 +8800,7 @@ function updateAirportOperations(u, s, dt) {
       u.nextAirportSearch = time + 1;
       const airport = nearestAirBase(u);
       if (airport) {
-        const half = ["heli", "transportheli", "attackheli", "gunship"].includes(u.type) ? 0 : airport.half;
+        const half = aircraftStripHalf(u, airport);
         op = u.airOperation = { phase: "approach", airport, elapsed: 0, half };
         u.rtb = true;
       }
@@ -9837,6 +9896,7 @@ function save() {
   try {
     const savedUnits = units.filter((unit) => !unit.dead);
     const savedUnitIndex = new Map(savedUnits.map((unit, index) => [unit, index]));
+    const savedBuildingIndex = new Map(buildings.map((building, index) => [building, index]));
     gameStorage.setItem(
       "warclash-save",
       JSON.stringify({
@@ -9928,6 +9988,10 @@ function save() {
           .map(
             ({
               safePassageUntil,
+              mesh,
+              airOperation,
+              altitude,
+              rtb,
               type,
               enemy,
               allyTroop,
@@ -10009,6 +10073,10 @@ function save() {
               originCity,
               fuel: Number.isFinite(fuel) && specs[type].domain === "air" ? fuel : undefined,
               launchCarrierIndex: savedUnitIndex.get(launchCarrier),
+              aircraftOperation: specs[type].domain === "air" ?
+                serializeAirOperation(airOperation, altitude, rtb, savedUnitIndex, savedBuildingIndex) : undefined,
+              carrierYaw: type === "carrier" && Number.isFinite(mesh.rotation.y) ?
+                mesh.rotation.y % (2 * Math.PI) : undefined,
               sharedAlliedNukeSub: sharedAlliedNukeSub || undefined,
               originNation: originNation || undefined,
               kills: kills || 0,
@@ -10249,6 +10317,7 @@ function loadCampaignState(s) {
         ? movedIslandPosition(u.rallyX, u.rallyZ) : null;
       const unit = addUnit(u.type, u.enemy, x, z, true);
       if (!unit) return null;
+      if (u.type === "carrier" && Number.isFinite(u.carrierYaw)) unit.mesh.rotation.y = u.carrierYaw % (2 * Math.PI);
       return Object.assign(unit, {
         alliedReserve: u.alliedReserve === true,
         alliedReserveLockedUntil: Number.isFinite(u.alliedReserveLockedUntil) ? u.alliedReserveLockedUntil : 0,
@@ -10294,6 +10363,8 @@ function loadCampaignState(s) {
         rallyZ: rally?.z,
       });
     });
+    unitRecords.forEach((record, index) =>
+      restoreAirOperation(restoredUnits[index], record?.aircraftOperation, restoredUnits));
     unitRecords.forEach((record, index) => {
       const truck = restoredUnits[index];
       const carrier = restoredUnits[record?.launchCarrierIndex];
