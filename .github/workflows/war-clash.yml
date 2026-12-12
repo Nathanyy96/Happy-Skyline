@@ -42,3 +42,7 @@ jobs:
         run: node war-clash-confirmation-browser-test.mjs
       - name: Check player eligibility in an election already in progress
         run: node war-clash-leader-election-browser-test.mjs
+      - name: Check stalled movement continuity and explicit idle visibility
+        run: node war-clash-movement-continuity-browser-test.mjs
+      - name: Check actual allied recovery after a city is captured
+        run: node war-clash-allied-recovery-browser-test.mjs

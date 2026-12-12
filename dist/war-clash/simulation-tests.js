@@ -1903,6 +1903,7 @@ await test("地面進攻和艦艇撤退逾時後可恢復任務狀態", () => {
   const tank = Object.assign(g.addUnit("tank", false, t.base.x, t.base.z), { mode: "attack", target: 0 });
   const ship = Object.assign(g.addUnit("ship", false, 10, 215), { mode: "retreat" });
   const start = { x: ship.x, z: ship.z };
+  const tankStart = { x: tank.x, z: tank.z };
   const tankSpeed = t.specs.tank.speed, shipSpeed = t.specs.ship.speed;
   try {
     t.specs.tank.speed = t.specs.ship.speed = 0;
@@ -1911,10 +1912,13 @@ await test("地面進攻和艦艇撤退逾時後可恢復任務狀態", () => {
     t.specs.tank.speed = tankSpeed;
     t.specs.ship.speed = shipSpeed;
   }
-  assert(tank.mode === "attack" && Math.hypot(tank.x - city.x, tank.z - city.z) < t.specs.tank.range,
-    "a stalled ground unit is recovered to its same-island assignment");
+  assert(tank.mode === "attack" && tank.target === city.index && Math.hypot(tank.x - tankStart.x, tank.z - tankStart.z) < 1,
+    "地面部隊受阻時保留目標與原地座標，不得傳送到射程內");
   assert(ship.mode === "retreat" && !t.landAt(ship.x, ship.z) &&
     Math.hypot(ship.x - start.x, ship.z - start.z) < 1, "停滯中的艦艇應留在海上重算，不可瞬移返港");
+  for (let i = 0; i < 90 && Math.hypot(tank.x - city.x, tank.z - city.z) >= t.specs.tank.range + 4; i++) step(1);
+  assert(Math.hypot(tank.x - city.x, tank.z - city.z) < t.specs.tank.range + 4,
+    "恢復速度後沿陸路正常前進到交戰範圍");
   for (let i = 0; i < 120 && ship.mode === "retreat"; i++) step(1);
   assert(ship.mode === "idle" && !t.landAt(ship.x, ship.z), "恢復航速後應沿海路返港");
 });
@@ -1966,7 +1970,7 @@ await test("偵查保留兵力情報，只有交戰敵軍顯示模型及生命�
   assert(backgrounds.count === 1 && enemyFill.count === 0 && !nearby.mesh.visible,
     "enemy instances disappear once the engagement has ended");
 });
-await test("戰場繁忙時收起閒置模型，省效能模式保留交戰與任務部隊", () => {
+await test("待命顯示遵從玩家設定，省效能模式保留交戰與任務部隊", () => {
   const button = document.querySelector("#quality");
   const idleSetting = document.querySelector("#showidleunits");
   const oldQuality = button.textContent.replace(/（.*）/, "");
@@ -1989,13 +1993,19 @@ await test("戰場繁忙時收起閒置模型，省效能模式保留交戰與�
     t.inspectUnit(selected);
     t.updateHealthBars();
     const [automaticBars] = t.updateHealthBars();
-    assert(idle.filter((unit) => unit.mesh.visible).length === 8 && automaticBars.count === 43,
-      "a crowded auto view displays eight quiet models and all active models");
+    assert(idle.every(unit => unit.mesh.visible) && automaticBars.count === 47,
+      "戰場繁忙也不能覆蓋玩家明確要求顯示的設定");
     selectQuality("畫質：省效能");
+    assert(t.updateHealthBars()[0].count === 47 && idle.every(unit => unit.mesh.visible),
+      "省效能仍尊重顯示待命設定");
+    idleSetting.checked = false;
+    idleSetting.dispatchEvent(new Event("change"));
     const [economyBars] = t.updateHealthBars();
     assert(idle.every((unit) => !unit.mesh.visible && !unit.dead && g.units.includes(unit)) &&
       [...active, fighting, selected, traveling].every((unit) => unit.mesh.visible) && economyBars.count === 35,
-      "economy mode hides only quiet models and their bars");
+      "關閉只隱藏待命模型；原編制、交戰和進行任務的部隊不變");
+    idleSetting.checked = true;
+    idleSetting.dispatchEvent(new Event("change"));
     selectQuality("畫質：精細");
     t.updateHealthBars();
     assert(idle.every((unit) => unit.mesh.visible), "fine quality restores models from the same roster");

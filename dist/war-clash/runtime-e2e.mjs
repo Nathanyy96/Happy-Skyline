@@ -312,7 +312,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   commitUnitsToAlliedReserve, releaseUnitsFromAlliedReserve, deployAllianceJointReserve,
   updateAllianceJointReserves, getPlayerAlliedReserveStats, getAllianceJointOrderStatus, updateRivalMission, syncAiAlliedReserves,
   updateFuelEconomy, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab,
-  capture, occupyForCity, updateAutonomousSupport, addUnit, order, save, loadCampaignState, playerVoyageStatus, selectCity, selectResourceIsland, damageUnit, queryCombatGrid, COMBAT_GRID_CELL,
+  capture, occupyForCity, updateAutonomousSupport, addUnit, addCityFacility, order, save, loadCampaignState, playerVoyageStatus, selectCity, selectResourceIsland, damageUnit, queryCombatGrid, COMBAT_GRID_CELL,
   populateCombatGrids, batchUnitModel, updateSpecialIslandsAndSalvage, get supplyStock() { return supplyStock; },
   ALLIED_RESERVE_MAX_RATIO, ALLIED_RESERVE_WEIGHT, UPRISING_CAPTURE_SECONDS, simulation, addBuilding, base, updateSmallIslandLabel, animateSmallIslandInhabitants, updateSmallIslandInhabitantActions, bribePirateStronghold, isPirateBribeActive, salvageDrops, shots, get pirateBribedByPlayer() { return pirateBribedByPlayer; }, set pirateBribedByPlayer(v) { pirateBribedByPlayer = v; }, get pirateBribeUntil() { return pirateBribeUntil; }, set pirateBribeUntil(v) { pirateBribeUntil = v; }, PIRATE_BRIBE_DURATION, isLandPointBlocked, syncCityUpgradeVisuals, buildSpecs,
 };`;
@@ -3226,6 +3226,68 @@ test("勝利後升格城市會恢復正常戰役規則，目標欄不會指示�
   enemy.owned = false;
   wc.updateUI();
   assert.equal(mockDoc.getElementById("objective").textContent, "目標：偵查並佔領" + enemy.name);
+});
+
+test("盟軍佔領 A 城後不會脫盟；沒有維修中心也會動員拖救仍在原地的玩家戰車", () => {
+  let {wc, localStorageMock} = bootRealEngine(undefined, true);
+  const land = wc.cityIsland(wc.base);
+  const sites = wc.cities.filter((c) => c.index > 0 && !c.owned && wc.cityIsland(c) === land);
+  const [origin, target] = sites;
+  for (const u of wc.units) u.dead = true;
+  assert.ok(wc.joinPlayerAlliance(origin));
+  const id = wc.playerAlliance;
+  assert.notEqual(origin.index, id, "覆蓋唯一 AI 盟友與聯盟編號不相同的情境");
+  for (const c of [origin,target]) {
+    c.facilities = [];
+    c.stock = 600;
+  }
+  const armor = wc.addUnit("tank", false, target.x + 7, target.z + 4, true);
+  Object.assign(armor,{disabled:true, hp:1, mode:"disabled", target:target.index});
+  const occupier = wc.addUnit("tank", true, target.x, target.z, true);
+  occupier.guardCity = origin.index;
+  wc.occupyForCity(target.index, occupier);
+  assert.equal(target.allianceId, id);
+  assert.ok(wc.activePlayerAlly(target), "盟軍拿下 A 城仍是我方盟城");
+  wc.time += 5;
+  wc.updateReserveGarrisons();
+  assert.ok(target.facilities.some((f) => f.type==="repair" && f.hp>0));
+  assert.ok(wc.units.some((u) => u.type==="recovery" && u.enemy && u.guardCity===target.index));
+  assert.ok(target.stock < 600, "維修中心與拖車都使用盟城庫存，不免費生成");
+  wc.simulation(1/30);
+  assert.ok(armor.beingTowed || !armor.disabled, "不是只顯示通知，已有實體拖車接單");
+  for(let i=0;i<900 && armor.disabled;i++) wc.simulation(1/30);
+  assert.equal(armor.disabled,false);
+  assert.equal(armor.enemy,false);
+  assert.equal(armor.mode,"repair");
+  assert.equal(armor.alliedRepairCity,target.index);
+  for(let i=0;i<90;i++) wc.simulation(1/30);
+  assert.ok(armor.hp > armor.max*.12, "在盟城維修點繼續維修，不要求跑回遠處玩家基地");
+  wc.save();
+  const loaded = campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,
+    campaign:JSON.parse(localStorageMock.getItem("warclash-save"))}));
+  assert.ok(loaded.units.some((u)=>u.type==="tank" && !u.enemy && u.alliedRepairCity===target.index));
+});
+
+test("交戰期間同島盟城派車救援，但不會替無盟約的城市拖救", () => {
+  const {wc}=bootRealEngine(undefined,true);
+  const land=wc.cityIsland(wc.base);
+  const [ally, enemy, neutral]=wc.cities.filter(c=>!c.owned && wc.cityIsland(c)===land);
+  for (const u of wc.units) u.dead=true;
+  assert.ok(wc.joinPlayerAlliance(ally));
+  for (const c of [ally,neutral]) {
+    c.facilities=[];
+    c.stock=600;
+    assert.ok(wc.addCityFacility(c,"repair"));
+  }
+  const disabled=wc.addUnit("tank",false,ally.x+24,ally.z+6,true);
+  Object.assign(disabled,{target:enemy.index,disabled:true,mode:"disabled",hp:1});
+  wc.time+=5;
+  wc.updateReserveGarrisons();
+  const truck=wc.units.find(u=>u.type==="recovery" && u.enemy && u.guardCity===ally.index);
+  assert.ok(truck,"不必等目標城被佔領，同島後方正式盟城就應動員拖車");
+  assert.equal(wc.units.some(u=>u.type==="recovery" && u.enemy && u.guardCity===neutral.index),false);
+  wc.simulation(1/30);
+  assert.equal(truck.tow,disabled);
 });
 
 test("拖救車失能會放開拖車，另一輛救援車可以接手", () => {

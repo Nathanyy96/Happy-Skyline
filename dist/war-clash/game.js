@@ -1652,7 +1652,7 @@ function citiesAllied(first, second) {
 }
 function canRecoverUnit(truck, victim) {
   const home = cities[truck.guardCity], origin = cities[victim.guardCity];
-  if (truck.enemy !== victim.enemy) return playerAllied(truck.enemy ? home : origin);
+  if (truck.enemy !== victim.enemy) return activePlayerAlly(truck.enemy ? home : origin);
   if (!truck.enemy) return true;
   return !!home && !!origin && !home.owned && !origin.owned &&
     (home === origin || citiesAllied(home, origin));
@@ -9300,6 +9300,7 @@ function save() {
               launchCarrier,
               recoveryTransport,
               recoveryMission,
+              alliedRepairCity,
               rescueTruck,
               rescueVictim,
               rescuePickup,
@@ -9357,6 +9358,7 @@ function save() {
               vetLevel: vetLevel || 0,
               recoveryTransport: recoveryTransport || undefined,
               recoveryMission: recoveryMission || undefined,
+              alliedRepairCity: !enemy && Number.isInteger(alliedRepairCity) ? alliedRepairCity : undefined,
               rescueTruckIndex: savedUnitIndex.get(rescueTruck),
               rescueVictimIndex: savedUnitIndex.get(rescueVictim),
               rescuePickup,
@@ -9586,6 +9588,7 @@ function loadCampaignState(s) {
         autonomousHome: Number.isInteger(u.autonomousHome) && cities[u.autonomousHome]?.autonomous
           ? u.autonomousHome : undefined,
         jointOccupation: u.jointOccupation === true,
+        alliedRepairCity: !u.enemy && Number.isInteger(u.alliedRepairCity) && cities[u.alliedRepairCity] ? u.alliedRepairCity : undefined,
         resourceTarget: Number.isInteger(u.resourceGuardIsland) && resourceIslands[u.resourceGuardIsland] || undefined,
         hp: u.hp,
         target: u.target,
@@ -10395,6 +10398,37 @@ function peacetimeGarrisonSize(city) {
   return city.isRelocatedCapital || city.aiOutpost || city.name.includes("首") ||
     (city.fortressTier ?? 1) >= 2 ? 12 : 8;
 }
+const ALLY_RECOVERY_RANGE = 220;
+const CITY_RECOVERY_TRUCK_STOCK = 45;
+function playerAlliedRecoveryPosts() {
+  const posts = new Set();
+  if (playerAlliance == null || playerDiplomacy.exitAt) return posts;
+  const allies = cities.filter(c => activePlayerAlly(c) && !c.uprising && !c.abandoned);
+  if (!allies.length) return posts;
+  const trucks = units.filter(u => u.type === "recovery" && u.enemy && !u.dead && !u.disabled);
+  const workshop = c => c.facilities.some(f => f.type === "repair" && f.hp > 0);
+  for (const casualty of units) {
+    if (casualty.enemy || casualty.dead || !casualty.disabled || casualty.beingTowed ||
+        casualty.mode === "aboard" || casualty.ferry || casualty.recoveryTransport ||
+        specs[casualty.type]?.domain !== "land") continue;
+    const island = cityIsland(casualty);
+    if (!island || trucks.some(t => canRecoverUnit(t, casualty) && cityIsland(t) === island &&
+        !t.ferry && !t.recoveryTransport && enemyRepairFacility(t) &&
+        (t.tow === casualty || Math.hypot(t.x - casualty.x, t.z - casualty.z) <= ALLY_RECOVERY_RANGE))) continue;
+    const reachable = allies.filter(c => cityIsland(c) === island &&
+      Math.hypot(c.x - casualty.x, c.z - casualty.z) <= ALLY_RECOVERY_RANGE);
+    const distance = c => Math.hypot(c.x - casualty.x, c.z - casualty.z);
+    const existing = reachable.filter(c => workshop(c) && c.stock >= CITY_RECOVERY_TRUCK_STOCK)
+      .sort((a,b) => distance(a) - distance(b))[0];
+    // 先使用同一陸地上已有的維修設施；沒有維修中心時，可由盟城用自己的庫存建立。
+    const construction = existing ? null : reachable.filter(c => !workshop(c) &&
+      c.facilities.length < 8 && c.stock >= buildSpecs.repair.cost + CITY_RECOVERY_TRUCK_STOCK &&
+      !cityUnderAttack(c.index)).sort((a,b) => distance(a) - distance(b))[0];
+    const sponsor = existing ?? construction;
+    if (sponsor) posts.add(sponsor.index);
+  }
+  return posts;
+}
 function updateReserveGarrisons() {
   if (time < nextReserveCheck) return;
   nextReserveCheck = time + 0.5;
@@ -10449,7 +10483,8 @@ function updateReserveGarrisons() {
     standing.set(index, standing.get(index) - 1);
     deployed.set(index, deployed.get(index) - 1);
   }
-  const activated = new Set([...frontline, ...spotting]);
+  const alliedRecoveryPosts = playerAlliedRecoveryPosts();
+  const activated = new Set([...frontline, ...spotting, ...alliedRecoveryPosts]);
   for (const [index, city] of cities.entries()) {
     if (!city.owned && city.reserveRoster?.length && peacePresent(index) < peacetimeGarrisonSize(city)) activated.add(index);
   }
@@ -10460,13 +10495,21 @@ function updateReserveGarrisons() {
   for (const { index, count } of candidates) {
     const city = cities[index];
     if (!city || city.owned) continue;
-    const repair = city.facilities.find((facility) => facility.type === "repair" && facility.hp > 0);
-    if (frontline.has(index) && repair && city.stock >= 45 && !units.some((unit) =>
-        unit.enemy && !unit.dead && unit.type === "recovery" && unit.guardCity === index)) {
+    let repair = city.facilities.find((facility) => facility.type === "repair" && facility.hp > 0);
+    if (alliedRecoveryPosts.has(index) && !repair &&
+        city.stock >= buildSpecs.repair.cost + CITY_RECOVERY_TRUCK_STOCK && addCityFacility(city, "repair")) {
+      city.stock -= buildSpecs.repair.cost;
+      repair = city.facilities.find((f) => f.type === "repair" && f.hp > 0);
+      logBattle(`${city.name} 建立戰地維修中心，準備回收失能盟軍載具。`, "ally", city);
+    }
+    if ((frontline.has(index) || alliedRecoveryPosts.has(index)) && repair &&
+        city.stock >= CITY_RECOVERY_TRUCK_STOCK && !units.some((unit) =>
+        unit.enemy && !unit.dead && !unit.disabled && unit.type === "recovery" && unit.guardCity === index)) {
       const truck = addUnit("recovery", true, repair.x, repair.z);
       if (truck) {
         Object.assign(truck, { mode: "guard", guardCity: index, reserveCity: index });
-        city.stock -= 45;
+        city.stock -= CITY_RECOVERY_TRUCK_STOCK;
+        if (alliedRecoveryPosts.has(index)) logBattle(`${city.name} 已派出裝甲救援拖車。`, "ally", city);
       }
     }
     if (frontline.has(index) && repair && city.stock >= 300 &&
@@ -10506,7 +10549,7 @@ function occupyForCity(target, attacker) {
   if (!city.owned) city.formerAllianceId = city.allianceId;
   const origin = cities[attacker.guardCity];
   if (origin && !origin.owned) {
-    if (!allianceMembers(origin).length) {
+    if (!playerAllied(origin) && !allianceMembers(origin).length) {
       const occupied = new Set(cities.filter((member) => !member.owned && member !== origin)
         .map((member) => member.allianceId));
       origin.allianceId = [attacker.guardCity, ...cities.keys()].find((index) => !occupied.has(index));
@@ -13667,7 +13710,12 @@ function simulation(dt) {
             dz = recoverySite.z - u.z,
             d = Math.hypot(dx, dz);
           if (d > 2) {
-            marchLandToward(u, recoverySite, dt);
+            const recoveryObjective = !victim.towing && cities[victim.target];
+            // 救援傷車是正式任務，允許進入該車所在的任務區；其他不相關據點仍應繞開。
+            const approach = recoveryObjective && Math.hypot(recoveryObjective.x - victim.x,
+              recoveryObjective.z - victim.z) <= cityPatrolScanRadius(recoveryObjective) + 20
+              ? recoveryObjective : recoverySite;
+            marchLandToward(u, recoverySite, dt, approach);
           } else if (!victim.towing) {
             victim.towing = true;
           } else if (u.recoveryTransport) {
@@ -13677,6 +13725,13 @@ function simulation(dt) {
             releaseTow(u);
             victim.hp = Math.max(10, victim.max * 0.12);
             victim.mode = victim.enemy ? "guard" : "repair";
+            const allySite = u.enemy && !victim.enemy ? facilityCity(recoverySite) : null;
+            if (activePlayerAlly(allySite)) {
+              victim.alliedRepairCity = allySite.index;
+              victim.target = null;
+              if (playerAllied(cities[victim.resumeTarget])) victim.resumeTarget = null;
+              logBattle(`${allySite.name} 已將我方${specs[victim.type].name}拖回維修中心。`, "ally", allySite);
+            }
             if (recoverySite !== dest) victim.recoveryRepairSite = recoverySite;
             victim.mesh.rotation.z = 0;
             if (!u.enemy) notify("受損載具已拖回維修中心。");
@@ -13730,31 +13785,41 @@ function simulation(dt) {
       const facility = u.mode === "repair" ? "repair" : "supply";
       const autonomousCity = cities[u.autonomousHome];
       const subPenDepot = !u.enemy && isSubmarineUnit(u) ? nearestPlayerSubPen(u) : null;
-      const depot = subPenDepot
+      const alliedRepairHome = facility === "repair" && !u.enemy && s.domain === "land" ? cities[u.alliedRepairCity] : null;
+      const alliedWorkshop = activePlayerAlly(alliedRepairHome) && !alliedRepairHome.uprising &&
+        !alliedRepairHome.abandoned && cityIsland(u) === cityIsland(alliedRepairHome)
+        ? alliedRepairHome.facilities.find(f => f.type === "repair" && f.hp > 0) : null;
+      if (!alliedWorkshop) u.alliedRepairCity = undefined;
+      const depot = subPenDepot ?? alliedWorkshop
         ?? (facility === "repair" && u.recoveryRepairSite?.hp > 0 && buildings.includes(u.recoveryRepairSite)
           ? u.recoveryRepairSite : null)
         ?? (autonomousCity?.owned
           ? autonomousCity.facilities.find((building) => building.type === facility && building.hp > 0) ?? autonomousCity
           : nearestServiceFacility(u, facility, s.domain));
       if (depot) {
+        // 陸軍可在維修／補給站外接單。抵達判定須涵蓋設施自身的碰撞邊界。
+        const arrivalRadius = s.domain === "land" ? 5.5 : 4;
         const position = depot;
         const detour = s.domain === "land" && cityAvoidanceWaypoint(u, position.x, position.z, null, position);
         const point = s.domain === "sea" ? navalWaypoint(u, position) : detour || position;
         const remaining = Math.hypot(position.x - u.x, position.z - u.z);
-        if (remaining > 4 && !detour && observeProgress(u, point ?? position, point
+        if (remaining > arrivalRadius && !detour && observeProgress(u, point ?? position, point
           ? Math.hypot(point.x - u.x, point.z - u.z) : remaining, 12)) {
           if (s.domain === "sea") {
             u.navalRoute = null;
             continue;
-          } else if (s.domain !== "land" || cityIsland(u) === cityIsland(position)) {
-            u.x = position.x;
-            u.z = position.z;
+          } else {
+            // 補給及送修也只能從原地重新規劃，不能瞬移到設施。
+            u.landAvoidance = null;
+            u.groundRoute = null;
+            u.cityAvoidance = null;
+            u.routeRetryNotice = {target:u.target, mode:u.mode, x:u.x, z:u.z, until:time + 8};
           }
         }
-        if (!point && remaining > 4) continue;
+        if (!point && remaining > arrivalRadius) continue;
         const destination = point ?? position;
         const dx = destination.x - u.x, dz = destination.z - u.z, d = Math.hypot(dx, dz);
-        if (Math.hypot(position.x - u.x, position.z - u.z) > 4) {
+        if (Math.hypot(position.x - u.x, position.z - u.z) > arrivalRadius) {
           if (d < 0.01) continue;
           let mvx = dx / d, mvz = dz / d;
           const step = Math.min(d, s.speed * dt);
@@ -13768,19 +13833,20 @@ function simulation(dt) {
           u.mesh.rotation.y = turned.angle;
           const throttle = s.domain === "land" && Math.abs(turned.diff) > 0.45 ? Math.max(0.15, Math.cos(turned.diff)) : 1;
           advanceUnit(u, mvx * step * throttle, mvz * step * throttle);
-        } else if (autonomousCity || isBuildingPowered(depot)) {
-          if (u.hp < u.max && (autonomousCity ? autonomousCity.stock > 0 : money > 0)) {
+        } else if (autonomousCity || alliedWorkshop || isBuildingPowered(depot)) {
+          const alliedFunding = depot === alliedWorkshop;
+          if (u.hp < u.max && (autonomousCity || alliedFunding ? facilityStock(depot) > 0 : money > 0)) {
             const localRepair = depot.type === "repair" && Number.isInteger(depot.cityIndex);
             const n = Math.min(
               u.max - u.hp,
               (depot.type === "repair" || s.domain === "sea" && buildings.some((building) =>
                 building.type === "repair" && building.hp > 0 &&
                 Math.hypot(building.x - depot.x, building.z - depot.z) < 55) ? 22 : 6) * dt,
-              autonomousCity ? Infinity : money / 0.6,
+              autonomousCity || alliedFunding ? Infinity : money / 0.6,
               localRepair || autonomousCity ? facilityStock(depot) * 4 : Infinity,
             );
             u.hp += n;
-            if (!autonomousCity) money = Math.max(0, money - n * 0.6);
+            if (!autonomousCity && !alliedFunding) money = Math.max(0, money - n * 0.6);
             if (localRepair || autonomousCity) consumeFacilityStock(depot, n / 4);
           }
           const stock = facilityStock(depot);
@@ -13806,6 +13872,7 @@ function simulation(dt) {
           ) {
             u.serviceBerth = null;
             u.recoveryRepairSite = null;
+            u.alliedRepairCity = undefined;
             if (u.type === "truck") {
               u.target = cities[u.resumeTarget] && !cities[u.resumeTarget].owned ? u.resumeTarget : null;
               u.resumeTarget = null;
@@ -14209,6 +14276,7 @@ function simulation(dt) {
         checkGrid(enemyGrid);
       }
     }
+    u.localEngagement = !u.enemy && nearest ? nearest : null;
     let tx = u.x,
       tz = u.z;
     let city = u.target !== null ? cities[u.target] : null;
@@ -14613,19 +14681,13 @@ function simulation(dt) {
     if (advancing && !u.enemy && !contested && !detour &&
         !cityAvoidanceWaypoint(u, city.x, city.z) &&
         observeProgress(u, city, Math.hypot(city.x - u.x, city.z - u.z), 20)) {
-      const island = cityIsland(u);
-      if (island && cityIsland(city) === island) {
-        const distance = Math.hypot(city.x - u.x, city.z - u.z);
-        const offset = Math.min(0.8, Math.max(0, (s.range - 2) / (distance || 1)));
-        u.x = city.x + (u.x - city.x) * offset;
-        u.z = city.z + (u.z - city.z) * offset;
-        u.rally = false;
-        u.bypass = 0;
-        u.advanceWatch = null;
-        continue;
-      }
-      finishRetreat(u);
-      continue;
+      // 無進展時只清除快取並維持命令，讓下一幀從真實位置重算；不可跳到射程內或直接撤掉目標。
+      u.groundRoute = null;
+      u.landAvoidance = null;
+      u.cityAvoidance = null;
+      u.advanceWatch = null;
+      u.bypass = 0;
+      u.routeRetryNotice = { target: u.target, mode: u.mode, x: u.x, z: u.z, until: time + 8 };
     }
     if (advancing && !u.bypass) {
       const distance = u.rally ? Math.hypot(marchX - u.x, marchZ - u.z) :
@@ -15806,7 +15868,9 @@ function unitAffiliation(unit) {
   const supporting = ["alliedSupport", "autonomousSupport"].includes(unit.mode) ||
     unit.allyTroop && unit.mode === "attack";
   const target = supporting ? cities[unit.target] : null;
-  const source = home?.name ?? (unit.enemy ? "來源未明" : "指揮中心");
+  const source = home ? `${home.index === unit.allyHome ? "派出城市" :
+    home.index === unit.guardCity ? "駐地" : "所屬城市"}：${home.name}`
+    : unit.enemy ? "來源：未明" : "歸屬：我方指揮中心（無指定城市）";
   return [faction, alliance, source, target && `支援${target.name}`].filter(Boolean).join(" · ");
 }
 function inspectUnit(unit) {
@@ -15908,7 +15972,6 @@ function serviceStatus(unit) {
   return repair ? "正在維修" : "正在補給";
 }
 const unitModelBatches = new Map();
-let activeModelCount = 0;
 const lowUnitMaterials = new Map();
 const unitFrustum = new THREE.Frustum();
 const unitViewProjection = new THREE.Matrix4();
@@ -16014,11 +16077,24 @@ function updateBars() {
           navalStatus = `航行前往戰區 · 約 ${Math.ceil(distance / specs[inspected.type].speed)} 秒`;
         }
       }
-      const status = "狀態：" + (inspected.rally
-        ? "集結等待隊友"
-        : (navalStatus ?? statusNames[inspected.mode] ?? inspected.mode)) +
+      const retry = inspected.routeRetryNotice;
+      const routeBlocked = inspected.landAvoidance?.blocked &&
+        inspected.landAvoidance.target === inspected.target && inspected.landAvoidance.mode === inspected.mode;
+      const replanning = retry && retry.until > time && retry.target === inspected.target &&
+        retry.mode === inspected.mode && Math.hypot(inspected.x - retry.x, inspected.z - retry.z) < 2;
+      const orderTarget = cities[inspected.target] ?? cities[inspected.ferryDestination] ??
+        resourceIslands[inspected.ferryIsland] ?? inspected.resourceTarget;
+      const contact = inspected.localEngagement;
+      const rescueStatus = inspected.disabled ? (inspected.towing ? "失能，拖救車運送中" :
+        inspected.beingTowed ? "失能，拖救車已出勤" : "失能，等待拖救") :
+        inspected.alliedRepairCity != null && activePlayerAlly(cities[inspected.alliedRepairCity])
+          ? `在盟城${cities[inspected.alliedRepairCity].name}維修` : null;
+      const status = "狀態：" + (routeBlocked ? "無安全陸路，等待重新規劃" : replanning ? "行進受阻，重新規劃路線" :
+        rescueStatus ?? (inspected.rally ? "集結等待隊友" : (navalStatus ?? statusNames[inspected.mode] ?? inspected.mode))) +
+        (orderTarget ? ` · 目標：${orderTarget.name}` : "") +
+        (contact && !contact.dead && !contact.disabled && orderTarget ? ` · 接觸敵軍：${specs[contact.type].name}` : "") +
         (service ? " · " + service : "") + (transport ? " · " + transport : "") +
-        (!inspected.disabled && inspected.bypass > 0 ? " · 正在穿越障礙" : "");
+        (!inspected.disabled && inspected.bypass > 0 ? " · 正在嘗試脫離障礙" : "");
       const vetTag = inspected.vet === 2 ? ` · ★★王牌(${inspected.kills}殺)` : inspected.vet === 1 ? ` · ★精銳(${inspected.kills}殺)` : "";
       const spTag = isProtectedBySafePassage(inspected) ? " · 停火護送中" : "";
       const airTag = specs[inspected.type].domain === "air"
@@ -16035,10 +16111,6 @@ function updateBars() {
     }
   }
   const busyBattlefield = healthBackgrounds.count >= 32;
-  const idleBudget = qualityMode === 1 || (qualityMode === 0 && autoLow === 2) ? 0
-    : qualityMode === 0 && (autoLow === 1 || activeModelCount >= 32) ? 8 : Infinity;
-  let idleModels = 0;
-  activeModelCount = 0;
   for (let i = 0; i < healthBatches.length; i++) {
     const batch = healthBatches[i];
     batch.count = 0;
@@ -16064,7 +16136,9 @@ function updateBars() {
       u.target == null && u.resumeTarget == null &&
       !u.tow && !u.ferry && !u.ferryStage && !u.recoveryTransport &&
       !u.recoveryMission && u !== inspected;
-    const resting = quiet && (!showIdleUnits || idleModels >= idleBudget);
+    const travelingToStation = u.stationAnchor && Math.hypot(u.x - u.stationAnchor.x,
+      u.z - u.stationAnchor.z) > (u.stationAnchor.isSubPen ? 10 : 18);
+    const resting = quiet && !travelingToStation && !showIdleUnits;
     const visible = !u.dead && u.mode !== "aboard" && (
       !u.enemy ||
       inCombat ||
@@ -16087,8 +16161,6 @@ function updateBars() {
       // 重新進入場景時更新子模型，避免批次繪圖沿用隱藏前的矩陣。
       u._matX = undefined;
     }
-    if (quiet) idleModels++;
-    else activeModelCount++;
     batchUnitModel(u, batchModels);
 
     barTransform.position.copy(u.mesh.position);
@@ -16333,6 +16405,8 @@ if (
     order,
     selectCity,
     capture,
+    occupyForCity,
+    updateReserveGarrisons,
     consumeFacilityStock,
     save,
     serializedCampaign: (write = true) => {
