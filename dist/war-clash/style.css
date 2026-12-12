@@ -2763,3 +2763,36 @@ aside.target.collapsed .target-title {
   .help-paths { grid-template-columns: minmax(0, 1fr); }
   .mission.expanded #help { display: block; min-height: 44px; }
 }
+
+/* 手機版操作鍵不能被資源列擠出畫面；資源可獨立橫向滑動。 */
+@media (max-width: 560px) {
+  header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) repeat(4, max-content);
+    grid-template-rows: 36px 24px;
+    gap: 2px 5px;
+    padding: 4px 8px;
+    height: 72px;
+  }
+  header > .brand { grid-area: 1 / 1; min-width: 0; }
+  header > .brand small { letter-spacing: 1px; }
+  header > #lightingtoggle { grid-area: 1 / 2; }
+  header > #speedtoggle { grid-area: 1 / 3; }
+  header > #pause { grid-area: 1 / 5; }
+  header > #soundtoggle { grid-area: 1 / 4; white-space: nowrap; }
+  header > .square { min-width: 36px; min-height: 36px; }
+  header > .resources {
+    grid-area: 2 / 1 / 3 / -1;
+    gap: 4px;
+    margin: 0;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  header > .resources > div {
+    min-width: max-content;
+    gap: 4px;
+    padding: 2px 6px;
+  }
+}

@@ -34,6 +34,19 @@ try {
     return c.index;
   });
 
+  for (const width of [390, 320]) {
+    await page.setViewportSize({width, height:844});
+    for (const selector of ["#lightingtoggle","#speedtoggle","#soundtoggle","#pause"]) {
+      const box = await page.locator(selector).boundingBox();
+      assert.ok(box && box.x >= 0 && box.x + box.width <= width, `${selector} 必須位於 ${width}px 手機畫面中`);
+    }
+    const pause = page.locator("#pause");
+    await pause.tap();
+    assert.equal(await pause.getAttribute("aria-label"), "繼續遊戲");
+    await pause.tap();
+    assert.equal(await pause.getAttribute("aria-label"), "暫停遊戲");
+  }
+  await page.setViewportSize({width:390, height:844});
   await page.locator("#abandoncity").tap();
   assert.match(await dialog.innerText(), /穩定度會持續下降/);
   assert.ok((await dialog.boundingBox()).width <= 390);
