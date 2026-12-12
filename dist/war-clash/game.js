@@ -4495,6 +4495,8 @@ function releaseTow(unit) {
   unit.towPickupSite = null;
   unit.recoveryTowWatch = null;
   unit.recoveryTowMotion = null;
+  unit.towLocalDetour = null;
+  unit.towLocalAttempts = null;
 }
 // 失能、撤軍和讀檔都可能清掉攻城目標。拖救按事故位置取得通行資格，不沿用舊戰線。
 function recoveryPickupSite(victim) {
@@ -4556,6 +4558,91 @@ function recoveryTowStalled(truck, goal) {
     return false;
   }
   return time - watch.time >= 8;
+}
+// 小街廓的地圖主路線不包含樓宇；拖救卡住後才查細路，不放寬任何通行規則。
+function groundRecoverySegmentClear(start, end, island, hazards) {
+  if (cityIsland(start) !== island || cityIsland(end) !== island ||
+      worldCampaign && !worldLandClear(island, start, end) ||
+      hazards.some((hazard) => warningZoneIntersects(start, end, hazard))) return false;
+  const dx = end.x - start.x, dz = end.z - start.z;
+  const d = Math.hypot(dx, dz);
+  const pieces = Math.max(1, Math.ceil(d / 0.4));
+  for (let i = 0; i <= pieces; i++) {
+    if (isLandPointBlocked(start, start.x + dx*i/pieces, start.z + dz*i/pieces, dx/d || 0, dz/d || 0))
+      return false;
+  }
+  return true;
+}
+function groundRecoveryPairClear(from, to, offset, island, hazards) {
+  const cargo = (p) => ({x:p.x + offset.x, z:p.z + offset.z});
+  return groundRecoverySegmentClear(from,to,island,hazards) &&
+    groundRecoverySegmentClear(cargo(from),cargo(to),island,hazards);
+}
+function startGroundRecoveryDetour(truck, victim, site) {
+  if (truck.recoveryTransport || !victim.towing || !canRecoverUnit(truck,victim) ||
+      Math.hypot(truck.x-site.x,truck.z-site.z) > 40) return false;
+  const island = cityIsland(truck);
+  if (!island || cityIsland(victim) !== island || cityIsland(site) !== island) return false;
+  const attempted = (truck.towLocalAttempts ??= new Set());
+  if (attempted.has(site)) return false;
+  attempted.add(site);
+  const offset = {x:victim.x - truck.x,z:victim.z - truck.z};
+  if (Math.hypot(offset.x,offset.z) > 3) return false;
+  const hazards = truck.landAvoidance?.hazards ?? [];
+  const anchor = {x:truck.x,z:truck.z,ix:0,iz:0,g:0,f:0};
+  const distance = (p) => Math.hypot(p.x-site.x,p.z-site.z);
+  const key = (ix,iz) => (ix + 20)*41 + iz + 20;
+  const best = new Map([[key(0,0),0]]);
+  const open = [anchor];
+  const directions = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+  // 只為目前這一個街廓走一次有上限的查詢，絕不跑全地圖細網格。
+  for (let count=0;count<450 && open.length;count++) {
+    let low=0;
+    for(let i=1;i<open.length;i++) if(open[i].f<open[low].f) low=i;
+    const [p]=open.splice(low,1);
+    if (p.g !== best.get(key(p.ix,p.iz))) continue;
+    if (p.via && distance(p)<=5.45) {
+      const route=[];
+      for (let point=p;point.via;point=point.via) route.unshift(point);
+      truck.towLocalDetour={site,island,route,until:time+22};
+      return true;
+    }
+    for (const [dx,dz] of directions) {
+      const ix=p.ix+dx, iz=p.iz+dz;
+      if (Math.abs(ix)>20 || Math.abs(iz)>20) continue;
+      const g=p.g+Math.hypot(dx,dz)*2, id=key(ix,iz);
+      if (g >= (best.get(id) ?? Infinity)) continue;
+      const next={x:anchor.x+ix*2,z:anchor.z+iz*2,ix,iz,g,via:p};
+      if (!groundRecoveryPairClear(p,next,offset,island,hazards)) continue;
+      next.f=g+Math.max(0,distance(next)-5.45);
+      best.set(id,g);
+      open.push(next);
+    }
+  }
+  return false;
+}
+function followGroundRecoveryDetour(truck,victim,site,dt) {
+  const plan=truck.towLocalDetour;
+  if (plan.site!==site || plan.until<=time || !victim.towing || !canRecoverUnit(truck,victim)) return false;
+  const goal=plan.route[0];
+  if (!goal) return false;
+  landAvoidanceWaypoint(truck,site.x,site.z,null,site); // 重新取得現行的警戒圈，不能沿用失效的規劃。
+  const dx=goal.x-truck.x,dz=goal.z-truck.z,d=Math.hypot(dx,dz);
+  if (d<0.025) { plan.route.shift(); return true; }
+  const turned=turnToward(truck.mesh.rotation.y,Math.atan2(dx,dz)+Math.PI,4.6*dt);
+  truck.mesh.rotation.y=turned.angle;
+  if (Math.abs(turned.diff)>0.45) return true;
+  const speed=Math.min(specs[truck.type].speed*dt,d);
+  const ff=fuelSpeedFactor(truck);
+  const x=truck.x,z=truck.z;
+  const offset={x:victim.x-x,z:victim.z-z};
+  const to={x:x+dx/d*speed*ff,z:z+dz/d*speed*ff};
+  if (!groundRecoveryPairClear(truck,to,offset,plan.island,truck.landAvoidance?.hazards ?? [])) return false;
+  advanceUnit(truck,dx/d*speed,dz/d*speed);
+  victim.x+=truck.x-x;
+  victim.z+=truck.z-z;
+  if (Math.hypot(truck.x-goal.x,truck.z-goal.z)<0.025) plan.route.shift();
+  return true;
 }
 function cancelGroundRecovery(truck, reason = null) {
   const victim = truck.tow;
@@ -15200,8 +15287,13 @@ function simulation(dt) {
           const handoffRadius = victim.towing && !u.recoveryTransport ? 5.5 : 2;
           if (d > handoffRadius) {
             // 只放行傷車所在的區域；其他城市、港站及據點仍照常避開。
-            marchLandToward(u, recoverySite, dt, victim.towing ? recoverySite : u.towPickupSite);
-            if (recoveryTowStalled(u, recoverySite)) {
+            if (u.towLocalDetour?.site !== recoverySite) u.towLocalDetour = null;
+            const localDetour = !!u.towLocalDetour;
+            if (localDetour && followGroundRecoveryDetour(u,victim,recoverySite,dt)) continue;
+            if (!localDetour) marchLandToward(u, recoverySite, dt, victim.towing ? recoverySite : u.towPickupSite);
+            if (localDetour || recoveryTowStalled(u, recoverySite)) {
+              u.towLocalDetour = null;
+              if (!localDetour && startGroundRecoveryDetour(u,victim,recoverySite)) continue;
               if (victim.towing && !u.recoveryTransport) {
                 (u.failedTowRepairSites ??= new Set()).add(recoverySite);
                 u.towRepairRoute = null;
@@ -17573,10 +17665,12 @@ function updateBars() {
         `失能，${inspected.recoveryWaitReason ?? "等待拖救"}`) :
         inspected.alliedRepairCity != null && activePlayerAlly(cities[inspected.alliedRepairCity])
           ? `在盟城${cities[inspected.alliedRepairCity].name}維修` : null;
-      const status = "狀態：" + (isolated ? rescueStatus : routeBlocked ? "無安全陸路，等待重新規劃" : replanning ? "行進受阻，重新規劃路線" :
+      const status = "狀態：" + (isolated || (inspected.towLocalDetour && rescueStatus) ? rescueStatus :
+        routeBlocked ? "無安全陸路，等待重新規劃" : replanning ? "行進受阻，重新規劃路線" :
         rescueStatus ?? (inspected.rally ? "集結等待隊友" : (navalStatus ?? statusNames[inspected.mode] ?? inspected.mode))) +
         (orderTarget ? ` · 目標：${orderTarget.name}` : "") +
         (!isolated && cargoName ? ` · 拖運：${cargoName}` : "") +
+        (!isolated && inspected.towLocalDetour ? " · 正在繞行街廓" : "") +
         (contact && !contact.dead && !contact.disabled && orderTarget ? ` · 接觸敵軍：${specs[contact.type].name}` : "") +
         (service ? " · " + service : "") + (transport ? " · " + transport : "") +
         (!inspected.disabled && inspected.bypass > 0 ? " · 正在嘗試脫離障礙" : "");
