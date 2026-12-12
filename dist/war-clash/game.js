@@ -12165,45 +12165,64 @@ function recoveryStagingArea() {
   }
   return null;
 }
+function playerRecoveryDeparture(truck) {
+  const isle = cityIsland(truck);
+  if (!isle) return null;
+  const options = isle === cityIsland(base) ? [{ dock:ferryDock, cityIndex:undefined }] : [];
+  for (const city of cities) {
+    if (!city.owned || city.uprising || city.abandoned || cityIsland(city) !== isle || !city.landingPosition?.inland) continue;
+    options.push({ dock:city.landingPosition, cityIndex:city.index });
+  }
+  return options.sort((a,b) =>
+    Math.hypot(truck.x - a.dock.inland.x, truck.z - a.dock.inland.z) -
+    Math.hypot(truck.x - b.dock.inland.x, truck.z - b.dock.inland.z))[0] ?? null;
+}
 function dispatchCarrierRecovery(enemy) {
   const trucks = units.filter((unit) => unit.type === "recovery" && unit.enemy === enemy &&
-    !unit.dead && !unit.disabled && !unit.tow && !unit.recoveryTransport);
+    !unit.dead && !unit.disabled && !unit.tow && !unit.recoveryTransport && !unit.ferry && !unit.ferryStage);
+  if (!trucks.length) return false;
   for (const victim of units) {
-    if (victim.dead || !victim.disabled || victim.beingTowed ||
-        victim.recoveryTransport || victim.type === "recovery") continue;
+    if (victim.dead || !victim.disabled || victim.beingTowed || victim.ferry ||
+        victim.recoveryTransport || victim.type === "recovery" || specs[victim.type]?.domain !== "land") continue;
     const island = cityIsland(victim);
     if (!island ||
         trucks.some((truck) => cityIsland(truck) === island && canRecoverUnit(truck, victim) &&
           (!enemy || enemyRepairFacility(truck)))) continue;
-    let ship;
+    const destination = cities.filter((c) => c.landingPosition?.inland && cityIsland(c) === island)
+      .sort((a,b) => Math.hypot(a.landingPosition.inland.x - victim.x, a.landingPosition.inland.z - victim.z) -
+        Math.hypot(b.landingPosition.inland.x - victim.x, b.landingPosition.inland.z - victim.z))[0];
+    if (!destination) continue;
+    let ship, origin;
     const truck = trucks.find((unit) => {
-      const departure = enemy ? cities[unit.guardCity] : base;
-      if (!canRecoverUnit(unit, victim) || !departure || cityIsland(unit) !== cityIsland(departure) ||
-          cityIsland(departure) === island || (enemy && !enemyRepairFacility(unit))) return false;
+      const source = enemy ? cities[unit.guardCity] : null;
+      const departure = enemy ? source?.landingPosition && { dock:source.landingPosition } : playerRecoveryDeparture(unit);
+      if (!canRecoverUnit(unit, victim) || !departure || cityIsland(unit) !== cityIsland(departure.dock.inland) ||
+          cityIsland(unit) === island || (enemy && !enemyRepairFacility(unit))) return false;
       const rescueCandidates = units.filter((vessel) => isFerry(vessel) && vessel.enemy === enemy &&
         !vessel.dead && !vessel.disabled && !vessel.ferryStage && (enemy
-          ? vessel.mode === "guard" && vessel.guardCity === unit.guardCity : vessel.mode === "idle"));
-      ship = rescueCandidates.find((v) => v.type === "troopship")
-        ?? rescueCandidates.find((v) => v.type === "landing")
-        ?? rescueCandidates.find((v) => v.type === "supplyship")
-        ?? rescueCandidates.find((v) => v.type === "carrier");
+          ? vessel.mode === "guard" && vessel.guardCity === unit.guardCity : vessel.mode === "idle") &&
+        // 先選在任務出發港同一片可連通水域的船，不讓隔著內海的閒置船佔用救援名額。
+        (!worldCampaign || navalRoute(vessel, departure.dock).length > 0));
+      const order = { troopship:0, landing:1, supplyship:2, carrier:3 };
+      rescueCandidates.sort((a,b) => (order[a.type] ?? 4) - (order[b.type] ?? 4) ||
+        Math.hypot(a.x-departure.dock.x,a.z-departure.dock.z) -
+        Math.hypot(b.x-departure.dock.x,b.z-departure.dock.z));
+      ship = rescueCandidates[0];
+      if (ship) origin = departure;
       return !!ship;
     });
     if (!truck) continue;
-    const islandCity = cities.findIndex((city) => cityIsland(city) === island);
-    if (islandCity < 0) continue;
-    const city = cities[islandCity];
-    Object.assign(ship, { mode: "ferry", ferryStage: "rescueDeparture", ferryDestination: islandCity,
-      recoveryMission: true, rescueTruck: truck, rescueVictim: victim });
+    Object.assign(ship, { mode: "ferry", ferryStage: "rescueDeparture", ferryDestination: destination.index,
+      ferryOriginCity: origin.cityIndex, recoveryMission: true, rescueTruck: truck, rescueVictim: victim });
     Object.assign(truck, { recoveryTransport: true,
-      rescuePickup: city.landingPosition.inland, ferry: ship, mode: "embarking" });
+      rescuePickup: destination.landingPosition.inland, ferry: ship, mode: "embarking" });
     victim.recoveryTransport = true;
+    if (!enemy) logBattle(`裝甲救援拖車將從${cities[origin.cityIndex]?.name ?? "總部港口"}搭船出發，前往${destination.name}接運失能部隊。`, "ally", destination);
     return true;
   }
   return false;
 }
 function updateMuster() {
-  if (dispatchCarrierRecovery(false)) return;
   if (recruits < reserveLimit) recruitAutomatically();
   const rescueSite = recoveryStagingArea();
   if (rescueSite && friendlyCount() + training.length < armyLimit()) {
@@ -12629,13 +12648,17 @@ function updateFerries(dt) {
         releaseFerry(ship, cargo);
         continue;
       }
-      const home = ship.enemy ? cities[ship.guardCity] : null;
-      if (ship.enemy && (!home || home.owned)) {
-        releaseFerry(ship, cargo);
-        continue;
+      const home = ship.enemy ? cities[ship.guardCity] : cities[ship.ferryOriginCity];
+      if (ship.enemy ? !home || home.owned : home && (!home.owned || home.uprising || home.abandoned)) {
+        // 未出航時取消；航行中改回玩家港口，不把已登船的車移到敵方岸上。
+        if (ship.enemy || ship.ferryStage === "rescueDeparture") {
+          releaseFerry(ship, cargo);
+          continue;
+        }
+        ship.ferryOriginCity = undefined;
       }
       if (ship.disabled) continue;
-      const dock = home?.landingPosition ?? ferryDock;
+      const dock = !ship.enemy && ship.ferryOriginCity == null ? ferryDock : home?.landingPosition ?? ferryDock;
       const homeInland = dock.inland;
       if (ship.ferryStage === "rescueDeparture") {
         const waypoint = navalWaypoint(ship, dock);
@@ -13542,7 +13565,8 @@ function simulation(dt) {
     nextAttackCheck = time + 0.5;
     dispatchCarrierRecovery(true);
     dispatchArmyEvacuations();
-    if (autoMuster) updateMuster();
+    const dispatchedRecovery = dispatchCarrierRecovery(false);
+    if (autoMuster && !dispatchedRecovery) updateMuster();
     updateAttackOrders(true);
   }
   if (training.length) {

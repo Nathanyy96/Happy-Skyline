@@ -301,6 +301,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   allianceGovernance, activeAllianceVotes, allianceJointTargets, attackOrders, updateAttackOrders, updatePlayerWarAttrition, showAllyInvite, rivalMissions, updateResourceIslandsAndAlliedOffensives,
   battleLogEntries, updateCityAlliances, alliedDefenseCalls, updateAllianceDefense, needsAlliedSupport, dispatchPlayerSupportToAlly,
   setDefenseRaids: (value) => { allowRaids = value; },
+  setAutoMuster: (value) => { autoMuster = value; },
   friendlyCount, armyLimit, income, updateUI,
   joinPlayerAlliance, allianceJoiningFee, updateDiplomaticCommitments, activePlayerAlly, cityDiplomacy, areUnitsAllied,
   stageAllianceOffer(index) { allianceOffer = index; cities[index].scouted = true; updateUI(); },
@@ -3271,6 +3272,58 @@ test("玩家撤出 B 城時，C 城跨海援軍未抵碼頭不可瞬移登船", 
   } finally {
     wc.specs.tank.speed=speed;
   }
+});
+
+test("關閉自動整軍，既有裝甲救援車有船仍會自動跨海接運", () => {
+  const {wc}=bootRealEngine(undefined,true);
+  const home=wc.cityIsland(wc.base);
+  const target=wc.cities.find(c=>wc.cityIsland(c)!==home && c.landingPosition?.inland);
+  assert.ok(target);
+  for(const u of wc.units)u.dead=true;
+  wc.setAutoMuster(false);
+  const r=wc.addUnit("recovery",false,wc.ferryDock.inland.x,wc.ferryDock.inland.z,true);
+  const ship=wc.addUnit("landing",false,wc.ferryDock.x,wc.ferryDock.z,true);
+  const p=target.landingPosition.inland;
+  const victim=wc.addUnit("heavy",false,p.x,p.z,true);
+  Object.assign(victim,{disabled:true,mode:"disabled",hp:1,target:target.index});
+  wc.simulation(1/30);
+  assert.equal(ship.recoveryMission,true,"已造好的船和拖車，不依賴自動生產開關");
+  assert.equal(ship.rescueTruck,r);
+  assert.equal(ship.rescueVictim,victim);
+  assert.equal(r.recoveryTransport,true);
+  assert.equal(victim.disabled,true,"出發階段不能直接復活或搬移傷車");
+  assert.ok(Math.hypot(victim.x-p.x,victim.z-p.z)<.1);
+});
+
+test("裝甲救援車可從玩家已佔領外島的港口出勤，不用瞬移回總部", () => {
+  const {wc,localStorageMock}=bootRealEngine(undefined,true);
+  const homeIsland=wc.cityIsland(wc.base);
+  const station=wc.cities.find(c=>wc.cityIsland(c)!==homeIsland&&c.landingPosition?.inland);
+  const casualtyCity=wc.cities.find(c=>wc.cityIsland(c)===homeIsland&&c.landingPosition?.inland);
+  assert.ok(station && casualtyCity);
+  for(const u of wc.units)u.dead=true;
+  station.owned=true;station.uprising=false;station.abandoned=false;
+  wc.setAutoMuster(false);
+  const dock=station.landingPosition;
+  const r=wc.addUnit("recovery",false,dock.inland.x,dock.inland.z,true);
+  const ship=wc.addUnit("landing",false,dock.x,dock.z,true);
+  const p=casualtyCity.landingPosition.inland;
+  const victim=wc.addUnit("tank",false,p.x,p.z,true);
+  Object.assign(victim,{disabled:true,mode:"disabled",hp:1});
+  const before={x:r.x,z:r.z};
+  wc.simulation(1/30);
+  assert.equal(ship.recoveryMission,true);
+  assert.equal(ship.ferryOriginCity,station.index);
+  assert.equal(ship.rescueTruck,r);
+  assert.equal(ship.rescueVictim,victim);
+  assert.ok(Math.hypot(r.x-before.x,r.z-before.z)<.2);
+  wc.updateFerries(1/30);
+  assert.equal(ship.ferryStage,"rescueToIsland");
+  assert.equal(r.mode,"aboard");
+  wc.save();
+  const saved=campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,
+    campaign:JSON.parse(localStorageMock.getItem("warclash-save"))}));
+  assert.ok(saved.units.some(u=>u.type==="landing"&&u.recoveryMission&&u.ferryOriginCity===station.index));
 });
 
 test("盟軍佔領 A 城後不會脫盟；沒有維修中心也會動員拖救仍在原地的玩家戰車", () => {

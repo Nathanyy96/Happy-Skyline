@@ -48,3 +48,5 @@ jobs:
         run: node war-clash-allied-recovery-browser-test.mjs
       - name: Check harbor marker and selected city's berth on mobile
         run: node war-clash-harbors-browser-test.mjs
+      - name: Check recovery with automatic recruitment switched off
+        run: node war-clash-rescue-browser-test.mjs

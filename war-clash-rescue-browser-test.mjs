@@ -28,7 +28,11 @@ try {
       const { readCampaignFile } = await import("./campaign-file.js");
       const verify = (ok, message) => { if (!ok) throw Error(message); };
       t.clear();
-      t.setAutoMuster(true);
+      const muster = document.querySelector("#automuster");
+      muster.checked = false;
+      muster.dispatchEvent(new Event("change"));
+      verify(!muster.checked, "實測直接關閉自動補兵");
+
       const target = g.cities[19];
       let ship = g.addUnit(type, false, t.ferryDock.x, t.ferryDock.z);
       let truck = g.addUnit("recovery", false, t.base.x, t.base.z);
@@ -59,7 +63,7 @@ try {
         Math.hypot(victim.x - t.base.x, victim.z - t.base.z) < 40];
     }, { type, checkpoint });
     assert.deepEqual(result, [checkpoint, true, true, true]);
-    console.log(`PASS ${type}：${checkpoint} 海上備份重讀後，原戰車返港修復`);
+    console.log(`PASS ${type}：${checkpoint} 海上備份重讀後，關閉自動補兵仍能接運、原戰車返港修復`);
   }
   assert.deepEqual(errors, []);
 } finally {
