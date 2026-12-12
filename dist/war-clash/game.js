@@ -2085,6 +2085,11 @@ function cityVoteWeight(city) {
   if (isJuniorAlliedCity(city)) return city.autonomous && !city.aiOutpost ? 0.5 : 0;
   return 1;
 }
+function cityVoteStatus(city) {
+  if (city.uprising) return "叛變期間暫停投票";
+  const weight = cityVoteWeight(city);
+  return weight ? `${weight} 票` : "無投票權";
+}
 function cityDiplomacyScore(city) {
   if (!city) return 40;
   if (!Number.isFinite(city.diplomacyScore)) {
@@ -2238,19 +2243,16 @@ function allianceMembers(city) {
 }
 function allianceLabel(city, members = allianceMembers(city)) {
   if (!city) return "";
-  if (city.owned) {
-    const role = juniorCityRoleLabel(city);
-    const wTxt = city.autonomous && !city.outpost ? "0.5 票" : "無票權";
-    return `${role}（${wTxt}）`;
-  }
+  if (city.owned) return `${juniorCityRoleLabel(city)}（${cityVoteStatus(city)}）`;
+  if (city.uprising || city.abandoned) return cityVoteStatus(city);
   if (!members.length && !playerAllied(city)) {
-    return isJuniorAlliedCity(city) ? `${juniorCityRoleLabel(city)}（0.5票）` : "";
+    return isJuniorAlliedCity(city) ? `${juniorCityRoleLabel(city)}（${cityVoteStatus(city)}）` : "";
   }
   const gov = getAllianceGovernance(city.allianceId);
   const aName = gov?.name || getAllianceName(city.allianceId) || "自由同盟";
   const total = getAllianceVoters(city.allianceId).length || (members.length + 1);
   if (isJuniorAlliedCity(city)) {
-    return `${juniorCityRoleLabel(city)} · ${aName}（${city.autonomous && !city.aiOutpost ? "0.5 票" : "無票權"}）`;
+    return `${juniorCityRoleLabel(city)} · ${aName}（${cityVoteStatus(city)}）`;
   }
   if (gov?.mode === "federation") {
     return `🤝 ${aName}（${total}城·聯邦平分權力）`;
@@ -5810,9 +5812,10 @@ function updateTarget() {
   const govInfo = !c.owned && c.allianceId != null ? getAllianceGovernance(c.allianceId) : null;
   cityDiplomacyScore(c);
   const polityPrefix = c.owned
-    ? `${juniorCityRoleLabel(c)}（${c.autonomous && !c.outpost ? "0.5 票" : "無投票權"}）`
+    ? `${juniorCityRoleLabel(c)}（${cityVoteStatus(c)}）`
+    : c.uprising || c.abandoned ? cityVoteStatus(c)
     : isJuniorAlliedCity(c)
-      ? `${juniorCityRoleLabel(c)}（${c.autonomous && !c.aiOutpost ? "0.5 票" : "無投票權"} · 無進攻提案權）`
+      ? `${juniorCityRoleLabel(c)}（${cityVoteStatus(c)} · 無進攻提案權）`
       : govInfo?.mode === "federation" ? `獨立城邦（1票 · 聯邦平分權力 · ${c.leadershipTrait}）`
       : govInfo?.mode === "hegemony"
         ? (govInfo.leaderId === selected
@@ -5827,9 +5830,9 @@ function updateTarget() {
   if (c.owned && !c.autonomous && Number.isFinite(c.stability)) {
     $("#targetdesc").textContent += ` · 穩定 ${Math.round(c.stability)}%`;
   }
-  if (!c.owned && c.elevatedAlly) $("#targetdesc").textContent += playerAllied(c)
+  if (!c.owned && c.elevatedAlly && !c.uprising && !c.abandoned) $("#targetdesc").textContent += playerAllied(c)
     ? " · 附屬獨立城市（正式盟城，1 票 · 可提案降格）" : " · 附屬獨立城市（目前不在玩家聯盟）";
-  else if (c.owned && c.autonomous) $("#targetdesc").textContent += " · 自治城市（免穩定度衰減、自動民兵協防、稅收 80%）";
+  else if (c.owned && c.autonomous && !c.uprising) $("#targetdesc").textContent += " · 自治城市（免穩定度衰減、自動民兵協防、稅收 80%）";
   if (c.owned && c.uprising) {
     const remSec = Math.max(0, Math.ceil(UPRISING_CAPTURE_SECONDS - (c.uprisingCapture ?? 0)));
     $("#targetdesc").textContent += ` · ⚠ 叛變進行中（防線緩衝剩 ${remSec} 秒）`;
@@ -5933,16 +5936,23 @@ function updateTarget() {
   const recovering = (city) => time < recoveryUntil && city.owned && city.hp < city.max;
   const raidTarget = c.owned && raidTargets.has(selected);
   $("#allegiance").textContent = c.owned
-    ? (raidTarget ? "反攻目標" : recovering(c) ? "城鎮整補中" : "我方領土")
+    ? (c.uprising ? "叛變中" : raidTarget ? "反攻目標" : recovering(c) ? "城鎮整補中" : "我方領土")
     : c.scouted
       ? "已偵查"
       : "未知防禦";
   const stationed = units.filter((unit) => unit.enemy !== c.owned &&
     !unit.dead && unit.mode === "guard" && unit.guardCity === selected).length;
+  const loyalAutonomous = c.owned && c.autonomous
+    ? autonomousGarrison(selected).filter((unit) => !unit.enemy) : [];
+  const loyalAutonomousReady = loyalAutonomous.filter((unit) => !unit.disabled).length;
+  const loyalDisabled = loyalAutonomous.length - loyalAutonomousReady;
+  const loyalDisabledText = loyalDisabled ? ` · 待救援 ${loyalDisabled} 支` : "";
   $("#defense").textContent = c.owned
-    ? c.autonomous
-      ? `自治陸空軍 ${autonomousGarrison(selected).length} 支 · ${autonomousDefenseAlert(c) ? "警戒（最多 8 支）" : "平時（基本 4 支）"} · 預備 ${c.reserveRoster?.length ?? 0} 支`
-      : `駐軍 ${stationed} 支`
+    ? c.uprising
+      ? `${c.autonomous ? `可用自治陸空軍 ${loyalAutonomousReady} 支${loyalDisabledText}` : `我方駐軍 ${stationed} 支`} · 叛軍 ${uprisingUnits(selected).length} 支 · 預備 ${c.reserveRoster?.length ?? 0} 支（暫停調用）`
+      : c.autonomous
+        ? `可用自治陸空軍 ${loyalAutonomousReady} 支${loyalDisabledText} · ${autonomousDefenseAlert(c) ? "警戒（最多 8 支）" : "平時（基本 4 支）"} · 預備 ${c.reserveRoster?.length ?? 0} 支`
+        : `駐軍 ${stationed} 支`
     : c.scouted
       ? `駐軍 ${stationed} 支 · 預備 ${c.reserveRoster?.length ?? 0} 支 · 工事 ${Math.ceil(c.fort)}`
       : "未知";
@@ -6003,8 +6013,8 @@ function updateTarget() {
       : c.owned && c.outpost ? "次等盟軍·據點"
       : c.owned && c.stability <= 20 ? "次等·叛變風險"
       : c.owned ? "次等盟軍·佔領"
-      : playerAllied(c) ? (isJuniorAlliedCity(c) ? "次等盟軍·0.5票" : "玩家盟友·1票")
-      : isJuniorAlliedCity(c) ? "次等盟軍·0.5票"
+      : playerAllied(c) ? (isJuniorAlliedCity(c) ? `次等盟軍 · ${cityVoteStatus(c)}` : `玩家盟友 · ${cityVoteStatus(c)}`)
+      : isJuniorAlliedCity(c) ? `次等盟軍 · ${cityVoteStatus(c)}`
       : c.activeFront ? "我方戰線" : repairing ? "整補中"
       : c.scouted ? "已偵查" : "未偵查";
     c.label.querySelector("small").textContent = status;
@@ -6280,7 +6290,7 @@ function renderAllianceVoteDialogContent() {
   delete bodyEl.dataset.activeBallot;
   if (isLocalCouncil) {
     titleEl.textContent = "本地議會";
-    subEl.textContent = "自治城市各 0.5 票；佔領城市和軍事據點沒有投票權。升格會直接成立或加入正式聯盟。";
+    subEl.textContent = "正常自治城市各 0.5 票，叛變期間暫停投票；佔領城市和軍事據點沒有投票權。升格會直接成立或加入正式聯盟。";
     bodyEl.innerHTML = `<div class="av-roster">名冊票數：<b>${formatVoteScore(totalWeight)}</b> 票</div>
       <ul class="av-local-roster">${voters.map((v) =>
         `<li>${escapeHtmlText(v.name)}：${escapeHtmlText(councilVoterRole(v))}（${formatVoteScore(v.weight)} 票）</li>`).join("")}</ul>
@@ -6428,6 +6438,8 @@ function renderAllianceTab() {
   const voters = getAllianceVoters(localOnly ? "player-local" : playerAlliance);
   const affiliateCount = voters.filter((v) => v.city?.elevatedAlly && !v.city.owned).length;
   const noVoteOwned = cities.filter((c) => c.owned && (!c.autonomous || c.outpost)).length;
+  const suspendedOwned = cities.filter((c) => c.owned && c.autonomous && !c.outpost && c.uprising).length;
+  const suspendedText = suspendedOwned ? ` · 叛變暫停投票 ${suspendedOwned} 座` : "";
   const fullCount = voters.filter((v) => !v.isJunior).length;
   const juniorCount = voters.filter((v) => v.isJunior).length;
   const totalWeight = Math.round(voters.reduce((s, v) => s + v.weight, 0) * 10) / 10;
@@ -6446,10 +6458,10 @@ function renderAllianceTab() {
       const modePill = gov?.mode === "federation"
         ? `🤝 ${aName}（聯邦平分權力）`
         : `👑 ${aName}（首領：${lName}）`;
-      filterBar.innerHTML = `<span class="ally-summary-pill">${modePill} · 完整票 <b>${fullCount}</b>（含附屬獨立 ${affiliateCount}）· 自治 <b>${juniorCount}</b>（各 0.5 票）· 佔領／據點 ${noVoteOwned}（無票）· 共 <b>${formatVoteScore(totalWeight)}</b> 票 · 🛡 盟軍備戰 <b>${reserveStats.reserved}/${reserveStats.maxAllowed}</b>（權重70%） · ${escapeHtmlText(jointLabel)}</span>`;
+      filterBar.innerHTML = `<span class="ally-summary-pill">${modePill} · 完整票 <b>${fullCount}</b>（含附屬獨立 ${affiliateCount}）· 自治 <b>${juniorCount}</b>（各 0.5 票）· 佔領／據點 ${noVoteOwned}（無票）${suspendedText} · 共 <b>${formatVoteScore(totalWeight)}</b> 票 · 🛡 盟軍備戰 <b>${reserveStats.reserved}/${reserveStats.maxAllowed}</b>（權重70%） · ${escapeHtmlText(jointLabel)}</span>`;
     } else {
       const localOverview = localOnly
-        ? ` · 本地名冊：自治城市 <b>${juniorCount}</b> 座（各 0.5 票）· 佔領／據點 ${noVoteOwned}（無票）· 共 <b>${formatVoteScore(totalWeight)}</b> 票（含主城 1 票）`
+        ? ` · 本地名冊：自治城市 <b>${juniorCount}</b> 座（各 0.5 票）· 佔領／據點 ${noVoteOwned}（無票）${suspendedText} · 共 <b>${formatVoteScore(totalWeight)}</b> 票（含主城 1 票）`
         : " · 暫無可用的外部盟友";
       filterBar.innerHTML = `<span class="ally-summary-pill muted">主城：<b>${escapeHtmlText(playerCityName)}</b> · ${localOnly ? "尚未加入聯盟" : escapeHtmlText(getAllianceName(playerAlliance))}${localOverview}</span>`;
     }
@@ -11935,6 +11947,10 @@ function updateEnemyInciteUprisings() {
   logBattle(`情報預警：${sponsor.name} 正${routeTxt} ${dispatched} 支策反支援部隊前往 ${target.name} 煽動叛變，可派軍在途中攔截殲滅！`, "warn", target);
   notify(`預警：${sponsor.name} ${routeTxt}策反部隊前往 ${target.name}，請派軍攔截！`);
 }
+function uprisingUnits(index) {
+  return units.filter((unit) => unit.enemy && !unit.dead &&
+    unit.mode === "uprising" && unit.target === index);
+}
 function updateOccupation(dt, hasPower) {
   updateEnemyInciteUprisings();
   for (const [index, city] of cities.entries()) {
@@ -11947,8 +11963,7 @@ function updateOccupation(dt, hasPower) {
     if (!city.owned) continue;
     if (!Number.isFinite(city.stability)) city.stability = 100;
     if (city.uprising) {
-      const rebels = units.filter((unit) => unit.enemy && !unit.dead &&
-        unit.mode === "uprising" && unit.target === index);
+      const rebels = uprisingUnits(index);
       if (!rebels.length) {
         city.uprising = false;
         city.uprisingCapture = 0;

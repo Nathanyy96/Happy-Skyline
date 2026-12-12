@@ -312,7 +312,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   elevateAutonomousCity, proposeDemoteElevatedCity,
   commitUnitsToAlliedReserve, releaseUnitsFromAlliedReserve, deployAllianceJointReserve,
   updateAllianceJointReserves, getPlayerAlliedReserveStats, getAllianceJointOrderStatus, updateRivalMission, syncAiAlliedReserves,
-  updateFuelEconomy, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab,
+  updateFuelEconomy, triggerCityUprising, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab,
   capture, occupyForCity, updateAutonomousSupport, addUnit, addCityFacility, order, save, loadCampaignState, playerVoyageStatus, selectCity, selectResourceIsland, damageUnit, queryCombatGrid, COMBAT_GRID_CELL,
   populateCombatGrids, batchUnitModel, updateSpecialIslandsAndSalvage, get supplyStock() { return supplyStock; },
   ALLIED_RESERVE_MAX_RATIO, ALLIED_RESERVE_WEIGHT, UPRISING_CAPTURE_SECONDS, simulation, addBuilding, base, updateSmallIslandLabel, animateSmallIslandInhabitants, updateSmallIslandInhabitantActions, bribePirateStronghold, isPirateBribeActive, salvageDrops, shots, get pirateBribedByPlayer() { return pirateBribedByPlayer; }, set pirateBribedByPlayer(v) { pirateBribedByPlayer = v; }, get pirateBribeUntil() { return pirateBribeUntil; }, set pirateBribeUntil(v) { pirateBribeUntil = v; }, PIRATE_BRIBE_DURATION, isLandPointBlocked, syncCityUpgradeVisuals, buildSpecs,
@@ -3729,4 +3729,45 @@ test("自治城收到手動求援或遇到無攻擊命令的路過兵，不會�
   assert.equal(wc.units.filter(u=>!u.dead&&u.autonomousHome===city.index).length,4);
   assert.equal(city.reserveRoster.length,4);
   assert.ok(!(city.autonomousAlertUntil>wc.time));
+});
+
+test("自治城叛變：實際名冊與地圖票權同步，陸空軍倒戈但預備隊不計入可用兵力", () => {
+  const { wc, mockDoc } = bootRealEngine();
+  const [city, ally] = wc.cities;
+  wc.joinPlayerAlliance(ally);
+  wc.setDefenseRaids(false);
+  Object.assign(city, { owned: true, autonomous: true, abandoned: false, outpost: false, uprising: false });
+  for (let slot = 0; slot < 4; slot++) {
+    const unit = wc.addUnit("infantry", false, city.x, city.z, true);
+    Object.assign(unit, { autonomousHome: city.index, guardCity: city.index, mode: "guard" });
+  }
+  city.reserveRoster = Array.from({ length: 11 }, () => "infantry");
+  const vote = wc.startAllianceVote(wc.playerAlliance, "governance", "player");
+  assert.equal(vote.voterRoster.find((v) => v.id === city.index)?.weight, 0.5);
+  vote.votes[city.index] = "federation";
+  wc.selectCity(city.index);
+  const badge = city.label.querySelector(".city-alliance");
+  assert.match(badge.textContent, /0\.5 票/);
+  assert.match(mockDoc.getElementById("defense").textContent, /可用自治陸空軍 4 支/);
+
+  wc.triggerCityUprising(city.index);
+  wc.updateActiveAllianceVotes();
+  wc.updateTarget();
+  assert.ok(!vote.voterRoster.some((v) => v.id === city.index));
+  assert.ok(!Object.hasOwn(vote.votes, city.index));
+  assert.match(badge.textContent, /叛變期間暫停投票/);
+  assert.doesNotMatch(badge.textContent, /0\.5/);
+  assert.match(mockDoc.getElementById("targetdesc").textContent, /叛變期間暫停投票/);
+  assert.match(mockDoc.getElementById("defense").textContent, /可用自治陸空軍 0 支 · 叛軍 4 支 · 預備 11 支（暫停調用）/);
+  assert.equal(mockDoc.getElementById("localrecruits").disabled, true);
+
+  for (const unit of wc.units) if (unit.enemy && unit.mode === "uprising" && unit.target === city.index) unit.dead = true;
+  wc.updateOccupation(1, false);
+  wc.time += 1;
+  wc.updateActiveAllianceVotes();
+  wc.updateTarget();
+  assert.equal(vote.voterRoster.find((v) => v.id === city.index)?.weight, 0.5);
+  assert.ok(!Object.hasOwn(vote.votes, city.index), "恢復資格不會還原已移除的舊票");
+  assert.match(badge.textContent, /0\.5 票/);
+  assert.doesNotMatch(mockDoc.getElementById("defense").textContent, /暫停調用/);
 });
