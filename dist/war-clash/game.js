@@ -3117,6 +3117,7 @@ function dispatchJointOrder(allianceId, op) {
     }
     const overseas = spec.domain === "land" && cityIsland(u) !== cityIsland(target);
     if (overseas && u.allyTroop) continue;
+    clearReserveVisit(u);
     Object.assign(u, { allianceOrderLocked: true, allianceOrderId: allianceId, rally: false, formation: null });
     if (overseas) {
       if (u.enemy) {
@@ -3260,6 +3261,132 @@ function updateAllianceJointReserves() {
         : !status.locked ? "無可用部隊繼續作戰" : "戰線無進展，已停止推進");
     } else dispatchJointOrder(aid, op);
   }
+}
+const RESERVE_VISIT_DWELL = 24;
+const RESERVE_VISIT_RETRY = 18;
+let nextReserveVisitCheck = 0;
+let reserveVisitCursor = 0;
+function isFormalVisitCity(city, allianceId) {
+  if (city?.index === PLAYER_HQ_DEFENSE)
+    return allianceId != null && allianceId === playerAlliance && !playerDiplomacy.exitAt;
+  return eligibleReserveCity(city) && city.allianceId === allianceId && !isJuniorAlliedCity(city);
+}
+function clearReserveVisit(unit) {
+  if (!unit.reserveVisit) return;
+  unit.reserveVisit = null;
+  unit.landAvoidance = null;
+  unit.reserveVisitRetryAt = time + RESERVE_VISIT_RETRY;
+}
+function reserveVisitAlliance(unit) {
+  if (!unit.alliedReserve || unit.allyTroop || specs[unit.type]?.domain !== "land") return null;
+  if (isPlayerReserveCombatUnit(unit)) return playerDiplomacy.exitAt ? null : playerAlliance;
+  const home = cities[unit.guardCity];
+  return isFormalVisitCity(home, home?.allianceId) ? home.allianceId : null;
+}
+function visitSiteQuiet(city) {
+  return !city || (!city.uprising && !city.abandoned && !raidedCitySet.has(city.index) &&
+    !(city.alliedDefenseDamageUntil > time) && !(city.retaliationUntil > time));
+}
+function canVisitWithReserve(unit, allianceId) {
+  return allianceId != null && !allianceJointTargets.has(allianceId) &&
+    reserveCanBeAssigned(unit) && !(unit.guardReturning && !unit.reserveVisit) &&
+    unit.target == null && unit.resumeTarget == null && !unit.tow && !unit.resourceTarget &&
+    !unit.recoveryMission && !unit.formation && !unit.returnHub &&
+    unit.hp >= unit.max - 0.01 && unit.ammo >= specs[unit.type].ammo - 0.01 &&
+    time - (unit.lastCombatAt ?? -Infinity) >= 8 && visitSiteQuiet(cities[unit.guardCity]);
+}
+function scheduleReserveVisits() {
+  if (time < nextReserveVisitCheck || !units.length) return;
+  nextReserveVisitCheck = time + 4;
+  const threats = new Map();
+  const threatened = (index) => {
+    if (index == null) return false;
+    if (!threats.has(index)) threats.set(index, cityUnderAttack(index));
+    return threats.get(index);
+  };
+  const occupiedTours = new Set(), choices = [];
+  for (const u of units) {
+    const tour = u.reserveVisit;
+    if (!tour) continue;
+    const aid = reserveVisitAlliance(u), dest = alliedDefenseDestination(tour.cityIndex);
+    if (!canVisitWithReserve(u, aid) || !isFormalVisitCity(dest, aid) ||
+        threatened(dest.index) || threatened(u.enemy || u.guardCity != null ? u.guardCity : PLAYER_HQ_DEFENSE)) {
+      clearReserveVisit(u);
+    } else {
+      occupiedTours.add(u.enemy ? u.guardCity : "player");
+    }
+  }
+  for (let i = 0; i < units.length; i++) {
+    const u = units[(i + reserveVisitCursor) % units.length];
+    if (!u.alliedReserve || (u.reserveVisit && !(u.reserveVisit.dwellUntil <= time)) ||
+        time < (u.reserveVisitRetryAt ?? -Infinity)) continue;
+    const aid = reserveVisitAlliance(u), origin = u.enemy ? u.guardCity : "player";
+    if ((!u.reserveVisit && occupiedTours.has(origin)) || !canVisitWithReserve(u, aid)) continue;
+    if (threatened(u.enemy || u.guardCity != null ? u.guardCity : PLAYER_HQ_DEFENSE)) continue;
+    const island = cityIsland(u);
+    if (!island) continue;
+    const last = u.reserveVisit?.cityIndex ?? u.lastReserveVisitCity ?? u.guardCity ?? PLAYER_HQ_DEFENSE;
+    choices.push({u, aid, origin, island, last});
+    if (choices.length >= 10) break;
+  }
+  let plans = 0;
+  for (const {u, aid, origin, island, last} of choices) {
+    if (plans >= 3) break;
+    if (!u.reserveVisit && occupiedTours.has(origin)) continue;
+    const stops = cities.filter(c => isFormalVisitCity(c, aid) && cityIsland(c) === island);
+    if (!stops.length) continue;
+    const hq = headquartersDefenseSite();
+    if (isFormalVisitCity(hq, aid) && cityIsland(hq) === island) stops.unshift(hq);
+    const stopAfter = stops.findIndex(c => c.index === (u.reserveVisitScanAfter ?? last)) + 1;
+    const clockwise = stops.slice(stopAfter).concat(stops.slice(0, stopAfter)).filter(c => c.index !== last);
+    let started = false;
+    for (const dest of clockwise.slice(0, 4)) {
+      u.reserveVisitScanAfter = dest.index;
+      if (!visitSiteQuiet(dest) || threatened(dest.index) ||
+          (dest.index === u.failedReserveVisitCity && time < u.failedReserveVisitUntil)) continue;
+      const point = findLandGuardPost(u, dest, Math.atan2(u.z - dest.z, u.x - dest.x), 12);
+      if (Math.hypot(u.x - point.x, u.z - point.z) < 8) continue;
+      if (landAvoidanceWaypoint(u, point.x, point.z, null, dest) === u) continue;
+      u.reserveVisit = { allianceId:aid, cityIndex:dest.index, x:point.x, z:point.z,
+        checkedAt:time, progressX:u.x, progressZ:u.z };
+      u.guardReturning = false;
+      u.reserveVisitScanAfter = null;
+      occupiedTours.add(origin);
+      plans++;
+      started = true;
+      break;
+    }
+    if (!started) u.reserveVisitRetryAt = time + RESERVE_VISIT_RETRY;
+  }
+  reserveVisitCursor = (reserveVisitCursor + 11) % units.length;
+}
+function reserveVisitMovement(unit, nearbyHostile) {
+  const visit = unit.reserveVisit;
+  if (!visit) return null;
+  const aid = reserveVisitAlliance(unit), dest = alliedDefenseDestination(visit.cityIndex);
+  if (!canVisitWithReserve(unit, aid) || aid !== visit.allianceId || !isFormalVisitCity(dest, aid) ||
+      !visitSiteQuiet(dest) || nearbyHostile || cityIsland(unit) !== cityIsland(dest)) {
+    clearReserveVisit(unit);
+    return null;
+  }
+  if (visit.dwellUntil != null || Math.hypot(unit.x - visit.x, unit.z - visit.z) <= 4) {
+    if (visit.dwellUntil == null) {
+      visit.dwellUntil = time + RESERVE_VISIT_DWELL;
+      unit.lastReserveVisitCity = dest.index;
+      unit.landAvoidance = null;
+    }
+    return { dest, x:unit.x, z:unit.z };
+  }
+  if (time - visit.checkedAt >= 12) {
+    if (Math.hypot(unit.x - visit.progressX, unit.z - visit.progressZ) < 2) {
+      unit.failedReserveVisitCity = dest.index;
+      unit.failedReserveVisitUntil = time + 90;
+      clearReserveVisit(unit);
+      return null;
+    }
+    Object.assign(visit, { checkedAt:time, progressX:unit.x, progressZ:unit.z });
+  }
+  return { dest, x:visit.x, z:visit.z };
 }
 function ensureReserveMinimum(combat, cap, allianceId) {
   if (combat.some(u => reserveFulfilsMinimum(u, allianceId))) return false;
@@ -6357,6 +6484,7 @@ function dispatchPlayerSupportToAlly(destinationIndex = null) {
     return 0;
   }
   for (const u of candidates) {
+    clearReserveVisit(u);
     u.stationAnchor = null;
     u.mode = "guard";
     u.guardCity = dest.index;
@@ -7948,6 +8076,7 @@ function order(mode, target = selected, limit = selectedSquadSize(), automatic =
     rallyZ = rallyUnits.reduce((a, u) => a + u.z, 0) / rallyUnits.length;
   formations.push({ id, t: 5, launched: false });
   for (const u of squad) {
+    clearReserveVisit(u);
     if (reinforcements.has(u)) {
       u.originCity ??= u.guardCity;
       u.guardCity = undefined;
@@ -7989,6 +8118,7 @@ function assignGarrison() {
   updateTarget();
 }
 function postGarrison(unit, index, moveToPost = false) {
+  clearReserveVisit(unit);
   const city = cities[index];
   city.abandoned = false;
   Object.assign(unit, { mode: "guard", guardCity: index, target: null, resumeTarget: null,
@@ -8071,6 +8201,7 @@ function recallUnit(unit) {
   const op = activeJointUnitOrder(unit);
   if (op && allianceAttackTargetEligible(unit.allianceOrderId, op.targetIndex)) return;
   if (unit.ferry || unit.ferryStage) return;
+  clearReserveVisit(unit);
   unit.resourceTarget = null;
   if (unit.autonomousHome != null) {
     if (!unit.disabled) unit.mode = "guard";
@@ -10739,7 +10870,10 @@ function updateAllianceDefense(now = false, focusIndex = null) {
       }
       const squad = reserves.filter((u) => specs[u.type].domain === "air" ||
         (sameLand && specs[u.type].domain === "land" && cityIsland(u) === cityIsland(city))).slice(0, slots);
-      for (const u of squad) Object.assign(u, { mode: "alliedSupport", target: index });
+      for (const u of squad) {
+        clearReserveVisit(u);
+        Object.assign(u, { mode: "alliedSupport", target: index });
+      }
       slots -= squad.length;
       let embarked = 0;
       if (!sameLand && slots > 0 && city.landingPosition) {
@@ -13481,7 +13615,7 @@ function updateAutomaticGarrisons() {
     if (unit.guardCity != null && unit.guardCity >= 0 && unit.guardCity < cities.length) {
       autoGarrisonGuardCounts[unit.guardCity]++;
     }
-    if (unit.mode === "idle" && !activeJointUnitOrder(unit) && unit.ammo > 0 && unit.hp > unit.max * 0.35 &&
+    if (unit.mode === "idle" && !unit.reserveVisit && !activeJointUnitOrder(unit) && unit.ammo > 0 && unit.hp > unit.max * 0.35 &&
         specs[unit.type].damage > 0 && specs[unit.type].domain !== "sea") {
       reserves.push(unit);
     }
@@ -14122,6 +14256,7 @@ function simulation(dt) {
   distributeIdleForcesToOutposts();
   updateFerries(dt);
   resolveNavalSeparation(dt);
+  scheduleReserveVisits();
   updateAutomaticGarrisons();
   updateOccupation(dt, hasPower);
   updateRivalMission(dt);
@@ -14979,7 +15114,10 @@ function simulation(dt) {
       unit !== u && unit.enemy && !unit.dead && unit.mode === "raid" && unit.raidGroup === u.raidGroup))) {
       u.mode = "raidRetreat";
     }
-    if (u.enemy && u.mode === "raidRetreat") {
+    const reserveVisit = reserveVisitMovement(u, nearest);
+    if (reserveVisit) {
+      tx = reserveVisit.x; tz = reserveVisit.z;
+    } else if (u.enemy && u.mode === "raidRetreat") {
       const home = cities[u.guardCity];
       const refuge = home && !home.owned ? home : cities.find((city) => !city.owned);
       retreatRefuge = refuge ?? null;
@@ -15352,9 +15490,9 @@ function simulation(dt) {
       tz = contested.z;
     }
     const home = cities[u.guardCity];
-    const marching = u.mode !== "guard" || !home || Math.hypot(home.x - u.x, home.z - u.z) > 18;
+    const marching = !!reserveVisit || u.mode !== "guard" || !home || Math.hypot(home.x - u.x, home.z - u.z) > 18;
     let detour = marching && (!u.rally || s.domain === "land") && !navalTravel && !u.ferryStage &&
-      Math.hypot(tx - u.x, tz - u.z) > 1 && cityAvoidanceWaypoint(u, tx, tz, retreatRefuge);
+      Math.hypot(tx - u.x, tz - u.z) > 1 && cityAvoidanceWaypoint(u, tx, tz, retreatRefuge, reserveVisit?.dest);
     if (detour) {
       tx = detour.x;
       tz = detour.z;
@@ -16511,7 +16649,13 @@ function unitAffiliation(unit) {
   const source = home ? `${home.index === unit.allyHome ? "派出城市" :
     home.index === unit.guardCity ? "駐地" : "所屬城市"}：${home.name}`
     : unit.enemy ? "來源：未明" : "歸屬：我方指揮中心（無指定城市）";
-  return [faction, alliance, source, target && `支援${target.name}`].filter(Boolean).join(" · ");
+  const visit = unit.reserveVisit;
+  const stop = visit ? alliedDefenseDestination(visit.cityIndex) : null;
+  const joint = activeJointUnitOrder(unit);
+  const jointTarget = joint ? cities[joint.targetIndex] : null;
+  const reserveStatus = jointTarget ? `聯軍命令：攻打 ${jointTarget.name}` :
+    stop ? (visit.dwellUntil != null ? `和平巡訪：停留 ${stop.name}` : `和平巡訪：前往 ${stop.name}`) : "";
+  return [faction, alliance, source, target && `支援${target.name}`, reserveStatus].filter(Boolean).join(" · ");
 }
 function inspectUnit(unit) {
   if (!unit) return;
@@ -16805,13 +16949,14 @@ function updateBars() {
       u.target == null && u.resumeTarget == null &&
       !u.tow && !u.ferry && !u.ferryStage && !u.recoveryTransport &&
       !u.recoveryMission && u !== inspected;
-    const travelingToStation = u.stationAnchor && Math.hypot(u.x - u.stationAnchor.x,
+    const travelingToStation = !!u.reserveVisit || u.stationAnchor && Math.hypot(u.x - u.stationAnchor.x,
       u.z - u.stationAnchor.z) > (u.stationAnchor.isSubPen ? 10 : 18);
     const resting = quiet && !travelingToStation && !showIdleUnits;
     const visible = !u.dead && u.mode !== "aboard" && (
       !u.enemy ||
       inCombat ||
       (u.airOperation && (u.allyTroop || playerAllied(post))) ||
+      (u.reserveVisit && playerAllied(post)) ||
       u.mode === "uprising" ||
       ["alliedSupport", "alliedDefenseReturn", "alliedDefenseHold"].includes(u.mode) ||
       (u.mode === "embarking" && u.ferry?.ferryStage === "pickup" && u.ferry.raidGroup == null) ||
@@ -17187,6 +17332,8 @@ if (
       nextPlayerAllyReinforce = time;
       nextPlayerDefenseScan = time;
       nextForwardDistribute = time;
+      nextReserveVisitCheck = time;
+      reserveVisitCursor = 0;
       nextResourceContest = time + 65;
       nextAllyOffensive = time + 45;
       nextAllianceVoteCheck = time + 135;

@@ -312,7 +312,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   startAllianceVote, castPlayerAllianceVote, resolveAllianceVote, advanceAllianceBallots, updateActiveAllianceVotes, computeVoteTally, getVoteCooldownRemaining,
   elevateAutonomousCity, proposeDemoteElevatedCity,
   commitUnitsToAlliedReserve, releaseUnitsFromAlliedReserve, deployAllianceJointReserve,
-  updateAllianceJointReserves, updateAllianceGovernanceVotes, getPlayerAlliedReserveStats, getAllianceJointOrderStatus, updateRivalMission, syncAiAlliedReserves,
+  updateAllianceJointReserves, updateAllianceGovernanceVotes, getPlayerAlliedReserveStats, getAllianceJointOrderStatus, updateRivalMission, syncAiAlliedReserves, scheduleReserveVisits, reserveVisitMovement, reserveFulfilsMinimum,
   updateFuelEconomy, triggerCityUprising, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab,
   capture, occupyForCity, updateAutonomousSupport, addUnit, addCityFacility, order, save, loadCampaignState, playerVoyageStatus, selectCity, selectResourceIsland, damageUnit, queryCombatGrid, COMBAT_GRID_CELL,
   populateCombatGrids, allWorldFacilities, updateDefensiveFacilities, isBuildingPowered, updateEnemyPatrols, batchUnitModel, updateSpecialIslandsAndSalvage, get supplyStock() { return supplyStock; },
@@ -4361,4 +4361,96 @@ test("共管軍最低份額：重傷換人不造兵、鎖定聯軍不搶回、�
   assert.equal(wc.getPlayerAlliedReserveStats().reserved,1);
   assert.equal(wc.getPlayerAlliedReserveStats().unlocked,0);
   assert.equal(wc.getPlayerAlliedReserveStats().missing,false);
+});
+
+test("和平共管陸軍沿同島陸路輪訪，普通守軍不被調派且仍符合聯盟最低編制", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  for (const u of wc.units) u.dead = true;
+  wc.setDefenseRaids(false);
+  const island = wc.cityIsland(wc.base);
+  for (const c of wc.cities) Object.assign(c, { _island:null, allianceId:null, x:c.x+5000, z:c.z+5000 });
+  const [a, b, neutral, junior] = wc.cities;
+  const put = (c, x, z) => Object.assign(c, {
+    x:wc.base.x+x,z:wc.base.z+z,_island:island,_nearestCityDist:100,_defHullCache:null,
+    owned:false,abandoned:false,uprising:false,aiOutpost:false,aiSubordinate:false,
+    elevation:false, advancedDefense:false, buildingLots:[],harborOutpost:null,port:false,
+  });
+  put(a,-85,20);
+  put(b,75,20);
+  put(neutral,-12,34);
+  put(junior,0,-15);
+  assert.ok(wc.isSolidIslandLand(a.x,a.z) && wc.isSolidIslandLand(b.x,b.z));
+  wc.joinPlayerAlliance(a);
+  wc.joinPlayerAlliance(b);
+  Object.assign(junior, { allianceId:wc.playerAlliance, aiOutpost:true });
+  const patrol = wc.addUnit("tank", true, a.x, a.z, true);
+  const normal = wc.addUnit("tank", true, a.x+6, a.z, true);
+  Object.assign(patrol, {mode:"guard",guardCity:a.index, alliedReserve:true, guardAnchor:{home:a,x:a.x,z:a.z}});
+  Object.assign(normal, {mode:"guard",guardCity:a.index, guardAnchor:{home:a,x:normal.x,z:normal.z}});
+  const player = wc.addUnit("infantry", false, wc.base.x-5,wc.base.z-13,true);
+  Object.assign(player,{mode:"idle",alliedReserve:true,target:null});
+  const airReserve = wc.addUnit("jet", false, wc.base.x+8,wc.base.z+13,true);
+  Object.assign(airReserve,{mode:"idle",alliedReserve:true,target:null});
+  wc.scheduleReserveVisits();
+  assert.equal(airReserve.reserveVisit,undefined,"第一版不派海空軍走陸路");
+  assert.ok(patrol.reserveVisit && [b.index,"player-hq"].includes(patrol.reserveVisit.cityIndex));
+  assert.ok(player.reserveVisit && [a.index,b.index].includes(player.reserveVisit.cityIndex));
+  assert.equal(normal.reserveVisit,undefined);
+  assert.ok(wc.reserveFulfilsMinimum(patrol,wc.playerAlliance));
+  assert.ok(wc.reserveFulfilsMinimum(player,wc.playerAlliance));
+  const old = {x:patrol.x,z:patrol.z};
+  const guardPost = {x:normal.x,z:normal.z};
+  const destination = patrol.reserveVisit.cityIndex;
+  let prior = old;
+  const warningRadius = wc.cityPatrolScanRadius(neutral);
+  for (let i=0;i<560 && patrol.lastReserveVisitCity !== destination;i++) {
+    wc.simulation(1/15);
+    assert.ok(wc.cityIsland(patrol)===island,"沒有瞬移到別的陸塊");
+    assert.ok(Math.hypot(patrol.x-prior.x,patrol.z-prior.z) <= wc.specs.tank.speed / 15 + 0.01);
+    assert.ok(Math.hypot(patrol.x-neutral.x,patrol.z-neutral.z) >= warningRadius-0.01,"避開非目標城警戒範圍");
+    prior = {x:patrol.x,z:patrol.z};
+  }
+  assert.ok(Math.hypot(patrol.x-old.x,patrol.z-old.z)>15,"正式遊戲更新必須實際行走");
+  assert.equal(patrol.guardCity,a.index,"巡訪不改變城市隸屬");
+  assert.equal(normal.reserveVisit,undefined);
+  assert.ok(player.reserveVisit || player.lastReserveVisitCity != null);
+  assert.equal(patrol.lastReserveVisitCity,destination,"實際抵達一站");
+  assert.ok(patrol.reserveVisit.dwellUntil > wc.time);
+  assert.ok(Math.hypot(normal.x-guardPost.x,normal.z-guardPost.z)<1,"普通守軍仍留原駐點");
+  const stopped = {x:patrol.x,z:patrol.z};
+  wc.simulation(1/15);
+  assert.ok(Math.hypot(patrol.x-stopped.x,patrol.z-stopped.z)<0.1,"到訪時先停留，不連續兜圈");
+  wc.time += 25;
+  wc.scheduleReserveVisits();
+  assert.notEqual(patrol.reserveVisit.cityIndex,destination,"停留結束會輪訪下一個正式站點");
+
+  // 仍有決議目標（即使現在未交火），也不是和平狀態；不搶走正常任務。
+  wc.allianceJointTargets.set(wc.playerAlliance,{targetIndex:neutral.index,nextCheckAt:wc.time+60});
+  assert.equal(wc.reserveVisitMovement(patrol,null),null);
+  assert.equal(patrol.reserveVisit,null);
+  assert.equal(patrol.mode,"guard");
+  wc.allianceJointTargets.delete(wc.playerAlliance);
+  wc.time+=30;
+  wc.scheduleReserveVisits();
+  assert.ok(patrol.reserveVisit, "決議結束後且恢復和平，可再次輪訪");
+  a.alliedDefenseDamageUntil = wc.time + 15;
+  assert.equal(wc.reserveVisitMovement(patrol,null),null);
+  assert.equal(patrol.reserveVisit,null,"本城實際遇襲即停止巡訪");
+  a.alliedDefenseDamageUntil = 0;
+  wc.time += 20;
+  wc.scheduleReserveVisits();
+  assert.ok(patrol.reserveVisit);
+  patrol.hp = patrol.max * 0.75;
+  assert.equal(wc.reserveVisitMovement(patrol,null),null);
+  assert.equal(patrol.reserveVisit,null,"受損後停止巡訪並交由既有整補");
+
+  patrol.hp = patrol.max;
+  wc.time += 20;
+  wc.scheduleReserveVisits();
+  assert.ok(patrol.reserveVisit);
+  assert.ok(wc.deployAllianceJointReserve(wc.playerAlliance, neutral.index) > 0,"既有表決出兵仍能調派巡訪中部隊");
+  assert.equal(wc.reserveVisitMovement(patrol,null),null);
+  assert.equal(patrol.target,neutral.index);
+  assert.equal(patrol.allianceOrderLocked,true);
+  assert.equal(patrol.mode,"attack");
 });
