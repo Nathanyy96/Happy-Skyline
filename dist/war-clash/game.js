@@ -216,7 +216,10 @@ const legacyIslands = [
 const islands = worldCampaign ? createWorldLandmasses() : legacyIslands;
 const worldIslandCellSize = 128;
 const worldIslandColumns = new Map();
-if (worldCampaign) {
+let indexedWorldIslands = -1;
+function rebuildWorldIslandIndex() {
+  worldIslandColumns.clear();
+  indexedWorldIslands = islands.length;
   // Broad phase only. Preserve island order and defer coast edges to worldContains.
   for (const island of islands) {
     const minX = Math.floor(island.minX / worldIslandCellSize);
@@ -235,6 +238,7 @@ if (worldCampaign) {
   }
 }
 function worldIslandAt(x, z) {
+  if (indexedWorldIslands !== islands.length) rebuildWorldIslandIndex();
   const column = worldIslandColumns.get(Math.floor(x / worldIslandCellSize));
   const candidates = column?.get(Math.floor(z / worldIslandCellSize));
   if (!candidates) return undefined;
@@ -18494,7 +18498,7 @@ if (
     damageUnit,
     inspectUnit,
     updateUI,
-    addBuilding,
+    addBuilding, addCityFacility,
     order,
     selectCity,
     capture,

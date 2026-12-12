@@ -1074,12 +1074,22 @@ await test("敵城以資源補充預備隊，缺彈部隊使用盟城庫存", ()
   const home = g.cities[0], ally = g.cities[1];
   Object.assign(home, { owned: false, stock: 400, allianceId: 0, reserveRoster: [] });
   Object.assign(ally, { owned: false, stock: 100, allianceId: 0, reserveRoster: [] });
+  for (const facility of home.facilities) facility.hp = facility.max;
+  if (!t.cityTrainingFacility(home, "infantry")) t.addCityFacility(home, "camp");
+  const camp = t.cityTrainingFacility(home, "infantry");
+  assert(camp, "the city has an operational local training camp");
   t.enableRivalCityEconomy();
   step(1 / 30);
-  const newDefender = g.units.filter((unit) => !unit.dead && unit.reserveCity === 0).length;
-  assert(home.reserveRoster.length + newDefender === 1 && home.stock < 400,
-    "local production funds a reserve that can immediately fill a vacant garrison post");
-  assert(ally.reserveRoster.length === 0 && ally.stock > 100, "a low-stock city saves its production");
+  assert(home.cityTraining?.type === "infantry" && home.stock < 400,
+    "the city pays for local infantry training");
+  assert(home.reserveRoster.length === 0 && !g.units.some(unit => !unit.dead && unit.guardCity === home.index && unit.type === "infantry"),
+    "local production does not deploy infantry immediately");
+  assert(ally.reserveRoster.length === 0 && !ally.cityTraining && ally.stock > 100,
+    "a low-stock city saves its production");
+  step(12.2);
+  const newDefender = g.units.find(unit => !unit.dead && unit.guardCity === home.index && unit.type === "infantry");
+  assert(newDefender && Math.hypot(newDefender.x - camp.x, newDefender.z - camp.z) < 12,
+    "the trained infantry deploys from the local camp after the training period");
   home.stock = 0;
   const stock = ally.stock;
   const unit = Object.assign(g.addUnit("tank", true, ally.x, ally.z), {
@@ -1475,13 +1485,14 @@ await test("罕見的自治城市叛變由自己的部隊奪取市中心", () =>
 });
 await test("自治軍可派本城空軍跨島支援，陸軍留守", () => {
   const home = g.cities[1], objective = g.cities[19];
-  home.reserveRoster = ["tank", "heavy", "apc", "infantry"];
+  home.reserveRoster = ["tank", "heavy", "apc", "attackheli"];
   objective.owned = false;
   t.selectCity(1);
   document.querySelector("#autonomous").click();
   Object.assign(g.addUnit("attackheli", false, objective.x + 22, objective.z),
     { mode: "attack", target: 19, cooldown: 100 });
-  step(0.2);
+  for (let i = 0; i < 30 && !g.units.some(unit => unit.autonomousHome === 1 &&
+      unit.type === "attackheli" && unit.mode === "autonomousSupport"); i++) step(0.5);
   const garrison = g.units.filter((unit) => unit.autonomousHome === 1);
   assert(garrison.some((unit) => unit.type === "attackheli" && unit.mode === "autonomousSupport" && unit.target === 19) &&
     garrison.filter((unit) => t.specs[unit.type].domain === "land").every((unit) => unit.mode === "guard"),
@@ -1704,17 +1715,23 @@ await test("後期城市攔截空軍，戰鬥結束後消耗庫存重建工事",
   city.owned = false;
   city.fort = city.maxfort;
   city.scouted = true;
+  if (!city.facilities.some(facility => facility.type === "repair" && facility.hp > 0)) {
+    t.addCityFacility(city, "repair");
+  }
   const aircraft = g.addUnit("heli", false, city.x + 24, city.z);
   step(2);
   assert(aircraft.hp < aircraft.max, "defense fires at an aircraft outside the basic gun range");
+  Object.assign(aircraft, { hp: 10000, max: 10000, mode: "attack", target: city.index, cooldown: 100 });
   city.fort = 0;
   city.defMesh.visible = false;
   step(13);
-  assert(city.fort === 0, "the defense stays down while under pressure");
+  assert(city.fort === 0 && city.fortRepairPause === "交戰中", "the defense stays down while under pressure");
   aircraft.dead = true;
+  for (let i = 0; i < 36 && city.fort === 0; i++) step(0.5);
   const stock = city.stock;
-  step(12.2);
-  assert(city.fort > 0 && city.stock < stock && city.defMesh.visible,
+  const fort = city.fort;
+  step(0.1);
+  assert(fort > 0 && city.fort > fort && city.stock < stock && city.defMesh.visible,
     "the city rebuilds the physical defense using its own supply");
 });
 await test("擴張後的 84 座城市皆可在防守減員下交火佔領並觸發戰役勝利", () => {
