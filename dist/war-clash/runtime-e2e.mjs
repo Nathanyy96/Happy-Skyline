@@ -5398,3 +5398,143 @@ test("寒川城本地訓練不搶付費重建預算；電源復原後原址維�
   }
   assert.ok(home.cityTraining,"修竣後可再次排本地訓練");
 });
+
+function preparedLocalSiege(enemy = false) {
+  const ctx = facilityFightFixture();
+  const { wc, city, factory } = ctx;
+  const home = wc.cities.find(c => c !== city && !c.owned &&
+    Math.hypot(c.x - city.x, c.z - city.z) > 80);
+  const neighbor = wc.cities.find(c => c !== city && c !== home && !c.owned);
+  Object.assign(city, { owned:enemy, fort:0, maxfort:0, hp:city.max, scouted:true, allianceId:undefined });
+  Object.assign(home,{owned:false,allianceId:undefined,stock:0,reserveRoster:[]});
+  const attacker = wc.addUnit("tank",enemy,factory.x+5,factory.z,true);
+  Object.assign(attacker,{mode:enemy ? "rivalAttack" : "attack",target:city.index,
+    ...(enemy ? {guardCity:home.index} : {}),rally:false,cooldown:0});
+  if(enemy) {
+    wc.setDefenseRaids(true);
+    wc.rivalMissions.set(home.index,{source:home.index,target:city.index,phase:"attack",deadline:300,playerTarget:true});
+  }
+  const unrelated = wc.addBuilding("factory",attacker.x+1,attacker.z);
+  unrelated.cityIndex = neighbor.index;
+  const standalone = wc.addBuilding("supply",attacker.x+2,attacker.z);
+  const friendly = wc.addBuilding("factory",attacker.x,attacker.z+2);
+  friendly.cityIndex = home.index;
+  return {...ctx, home, neighbor, attacker, unrelated, standalone, friendly};
+}
+for(const enemy of [false,true]) test(`一般攻城：${enemy ? "AI" : "玩家"}實際命中並停用目標城設施，不碰旁城、原城或無所屬設施`,()=>{
+  const { wc, city, factory, attacker, unrelated, standalone, friendly } = preparedLocalSiege(enemy);
+  const mode=attacker.mode, target=attacker.target, cityHp=city.hp;
+  factory.hp=12;
+  for(let i=0;i<45 && factory.hp>0;i++) wc.simulation(.025);
+  assert.equal(factory.hp,0,"實際射擊摧毀設施");
+  assert.equal(city.hp,cityHp,"對設施的那一發不能扣成城鎮耐久");
+  assert.equal(attacker.target,target,"不得改派到另一城市");
+  assert.equal(attacker.mode,mode,"不得另建追逐任務");
+  assert.equal(unrelated.hp,unrelated.max);
+  assert.equal(friendly.hp,friendly.max);
+  assert.equal(standalone.hp,standalone.max);
+  const mark=wc.facilityCombatMarks.get(factory);
+  assert.ok(mark);
+  assert.match(mark.caption.textContent,/兵工廠/);
+  assert.match(mark.status.textContent,/已摧毀 · 0/);
+});
+
+test("一般攻城先打射程內工事與真正守軍；壓制命令、停火中和港外無關建築不會改打設施",()=>{
+  {
+    const {wc,city,factory,attacker}=preparedLocalSiege();
+    city.fort=120;
+    city.maxfort=120;
+    Object.assign(attacker,{x:city.x+8,z:city.z});
+    for(let i=0;i<24;i++) wc.simulation(.025);
+    assert.ok(city.fort<120); assert.equal(factory.hp,factory.max);
+  }
+  {
+    const {wc,city,factory,attacker}=preparedLocalSiege();
+    Object.assign(attacker,{mode:"suppress",x:city.x+8,z:city.z});
+    for(let i=0;i<24;i++) wc.simulation(.025);
+    assert.equal(factory.hp,factory.max);
+  }
+  {
+    const {wc,city,factory,attacker}=preparedLocalSiege();
+    const defender=Object.assign(wc.addUnit("tank",true,attacker.x+5,attacker.z,true),
+      {mode:"guard",guardCity:city.index,cooldown:1000});
+    const hp=defender.hp;
+    for(let i=0;i<24;i++) wc.simulation(.025);
+    assert.ok(defender.hp<hp); assert.equal(factory.hp,factory.max);
+  }
+  {
+    const {wc,city,factory,attacker}=preparedLocalSiege();
+    attacker.safePassageUntil=wc.time+150;
+    for(let i=0;i<24;i++) wc.simulation(.025);
+    assert.equal(factory.hp,factory.max);
+    assert.equal(wc.facilityCombatMarks.size,0);
+  }
+  {
+    const {wc,city,factory,attacker,unrelated,standalone}=preparedLocalSiege(true);
+    wc.setDefenseRaids(true);
+    attacker.mode="raid";attacker.raidGroup=3339;
+    Object.assign(wc.addUnit("tank",true,attacker.x+3,attacker.z,true),
+      {mode:"raid",raidGroup:3339,target:city.index,guardCity:attacker.guardCity,cooldown:1000});
+    factory.hp=0;
+    const closeFacility = wc.addBuilding("factory",attacker.x,attacker.z+3);
+    closeFacility.cityIndex=city.index;
+    closeFacility.x += 140; closeFacility.z += 140;
+    for(let i=0;i<24;i++) wc.simulation(.025);
+    assert.equal(closeFacility.hp,closeFacility.max);
+    assert.equal(standalone.hp,standalone.max,"指定攻城的 AI 不會使用舊的無目標建築攻擊去打旁邊物件");
+    assert.equal(unrelated.hp,unrelated.max);
+    assert.equal(attacker.target,city.index);
+  }
+});
+
+test("普通攻城飛行中的投射物不會命中新盟城；原攻城目標可照舊存讀檔",()=>{
+  const {wc,city,factory,attacker,localStorageMock}=preparedLocalSiege();
+  let shot=null;
+  for(let i=0;i<12&&!shot;i++){
+    wc.simulation(.008);
+    shot=wc.shots.find(p=>Math.hypot(p.end.x-factory.x,p.end.z-factory.z)<.01);
+  }
+  assert.ok(shot);
+  wc.save();
+  const saved=JSON.parse(localStorageMock.getItem("warclash-save"));
+  const rec=saved.units.find(u=>u.type==="tank"&&!u.enemy&&u.target===city.index);
+  assert.equal(rec.mode,"attack"); assert.equal(rec.target,city.index);
+  const portable=campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:saved}));
+  const restored=bootRealEngine(portable,true).wc;
+  assert.ok(restored.units.some(u=>u.mode==="attack"&&!u.enemy&&u.target===city.index));
+  wc.joinPlayerAlliance(city);
+  for(let i=0;i<24;i++) wc.simulation(.025);
+  assert.equal(factory.hp,factory.max,"外交已改變的舊投射物不能擊中");
+  assert.ok(!wc.facilityCombatMarks.has(factory));
+});
+
+test("城際 AI 使用同一設施規則；一座城的遠處守軍不妨礙合法近身命中",()=>{
+  const {wc,city,factory,home,attacker,standalone}=preparedLocalSiege(true);
+  city.owned=false;
+  wc.rivalMissions.get(home.index).playerTarget=false;
+  const guard = wc.addUnit("tank",true,city.x-18,city.z-6,true);
+  Object.assign(guard,{mode:"guard",guardCity:city.index,cooldown:1000,
+    guardAnchor:{home:city,x:guard.x,z:guard.z}});
+  for(let i=0;i<32;i++) wc.simulation(.025);
+  assert.equal(attacker.mode,"rivalAttack");
+  assert.ok(factory.hp<factory.max,"第三方正式城際戰事也能打近處設施");
+  assert.equal(standalone.hp,standalone.max);
+  assert.equal(guard.hp,guard.max);
+});
+
+test("普通攻城投射物不追打途中移動的設施，也不在新停火期間結算舊命中",()=>{
+  for (const invalidation of ["move","ceasefire"]) {
+    const {wc,factory,attacker}=preparedLocalSiege();
+    let shot=null;
+    for(let i=0;i<12&&!shot;i++){
+      wc.simulation(.008);
+      shot=wc.shots.find(p=>Math.hypot(p.end.x-factory.x,p.end.z-factory.z)<.01);
+    }
+    assert.ok(shot);
+    if(invalidation==="move") factory.x+=80;
+    else attacker.safePassageUntil=wc.time+6;
+    for(let i=0;i<24;i++) wc.simulation(.025);
+    assert.equal(factory.hp,factory.max);
+    assert.ok(!wc.facilityCombatMarks.has(factory));
+  }
+});

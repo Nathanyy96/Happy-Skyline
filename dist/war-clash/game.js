@@ -13888,6 +13888,72 @@ function rebuildFacilitySpatialGrid(list) {
     bucket.push(b);
   }
 }
+// 一般攻城只會順手打目前目標城的實體設施；不建立新的戰線、航點或攻城命令。
+function citySiegeFacilityOrderValid(unit, city, previousMission) {
+  if (!city || cities[unit.target] !== city || city.hp <= 0 || city.abandoned || city.uprising ||
+      unit.rally || unit.ferry || unit.ferryStage || isProtectedBySafePassage(unit)) return false;
+  if (!unit.enemy) return unit.mode === "attack" && !city.owned && !playerAllied(city);
+  const home = cities[unit.guardCity ?? unit.originCity];
+  if (!home || home === city || (city.owned ? playerAllied(home) : citiesAllied(home, city))) return false;
+  if (unit.mode === "raid") return allowRaids && city.owned;
+  if (unit.mode !== "rivalAttack") return false;
+  const mission = activeJointRivalMission(unit);
+  const joint = activeJointUnitOrder(unit);
+  return !!mission && mission.phase === "attack" && mission.target === city.index &&
+    (previousMission === undefined || previousMission === mission) &&
+    (!mission.playerTarget || city.owned) &&
+    (!joint || allianceAttackTargetEligible(unit.allianceOrderId, city.index));
+}
+function localSiegeFacility(unit, city) {
+  if (!citySiegeFacilityOrderValid(unit,city,undefined)) return null;
+  const spec = specs[unit.type];
+  if (!(spec?.damage > 0) || spec.antiAir) return null;
+  if (spec.domain === "land") {
+    const island = cityIsland(unit);
+    if (!island || island !== cityIsland(city)) return null;
+  }
+  const range = spec.range;
+  const fortRange = range + (spec.domain === "sea" ? 0 : 4);
+  if (city.fort > 0 && (city.x - unit.x) ** 2 + (city.z - unit.z) ** 2 < fortRange ** 2) return null;
+  const gx0 = Math.floor((unit.x-range) / facilityGridCell), gx1 = Math.floor((unit.x+range) / facilityGridCell);
+  const gz0 = Math.floor((unit.z-range) / facilityGridCell), gz1 = Math.floor((unit.z+range) / facilityGridCell);
+  let nearest = null, best = range ** 2;
+  for (let gx = gx0; gx <= gx1; gx++) {
+    const row = (gx + 512) * 1024;
+    for (let gz = gz0; gz <= gz1; gz++) {
+      const bucket = facilitySpatialGrid.get(row + gz + 512);
+      if (!bucket) continue;
+      for (const f of bucket) {
+        if (f.cityIndex !== city.index || !(f.hp > 0) || !Object.hasOwn(buildSpecs,f.type)) continue;
+        const dx = f.x - unit.x, dz = f.z - unit.z, distance = dx * dx + dz * dz;
+        if (distance < best) {
+          nearest = f;
+          best = distance;
+        }
+      }
+    }
+  }
+  return nearest;
+}
+function fireAtSiegeFacility(unit, city, facility, spec) {
+  const wasOwned = city.owned, alliance = city.allianceId, sovereign = city.sovereignCity;
+  const originalMode = unit.mode, originalEnemy = unit.enemy;
+  const mission = unit.enemy && unit.mode === "rivalAttack" ? activeJointRivalMission(unit) : undefined;
+  const x = facility.x, z = facility.z;
+  unit.lastCombatAt = time;
+  unit.ammo--;
+  projectile(scratchFrom.copy(unit.mesh.position).add(muzzleOffset), _projB.set(x,(facility.mesh.position.y ?? 0)+1,z),
+    unit.enemy ? "#ef9372" : "#edf2b0", () => {
+      if (city.owned !== wasOwned || city.allianceId !== alliance || city.sovereignCity !== sovereign ||
+          unit.mode !== originalMode || unit.enemy !== originalEnemy || facility.cityIndex !== city.index ||
+          (facility.x-x) ** 2+(facility.z-z) ** 2 > 0.01 ||
+          !citySiegeFacilityOrderValid(unit,city,mission) ||
+          !applyFacilityCombatDamage(facility,spec.damage * 0.75)) return;
+      city.alliedDefenseDamageUntil = time + 15;
+      if (mission) mission.lastExchange = time;
+    });
+  unit.cooldown = spec.reload ?? 1.3;
+}
 function isLandPointBlocked(u, x, z, vx, vz) {
   if (!land(x, z)) return true;
   if (cityBuildingAt(x, z, 0.42)) return true;
@@ -16547,7 +16613,7 @@ function simulation(dt) {
     let d = Math.hypot(tx - u.x, tz - u.z);
     let fighting = !u.rally && (!!nearest || engagingCity);
     // 只有實際可射擊的敵方設施才會讓突擊隊停下；城際軍隊不對原駐地設施停火。
-    if (!fighting && u.enemy && u.mode === "raid" && allowRaids && s.damage > 0 && !s.antiAir &&
+    if (!fighting && !assignedCityAttack && u.enemy && u.mode === "raid" && allowRaids && s.damage > 0 && !s.antiAir &&
         worldFacilities.some((b) => b.hp > 0 && (b.cityIndex == null || cities[b.cityIndex]?.owned) &&
           (b.x - u.x) ** 2 + (b.z - u.z) ** 2 < s.range ** 2)) fighting = true;
     if (
@@ -16668,6 +16734,7 @@ function simulation(dt) {
       !["resupply", "repair", "raidRetreat"].includes(u.mode)
     ) {
       const suppressingFort = u.mode === "suppress" && engagingCity && city.fort > 0;
+      const siegeFacility = !nearest && assignedCityAttack ? localSiegeFacility(u,city) : null;
       if (nearest && !suppressingFort) {
         const victim = nearest;
         u.lastCombatAt = time;
@@ -16711,6 +16778,8 @@ function simulation(dt) {
           }
         }
         u.cooldown = (s.reload ?? (u.type === "apc" ? 0.65 : 1.3)) * vetReload * cmdReload;
+      } else if (siegeFacility) {
+        fireAtSiegeFacility(u,city,siegeFacility,s);
       } else if (
         !u.enemy &&
         city &&
@@ -16796,7 +16865,7 @@ function simulation(dt) {
         );
         u.cooldown = 1.3;
       } else if (u.enemy && !playerAllied(cities[u.guardCity]) && s.damage > 0 && !s.antiAir &&
-          ((u.mode === "raid" && allowRaids && fighting) || u.mode === "guard")) {
+          ((!assignedCityAttack && u.mode === "raid" && allowRaids && fighting) || u.mode === "guard")) {
         const raid = u.mode === "raid";
         const defendedCity = cities[u.guardCity];
         const b = worldFacilities
