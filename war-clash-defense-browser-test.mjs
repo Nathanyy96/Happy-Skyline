@@ -25,6 +25,7 @@ try {
     t.joinPlayerAlliance(ally);
     Object.assign(target, { owned:true, uprising:false, abandoned:false });
     for (let i=0; i<4; i++) Object.assign(g.addUnit("tank",true,ally.x+i,ally.z+4),{guardCity:ally.index,mode:"guard"});
+    target.alliedDefenseDamageUntil = g.getState().time + 15;
     g.selectCity(target.index);
     return target.index;
   });
@@ -40,6 +41,32 @@ try {
   assert.equal(await request.isDisabled(),true);
   assert.equal(await page.locator("#requestdefense").isDisabled(),true);
   assert.equal(await page.evaluate((idx)=>window.warClash.units.filter(u=>u.mode==="alliedSupport"&&u.target===idx).length,idx),2);
+  const raiderHome = await page.evaluate(() => {
+    const g = window.warClash, t = g.test;
+    t.clear();
+    for (const c of g.cities) Object.assign(c,{owned:false,allianceId:undefined});
+    const base = t.base;
+    const local = g.cities.filter(c=>t.cityIsland(c)===t.cityIsland(base));
+    const [sponsor, hostile] = local;
+    if (!t.joinPlayerAlliance(sponsor)) throw Error("盟城未入盟");
+    for(let i=0;i<4;i++) Object.assign(g.addUnit("tank",true,sponsor.x+i,sponsor.z),{guardCity:sponsor.index,mode:"guard"});
+    Object.assign(g.addUnit("tank",true,base.x+20,base.z),{guardCity:hostile.index,mode:"idle"});
+    g.selectCity(hostile.index);
+    return hostile.index;
+  });
+  await page.locator('[data-tab="alliance"]').click();
+  const hqCard = page.locator('[data-ally-action="ally-request-hq-defense"]');
+  const hqButton = page.locator("#requesthqdefense");
+  assert.equal(await hqCard.isDisabled(),true,"附近路過的敵軍不解鎖總部求援");
+  assert.equal(await hqButton.isDisabled(),true);
+  await page.evaluate(index=>window.warClash.test.stageHQAttackForTest(index),raiderHome);
+  assert.equal(await hqCard.isDisabled(),false,"確實遭到有目標的敵襲才能求援");
+  await hqButton.click();
+  assert.equal(await hqCard.isDisabled(),true);
+  assert.match(await hqCard.textContent(),/總部協防請求進行中/);
+  assert.equal(await page.evaluate(()=>window.warClash.units
+    .filter(u=>u.mode==="alliedSupport"&&u.target==="player-hq").length),2);
+  assert.equal(await page.locator("#allydefenseinvite").isVisible(),false,"自己的求援不應回送給自己");
   await page.setViewportSize({ width: 390, height: 844 });
   const { first, second } = await page.evaluate(() => {
     const g=window.warClash, t=g.test;

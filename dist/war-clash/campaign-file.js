@@ -2,6 +2,8 @@ import { WORLD_LAYOUT, knownCampaignLayout } from "./campaign-world.js";
 
 export const ALLY_INVITE_SECONDS = 35;
 export const ALLIED_DEFENSE_SECONDS = 150;
+export const PLAYER_HQ_DEFENSE = "player-hq";
+export const HQ_DEFENSE_DAMAGE_SECONDS = 15;
 const FERRY_TYPES = new Set(["landing", "troopship", "supplyship", "carrier"]);
 export const isFerryType = (type) => FERRY_TYPES.has(type);
 
@@ -164,6 +166,9 @@ function validate(state) {
     if (
       !TYPES.has(u.type) ||
       typeof u.enemy !== "boolean" ||
+      (u.ferryDestination === PLAYER_HQ_DEFENSE && (!u.enemy || !isFerryType(u.type) ||
+        u.ferrySupport || u.ferryJointOrderId != null || u.raidGroup != null ||
+        !["boarding","outbound","crossing","arrival","aidStandby","pickup","returnCoast","returnSea","returnDock"].includes(u.ferryStage))) ||
       (u.ferryIsland != null && (u.ferryDestination != null ||
         !Number.isInteger(u.ferryIsland) || u.ferryIsland < 0 || u.ferryIsland >= 7 ||
         !isFerryType(u.type) ||
@@ -217,6 +222,8 @@ function validate(state) {
       ![u.x, u.z].every((v) => Number.isFinite(v) && Math.abs(v) < 3200) ||
       !(
         u.target === null ||
+        (u.target === PLAYER_HQ_DEFENSE && u.enemy &&
+          ["alliedSupport", "embarking", "aboard"].includes(u.mode)) ||
         (Number.isInteger(u.target) && u.target >= 0 && u.target < state.cities.length)
       )
     )
@@ -375,8 +382,8 @@ export function cleanAllianceDiplomacy(value, time, cityCount) {
       ...(Number.isInteger(record.defensePrestige) && record.defensePrestige > 0 &&
         record.defensePrestige <= 20 && {defensePrestige:record.defensePrestige}),
       ...(record.defensePrestigeCalls && typeof record.defensePrestigeCalls === "object" && {
-        defensePrestigeCalls: Object.fromEntries(Object.entries(record.defensePrestigeCalls).slice(0, cityCount)
-          .filter(([id, info]) => /^(0|[1-9]\d*)$/.test(id) && cityId(Number(id)) &&
+        defensePrestigeCalls: Object.fromEntries(Object.entries(record.defensePrestigeCalls).slice(0, cityCount + 1)
+          .filter(([id, info]) => (id === PLAYER_HQ_DEFENSE || /^(0|[1-9]\d*)$/.test(id) && cityId(Number(id))) &&
             date(info?.until, ALLIED_DEFENSE_SECONDS) && info.until > time &&
             Number.isInteger(info.peak) && info.peak > 0 && info.peak <= 1000 &&
             Number.isInteger(info.credited) && info.credited > 0 && info.credited <= 6 && info.credited <= info.peak)
@@ -412,14 +419,18 @@ export function readCampaignFile(json) {
     }),
     ...(Number.isFinite(state.nextWorldAllianceFoundingAt) && state.nextWorldAllianceFoundingAt >= 0 &&
       state.nextWorldAllianceFoundingAt <= state.time + 45 && { nextWorldAllianceFoundingAt: state.nextWorldAllianceFoundingAt }),
+    ...(Number.isFinite(state.hqDefenseDamageUntil) && state.hqDefenseDamageUntil > state.time &&
+      state.hqDefenseDamageUntil <= state.time + HQ_DEFENSE_DAMAGE_SECONDS &&
+      {hqDefenseDamageUntil:state.hqDefenseDamageUntil}),
     ...(Array.isArray(state.manualDefenseCalls) && {
       manualDefenseCalls: [...new Set(state.manualDefenseCalls.filter((index) =>
-        Number.isInteger(index) && index >= 0 && index < state.cities.length))].slice(0, 84),
+        index === PLAYER_HQ_DEFENSE || Number.isInteger(index) && index >= 0 && index < state.cities.length))].slice(0, 85),
     }),
     ...Object.fromEntries(["alliedDefenseCalls", "defensePlayerReplies"].flatMap((key) =>
-      Array.isArray(state[key]) ? [[key, state[key].slice(0, 84).flatMap((entry) => {
+      Array.isArray(state[key]) ? [[key, state[key].slice(0, 85).flatMap((entry) => {
         const [index, until] = Array.isArray(entry) ? entry : [];
-        return Number.isInteger(index) && index >= 0 && index < state.cities.length &&
+        return (index === PLAYER_HQ_DEFENSE && key === "alliedDefenseCalls" ||
+          Number.isInteger(index) && index >= 0 && index < state.cities.length) &&
           Number.isFinite(until) && until > state.time && until <= state.time + ALLIED_DEFENSE_SECONDS ? [[index, until]] : [];
       })]] : [])),
     ...(state.allyOffensiveInvite && {
