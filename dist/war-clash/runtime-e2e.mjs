@@ -2055,23 +2055,85 @@ test("收入面板對上金庫：基礎稅、要塞、自治、盟友分成與�
   assert.equal(mine.textContent, "盟友共享收入");
 });
 
-test("遠程命中中斷強城工事大修，真正停火後才重建並讓戰況可追溯", () => {
+test("遠程命中暫停工事、停火後由可用維修站按進度逐步修復", () => {
   const {wc, mockDoc} = bootRealEngine();
   const c = wc.cities.find((city) => city.advancedDefense && !city.owned);
   assert.ok(c);
+  const station = c.facilities.find(f => f.type === "repair");
+  assert.ok(station);
+  for (const u of wc.units) u.dead = true;
+  wc.setAutoMuster(false);
   wc.time = 10;
   Object.assign(c, {fort:0, stock:200, scouted:true, rebuildDelay:11.99, lastFortAssaultAt:wc.time});
   wc.simulation(.1);
   assert.equal(c.rebuildDelay, 0);
-  assert.equal(c.fort, 0, "交火中不得瞬間重建已摧毀工事");
+  assert.equal(c.fort, 0, "交火中不得重建");
   wc.time += 2;
   wc.simulation(11.9);
   assert.equal(c.fort, 0);
   wc.simulation(.2);
-  assert.ok(c.fort > 0, "停火達 12 秒且庫存足夠可重建");
-  assert.ok(wc.battleLogEntries.some((entry) => JSON.stringify(entry).includes("消耗 25 庫存重建工事")));
   wc.selectCity(c.index);
-  assert.match(mockDoc.getElementById("fortdetail").textContent, /工事已重建/);
+  assert.ok(c.fort > 0 && c.fort < c.maxfort * .03, "開工只修極少量，不瞬間重建三成");
+  assert.match(mockDoc.getElementById("fortdetail").textContent, /施工 \d+%/);
+  station.hp = 0;
+  const before = c.fort;
+  const progress = c.fortRepairElapsed;
+  wc.simulation(3);
+  wc.selectCity(c.index);
+  assert.equal(c.fort, before);
+  assert.equal(c.fortRepairElapsed, progress);
+  assert.match(mockDoc.getElementById("fortdetail").textContent, /暫停：維修站停用/);
+  station.hp = station.max;
+  const stock = c.stock;
+  c.stock = 0;
+  wc.simulation(.1);
+  assert.equal(c.fort,before);
+  assert.equal(c.fortRepairPause,"本城庫存不足");
+  c.stock = stock;
+  for (let step = 0; step < 25; step++) wc.simulation(.49);
+  assert.ok(c.fort >= c.maxfort * .299, `fort=${c.fort} max=${c.maxfort} pause=${c.fortRepairPause}`);
+  assert.ok(wc.battleLogEntries.some(entry => entry.text?.includes("維修站完成一段工事修復")));
+});
+
+test("玩家工事從本城維修站排程、按工時耗庫，匯出匯入不跳進度或免費修", () => {
+  const {wc, mockDoc, localStorageMock} = bootRealEngine(undefined,true);
+  for (const u of wc.units) u.dead = true;
+  wc.setAutoMuster(false);
+  const city = wc.cities.find(c => c.maxfort > 0 && c.facilities.some(f => f.type === "repair" && f.localRescuePost));
+  assert.ok(city);
+  const idx=city.index;
+  Object.assign(city,{owned:true,scouted:true,fort:0,stock:200,autonomous:false,rebuildDelay:12});
+  // 不移植玩家總部的錢；工事必須消耗選定城市的庫存。
+  wc.selectCity(idx);
+  const button = mockDoc.getElementById("repairfort");
+  assert.equal(button.hidden,false);
+  button.click();
+  assert.equal(city.fort,0);
+  assert.equal(city.fortRepairElapsed,0);
+  assert.equal(button.disabled,true);
+  const stock = city.stock;
+  for(let i=0;i<8;i++) wc.simulation(.25);
+  assert.ok(city.fort > 0 && city.fort < city.maxfort*.08);
+  assert.ok(city.stock < stock);
+  wc.save();
+  const snapshot=JSON.parse(localStorageMock.getItem("warclash-save"));
+  const portable=campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:snapshot}));
+  const restored=bootRealEngine(portable,true).wc;
+  const res=restored.cities[idx];
+  assert.equal(res.fort,city.fort);
+  assert.equal(res.fortRepairElapsed,city.fortRepairElapsed);
+  assert.equal(res.stock,city.stock);
+  snapshot.cities[idx].fortRepairElapsed = 1e6;
+  assert.equal(campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:snapshot})).cities[idx].fortRepairElapsed,undefined);
+  const before = res.fort;
+  restored.simulation(.5);
+  assert.ok(res.fort > before);
+  restored.triggerCityUprising(idx);
+  assert.equal(res.uprising,true);
+  const interrupted=res.fort;
+  restored.simulation(.5);
+  assert.equal(res.fort,interrupted,"叛變不能再由我方維修");
+  assert.equal(res.fortRepairElapsed,undefined,"治理失效取消現有排程");
 });
 
 test("共管軍撤回統一只數自有部隊；AI 援軍不撤，分開顯示編制占用", () => {

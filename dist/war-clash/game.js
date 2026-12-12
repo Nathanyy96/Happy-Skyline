@@ -1,5 +1,5 @@
 import { gameStorage, persistCampaignRestore } from "./storage.js";
-import { ALLIED_DEFENSE_SECONDS, ALLY_INVITE_SECONDS, PLAYER_HQ_DEFENSE, HQ_DEFENSE_DAMAGE_SECONDS, CITY_INFRASTRUCTURE_TYPES, MAX_TRAINING_SLOTS, cleanAllianceVoteRecords, cleanAllianceJointOrders, cleanAllianceDiplomacy, cleanPlayerVoyageReports, isFerryType, restoreCityRecords } from "./campaign-file.js";
+import { ALLIED_DEFENSE_SECONDS, ALLY_INVITE_SECONDS, PLAYER_HQ_DEFENSE, HQ_DEFENSE_DAMAGE_SECONDS, CITY_INFRASTRUCTURE_TYPES, FORT_REPAIR_SECONDS, cleanFortRepairElapsed, MAX_TRAINING_SLOTS, cleanAllianceVoteRecords, cleanAllianceJointOrders, cleanAllianceDiplomacy, cleanPlayerVoyageReports, isFerryType, restoreCityRecords } from "./campaign-file.js";
 import { WORLD_BASE, WORLD_LAYOUT, chooseCampaignLayout, savedCampaignLayout, createWorldLandmasses, placeWorldCities, worldContains, worldWaterClear, coastDistance, worldBerth, worldWaterWaypoints, worldLandClear, worldGroundRoute } from "./campaign-world.js";
 import * as THREE from "./vendor/three.module.js";
 import { createMilitaryModel, optimizeStatic } from "./models.js";
@@ -5681,6 +5681,11 @@ for (const [i, c] of cities.entries()) {
   const btn = document.createElement("button");
   btn.className = worldCampaign && c.port ? "city-label world-port" : "city-label";
   btn.innerHTML = `<b class="city-alliance" aria-hidden="true" hidden></b><span></span>${c.name}<small>未偵查</small>`;
+  const fortBadge = document.createElement("em");
+  fortBadge.className = "city-fort-work";
+  fortBadge.hidden = true;
+  btn.append(fortBadge);
+  c.fortRepairBadge = fortBadge;
   btn.title = c.name;
   btn.onclick = (event) => {
     if (event.detail && dragged) return;
@@ -6242,6 +6247,7 @@ function updateTarget() {
     $("#defensebar").style.width = owned ? `${Math.min(100, garrisonCount * 16)}%` : (isl.controller === "pirate" ? "45%" : "12%");
     displayTargetIncome(isl, true);
     $("#fortdetail").hidden = true;
+    $("#repairfort").hidden = true;
     $("#scout").disabled = true;
     $("#scout").textContent = "島嶼情報已掌握";
     for (const id of ["#stabilizecity", "#abandoncity", "#upgradecity", "#autonomous", "#elevateally", "#renamecity", "#inviteally", "#alliance-application-reason", "#invitewar", "#allianceoffer", "#rejectalliance", "#squad-size"]) {
@@ -6436,14 +6442,7 @@ function updateTarget() {
       : "未知";
   $("#defensebar").style.width = (clamp(c.hp / c.max, 0, 1) * 100) + "%";
   displayTargetIncome(c);
-  const fortNote = $("#fortdetail");
-  fortNote.hidden = c.owned || !c.scouted || !c.advancedDefense;
-  if (!fortNote.hidden) {
-    const repair = (c.lastFortRepairAt ?? -Infinity) + 8 > time ? c.lastFortRepairKind : "";
-    setText(fortNote, repair === "rebuild" ? "工事已重建：守方曾至少 12 秒未受壓制。"
-      : repair === "guard" ? "守軍正用庫存慢修尚未摧毀的工事。"
-      : "強城工事：守軍可慢修；須至少 12 秒未受壓制且有庫存，才會分段重建。");
-  }
+  updateFortRepairReadout(c);
   $("#recallguard").hidden = !c.owned || !units.some((unit) => !unit.enemy && !unit.dead &&
     unit.guardCity === selected && unit.autonomousHome == null);
   const front = c.owned ? [] : units.filter((unit) => assignedToFront(unit, selected));
@@ -9006,6 +9005,8 @@ function capture(c) {
   operationalFacilityKey = "";
   c.hp = c.max;
   c.fort = 0;
+  c.fortRepairElapsed = undefined;
+  c.rebuildDelay = 0;
   c.defMesh.visible = false;
   c.flag.material = mat("#d9ee91");
   c.scouted = true;
@@ -9750,7 +9751,103 @@ function income() {
 function setText(el, val) {
   if (el && el.textContent !== val) el.textContent = val;
 }
+const FORT_REPAIR_QUIET = 12;
+const FORT_REPAIR_COST = 25;
+const FORT_REPAIR_SHARE = 0.3;
+function fortWorkshopState(c, poweredSet) {
+  const working = f => f.type === "repair" && f.hp > 0;
+  if (!c.facilities.some(working)) return "維修站停用";
+  // AI 城不使用玩家的總部電網；本城基本救援站亦不耗電。
+  if (c.owned && !c.facilities.some(f => working(f) && poweredSet.has(f))) return "維修站缺電";
+  return "";
+}
+function advanceFortRepair(c, dt, getPower) {
+  if (c.abandoned || c.uprising || c.maxfort <= 0 || c.fort >= c.maxfort - 1e-6) {
+    c.fortRepairElapsed = undefined;
+    c.fortRepairPause = "";
+    c.rebuildDelay = 0;
+    return;
+  }
+  const recent = time - (c.lastFortAssaultAt ?? -Infinity) < 2 || (c.alliedDefenseDamageUntil ?? 0) > time;
+  const nearPlayers = !c.owned && !playerAllied(c) && queryCombatGrid(friendlyGrid, c.x, c.z, 35)
+    .some(u => !u.dead && !u.disabled && u.target === c.index &&
+      (u.mode === "attack" || u.mode === "suppress") && !isProtectedNeighborContact(c,u));
+  const rivalAttacking = queryCombatGrid(enemyGrid, c.x, c.z, 35).some(u =>
+    !u.dead && !u.disabled && u.target === c.index && (u.mode === "rivalAttack" || c.owned && u.mode === "raid" &&
+      allowRaids && !playerAllied(cities[u.guardCity])));
+  const underPressure = recent || !!nearPlayers || rivalAttacking;
+  const quiet = c.rebuildDelay ?? 0;
+  c.rebuildDelay = underPressure ? 0 : Math.min(FORT_REPAIR_QUIET, quiet + dt);
+  if (c.fortRepairElapsed == null && c.owned && !c.autonomous) return;
+  const stop = underPressure ? "交戰中"
+    : c.rebuildDelay < FORT_REPAIR_QUIET ? `停火等待 ${Math.ceil(FORT_REPAIR_QUIET-c.rebuildDelay)} 秒`
+    : fortWorkshopState(c,c.owned ? getPower() : null) ||
+      (c.stock < FORT_REPAIR_COST / FORT_REPAIR_SECONDS * 0.25 ? "本城庫存不足" : "");
+  c.fortRepairPause = stop;
+  if (stop) return;
+  const remaining = FORT_REPAIR_SECONDS - (c.fortRepairElapsed ?? 0);
+  const rate = c.maxfort * FORT_REPAIR_SHARE / FORT_REPAIR_SECONDS;
+  const perSec = FORT_REPAIR_COST / FORT_REPAIR_SECONDS;
+  const work = Math.min(dt, Math.max(0, dt - (FORT_REPAIR_QUIET - quiet)), remaining, (c.maxfort - c.fort) / rate, c.stock / perSec);
+  if (work <= 0) return;
+  if (c.fortRepairElapsed == null) c.fortRepairElapsed = 0;
+  c.stock = Math.max(0,c.stock - work * perSec);
+  c.fort += work * rate;
+  c.fortRepairElapsed += work;
+  c.defMesh.visible = c.scouted || c.owned;
+  if (c.fortRepairElapsed >= FORT_REPAIR_SECONDS - 1e-6 || c.fort >= c.maxfort - 1e-6) {
+    c.fort = Math.min(c.maxfort,c.fort);
+    c.fortRepairElapsed = undefined;
+    c.lastFortRepairAt = time;
+    if (c.scouted || c.owned) logBattle(`${c.name}維修站完成一段工事修復，已使用本城庫存。`, "info", c);
+  }
+}
+function updateFortRepairReadout(city) {
+  const note = $("#fortdetail"), button = $("#repairfort");
+  const present = !!city && city.maxfort > 0 && (city.owned || city.scouted);
+  note.hidden = !present;
+  button.hidden = !present || !city.owned;
+  if (!present) return;
+  const busy = city.fortRepairElapsed != null;
+  const complete = city.fort >= city.maxfort - 1e-6;
+  const cannot = city.uprising ? "叛變中" : city.abandoned ? "無人管理" : "";
+  const pause = cannot || city.fortRepairPause;
+  const progress = busy ? ` · 施工 ${Math.floor(city.fortRepairElapsed / FORT_REPAIR_SECONDS * 100)}%` : "";
+  const recent = (city.lastFortRepairAt ?? -Infinity) + 8 > time;
+  const stock = city.owned && !complete ? ` · 本城庫存 ${Math.floor(city.stock)}` : "";
+  setText(note, `工事耐久 ${Math.ceil(city.fort)}／${city.maxfort}${progress}` +
+    (pause && !complete ? ` · ${busy ? "暫停：" : ""}${pause}` : recent ? " · 維修站完成修復" : "") + stock);
+  if (!button.hidden) {
+    button.disabled = busy || complete || !!cannot;
+    setText(button, busy ? "工事維修已排程" : complete ? "工事完整" : "排程修復工事");
+    button.title = "施工時間 12 秒，每段最多耗用本城庫存 25，恢復至多 30%；至少停火 12 秒才開工。";
+  }
+}
+function updateFortRepairLabels() {
+  for (const c of cities) {
+    const badge = c.fortRepairBadge;
+    if (!badge) continue;
+    const visible = (c.owned || c.scouted) && c.fortRepairElapsed != null;
+    badge.hidden = !visible;
+    if (visible) {
+      const percent = Math.floor(c.fortRepairElapsed / FORT_REPAIR_SECONDS * 100);
+      setText(badge, c.fortRepairPause ? `工事暫停 ${percent}%` : `工事修復 ${percent}%`);
+    }
+  }
+}
+$("#repairfort").onclick = () => {
+  const city = !selectedResourceIsland ? cities[selected] : null;
+  if (!city?.owned || city.uprising || city.abandoned || city.fortRepairElapsed != null ||
+      city.maxfort <= 0 || city.fort >= city.maxfort - 1e-6) return;
+  city.fortRepairElapsed = 0;
+  city.fortRepairPause = fortWorkshopState(city,computePowerAllocation().poweredSet);
+  updateFortRepairReadout(city);
+  updateFortRepairLabels();
+  save();
+};
 function updateUI() {
+  if (!selectedResourceIsland) updateFortRepairReadout(cities[selected]);
+  updateFortRepairLabels();
   updateBuildingCounts();
   const island = selectedResourceIsland;
   const voyage = playerVoyageStatus(island ? resourceIslands.indexOf(island) : selected, !!island);
@@ -9966,7 +10063,7 @@ function save() {
           hp,
           ammo,
         })),
-        cities: cities.map(({ hp, fort, owned, scouted, stock, stability, uprising, uprisingCapture, alliedDefenseDamageUntil, autonomousAlertUntil, allianceId, rebuildDelay, reserveRoster, requiresRescout, outpost, outpostRecruitAt, formerAllianceId, sharedBy, abandoned, autonomous, elevatedAlly, demoteDefiance, nation, aiOutpost, aiSubordinate, aiElevatedAlly, sovereignCity, isRelocatedCapital, nukeSubUnlocked, fortressTier, dynastyName, maritimePower, customName, lastDemoteVoteAt, facilities, aiFacilityWork }) => ({
+        cities: cities.map(({ hp, fort, owned, scouted, stock, stability, uprising, uprisingCapture, alliedDefenseDamageUntil, autonomousAlertUntil, allianceId, rebuildDelay, fortRepairElapsed, lastFortAssaultAt, reserveRoster, requiresRescout, outpost, outpostRecruitAt, formerAllianceId, sharedBy, abandoned, autonomous, elevatedAlly, demoteDefiance, nation, aiOutpost, aiSubordinate, aiElevatedAlly, sovereignCity, isRelocatedCapital, nukeSubUnlocked, fortressTier, dynastyName, maritimePower, customName, lastDemoteVoteAt, facilities, aiFacilityWork }) => ({
           hp,
           fort,
           owned,
@@ -9980,6 +10077,8 @@ function save() {
             ? autonomousAlertUntil : undefined,
           allianceId,
           rebuildDelay,
+          fortRepairElapsed,
+          lastFortAssaultAt: lastFortAssaultAt >= 0 && time-lastFortAssaultAt < 2 ? lastFortAssaultAt : undefined,
           reserveRoster,
           requiresRescout,
           outpost, outpostRecruitAt, autonomous, elevatedAlly: !!elevatedAlly, demoteDefiance: !!demoteDefiance,
@@ -10290,7 +10389,11 @@ function loadCampaignState(s) {
           facility.ammo = clamp(Number.isFinite(savedFacility.ammo) ? savedFacility.ammo : facility.ammo, 0, 200);
         }
       }
-      c.rebuildDelay = Number.isFinite(c.rebuildDelay) ? clamp(c.rebuildDelay, 0, 12) : 0;
+      c.rebuildDelay = Number.isFinite(c.rebuildDelay) ? clamp(c.rebuildDelay, 0, FORT_REPAIR_QUIET) : 0;
+      c.fortRepairElapsed = cleanFortRepairElapsed(s.cities[i]?.fortRepairElapsed);
+      c.lastFortAssaultAt = Number.isFinite(s.cities[i]?.lastFortAssaultAt) && s.cities[i].lastFortAssaultAt <= time
+        && s.cities[i].lastFortAssaultAt >= Math.max(0,time-2) ? s.cities[i].lastFortAssaultAt : undefined;
+      c.fortRepairPause = "";
       c.stability = c.owned ? (Number.isFinite(c.stability) ? clamp(c.stability, 0, 100) : 70) : undefined;
       c.autonomous = c.owned && c.autonomous === true;
       c.elevatedAlly = (!c.owned || c.autonomous) && s.cities[i]?.elevatedAlly === true;
@@ -11703,6 +11806,8 @@ function occupyForCity(target, attacker) {
   city.stability = undefined;
   city.hp = city.max;
   city.fort = 0;
+  city.fortRepairElapsed = undefined;
+  city.rebuildDelay = 0;
   city.defMesh.visible = false;
   city.flag.material = mat("#b96855");
   Object.assign(attacker, { mode: "guard", guardCity: target, target: null, raidGroup: undefined });
@@ -16538,52 +16643,12 @@ function simulation(dt) {
       notify("運輸單位已部署 3 個實體步兵班。");
     }
   }
+  let fortPower;
+  const getFortPower = () => (fortPower ??= computePowerAllocation().poweredSet);
   for (const c of cities) {
     c.stock = Math.min(cityStockCap(c), c.stock + 0.25 * dt);
+    advanceFortRepair(c, dt, getFortPower);
     if (c.owned) continue;
-    const nearFriendly35 = c.advancedDefense && c.fort < c.maxfort
-      ? queryCombatGrid(friendlyGrid, c.x, c.z, 35)
-      : null;
-    // 遠程攻擊不一定進入近距壓制圈，但剛受攻擊不能同時開始大修復。
-    const recentFortHit = time - (c.lastFortAssaultAt ?? -Infinity) < 2;
-    const underPressure = recentFortHit || !!nearFriendly35?.some((unit) =>
-      !unit.dead && !unit.disabled && !isProtectedNeighborContact(c, unit));
-    if (underPressure && c.fort > 0) {
-      const nearGuards = queryCombatGrid(enemyGrid, c.x, c.z, 18);
-      let hasGuard = false;
-      for (let gi = 0; gi < nearGuards.length; gi++) {
-        const gu = nearGuards[gi];
-        if (gu.mode === "guard" && cities[gu.guardCity] === c && specs[gu.type].domain === "land") {
-          hasGuard = true;
-          break;
-        }
-      }
-      if (hasGuard) {
-        const repaired = Math.min(c.maxfort - c.fort, c.maxfort * 0.002 * dt, c.stock / 0.5);
-        c.fort += repaired;
-        c.stock -= repaired * 0.5;
-        if (repaired > 0) {
-          c.lastFortRepairAt = time;
-          c.lastFortRepairKind = "guard";
-        }
-      }
-    }
-    if (c.advancedDefense && c.fort < c.maxfort && !underPressure) {
-      c.rebuildDelay = (c.rebuildDelay ?? 0) + dt;
-      if (c.rebuildDelay >= 12 && c.stock >= 25) {
-        c.stock -= 25;
-        const wasDestroyed = c.fort <= 0;
-        c.fort = Math.min(c.maxfort, c.fort + c.maxfort * 0.3);
-        c.lastFortRepairAt = time;
-        c.lastFortRepairKind = "rebuild";
-        if (wasDestroyed && c.scouted) logBattle(
-          `${c.name}守方消耗 25 庫存重建工事；此前已至少 12 秒未受壓制。`, "warn", c);
-        c.defMesh.visible = c.scouted;
-        c.rebuildDelay = 0;
-      }
-    } else {
-      c.rebuildDelay = 0;
-    }
     if (c.fort <= 0 || playerAllied(c)) continue;
     c.cooldown = (c.cooldown ?? 0) - dt;
     if (c.cooldown <= 0) {
@@ -18085,7 +18150,8 @@ if (
         c.allianceChangedAt = undefined;
         c.rebuildDelay = 0;
         c.aiFacilityWork = undefined;
-        c.lastFortAssaultAt = c.lastFortRepairAt = c.lastFortRepairKind = undefined;
+        c.lastFortAssaultAt = c.lastFortRepairAt = c.fortRepairElapsed = undefined;
+        c.fortRepairPause = "";
         c.alertUntil = 0;
         c.patrolContact = null;
         c.defenseTarget = null;
