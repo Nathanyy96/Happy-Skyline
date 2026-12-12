@@ -5071,3 +5071,81 @@ test("世界戰役：發電站完工後才補足低電力，讓城庫另排補�
   wc.time=180; wc.updateRivalCityEconomy();
   assert.ok(city.facilities.some(f=>f.type==="supply" && f.hp>0));
 });
+
+function hanchuanRecoveryCourse(dx, dz, blocked = false) {
+  const {wc} = bootRealEngine(undefined, true);
+  const home = wc.cities.find(c => c.name === "寒川城");
+  assert.ok(home);
+  const station = home.facilities.find(f => f.type === "repair");
+  assert.equal(station?.hp,500,"以地圖正常產生且完好無損的維修站測試");
+  const island = wc.cityIsland(home);
+  wc.joinPlayerAlliance(home,true);
+  wc.setDefenseRaids(false);
+  for (const u of wc.units) u.dead=true;
+  if (blocked) {
+    // 人為重現真正沒有通路的路障，只在測試中封住維修範圍，不挪動或破壞維修站。
+    home.districtHalfWidth = Math.max(home.districtHalfWidth, Math.abs(station.x-home.x)+13);
+    home.districtHalfDepth = Math.max(home.districtHalfDepth, Math.abs(station.z-home.z)+13);
+    home.buildingLots.push({x:station.x-home.x,z:station.z-home.z,halfWidth:12,halfDepth:12});
+    assert.equal(wc.isLandPointBlocked({x:station.x+5,z:station.z},station.x+5,station.z,0,0),true);
+  }
+  const origin={x:home.x+dx,z:home.z+dz};
+  const truck=Object.assign(wc.addUnit("recovery",true,origin.x,origin.z,true),{mode:"guard",guardCity:home.index});
+  const wreck=Object.assign(wc.addUnit("tank",false,origin.x-1,origin.z,true),{mode:"disabled",disabled:true,hp:1});
+  return {wc,home,station,island,truck,wreck};
+}
+test("寒川城拖救窄路：完好維修站的回程卡住後實際沿街廓繞行，不瞬移", () => {
+  const {wc,station,island,truck,wreck}=hanchuanRecoveryCourse(5.4,-9.1);
+  wc.simulation(.125);
+  assert.equal(truck.tow,wreck);
+  assert.equal(wreck.towing,true);
+  let tookDetour=false, detourMoves=0;
+  for(let i=0;i<300&&wreck.disabled;i++) {
+    const from={x:truck.x,z:truck.z}, cargoFrom={x:wreck.x,z:wreck.z};
+    const escaping=!!truck.towLocalDetour;
+    tookDetour ||= escaping;
+    wc.simulation(.125);
+    const step=Math.hypot(truck.x-from.x,truck.z-from.z);
+    assert.ok(step<=wc.specs.recovery.speed*.125+1e-7,"拖車不得比正常速度更快");
+    if(escaping&&step>1e-8&&wreck.disabled) {
+      detourMoves++;
+      assert.equal(wc.cityIsland(truck),island);
+      assert.equal(wc.cityIsland(wreck),island);
+      assert.ok(worldMod.worldLandClear(island,from,truck));
+      assert.ok(worldMod.worldLandClear(island,cargoFrom,wreck));
+      for (const boundary of truck.landAvoidance?.hazards ?? []) {
+        assert.equal(wc.warningZoneIntersects(from,truck,boundary),false);
+        assert.equal(wc.warningZoneIntersects(cargoFrom,wreck,boundary),false);
+      }
+      assert.ok(Math.abs((truck.x-from.x)-(wreck.x-cargoFrom.x))<1e-7 &&
+        Math.abs((truck.z-from.z)-(wreck.z-cargoFrom.z))<1e-7,"傷車與拖車同速連續移動");
+    }
+  }
+  assert.ok(tookDetour && detourMoves>8,"普通路線卡住後走過多個有效物理步驟");
+  assert.equal(wreck.disabled,false,"安全繞行後完成卸車");
+  assert.ok(Math.hypot(truck.x-station.x,truck.z-station.z)<=5.5);
+  assert.equal(station.hp,500);
+});
+test("寒川城拖救窄路：完好維修站若確實無通路，仍解掛等待而不穿越障礙", () => {
+  const {wc,station,island,truck,wreck}=hanchuanRecoveryCourse(5.4,-9.1,true);
+  wc.simulation(.125);
+  assert.equal(truck.tow,wreck);
+  let tookDetour=false;
+  for(let i=0;i<120&&truck.tow;i++) {
+    wc.simulation(.125);
+    tookDetour ||= !!truck.towLocalDetour;
+  }
+  assert.equal(tookDetour,false,"局部搜索找不到完整合法路徑不得開啟強制繞行");
+  assert.equal(truck.tow,null);
+  assert.equal(wreck.towing,false);
+  assert.equal(wreck.disabled,true);
+  assert.equal(wc.cityIsland(wreck),island);
+  assert.equal(station.hp,500);
+  assert.equal(truck.recoveryStoppedNotice?.text,"拖救路線受阻");
+  assert.equal(wreck.beingTowed,false);
+  const stopped={x:wreck.x,z:wreck.z};
+  for(let i=0;i<24;i++) wc.simulation(.125);
+  assert.equal(truck.tow,null,"不能下一秒就重覆嘗試同一路線");
+  assert.equal(wreck.x,stopped.x);
+  assert.equal(wreck.z,stopped.z);
+});
