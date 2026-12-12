@@ -4354,8 +4354,11 @@ function releaseTow(unit) {
   if (unit.tow.disabled) unit.tow.recoveryInterruptedAt = time;
   unit.tow = null;
   unit.towRepairFallback = null;
+  unit.towRepairRoute = null;
+  unit.failedTowRepairSites = null;
   unit.towPickupSite = null;
   unit.recoveryTowWatch = null;
+  unit.recoveryTowMotion = null;
 }
 // 失能、撤軍和讀檔都可能清掉攻城目標。拖救按事故位置取得通行資格，不沿用舊戰線。
 function recoveryPickupSite(victim) {
@@ -4403,6 +4406,11 @@ function recoveryRouteAvailable(truck, victim, incident = recoveryPickupSite(vic
 function recoveryTowStalled(truck, goal) {
   const plan = truck.landAvoidance;
   if (plan?.blocked && Math.hypot(plan.x - goal.x, plan.z - goal.z) < 3) return true;
+  // 不因重尋路改換航點就重算原地卡住的時間。
+  const motion = truck.recoveryTowMotion;
+  if (!motion || motion.goal !== goal || Math.hypot(truck.x-motion.x, truck.z-motion.z) >= 1.75)
+    truck.recoveryTowMotion = { goal, x:truck.x, z:truck.z, time };
+  else if (time-motion.time >= 8) return true;
   const waypoint = plan?.route[plan.step] ?? goal;
   const distance = Math.hypot(truck.x - waypoint.x, truck.z - waypoint.z);
   const watch = truck.recoveryTowWatch;
@@ -4413,9 +4421,13 @@ function recoveryTowStalled(truck, goal) {
   }
   return time - watch.time >= 8;
 }
-function cancelGroundRecovery(truck) {
+function cancelGroundRecovery(truck, reason = null) {
   const victim = truck.tow;
   if (victim) {
+    if (reason && victim.towing && !victim.enemy) {
+      truck.recoveryStoppedNotice = { text:reason, until:time + 18 };
+      logBattle(`${reason}；傷車已停在原地等待其他救援。`, "warn", victim);
+    }
     delayRecoveryPair(truck, victim, 18);
     releaseTow(truck);
   }
@@ -7970,17 +7982,53 @@ function readyToFight(u) {
   return !u.enemy && !u.allyTroop && u.autonomousHome == null && !u.dead && !u.disabled && u.ammo >= 1 &&
     u.hp > u.max * 0.35 && specs[u.type].damage > 0;
 }
+function enemyRepairEligible(city, home, island) {
+  return !!home && !home.owned && !city.owned && !city.uprising && !city.abandoned &&
+    (city === home || citiesAllied(home, city)) && cityIsland(city) === island;
+}
 function enemyRepairFacility(unit, anchor = unit) {
   const home = cities[unit.guardCity];
   if (!home || home.owned) return null;
   const island = cityIsland(anchor);
   return cities.reduce((nearest, city) => {
-    if (city.owned || (city !== home && !citiesAllied(home, city)) || cityIsland(city) !== island) return nearest;
+    if (!enemyRepairEligible(city, home, island)) return nearest;
     const repair = city.facilities.find((facility) => facility.type === "repair" && facility.hp > 0);
     if (!repair) return nearest;
     return !nearest || Math.hypot(anchor.x - repair.x, anchor.z - repair.z) <
       Math.hypot(anchor.x - nearest.x, anchor.z - nearest.z) ? repair : nearest;
   }, null);
+}
+function towRepairDestination(truck, victim) {
+  const island = cityIsland(truck);
+  if (!island) return null;
+  const home = cities[truck.guardCity];
+  const current = truck.towRepairRoute;
+  const cityWorkshop = (f) => f.hp > 0 && f.type === "repair" &&
+    enemyRepairEligible(cities[f.cityIndex] ?? {}, home, island) &&
+    cities[f.cityIndex]?.facilities.includes(f);
+  const playerWorkshop = (f) => f.hp > 0 &&
+    (f.type === "hq" || f.type === "repair") && cityIsland(f) === island &&
+    operationalBuildings().includes(f) && !uprisingFacilityRestricted(null, f);
+  const playerFallback = !truck.enemy || (!victim.enemy && activePlayerAlly(home));
+  if (current && (truck.enemy && cityWorkshop(current) || playerFallback && playerWorkshop(current))) return current;
+  const eligible = [];
+  if (truck.enemy && home) {
+    for (const c of cities) if (enemyRepairEligible(c,home,island)) {
+      for (const f of c.facilities) if (f.type === "repair" && f.hp > 0) eligible.push(f);
+    }
+  }
+  if (playerFallback) {
+    const workshops = operationalBuildings().filter(playerWorkshop);
+    const allRepair = workshops.filter(f => f.type === "repair");
+    const hq = workshops.find(f => f.type === "hq");
+    eligible.sort((a,b) => Math.hypot(truck.x-a.x,truck.z-a.z) - Math.hypot(truck.x-b.x,truck.z-b.z));
+    allRepair.sort((a,b) => Math.hypot(truck.x-a.x,truck.z-a.z) - Math.hypot(truck.x-b.x,truck.z-b.z));
+    eligible.push(...allRepair,...(hq?[hq]:[]));
+  } else eligible.sort((a,b) => Math.hypot(truck.x-a.x,truck.z-a.z) - Math.hypot(truck.x-b.x,truck.z-b.z));
+  truck.towRepairRoute = eligible.find(site => !truck.failedTowRepairSites?.has(site) &&
+    (Math.hypot(truck.x-site.x,truck.z-site.z) <= 5.5 ||
+     landAvoidanceWaypoint(truck,site.x,site.z,null,site) !== truck)) ?? null;
+  return truck.towRepairRoute;
 }
 function navalSupportRange(type) {
   return specs[type].aircraftRange ?? specs[type].range;
@@ -14460,7 +14508,8 @@ function simulation(dt) {
     }
     if (u.type === "recovery" && !u.disabled) {
       if (recoveryCrewOnHold(u)) { cancelGroundRecovery(u); continue; }
-      if (u.enemy && !u.recoveryTransport && !enemyRepairFacility(u)) continue;
+      // 即使最後一座維修站已失效，已接單的車也必須改派或安全解掛。
+      if (u.enemy && !u.recoveryTransport && !u.tow && !enemyRepairFacility(u)) continue;
       if (u.tow && !canRecoverUnit(u, u.tow)) releaseTow(u);
       let victim = u.tow;
       if (!victim) {
@@ -14487,21 +14536,9 @@ function simulation(dt) {
         victim.beingTowed = true;
         if (!victim.towing && !u.towPickupSite)
           u.towPickupSite = recoveryPickupSite(victim) ?? victim;
-        const dest = victim.towing
-          ? u.recoveryTransport ? u.rescuePickup : u.enemy ? enemyRepairFacility(u)
-            : nearestServiceFacility(u, "repair", "land")
+        const recoverySite = victim.towing
+          ? u.recoveryTransport ? u.rescuePickup : towRepairDestination(u, victim)
           : victim;
-        let recoverySite = dest;
-        // 舊圖的維修中心有時與別城港站警戒圈重疊；拖救改走同島的安全基地。
-        if (victim.towing && !u.recoveryTransport && !u.enemy && dest?.type === "repair" &&
-            cityIsland(u) === cityIsland(base)) {
-          const fallback = u.towRepairFallback;
-          if (fallback?.hp > 0 && buildings.includes(fallback)) recoverySite = fallback;
-          else if (landAvoidanceWaypoint(u, dest.x, dest.z, null, dest) === u) {
-            u.towRepairFallback = buildings.find(b => b.type === "hq" && b.hp > 0 && cityIsland(b) === cityIsland(u));
-            recoverySite = u.towRepairFallback ?? dest;
-          }
-        }
         if (recoverySite) {
           const dx = recoverySite.x - u.x,
             dz = recoverySite.z - u.z,
@@ -14511,14 +14548,21 @@ function simulation(dt) {
             // 只放行傷車所在的區域；其他城市、港站及據點仍照常避開。
             marchLandToward(u, recoverySite, dt, victim.towing ? recoverySite : u.towPickupSite);
             if (recoveryTowStalled(u, recoverySite)) {
-              // 本車不可把傷車一直鎖在無路可走的任務；其他合格的車仍可接手。
-              if (victim.towing) { victim.x = u.x - 2; victim.z = u.z + 1; }
-              cancelGroundRecovery(u);
+              if (victim.towing && !u.recoveryTransport) {
+                (u.failedTowRepairSites ??= new Set()).add(recoverySite);
+                u.towRepairRoute = null;
+                u.recoveryTowWatch = null;
+                u.recoveryTowMotion = null;
+                u.landAvoidance = null;
+                if (towRepairDestination(u,victim)) continue;
+              }
+              cancelGroundRecovery(u, "拖救路線受阻");
               continue;
             }
           } else if (!victim.towing) {
             victim.towing = true;
             u.recoveryTowWatch = null;
+            u.recoveryTowMotion = null;
           } else if (u.recoveryTransport) {
             // Wait at the rendezvous until the recovery ferry arrives.
           } else {
@@ -14535,7 +14579,7 @@ function simulation(dt) {
               if (playerAllied(cities[victim.resumeTarget])) victim.resumeTarget = null;
               logBattle(`${allySite.name} 已將我方${specs[victim.type].name}拖回維修中心。`, "ally", allySite);
             }
-            if (recoverySite !== dest) victim.recoveryRepairSite = recoverySite;
+            victim.recoveryRepairSite = recoverySite;
             victim.mesh.rotation.z = 0;
             if (!u.enemy) notify("受損載具已拖回維修中心。");
           }
@@ -14543,7 +14587,7 @@ function simulation(dt) {
             victim.x = u.x - 2;
             victim.z = u.z + 1;
           }
-        } else cancelGroundRecovery(u);
+        } else cancelGroundRecovery(u, "沒有可抵達的維修站");
         // 拖救優先；不能同一幀又按舊的維修／補給命令往反方向行駛。
         continue;
       }
@@ -14594,13 +14638,18 @@ function simulation(dt) {
       const autonomousCity = cities[u.autonomousHome];
       const subPenDepot = !u.enemy && isSubmarineUnit(u) ? nearestPlayerSubPen(u) : null;
       const alliedRepairHome = facility === "repair" && !u.enemy && s.domain === "land" ? cities[u.alliedRepairCity] : null;
-      const alliedWorkshop = activePlayerAlly(alliedRepairHome) && !alliedRepairHome.uprising &&
-        !alliedRepairHome.abandoned && cityIsland(u) === cityIsland(alliedRepairHome)
-        ? alliedRepairHome.facilities.find(f => f.type === "repair" && f.hp > 0) : null;
+      const authorizedAllyRepair = activePlayerAlly(alliedRepairHome) && !alliedRepairHome.uprising &&
+        !alliedRepairHome.abandoned && cityIsland(u) === cityIsland(alliedRepairHome);
+      const linkedWorkshop = u.recoveryRepairSite;
+      const working = (f) => f?.type === "repair" && f.hp > 0;
+      const alliedWorkshop = authorizedAllyRepair ? (working(linkedWorkshop) &&
+        alliedRepairHome.facilities.includes(linkedWorkshop) ? linkedWorkshop :
+        alliedRepairHome.facilities.reduce((best,f) => working(f) && (!best ||
+          Math.hypot(f.x-u.x,f.z-u.z) < Math.hypot(best.x-u.x,best.z-u.z)) ? f : best, null)) : null;
       if (!alliedWorkshop) u.alliedRepairCity = undefined;
       const depot = subPenDepot ?? alliedWorkshop
-        ?? (facility === "repair" && u.recoveryRepairSite?.hp > 0 && buildings.includes(u.recoveryRepairSite)
-          ? u.recoveryRepairSite : null)
+        ?? (facility === "repair" && linkedWorkshop?.hp > 0 && operationalBuildings().includes(linkedWorkshop) &&
+          !uprisingFacilityRestricted(u,linkedWorkshop) ? linkedWorkshop : null)
         ?? (autonomousCity?.owned
           ? autonomousCity.facilities.find((building) => building.type === facility && building.hp > 0) ?? autonomousCity
           : nearestServiceFacility(u, facility, s.domain));
@@ -16898,6 +16947,8 @@ function updateBars() {
       const rescueStatus = isolated ? "所屬救援站暫停派車，待城市恢復" :
         inspected.type === "recovery" && inspected.tow
         ? (inspected.tow.towing ? "正在拖回受損載具" : "已出勤，前往失能載具")
+        : inspected.type === "recovery" && inspected.recoveryStoppedNotice?.until > time
+          ? inspected.recoveryStoppedNotice.text
         : inspected.disabled ? (inspected.towing ? "失能，拖救車運送中" :
         inspected.beingTowed ? "失能，拖救車已出勤" : inspected.recoveryTransport ? "失能，跨海拖救已派出" :
         `失能，${inspected.recoveryWaitReason ?? "等待拖救"}`) :

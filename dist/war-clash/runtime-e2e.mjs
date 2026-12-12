@@ -4473,3 +4473,76 @@ test("和平共管陸軍沿同島陸路輪訪，普通守軍不被調派且仍�
   assert.equal(patrol.allianceOrderLocked,true);
   assert.equal(patrol.mode,"attack");
 });
+
+test("寒川城盟軍拖救：接上傷車後最後一座維修站失效，不會永久假裝拖救", () => {
+  const {wc} = bootRealEngine(undefined,true);
+  for (const unit of wc.units) unit.dead=true;
+  wc.setAutoMuster(false);
+  const home=wc.cities.find(c=>c.name==="寒川城");
+  assert.ok(home && wc.joinPlayerAlliance(home));
+  home.facilities=[];
+  assert.ok(wc.addCityFacility(home,"repair"));
+  const repair=home.facilities.find(f=>f.type==="repair");
+  const candidates=[14,16,18,21,25,28,32,36,40];
+  const roadside=candidates.map(d=>({x:home.x-d,z:home.z+5})).find(p=>
+    wc.cityIsland(p)===wc.cityIsland(home) && Math.hypot(p.x-repair.x,p.z-repair.z)>7);
+  assert.ok(roadside);
+  const truck=Object.assign(wc.addUnit("recovery",true,roadside.x,roadside.z,true),
+    {mode:"guard",guardCity:home.index,cooldown:1000});
+  const victim=Object.assign(wc.addUnit("tank",false,roadside.x-1,roadside.z,true),
+    {mode:"disabled",target:null,disabled:true,hp:1});
+  wc.simulation(.03);
+  assert.equal(truck.tow,victim);
+  assert.equal(victim.towing,true);
+  repair.hp=0;
+  const old={x:victim.x,z:victim.z};
+  for(let i=0;i<38;i++) wc.simulation(.25);
+  assert.ok(truck.tow !== victim || Math.hypot(victim.x-old.x,victim.z-old.z)>3,
+    "維修站失效後必須改派或解掛，不得無限維持同一對拖救");
+  assert.equal(victim.enemy,false);
+  assert.ok(wc.cityIsland(victim)===wc.cityIsland(home),"傷車仍留在事故所在陸地");
+});
+
+test("寒川城盟軍拖救：原維修站失效後可按陸路改送另一座盟城", () => {
+  const {wc} = bootRealEngine(undefined,true);
+  for (const unit of wc.units) unit.dead=true;
+  wc.setAutoMuster(false);
+  const home=wc.cities.find(c=>c.name==="寒川城");
+  const island = wc.cityIsland(home);
+  const nearby = wc.cities.filter(c=>c!==home && wc.cityIsland(c)===island)
+    .sort((a,b)=>Math.hypot(a.x-home.x,a.z-home.z)-Math.hypot(b.x-home.x,b.z-home.z));
+  const alternate=nearby[0], outsider=nearby.at(-1);
+  for(const city of [home,alternate,outsider]) {
+    city.facilities=[];
+    city.stock=600;
+    assert.ok(wc.addCityFacility(city,"repair"));
+  }
+  assert.ok(wc.joinPlayerAlliance(home));
+  assert.ok(wc.joinPlayerAlliance(alternate));
+  const original=home.facilities.find(f=>f.type==="repair");
+  const alternateShop=alternate.facilities.find(f=>f.type==="repair");
+  const roadside=Array.from({length:25},(_,i)=>({x:home.x-14-i,z:home.z+5}))
+    .find(p=>wc.cityIsland(p)===island && Math.hypot(p.x-original.x,p.z-original.z)>7);
+  assert.ok(roadside);
+  const truck=Object.assign(wc.addUnit("recovery",true,roadside.x,roadside.z,true),
+    {mode:"guard",guardCity:home.index,cooldown:1000});
+  const victim=Object.assign(wc.addUnit("tank",false,roadside.x-1,roadside.z,true),
+    {mode:"disabled",target:null,disabled:true,hp:1});
+  wc.simulation(.03);
+  assert.equal(truck.tow,victim);
+  original.hp=0;
+  const initialDistance=Math.hypot(truck.x-alternateShop.x,truck.z-alternateShop.z);
+  for(let i=0;i<1000&&victim.disabled;i++) {
+    wc.simulation(.125);
+    assert.equal(wc.cityIsland(victim),island,"拖運不應把傷車丟進水裡或跨到別島");
+  }
+  assert.equal(victim.disabled,false,"另一個有路可達的維修站應接手；不能只清畫面狀態");
+  assert.equal(victim.alliedRepairCity,alternate.index);
+  assert.ok(initialDistance>10&&Math.hypot(truck.x-alternateShop.x,truck.z-alternateShop.z)<8);
+  // 名冊第一座維修站不是實際卸車那座；傷車要留在安全抵達的工位維修。
+  alternate.facilities.unshift({...alternateShop,x:alternateShop.x+65,z:alternateShop.z});
+  const damage = victim.hp;
+  for(let i=0;i<15;i++) wc.simulation(.125);
+  assert.ok(victim.hp>damage,"留在實際交接的維修站補修，不走回名冊中第一座");
+  assert.ok(Math.hypot(victim.x-alternateShop.x,victim.z-alternateShop.z)<10);
+});
