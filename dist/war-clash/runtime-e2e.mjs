@@ -314,7 +314,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   updateAllianceJointReserves, getPlayerAlliedReserveStats, getAllianceJointOrderStatus, updateRivalMission, syncAiAlliedReserves,
   updateFuelEconomy, triggerCityUprising, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab,
   capture, occupyForCity, updateAutonomousSupport, addUnit, addCityFacility, order, save, loadCampaignState, playerVoyageStatus, selectCity, selectResourceIsland, damageUnit, queryCombatGrid, COMBAT_GRID_CELL,
-  populateCombatGrids, batchUnitModel, updateSpecialIslandsAndSalvage, get supplyStock() { return supplyStock; },
+  populateCombatGrids, allWorldFacilities, updateDefensiveFacilities, isBuildingPowered, updateEnemyPatrols, batchUnitModel, updateSpecialIslandsAndSalvage, get supplyStock() { return supplyStock; },
   ALLIED_RESERVE_MAX_RATIO, ALLIED_RESERVE_WEIGHT, UPRISING_CAPTURE_SECONDS, simulation, addBuilding, base, updateSmallIslandLabel, animateSmallIslandInhabitants, updateSmallIslandInhabitantActions, bribePirateStronghold, isPirateBribeActive, salvageDrops, shots, get pirateBribedByPlayer() { return pirateBribedByPlayer; }, set pirateBribedByPlayer(v) { pirateBribedByPlayer = v; }, get pirateBribeUntil() { return pirateBribeUntil; }, set pirateBribeUntil(v) { pirateBribeUntil = v; }, PIRATE_BRIBE_DURATION, isLandPointBlocked, syncCityUpgradeVisuals, buildSpecs,
 };`;
 
@@ -4016,4 +4016,104 @@ test("救援車會重找可走的窄陸橋，不因粗網格把兩座半島誤�
     assert.ok(Math.hypot(rig.x-last.x,rig.z-last.z)<2,"不能瞬移");
   }
   assert.ok(victim.towing || !victim.disabled,"道路不只是規劃出來，救援車要走到傷車");
+});
+
+
+test("防線只在敵對陸軍接觸時生效，雙方一致、耗用一次，新設城市設施可進入更新", () => {
+  const { wc } = bootRealEngine();
+  const playerCity = wc.cities.find(c => !c.facilities.some(f => f.type === "mine") && c.facilities.length < 8);
+  Object.assign(playerCity, {owned:true, uprising:false, abandoned:false});
+  wc.allWorldFacilities(); // 暖機快取後才增設，不能只改變清單與外觀。
+  assert.equal(wc.addCityFacility(playerCity, "mine"), true);
+  const mine = playerCity.facilities.find(f => f.type === "mine");
+  assert.ok(wc.allWorldFacilities().includes(mine));
+  const nearby = (type, enemy, pos) => wc.addUnit(type, enemy, pos.x, pos.z, true);
+  const ally = wc.cities.find(c => c !== playerCity && !c.owned);
+  wc.joinPlayerAlliance(ally);
+  const friendly = nearby("infantry", false, mine);
+  const alliedMarker = nearby("infantry", true, mine);
+  alliedMarker.guardCity = ally.index;
+  const air = nearby("jet", true, mine);
+  const ship = nearby("destroyer", true, mine);
+  const safe = nearby("infantry", true, mine);
+  Object.assign(safe, { safePassageUntil: wc.time + 16 });
+  wc.populateCombatGrids();
+  wc.updateDefensiveFacilities([mine], 0.1, true);
+  assert.ok(mine.hp > 0, "飛行、船艦、友盟、安全通行部隊均不得觸發");
+  const foe = nearby("tank", true, mine), foeHp = foe.hp;
+  wc.populateCombatGrids();
+  wc.updateDefensiveFacilities([mine], 0.1, true);
+  assert.ok(foe.hp < foeHp);
+  assert.equal(mine.hp, 0);
+  assert.equal(mine.mesh.visible, false);
+  assert.ok([friendly, alliedMarker, air, ship, safe].every(u => u.hp === u.max));
+  const second = nearby("tank", true, mine);
+  wc.populateCombatGrids();
+  wc.updateDefensiveFacilities([mine], 0.1, true);
+  assert.equal(second.hp, second.max, "同一個已耗用圖塊不重複觸發");
+
+  const enemyCity = wc.cities.find(c => c !== ally && !c.owned && c.facilities.some(f => f.type === "mine"));
+  Object.assign(enemyCity, { scouted: false, allianceId: null, uprising: false });
+  const enemyMine = enemyCity.facilities.find(f => f.type === "mine");
+  const airOverEnemy = nearby("jet", false, enemyMine);
+  wc.populateCombatGrids();
+  wc.updateDefensiveFacilities([enemyMine], 0.1, true);
+  assert.ok(enemyMine.hp > 0);
+  const invader = nearby("tank", false, enemyMine), invaderHp = invader.hp;
+  Object.assign(invader, { mode: "attack", target: enemyCity.index });
+  wc.populateCombatGrids();
+  wc.updateDefensiveFacilities([enemyMine], 0.1, true);
+  assert.equal(enemyMine.hp, 0, "未偵查的 AI 防線不是裝飾");
+  assert.ok(invader.hp < invaderHp);
+  assert.equal(airOverEnemy.hp, airOverEnemy.max);
+});
+
+test("雷達需通電才偵查，且只延伸鄰近同陣營陣地", () => {
+  const { wc } = bootRealEngine();
+  for (const unit of wc.units) unit.dead = true;
+  const target = wc.cities[0];
+  Object.assign(target, { scouted:false, requiresRescout:false });
+  const radar = wc.addBuilding("radar", target.x + 1, target.z);
+  const post = wc.addBuilding("missile", target.x + 2, target.z);
+  const distant = wc.addBuilding("missile", target.x + 45, target.z);
+  const air = wc.addUnit("jet", true, post.x, post.z + 26, true);
+  wc.populateCombatGrids();
+  const overload = Array.from({length: 20}, (_, i) => wc.addBuilding("repair", wc.base.x + i, wc.base.z));
+  assert.equal(wc.isBuildingPowered(radar), false);
+  const ammo = post.ammo;
+  wc.updateDefensiveFacilities([radar, post], 0.1, true);
+  assert.equal(target.scouted, false);
+  assert.equal(post.ammo, ammo);
+
+  for (const b of overload) b.hp = 0;
+  assert.ok(wc.isBuildingPowered(radar));
+  air.safePassageUntil = wc.time + 20;
+  const remoteAir = wc.addUnit("jet", true, distant.x, distant.z + 26, true);
+  const remoteAmmo = distant.ammo;
+  wc.populateCombatGrids();
+  wc.updateDefensiveFacilities([radar, post, distant], 0.1, true);
+  assert.equal(target.scouted, true);
+  assert.equal(post.ammo, ammo, "安全通行中的空軍不觸發");
+  assert.equal(distant.ammo, remoteAmmo, "遠處無雷達支援");
+  air.safePassageUntil = undefined;
+  wc.updateDefensiveFacilities([radar, post], 0.1, true);
+  assert.equal(post.ammo, ammo - 1);
+  assert.equal(remoteAir.hp, remoteAir.max);
+});
+
+test("AI 城實體雷達可發現進入警戒範圍的敵軍，失效後失去雷達偵查", () => {
+  const { wc } = bootRealEngine();
+  for (const unit of wc.units) unit.dead = true;
+  const city = wc.cities.find(c => c.facilities.some(f => f.type === "radar"));
+  const radar = city.facilities.find(f => f.type === "radar");
+  Object.assign(city, {owned:false, advancedDefense:false, fort:0, allianceId:null, uprising:false, abandoned:false});
+  const intruder = wc.addUnit("tank", false, city.x, city.z + 5, true);
+  Object.assign(intruder, { mode:"attack", target:city.index });
+  wc.populateCombatGrids();
+  wc.updateEnemyPatrols();
+  assert.ok(city.patrolContact === intruder, "完好的雷達可在沒有巡邏守軍時偵測");
+  radar.hp = 0;
+  wc.time += 1;
+  wc.updateEnemyPatrols();
+  assert.equal(city.patrolContact, null, "沒有雷達或守軍，就不能憑空偵測");
 });

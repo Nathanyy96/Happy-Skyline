@@ -4049,9 +4049,9 @@ const buildSpecs = {
   port: { name: "軍事港口", cost: 500, desc: "生產飛彈巡防艦" },
   subpen: { name: "岩洞潛艦基地", cost: 550, desc: "建造於海岸的防空潛艦岩洞船塢，停泊潛艦免疫空襲並自動搶修補彈" },
   refinery: { name: "戰備煉油廠", cost: 280, desc: "每秒產出 +6 戰備燃油（供加油機／航母／海空軍）與 +$14 資金" },
-  radar: { name: "防空雷達", cost: 300, desc: "基地偵查與防空射程 +50%" },
+  radar: { name: "防空雷達", cost: 300, desc: "通電後偵查附近城市，附近同陣營陣地射程 +50%" },
   missile: { name: "飛彈陣地", cost: 320, desc: "自動攻擊接近的敵方部隊" },
-  mine: { name: "地雷防線", cost: 120, desc: "敵軍接近時引爆・範圍傷害" },
+  mine: { name: "地雷防線", cost: 120, desc: "敵方陸軍接近時引爆一次・範圍傷害" },
   wall: { name: "防禦城牆", cost: 90, desc: "阻擋敵軍陸路推進並吸收攻城火力（260 血量，擊毀即消失）" },
 };
 Object.assign(buildSpecs, {
@@ -5414,16 +5414,24 @@ for (const stripe of [false, true]) {
   mesh.computeBoundingSphere();
   scene.add(mesh);
 }
-const staticCityFacilities = cities.flatMap((city) => city.facilities ?? []);
+let cityFacilityRevision = 0;
+let cityFacilityCacheRevision = -1;
+let cityFacilityCache = [];
+let worldFacilityCityRevision = -1;
 let worldFacilityCache = [];
 let worldFacilityBuildingsCount = -1;
 function allCityFacilities() {
-  return staticCityFacilities;
+  if (cityFacilityCacheRevision !== cityFacilityRevision) {
+    cityFacilityCacheRevision = cityFacilityRevision;
+    cityFacilityCache = cities.flatMap((city) => city.facilities ?? []);
+  }
+  return cityFacilityCache;
 }
 function allWorldFacilities() {
-  if (worldFacilityBuildingsCount !== buildings.length || operationalFacilityKey === "") {
+  if (worldFacilityBuildingsCount !== buildings.length || worldFacilityCityRevision !== cityFacilityRevision || operationalFacilityKey === "") {
     worldFacilityBuildingsCount = buildings.length;
-    worldFacilityCache = buildings.concat(staticCityFacilities);
+    worldFacilityCityRevision = cityFacilityRevision;
+    worldFacilityCache = buildings.concat(allCityFacilities());
   }
   return worldFacilityCache;
 }
@@ -7464,6 +7472,7 @@ function addCityFacility(city, fType, restoredSlot = null) {
     mesh: fMesh,
   });
   operationalFacilityKey = "";
+  cityFacilityRevision++;
   return true;
 }
 function declinePlayerAllianceOffer(index) {
@@ -13678,7 +13687,8 @@ function updateEnemyPatrols() {
   for (let index = 0; index < cities.length; index++) {
     const city = cities[index];
     if (city.owned) continue;
-    const hasRadar = city.advancedDefense && city.fort > 0;
+    const hasRadar = (city.advancedDefense && city.fort > 0) ||
+      (!city.uprising && !city.abandoned && city.facilities?.some((f) => f.type === "radar" && f.hp > 0));
     const scanRad = cityPatrolScanRadius(city);
     const radiusSq = scanRad * scanRad;
     queryCombatGrid(friendlyGrid, city.x, city.z, scanRad, _patrolCandidates);
@@ -13805,6 +13815,92 @@ function rebuildTickIndexes() {
       }
       group.push(unit);
     }
+  }
+}
+// 這裡的距離、單位類型與效果只適用於遊戲地圖。
+const RADAR_GAME_RANGE = 32;
+function defensiveFacilityCity(facility) {
+  return Number.isInteger(facility.cityIndex) ? cities[facility.cityIndex] : null;
+}
+function facilityGameSide(city) {
+  return city && !city.owned && !playerAllied(city) ? city.allianceId ?? city : "player";
+}
+function facilityContactEligible(city, unit) {
+  if (unit.dead || unit.disabled || unit.mode === "aboard" || isProtectedBySafePassage(unit) ||
+      (city && isProtectedNeighborContact(city, unit))) return false;
+  const home = unitBorderHome(unit);
+  if (facilityGameSide(city) === "player") return unit.enemy && !playerAllied(home);
+  if (!unit.enemy) return !unit.allyTroop || (home !== city && !citiesAllied(city, home));
+  return !!home && city !== home && !citiesAllied(city, home) && orderedAgainstCity(unit, city);
+}
+function updateDefensiveFacilities(facilities, dt, hasPower) {
+  const radars = [];
+  let playerPoweredFacilities;
+  for (const facility of facilities) {
+    if (facility.type !== "radar" || facility.hp <= 0) continue;
+    const city = defensiveFacilityCity(facility);
+    if (city?.uprising || city?.abandoned) continue;
+    if (!city || city.owned) {
+      playerPoweredFacilities ??= computePowerAllocation().poweredSet;
+      if (!playerPoweredFacilities.has(facility)) continue;
+    }
+    radars.push({ facility, city });
+    if (!city || city.owned) for (const target of cities) {
+      if (!target.scouted && !target.requiresRescout &&
+          (target.x - facility.x) ** 2 + (target.z - facility.z) ** 2 < RADAR_GAME_RANGE ** 2) {
+        target.scouted = true;
+        target.defMesh.visible = target.fort > 0;
+      }
+    }
+  }
+  const contacts = [];
+  for (const b of facilities) {
+    if (b.hp <= 0) {
+      b.mesh.visible = false;
+      continue;
+    }
+    if (b.type !== "mine" && b.type !== "missile") continue;
+    const city = defensiveFacilityCity(b);
+    if (city?.uprising || city?.abandoned) continue;
+    const mine = b.type === "mine";
+    if (!mine && (city ? !city.owned : !hasPower)) continue;
+    b.cooldown -= dt;
+    if (b.cooldown > 0) continue;
+    const supported = !mine && radars.some(({ facility, city: radarCity }) =>
+      facilityGameSide(city) === facilityGameSide(radarCity) &&
+      (b.x - facility.x) ** 2 + (b.z - facility.z) ** 2 < RADAR_GAME_RANGE ** 2);
+    const range = mine ? 3 : supported ? 30 : 20;
+    const playerSide = facilityGameSide(city) === "player";
+    queryCombatGrid(playerSide ? enemyGrid : friendlyGrid, b.x, b.z, range, contacts);
+    // 電腦城的同色單位並非同一陣營，只在敵對城邦確實下達攻城命令時納入。
+    if (!playerSide && rivalMissions.size > 0) {
+      contacts.push(...queryCombatGrid(enemyGrid, b.x, b.z, range));
+    }
+    if (mine) {
+      const victims = contacts.filter((unit) => specs[unit.type].domain === "land" && facilityContactEligible(city, unit));
+      if (victims.length) {
+        for (const unit of victims) damageUnit(unit, 240);
+        explode(b.x, 1, b.z);
+        b.hp = 0;
+        b.mesh.visible = false;
+      }
+      continue;
+    }
+    const target = contacts.find((unit) => facilityContactEligible(city, unit));
+    if (!target) continue;
+    if (b.ammo < 1) {
+      const stock = city ? city.stock : supplyStock;
+      if (stock >= 1) {
+        const amount = Math.min(1, dt * 2, stock);
+        b.ammo += amount;
+        if (city) city.stock -= amount;
+        else supplyStock -= amount;
+      }
+      continue;
+    }
+    b.ammo--;
+    projectile(_projA.set(b.x, 2, b.z), target.mesh.position, "#f1d78e", () => damageUnit(target, 65));
+    b.cooldown = 1.4;
   }
 }
 function simulation(dt) {
@@ -15588,76 +15684,7 @@ function simulation(dt) {
       }
     }
   }
-  const hasFriendlyRadar = worldFacilities.some((facility) => {
-    if (facility.type !== "radar" || facility.hp <= 0) return false;
-    const city = facilityCity(facility);
-    return (!city || city.owned && !city.uprising) && isBuildingPowered(facility);
-  });
-  for (const b of worldFacilities) {
-    const cityOwner = cities[b.cityIndex];
-    if (cityOwner && !cityOwner.owned && !cityOwner.scouted && !cityOwner.uprising) continue;
-    if (cityOwner?.uprising && cityOwner.owned) continue;
-    if (b.hp <= 0) {
-      b.mesh.visible = false;
-      continue;
-    }
-    b.cooldown -= dt;
-    if (b.type === "radar" && (!cityOwner || cityOwner.owned || cityOwner.uprising)) {
-      for (const c of cities)
-        if (!c.scouted && !c.requiresRescout && Math.hypot(c.x - b.x, c.z - b.z) < 32) {
-          c.scouted = true;
-          c.defMesh.visible = c.fort > 0;
-        }
-    }
-    if (b.type !== "missile" && b.type !== "mine") continue;
-    const facilityOwner = cityOwner?.uprising ? !cityOwner.owned : !!cityOwner?.owned;
-    if (!(cityOwner ? facilityOwner : hasPower) && b.type === "missile") continue;
-    const range =
-      b.type === "mine"
-        ? 3
-        : hasFriendlyRadar
-          ? 30
-          : 20;
-    const ownerIsEnemy = !!cityOwner && (!cityOwner.owned || cityOwner.uprising);
-    const nearUnits = queryCombatGrid(ownerIsEnemy ? friendlyGrid : enemyGrid, b.x, b.z, range);
-    let primaryTarget = null;
-    for (let ti = 0; ti < nearUnits.length; ti++) {
-      const cand = nearUnits[ti];
-      if (!cand.dead && !isProtectedBySafePassage(cand) && !playerAllied(cities[cand.guardCity]) &&
-          (!cityOwner || !isProtectedNeighborContact(cityOwner, cand))) { primaryTarget = cand; break; }
-    }
-    if (primaryTarget && b.cooldown <= 0) {
-      if (b.type === "mine") {
-        for (let ti = 0; ti < nearUnits.length; ti++) {
-          const u = nearUnits[ti];
-          if (!u.dead && !isProtectedBySafePassage(u) && !playerAllied(cities[u.guardCity]) &&
-              (!cityOwner || !isProtectedNeighborContact(cityOwner, u))) damageUnit(u, 240);
-        }
-        explode(b.x, 1, b.z);
-        b.hp = 0;
-      } else {
-        if (b.ammo < 1) {
-          const stock = cityOwner ? cityOwner.stock : supplyStock;
-          if (stock >= 1) {
-            const amount = Math.min(1, dt * 2, stock);
-            b.ammo += amount;
-            if (cityOwner) cityOwner.stock -= amount;
-            else supplyStock -= amount;
-          }
-          continue;
-        }
-        b.ammo--;
-        const v = primaryTarget;
-        projectile(
-          _projA.set(b.x, 2, b.z),
-          v.mesh.position,
-          "#f1d78e",
-          () => damageUnit(v, 65),
-        );
-        b.cooldown = 1.4;
-      }
-    }
-  }
+  updateDefensiveFacilities(worldFacilities, dt, hasPower);
   for (let i = buildings.length - 1; i >= 0; i--)
     if (buildings[i].hp <= 0 && buildings[i].type !== "hq") {
       scene.remove(buildings[i].mesh);
@@ -17040,6 +17067,7 @@ if (
           if (!initial.facilities.includes(facility)) facility.mesh.removeFromParent();
         }
         c.facilities = [...initial.facilities];
+        cityFacilityRevision++;
         c.civicBuildings = [...initial.civicBuildings];
         c.nation = initial.nation;
         c.name = initial.name;
