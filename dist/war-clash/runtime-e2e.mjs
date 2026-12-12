@@ -3677,19 +3677,31 @@ test("先遣隊排隊後顯示缺兵工廠或補給站，設施就緒才完成�
   const info=mockDoc.getElementById("traininginfo");
   mockDoc.getElementById("quickarmy").click();
   assert.match(info.textContent,/訓練 4.*暫停：需要兵工廠/);
-  for(let i=0;i<40;i++)wc.simulation(0.5);
-  const initial=wc.units.filter(u=>!u.dead&&!u.enemy).length;
+  const present = new Set(wc.units);
+  const deployed = [];
+  const simulate = (steps) => {
+    for (let i = 0; i < steps; i++) {
+      wc.simulation(0.5);
+      for (const unit of wc.units) {
+        if (unit.enemy || unit.allyTroop || unit.autonomousHome != null || present.has(unit)) continue;
+        present.add(unit);
+        deployed.push(unit.type);
+      }
+    }
+  };
+  simulate(40);
+  assert.deepEqual(deployed, [], "沒有兵工廠時不能出廠");
   wc.addBuilding("power",x+22,z-5);
   wc.addBuilding("factory",x-15,z+8);
-  for(let i=0;i<86;i++)wc.simulation(0.5);
+  simulate(86);
   wc.updateUI();
   assert.match(info.textContent,/訓練 1.*暫停：需要前線補給站/);
-  assert.equal(wc.units.filter(u=>!u.dead&&!u.enemy).length,initial+3);
+  assert.deepEqual([...deployed].sort(), ["apc", "tank", "tank"]);
   wc.addBuilding("supply",x+4,z-16);
-  for(let i=0;i<30;i++)wc.simulation(0.5);
+  simulate(30);
   wc.updateUI();
   assert.equal(info.hidden,true,info.textContent);
-  assert.equal(wc.units.filter(u=>!u.dead&&!u.enemy).length,initial+4);
+  assert.deepEqual([...deployed].sort(), ["apc", "tank", "tank", "truck"]);
 });
 
 test("前線裝甲救援：失能車沒有攻城目標時仍能進入事發警戒區，拖回後連續接救第二輛", () => {
