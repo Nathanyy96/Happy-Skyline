@@ -2304,7 +2304,7 @@ function selectedAllyPrestige() {
   const city = selectedResourceIsland ? null : cities[selected];
   if (!activePlayerAlly(city)) return "";
   const p = prestigeBreakdown(city);
-  return `${city.name} 威望 ${p.total} · ${prestigeDetail(p)}`;
+  return `${city.name} 威望 ${p.total}`;
 }
 function cityDiplomacyScore(city) { return prestigeBreakdown(city).total; }
 function playerDiplomacyScore() { return prestigeBreakdown("player").total; }
@@ -6998,7 +6998,7 @@ function renderAllianceVoteDialogContent() {
       const isPlayerChoice = activeVote.votes.player === opt.id;
       btn.disabled = excluded.has(opt.id);
       btn.classList.toggle("voted", isPlayerChoice && !btn.disabled);
-      setText(row.children[0], `${isPlayerChoice && !btn.disabled ? "✅ " : ""}${opt.label}${opt.prestigeDetail ? ` · ${opt.prestigeDetail}` : ""}`);
+      setText(row.children[0], `${isPlayerChoice && !btn.disabled ? "✅ " : ""}${opt.label}`);
       setText(row.children[1], btn.disabled ? (activeVote.type === "leader" ? "已不具候選資格" : "已成為我方或盟友") : `${formatVoteScore(score)} 票（${pct}%）`);
       if (bar.children[0].style.width !== `${pct}%`) bar.children[0].style.width = `${pct}%`;
       setText(list, btn.disabled
@@ -7081,7 +7081,7 @@ function renderAllianceVoteDialogContent() {
     titleEl.textContent = "🗳 表決聯盟首領人選";
     subEl.textContent = "僅獨立主權城市具備首領候選資格（次等盟城無指揮權，但可投 0.5 票參與選舉）：";
     bodyEl.innerHTML = eligible.map((v) =>
-      `<button type="button" class="av-opt-btn" data-start-leader="${v.id}"><div class="av-opt-row"><span>👑 ${v.name}${v.isPlayer ? "（玩家）" : ""} · 威望 ${v.diplomacyScore}</span><span>推舉並投 1 票</span></div><small>${escapeHtmlText(prestigeDetail(v.prestige))}</small></button>`
+      `<button type="button" class="av-opt-btn" data-start-leader="${v.id}"><div class="av-opt-row"><span>👑 ${v.name}${v.isPlayer ? "（玩家）" : ""} · 威望 ${v.diplomacyScore}</span><span>推舉並投 1 票</span></div></button>`
     ).join("") + rosterHtml;
     bodyEl.querySelectorAll("[data-start-leader]").forEach((btn) => {
       btn.onclick = () => {
@@ -7177,7 +7177,7 @@ function renderAllianceTab() {
   const targetEnemy = cities[jointOrder?.targetIndex];
   const prestige = prestigeBreakdown("player");
   const selectedPrestige = selectedAllyPrestige();
-  const prestigeLine = `<span class="ally-summary-pill" id="alliance-prestige"><b>威望 ${prestige.total}</b> · ${escapeHtmlText(prestigeDetail(prestige))}</span><span id="ally-city-prestige"${selectedPrestige ? ' class="ally-summary-pill"' : " hidden"}>${escapeHtmlText(selectedPrestige)}</span>`;
+  const prestigeLine = `<span class="ally-summary-pill" id="alliance-prestige"><b>威望 ${prestige.total}</b></span><span id="ally-city-prestige"${selectedPrestige ? ' class="ally-summary-pill"' : " hidden"}>${escapeHtmlText(selectedPrestige)}</span>`;
   const jointLabel = targetEnemy ? `聯軍目標：${targetEnemy.name}${jointOrder.status ? `（${jointOrder.status}）` : ""}` :
     activeVote?.type === "attack" && !activeVote.resolved ? "聯軍目標：表決中" : "聯軍目標：尚未指定";
   if (filterBar) {
@@ -7204,7 +7204,7 @@ function renderAllianceTab() {
     id: "ally-guide",
     badge: "指南",
     title: "聯盟玩法與規則",
-    desc: "實際協防提高威望與首領選舉支持度，不增加票權。每次上限 6 分，累計最多 +20。",
+    desc: "查看入盟、協防、投票與威望規則。",
     status: localOnly ? "目前：未對外結盟" : playerDiplomacy.exitAt ? "目前：退盟撤離中" : "目前：正式聯盟",
     cls: "domain-alliance",
     disabled: false,
@@ -10808,8 +10808,11 @@ function loadCampaignState(s) {
       if (record.recoveryMission === true) {
         const truck = restoredUnits[record.rescueTruckIndex];
         const victim = restoredUnits[record.rescueVictimIndex];
+        const returningWithCargo = record.ferryStage === "rescueReturn" &&
+          [record.rescueTruckIndex, record.rescueVictimIndex].every((cargoIndex) =>
+            unitRecords[cargoIndex]?.mode === "aboard" && unitRecords[cargoIndex]?.ferryIndex === index);
         if (isFerry(unit) && truck?.type === "recovery" && victim?.disabled && truck !== victim &&
-            truck.enemy === unit.enemy && canRecoverUnit(truck, victim) &&
+            truck.enemy === unit.enemy && (canRecoverUnit(truck, victim) || returningWithCargo) &&
             truck.recoveryTransport && victim.recoveryTransport) {
           unit.recoveryMission = true;
           unit.rescueTruck = truck;
@@ -11752,7 +11755,7 @@ function updateAllianceDefense(now = false, focusIndex = null) {
   if (tab === "alliance" && time >= nextPrestigePanelRefresh) {
     const p = prestigeBreakdown("player");
     const el = $("#alliance-prestige");
-    if (el) setText(el, `威望 ${p.total} · ${prestigeDetail(p)}`);
+    if (el) setText(el, `威望 ${p.total}`);
     updateSelectedAllyPrestigeChip();
     nextPrestigePanelRefresh = time + 4;
   }
@@ -14751,8 +14754,10 @@ function updateFerries(dt) {
       const victim = ship.rescueVictim;
       const cargo = units.filter((unit) => !unit.dead && unit.ferry === ship);
       const city = ferryMissionDestination(ship);
+      const returningWithCargo = ship.ferryStage === "rescueReturn" && [truck, victim].every((unit) =>
+        unit && unit.ferry === ship && unit.mode === "aboard");
       if (ship.dead || !city || !truck || !victim || truck.dead || truck.disabled ||
-          victim.dead || !canRecoverUnit(truck, victim)) {
+          victim.dead || (!returningWithCargo && !canRecoverUnit(truck, victim))) {
         releaseFerry(ship, cargo);
         continue;
       }
@@ -14849,13 +14854,19 @@ function updateFerries(dt) {
           unit.recoveryTransport = false;
         }
         truck.mode = ship.enemy ? "guard" : "idle";
-        if (cargo.includes(victim)) {
-          // The same tow continues from the berth to a working repair site.
+        if (cargo.includes(victim) && canRecoverUnit(truck, victim)) {
+          // 同盟有效時，原拖車從泊位繼續拖往維修設施。
           truck.tow = victim;
           victim.mode = "disabled";
           victim.towing = true;
         }
         const landedVictim = cargo.includes(victim);
+        if (landedVictim && truck.tow !== victim) {
+          releaseTow(truck);
+          victim.mode = "disabled";
+          victim.beingTowed = false;
+          victim.towing = false;
+        }
         ship.recoveryMission = false;
         ship.rescueTruck = ship.rescueVictim = null;
         truck.rescuePickup = null;
@@ -14863,7 +14874,9 @@ function updateFerries(dt) {
         victim.recoveryTransport = false;
         releaseFerry(ship, []);
         save();
-        if (landedVictim && !ship.enemy) notify("外島失能載具已由運輸艦接回，正拖往維修設施。");
+        if (landedVictim && !ship.enemy) notify(truck.tow === victim
+          ? "外島失能載具已由運輸艦接回，正拖往維修設施。"
+          : "運輸艦已靠港並卸下失能載具；因聯盟狀態變更，已停止拖救。");
       } else {
         truck.x = ship.x;
         truck.z = ship.z;
