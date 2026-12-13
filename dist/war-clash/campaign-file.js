@@ -216,6 +216,7 @@ function validate(state) {
         entry.facilityCity < 0 || entry.facilityCity >= state.cities.length))
     )
   )) throw Error("訓練佇列資料無效");
+  const islandLimit = state.campaignLayout === WORLD_LAYOUT ? 10 : 7;
   for (const u of state.units)
     if (
       !TYPES.has(u.type) ||
@@ -223,20 +224,27 @@ function validate(state) {
       (u.ferryDestination === PLAYER_HQ_DEFENSE && (!u.enemy || !isFerryType(u.type) ||
         u.ferrySupport || u.ferryJointOrderId != null || u.raidGroup != null ||
         !["boarding","outbound","crossing","arrival","aidStandby","pickup","returnCoast","returnSea","returnDock"].includes(u.ferryStage))) ||
+      (u.aiIslandExpedition != null && (u.aiIslandExpedition !== true || !u.enemy ||
+        state.campaignLayout !== WORLD_LAYOUT || !["landing","troopship"].includes(u.type) ||
+        u.ferryIsland == null || u.ferryOriginCity == null || u.ferryOriginCity !== u.guardCity ||
+        u.ferryJointOrderId != null || u.ferrySupport || u.raidGroup != null || u.recoveryMission)) ||
       (u.ferryIsland != null && (u.ferryDestination != null ||
-        !Number.isInteger(u.ferryIsland) || u.ferryIsland < 0 || u.ferryIsland >= 7 ||
+        !Number.isInteger(u.ferryIsland) || u.ferryIsland < 0 || u.ferryIsland >= islandLimit ||
         !isFerryType(u.type) ||
         !(u.recoveryMission === true
           ? ["rescueDeparture", "rescueToIsland", "rescueWaiting", "rescueBoarding", "rescueReturn"].includes(u.ferryStage)
-          : !u.enemy && ["boarding", "outbound", "crossing", "arrival", "pickup", "returnCoast", "returnDock", "returnSea"].includes(u.ferryStage)))) ||
+          : (!u.enemy || u.aiIslandExpedition === true && u.ferryStage !== "pickup") &&
+          ["boarding", "outbound", "crossing", "arrival", "pickup", "returnCoast", "returnDock", "returnSea"].includes(u.ferryStage)))) ||
       (u.ferryManifestSize != null && (!isFerryType(u.type) || !Number.isInteger(u.ferryManifestSize) ||
         u.ferryManifestSize < 1 || u.ferryManifestSize > 8)) ||
       (u.ferryLeftAshore != null && (u.enemy || !isFerryType(u.type) ||
         !["returnDock", "returnCoast", "returnSea"].includes(u.ferryStage) ||
         !Number.isInteger(u.ferryLeftAshore) || u.ferryLeftAshore < 1 ||
         !Number.isInteger(u.ferryManifestSize) || u.ferryLeftAshore > u.ferryManifestSize)) ||
-      (u.resourceGuardIsland != null && (u.enemy || !Number.isInteger(u.resourceGuardIsland) ||
-        u.resourceGuardIsland < 0 || u.resourceGuardIsland >= 7)) ||
+      (u.resourceGuardIsland != null && (!Number.isInteger(u.resourceGuardIsland) ||
+        u.resourceGuardIsland < 0 || u.resourceGuardIsland >= islandLimit ||
+        u.enemy && (state.campaignLayout !== WORLD_LAYOUT || !Number.isInteger(u.guardCity) ||
+          !["guard","disabled"].includes(u.mode) || AIRCRAFT_TYPES.has(u.type) || isFerryType(u.type)))) ||
       (u.reserveCity != null && (!u.enemy || !Number.isInteger(u.reserveCity) ||
         u.reserveCity < 0 || u.reserveCity >= state.cities.length)) ||
       (u.guardCity != null && (!Number.isInteger(u.guardCity) ||
@@ -328,6 +336,9 @@ function validate(state) {
             Object.hasOwn(CITY_PRODUCTION_WORK,c.aiFacilityWork.type)) ||
         (c.aiFacilityWork.owner == null ? ![12,24].includes(c.aiFacilityWork.remaining) :
           !Number.isFinite(c.aiFacilityWork.remaining) || c.aiFacilityWork.remaining<=0 || c.aiFacilityWork.remaining>24) ||
+        (c.aiFacilityWork.openSite != null && (c.aiFacilityWork.type !== "camp" ||
+          c.aiFacilityWork.owner != null || c.aiFacilityWork.slot != null ||
+          ![c.aiFacilityWork.openSite.x,c.aiFacilityWork.openSite.z].every(v => Number.isFinite(v) && Math.abs(v)<3200))) ||
         (c.aiFacilityWork.relocate != null && (c.aiFacilityWork.relocate !== true ||
           c.aiFacilityWork.type!=="port" || c.aiFacilityWork.owner==null || !Number.isInteger(c.aiFacilityWork.slot))) ||
         (c.aiFacilityWork.rebuild != null && (c.aiFacilityWork.rebuild !== true ||
@@ -586,7 +597,8 @@ export function readCampaignFile(json) {
       ...(Number.isFinite(city.lastFortAssaultAt) && city.lastFortAssaultAt <= state.time &&
         city.lastFortAssaultAt >= Math.max(0,state.time-2) && { lastFortAssaultAt: city.lastFortAssaultAt }),
       ...(Array.isArray(city.wallHp) && { wallHp: [...city.wallHp] }),
-      ...(city.aiFacilityWork && { aiFacilityWork: fields(city.aiFacilityWork, ["type", "remaining", "slot", "rebuild", "owner", "relocate"]) }),
+      ...(city.aiFacilityWork && { aiFacilityWork: {...fields(city.aiFacilityWork, ["type", "remaining", "slot", "rebuild", "owner", "relocate"]),
+        ...(city.aiFacilityWork.openSite && {openSite:fields(city.aiFacilityWork.openSite,["x","z"])})} }),
       ...(Array.isArray(city.facilities) && { facilities: city.facilities.map((facility) => ({
         ...fields(facility, ["type", "hp", "ammo"]),
         ...(facility.aiSite && { aiSite: fields(facility.aiSite, ["x", "z"]) }),
@@ -597,7 +609,7 @@ export function readCampaignFile(json) {
       const result = fields(unit, ["type", "enemy", "x", "z", "hp", "ammo", "target", "mode",
         "disabled", "reserve", "unloaded", "formation", "resumeTarget", "raidGroup", "guardCity", "guardPostX", "guardPostZ",
         "allyTroop", "allyHome", "jointOccupation", "recoveryTransport", "recoveryStationKey", "recoveryMission", "alliedRepairCity", "rescueTruckIndex", "rescueVictimIndex", "rescuePickup", "rally", "rallyX", "rallyZ", "towIndex", "towAttached", "ferryIndex", "ferryStage", "ferrySupport", "fuel", "launchCarrierIndex",
-        "ferryDestination", "ferryIsland", "ferryOriginCity", "ferryManifestSize", "ferryLeftAshore", "resourceGuardIsland",
+        "ferryDestination", "ferryIsland", "ferryOriginCity", "aiIslandExpedition", "ferryManifestSize", "ferryLeftAshore", "resourceGuardIsland",
         "reserveCity", "originCity", "autonomousHome",
         "sharedAlliedNukeSub", "originNation", "kills", "vetLevel",
         "alliedReserve", "alliedReserveLockedUntil", "allianceOrderLocked"]);

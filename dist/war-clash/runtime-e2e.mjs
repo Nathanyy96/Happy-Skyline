@@ -317,7 +317,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   elevateAutonomousCity, proposeDemoteElevatedCity,
   commitUnitsToAlliedReserve, releaseUnitsFromAlliedReserve, deployAllianceJointReserve,
   updateAllianceJointReserves, updateAllianceGovernanceVotes, getPlayerAlliedReserveStats, getAllianceJointOrderStatus, updateRivalMission, syncAiAlliedReserves, scheduleReserveVisits, reserveVisitMovement, reserveFulfilsMinimum,
-  updateFuelEconomy, triggerCityUprising, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab, updateRivalCityEconomy, updateSupplyStationLanes, queueTraining, get training() { return training; }, queueCityGroundTraining, queueCityTraining, queueCityProductionWork, updateCityGroundTraining, cityTrainingFacility, cityTrainingHasPower, aiLocalInfrastructurePower, findAiCityFacilitySite,
+  updateFuelEconomy, triggerCityUprising, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab, updateRivalCityEconomy, updateSupplyStationLanes, queueTraining, get training() { return training; }, queueCityGroundTraining, queueCityTraining, queueCityProductionWork, updateCityGroundTraining, cityTrainingFacility, cityTrainingHasPower, aiLocalInfrastructurePower, findAiCityFacilitySite, findOpenLandCampSite, openLandCampSiteLegal, guardPost,
   capture, occupyForCity, updateAutonomousSupport, addUnit, addCityFacility, order, save, loadCampaignState, playerVoyageStatus, selectCity, selectResourceIsland, damageUnit, queryCombatGrid, COMBAT_GRID_CELL,
   populateCombatGrids, allWorldFacilities, facilityCombatMarks, positionFacilityCombatMarks, updateDefensiveFacilities, isBuildingPowered, updateEnemyPatrols, batchUnitModel, updateSpecialIslandsAndSalvage, get supplyStock() { return supplyStock; },
   ALLIED_RESERVE_MAX_RATIO, ALLIED_RESERVE_WEIGHT, UPRISING_CAPTURE_SECONDS, simulation, addBuilding, base, updateSmallIslandLabel, animateSmallIslandInhabitants, updateSmallIslandInhabitantActions, bribePirateStronghold, isPirateBribeActive, salvageDrops, shots, get pirateBribedByPlayer() { return pirateBribedByPlayer; }, set pirateBribedByPlayer(v) { pirateBribedByPlayer = v; }, get pirateBribeUntil() { return pirateBribeUntil; }, set pirateBribeUntil(v) { pirateBribeUntil = v; }, PIRATE_BRIBE_DURATION, isLandPointBlocked, syncCityUpgradeVisuals, buildSpecs,
@@ -5410,6 +5410,86 @@ test("城市缺本地訓練時分批付費設營，完工後才從實際營地�
   assert.ok(Math.hypot(soldier.x-camp.x,soldier.z-camp.z)<=6);
 });
 
+test("開放陸地外圍營：選未佔陸址、付費等工期、原地訓練並保留駐防與存檔", () => {
+  const {wc,localStorageMock}=bootRealEngine(undefined,true);
+  const eligible=c=>!c.owned && !c.facilities.some(f=>f.type==="camp" || f.hp<=0) &&
+    (!wc.cityTrainingFacility(c,"tank") || !wc.cityTrainingHasPower(c,wc.cityTrainingFacility(c,"tank")));
+  const candidate=wc.cities.filter(eligible).map(c=>[c,wc.findOpenLandCampSite(c)])
+     .find(([,site])=>site);
+  assert.ok(candidate,"84 城原生地圖至少有一個真正可擴建的空地");
+  const [city,site]=candidate;
+  assert.ok(Math.hypot(site.x-city.x,site.z-city.z)>60);
+  assert.ok(wc.openLandCampSiteLegal(city,site));
+  assert.equal(wc.openLandCampSiteLegal(city,{x:site.x,z:100000}),false);
+  for(const neighbor of wc.cities) if(neighbor!==city) {
+    const same=wc.cityIsland(neighbor)===wc.cityIsland(city);
+    if(same && Math.hypot(neighbor.x-city.x,neighbor.z-city.z)<100)
+      assert.equal(wc.openLandCampSiteLegal(city,neighbor),false);
+  }
+  for(const u of wc.units) u.dead=true;
+  Object.assign(city,{stock:485,reserveRoster:[],scouted:true});
+  wc.time=120+city.index%7*12;
+  wc.updateRivalCityEconomy();
+  assert.equal(city.aiFacilityWork?.type,"camp");
+  assert.ok(city.aiFacilityWork.openSite);
+  const chosen=city.aiFacilityWork.openSite;
+  assert.ok(city.stock<385);
+  assert.equal(wc.cityTrainingFacility(city,"infantry"),null);
+  wc.save();
+  const saved=()=>campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,
+    campaign:JSON.parse(localStorageMock.getItem("warclash-save"))}));
+  const inProgress=saved();
+  assert.equal(inProgress.cities[city.index].aiFacilityWork.openSite.x,chosen.x);
+  wc.time+=12; wc.updateRivalCityEconomy();
+  assert.equal(wc.cityTrainingFacility(city,"infantry"),null);
+  wc.time+=12; wc.updateRivalCityEconomy();
+  const camp=wc.cityTrainingFacility(city,"infantry");
+  assert.ok(camp);
+  assert.ok(Math.hypot(camp.x-chosen.x,camp.z-chosen.z)<1e-6);
+  assert.equal(wc.cityIsland(camp),wc.cityIsland(city));
+  assert.ok(city.cityTraining || wc.queueCityGroundTraining(city,"infantry"));
+  wc.updateCityGroundTraining(11);
+  assert.ok(!wc.units.some(u=>!u.dead&&u.originCity===city.index));
+  wc.updateCityGroundTraining(1);
+  const guard=wc.units.find(u=>!u.dead&&u.originCity===city.index);
+  assert.ok(guard && guard.guardCity===city.index);
+  assert.ok(Math.hypot(guard.x-camp.x,guard.z-camp.z)<=5.1);
+  assert.equal(wc.guardPost(guard,city).x,guard.x);
+  const contact = Array.from({length:16},(_,k)=>({x:guard.x+7*Math.cos(k*Math.PI/8),
+    z:guard.z+7*Math.sin(k*Math.PI/8)})).find(p=>wc.cityIsland(p)===wc.cityIsland(city)&&
+      wc.isSolidIslandLand(p.x,p.z)&&Math.hypot(p.x-camp.x,p.z-camp.z)>7);
+  const aggressor=wc.addUnit("tank",false,contact.x,contact.z,true);
+  Object.assign(aggressor,{mode:"attack",target:city.index,cooldown:100});
+  guard.cooldown=0;
+  wc.setAutoMuster(false);
+  const health=aggressor.hp;
+  for(let i=0;i<6;i++) wc.simulation(.125);
+  assert.ok(aggressor.hp<health,"外圍守軍在現地切實向入侵者還擊");
+  assert.ok(Math.hypot(guard.x-camp.x,guard.z-camp.z)<9);
+
+  wc.save();
+  const restored=bootRealEngine(saved(),true).wc;
+  const restoredCamp=restored.cityTrainingFacility(restored.cities[city.index],"infantry");
+  assert.ok(restoredCamp);
+  assert.equal(restoredCamp.x,camp.x);
+  camp.hp=0;
+  assert.ok(Math.hypot(wc.guardPost(guard,city).x-city.x,wc.guardPost(guard,city).z-city.z)<24,
+    "營地被摧毀，守軍不滯留在失效營地");
+  aggressor.dead=true;
+  city.stock=480;
+  wc.time+=12;
+  wc.updateRivalCityEconomy();
+  assert.equal(city.aiFacilityWork?.rebuild,true);
+  assert.equal(city.aiFacilityWork?.slot,city.facilities.indexOf(camp));
+  assert.ok(city.stock<400,"以本城庫存支付原地重建");
+  wc.time+=12;wc.updateRivalCityEconomy();
+  assert.equal(camp.hp,0);
+  wc.time+=12;wc.updateRivalCityEconomy();
+  assert.equal(camp.hp,camp.max);
+  assert.equal(camp.x,chosen.x);
+
+});
+
 test("84 城覆蓋：和平、庫存足夠且編制未滿時，每座原生城址都能本地生產陸軍", () => {
   const {wc}=bootRealEngine(undefined,true);
   assert.equal(wc.campaignLayout,"continents-v1");
@@ -5434,7 +5514,8 @@ test("84 城覆蓋：和平、庫存足夠且編制未滿時，每座原生城�
     for(const c of wc.cities) if(c.cityTraining) enqueued.add(c.index);
   };
   const produce=()=>new Set(wc.units
-    .filter(u=>!initialUnits.has(u)&&!u.dead&&["infantry","tank"].includes(u.type))
+    .filter(u=>!initialUnits.has(u)&&!u.dead&&Object.hasOwn(campMod.CITY_GROUND_TRAINING,u.type) &&
+      wc.specs[u.type]?.domain==="land" && Number.isInteger(u.originCity))
     .map(u=>u.originCity));
   for(let step=12;step<=360;step+=12) tick(step);
   const natural=produce(), ready=wc.cities.filter(pipeline);
