@@ -1,5 +1,5 @@
 import { gameStorage, persistCampaignRestore } from "./storage.js";
-import { AIR_OPERATION_PHASE_LIMITS, ALLIED_DEFENSE_SECONDS, ALLY_INVITE_SECONDS, PLAYER_HQ_DEFENSE, HQ_DEFENSE_DAMAGE_SECONDS, CITY_INFRASTRUCTURE_TYPES, FORT_REPAIR_SECONDS, cleanFortRepairElapsed, RECOVERY_BUILD_SECONDS, cleanRescueBuild, MAX_TRAINING_SLOTS, CITY_GROUND_TRAINING, CITY_TRAINING, CITY_PRODUCTION_WORK, cleanCityTraining, cleanAllianceVoteRecords, cleanAllianceJointOrders, cleanAllianceDiplomacy, cleanPlayerVoyageReports, isFerryType, isAiIslandVoyage, restoreCityRecords } from "./campaign-file.js";
+import { AIR_OPERATION_PHASE_LIMITS, ALLIED_DEFENSE_SECONDS, ALLY_INVITE_SECONDS, PLAYER_HQ_DEFENSE, HQ_DEFENSE_DAMAGE_SECONDS, CITY_INFRASTRUCTURE_TYPES, FORT_REPAIR_SECONDS, cleanFortRepairElapsed, RECOVERY_BUILD_SECONDS, cleanRescueBuild, FACILITY_REBUILD_SECONDS, isRebuildableFacility, cleanFacilityRebuild, MAX_TRAINING_SLOTS, CITY_GROUND_TRAINING, CITY_TRAINING, CITY_PRODUCTION_WORK, cleanCityTraining, cleanAllianceVoteRecords, cleanAllianceJointOrders, cleanAllianceDiplomacy, cleanPlayerVoyageReports, isFerryType, isAiIslandVoyage, restoreCityRecords } from "./campaign-file.js";
 import { WORLD_BASE, WORLD_LAYOUT, chooseCampaignLayout, savedCampaignLayout, createWorldLandmasses, placeWorldCities, worldContains, worldWaterClear, coastDistance, worldBerth, worldWaterWaypoints, worldLandClear, worldGroundRoute } from "./campaign-world.js";
 import * as THREE from "./vendor/three.module.js";
 import { createMilitaryModel, optimizeStatic } from "./models.js";
@@ -1533,6 +1533,19 @@ function navalServiceBerth(unit) {
       cities.some((city) => city.owned && !city.uprising && cityIsland(city) === island));
   };
   const previous = unit.serviceBerth;
+  const home = cities[unit.originCity];
+  if (home?.owned && !home.abandoned && !home.uprising) {
+    const shipyard = home.facilities.find(port => port.type === "port" && port.hp > 0 && isCityShipyardSite(home,port));
+    if (shipyard) {
+      if (previous?.mode === unit.mode && previous.shipyard === shipyard) return previous.point;
+      const berth = cityNavalDeploymentPoint(home, unit.type, false);
+      if (berth) {
+        const point = { ...berth, cityIndex: home.index };
+        unit.serviceBerth = { mode: unit.mode, point, shipyard };
+        return point;
+      }
+    }
+  }
   if (previous?.mode === unit.mode &&
       (previous.point === defaultServiceBerth || (buildings.includes(previous.point) && available(previous.point))))
     return previous.point;
@@ -6601,7 +6614,7 @@ function updateTarget() {
     const civicNames = c.civicBuildings.map((k) => civicBuildingSpecs[k]?.name).filter(Boolean);
     if (civicNames.length) $("#targetdesc").textContent += ` · 功能建築：${civicNames.join("、")}`;
   }
-  for (const facility of c.facilities ?? []) facility.mesh.visible = facility.hp > 0 && (c.owned || c.scouted);
+  showCityFacilities(c);
   const allies = allianceMembers(c);
   if (c.sharedBy != null) $("#targetdesc").textContent += ` · 與${cities[c.sharedBy]?.name ?? "盟友"}共同駐守（收入五成支援盟軍）`;
   if (playerAllied(c)) $("#targetdesc").textContent += " · 玩家盟友";
@@ -7614,26 +7627,87 @@ function closeBuildingPanel() {
   const panel = $("#buildingpanel");
   if (panel) panel.hidden = true;
 }
+function cityFacilityHome(facility) {
+  const city = facilityCity(facility);
+  return city?.facilities.includes(facility) ? city : null;
+}
+function baseRebuildBlock(building) {
+  if (building.type === "port") {
+    const island = portIsland(building);
+    if (!island || !waterRouteClear(building, building) || (island !== cityIsland(base) &&
+        !cities.some(city => city.owned && !city.uprising && !city.abandoned && cityIsland(city) === island) &&
+        !((island.controller === "player" || island.controller === "ally") && island.resourceIsland)))
+      return "原泊位目前無法使用";
+  } else {
+    const issue = placementIssue(building.type, building.x, building.z, building);
+    if (issue) return issue;
+  }
+  return playerHQThreatened() ? "基地受攻，工程暫停" : "";
+}
+function baseRebuildCost(building) {
+  return Math.ceil(buildSpecs[building.type].cost * 0.8);
+}
+function queueFacilityRebuild(building) {
+  if (!building || building.hp !== 0 || !isRebuildableFacility(building.type) || campaignDefeated()) return;
+  const city = cityFacilityHome(building);
+  if (city) {
+    if (!city.owned || city.autonomous || !queueCityProductionWork(city, building.type, building)) return;
+  } else {
+    if (!buildings.includes(building) || building.rebuildRemaining || money < baseRebuildCost(building) ||
+        baseRebuildBlock(building)) return;
+    money -= baseRebuildCost(building);
+    building.rebuildRemaining = FACILITY_REBUILD_SECONDS;
+  }
+  logBattle(`${facilityCombatName(building)}開始原址重建。`, "info", building);
+  updateUI();
+  save();
+}
 function openBuildingPanel(building) {
-  if (!building || building.hp <= 0) return closeBuildingPanel();
+  const city = cityFacilityHome(building);
+  if (!building || (!city && !buildings.includes(building)) || (city && !city.owned && !city.scouted))
+    return closeBuildingPanel();
   selectedBuilding = building;
   const panel = $("#buildingpanel");
   if (!panel) return;
   const spec = buildSpecs[building.type];
-  const isPowered = isBuildingPowered(building);
-  $("#bp-name").textContent = spec?.name ?? building.type;
+  const isPowered = city && !city.owned ? building.type === "radar"
+    ? aiLocalInfrastructurePower(city) >= 0 : aiInfrastructureHasPower(city,building.type,building)
+    : isBuildingPowered(building);
+  setText($("#bp-name"), city ? `${city.name} · ${facilityCombatName(building)}` : facilityCombatName(building));
   const pwrInfo = building.type === "power" ? "發電 +80" : (powerCosts[building.type] ? `耗電 ${powerCosts[building.type]}` : "免耗電");
-  $("#bp-meta").textContent = `耐久 ${Math.round(building.hp)} / ${Math.round(building.max)} · ${pwrInfo} · ${isPowered ? "供電運作中" : "電力不足停機"}`;
-  $("#bp-desc").textContent = spec?.desc ?? "";
+  const destroyed = building.hp <= 0;
+  const cityJob = city?.aiFacilityWork;
+  const cityWorkHere = cityJob?.slot != null && city.facilities[cityJob.slot] === building;
+  const remaining = cityWorkHere ? cityJob.remaining : building.rebuildRemaining;
+  const canRebuild = destroyed && isRebuildableFacility(building.type) && (!city || city.owned && !city.autonomous);
+  const cityPlan = canRebuild && city ? cityProductionWorkPlan(city, building.type, building) : null;
+  const block = canRebuild && (city ? cityProductionWorkBlock(city, building.type, cityPlan, cityWorkHere) :
+    baseRebuildBlock(building));
+  const live = city?.abandoned || city?.uprising ? "城市停用" : building.type === "airfield" && city
+    ? cityTrainingHasPower(city,building) ? "航空工位運作中" : "工位缺電停機"
+    : isPowered ? "供電運作中" : "電力不足停機";
+  const state = destroyed
+    ? remaining != null ? `原址重建剩 ${Math.ceil(remaining)} 秒${block ? ` · ${block}` : ""}`
+      : `已摧毀 · 原址地基${block ? ` · ${block}` : ""}`
+    : live;
+  setText($("#bp-meta"), `耐久 ${Math.round(building.hp)} / ${Math.round(building.max)} · ${pwrInfo} · ${state}`);
+  setText($("#bp-desc"), spec?.desc ?? "");
+  const rebuild = $("#bp-rebuild");
+  rebuild.hidden = !canRebuild;
+  rebuild.disabled = !!block || remaining != null || (!city && money < baseRebuildCost(building));
+  rebuild.title = block || "";
+  setText(rebuild, city ? `原址重建 · 庫存 ${cityPlan?.cost ?? 0}` :
+    canRebuild ? `原址重建 $${baseRebuildCost(building)}` : "原址重建");
   const isHQ = building.type === "hq";
-  $("#bp-move").disabled = isHQ;
-  $("#bp-move").title = isHQ ? "指揮總部無法移動" : "點選後在地圖上選擇新地點移動此建築";
-  $("#bp-demolish").disabled = isHQ;
-  $("#bp-demolish").title = isHQ ? "指揮總部無法拆除" : "拆除此建築設施";
+  $("#bp-move").disabled = isHQ || destroyed || !!city;
+  $("#bp-move").title = isHQ || city ? "固定工位無法移動" : "點選後在地圖上選擇新地點移動此建築";
+  $("#bp-demolish").disabled = isHQ || !!city;
+  $("#bp-demolish").title = isHQ || city ? "固定工位無法拆除" : "拆除此建築設施";
   panel.hidden = false;
 }
 function startMoveBuilding(building) {
-  if (!building || building.type === "hq") return notify("指揮總部無法移動。");
+  if (!building || building.type === "hq" || building.hp <= 0 || cityFacilityHome(building))
+    return notify("此工位無法移動。");
   cancel();
   movingBuilding = building;
   ghost.clear();
@@ -7649,6 +7723,7 @@ function startMoveBuilding(building) {
 function finishMoveBuilding(point) {
   const b = movingBuilding;
   if (!b) return;
+  if (b.hp <= 0) return cancel();
   let targetPt = point.clone();
   if (b.type === "port") {
     const berth = freeSpot("port", resolvePortAnchor(targetPt));
@@ -7748,7 +7823,7 @@ function airfieldRunwayFits(x, z, island = cityIsland({ x, z })) {
   return true;
 }
 function placementIssue(key, x, z, ignoreBuilding = null) {
-  if (buildings.length >= 120) return "已達建築上限 120。";
+  if (!ignoreBuilding && buildings.length >= 120) return "已達建築上限 120。";
   const controlledAnchors = [base, ...cities.filter((city) => city.owned && !city.uprising),
     ...resourceIslands.filter((isl) => isl.controller === "player" || isl.controller === "ally")];
   if (key === "subpen") {
@@ -7852,7 +7927,7 @@ function freeSpot(key, anchor = cities[selected].owned ? cities[selected] : base
   if (key === "port") {
     const island = cityIsland(anchor);
     const maxPortsOnIsland = cities.some((c) => c.owned && (c.fortressTier ?? 1) >= 2 && cityIsland(c) === island) ? 2 : 1;
-    if (!island || buildings.filter((building) => building.hp > 0 && building.type === "port" &&
+    if (!island || buildings.filter((building) => building.type === "port" &&
         portIsland(building) === island).length >= maxPortsOnIsland) return null;
     if (island === cityIsland(base) && hasBuildingSpace(key, fleetHarbor.x, fleetHarbor.z)) return fleetHarbor;
     if (worldCampaign) {
@@ -9418,7 +9493,7 @@ function capture(c) {
   c.flag.material = mat("#d9ee91");
   c.scouted = true;
   c.requiresRescout = false;
-  for (const facility of c.facilities ?? []) facility.mesh.visible = facility.hp > 0;
+  showCityFacilities(c);
   if (prevNation) handleAICapitalShiftAndExile(c, prevNation);
   money += 250;
   const occupiers = units.filter((u) => !u.enemy && !u.dead && !u.disabled &&
@@ -9619,8 +9694,9 @@ function endMapPointer(e) {
   } else {
     // Direct click on any player building -> open Move / Demolish action panel
     let clickedBuilding = null, bDist = Infinity;
-    for (const item of buildings) {
-      if (item.hp <= 0) continue;
+    for (const item of allWorldFacilities()) {
+      const city = cityFacilityHome(item);
+      if (city && !city.owned && !city.scouted || item.hp <= 0 && !item.foundation) continue;
       const d = Math.hypot(item.x - p.x, item.z - p.z);
       const hitR = item.type === "airfield" ? 10 : item.type === "hq" ? 5.5 : 4.5;
       if (d < bDist && d < hitR) {
@@ -9876,6 +9952,7 @@ $("#confirm-demolish").onclick = () => {
   demolishDialog.close();
   const index = buildings.indexOf(building);
   if (index < 0) return notify("此設施已不存在。");
+  removeFacilityFoundation(building);
   scene.remove(building.mesh);
   buildings.splice(index, 1);
   cancel();
@@ -9889,6 +9966,7 @@ $("#bp-focus")?.addEventListener("click", () => { if (selectedBuilding) { focus.
 $("#bp-move")?.addEventListener("click", () => { if (selectedBuilding) startMoveBuilding(selectedBuilding); });
 $("#bp-demolish")?.addEventListener("click", () => { if (selectedBuilding) openDemolishForBuilding(selectedBuilding); });
 $("#bp-close")?.addEventListener("click", closeBuildingPanel);
+$("#bp-rebuild")?.addEventListener("click", () => queueFacilityRebuild(selectedBuilding));
 demolishButton.onclick = () => {
   const wasActive = demolishing;
   cancel();
@@ -10239,6 +10317,7 @@ function updateFortRepairLabels() {
   }
 }
 function updateUI() {
+  if (selectedBuilding) openBuildingPanel(selectedBuilding);
   if (!selectedResourceIsland) updateFortRepairReadout(cities[selected]);
   updateFortRepairLabels();
   updateBuildingCounts();
@@ -10462,9 +10541,10 @@ function save() {
           outpost: !!outpost, aiControllerIndex, contested: contested || undefined,
           garrisonSupply, pirateShoreHp, specialCache, recontestAt,
         })),
-        buildings: buildings.map(({ type, x, z, hp, ammo, supplyLane, rescueBuild }) => ({
+        buildings: buildings.map(({ type, x, z, hp, ammo, supplyLane, rescueBuild, rebuildRemaining }) => ({
           supplyLane,
           rescueBuild,
+          rebuildRemaining,
           type,
           x,
           z,
@@ -10737,7 +10817,10 @@ function loadCampaignState(s) {
             facilityCity: Number.isInteger(entry.facilityCity) && entry.facilityCity >= 0 &&
               entry.facilityCity < cities.length ? entry.facilityCity : undefined,
           });
-    for (const b of buildings) scene.remove(b.mesh);
+    for (const b of buildings) {
+      removeFacilityFoundation(b);
+      scene.remove(b.mesh);
+    }
     buildings.length = 0;
     const watchtide = cities[watchtideIndex];
     const movedIslandPosition = (x, z, harbor = false) => {
@@ -10749,12 +10832,14 @@ function loadCampaignState(s) {
     s.buildings.forEach((b) => {
       const { x, z } = b.type === "port" && b.x === -200 && b.z === 155
         ? fleetHarbor : movedIslandPosition(b.x, b.z);
-      Object.assign(addBuilding(b.type, x, z), {
+      const building = Object.assign(addBuilding(b.type, x, z), {
+        rebuildRemaining: b.hp === 0 && isRebuildableFacility(b.type) ? cleanFacilityRebuild(b.rebuildRemaining) : undefined,
         supplyLane: b.type === "supply" ? cleanSupplyLane(b.supplyLane) : undefined,
         rescueBuild: b.type === "repair" ? cleanRescueBuild(b.rescueBuild) : undefined,
         hp: b.hp,
         ammo: b.ammo ?? (b.type === "missile" ? 30 : 0),
       });
+      syncFacilityFoundation(building);
     });
     restoreCityRecords(cities, s.cities);
     hqDefenseDamageUntil = Number.isFinite(s.hqDefenseDamageUntil) && s.hqDefenseDamageUntil > time &&
@@ -10781,7 +10866,10 @@ function loadCampaignState(s) {
     for (const city of cities) {
       const dynamic = city.facilities.filter(f=>f.aiSite);
       if (!dynamic.length) continue;
-      for (const facility of dynamic) city.mesh.remove(facility.mesh);
+      for (const facility of dynamic) {
+        removeFacilityFoundation(facility);
+        city.mesh.remove(facility.mesh);
+      }
       city.facilities = city.facilities.filter(f=>!f.aiSite);
       cityFacilityRevision++;
       operationalFacilityKey = "";
@@ -10887,7 +10975,7 @@ function loadCampaignState(s) {
       c.reserveRoster = Array.isArray(c.reserveRoster) ? c.reserveRoster.filter(validReserveEntry).slice(0, 50) : undefined;
       c.cityTraining = cleanCityTraining(s.cities[i]?.cityTraining);
       c.defMesh.visible = c.scouted && c.fort > 0;
-      for (const facility of c.facilities) facility.mesh.visible = (c.owned || c.scouted) && facility.hp > 0;
+      showCityFacilities(c);
       operationalFacilityKey = "";
       c.flag.material = mat(c.owned ? "#d9ee91" : "#b96855");
     });
@@ -12022,7 +12110,7 @@ function aiLocalInfrastructurePower(city) {
 }
 function aiInfrastructureHasPower(city, type, facility) {
   // 訓練設施與實際生產共用本城供電（不改動其他舊設施的既有行為）。
-  if (type === "camp" || type === "factory") return cityTrainingHasPower(city, { type });
+  if (type === "camp" || type === "factory" || type === "airfield") return cityTrainingHasPower(city, { type });
   const demand = facility?.localRescuePost ? 0 : powerCosts[type] ?? 0;
   return demand <= 0 || aiLocalInfrastructurePower(city) >= demand;
 }
@@ -12356,9 +12444,10 @@ function cityNavalDeploymentPoint(city, type, checkTraffic = true) {
   }
   return null;
 }
-function cityProductionWorkPlan(city,type) {
-  if (!city || !Object.hasOwn(CITY_PRODUCTION_WORK,type)) return null;
-  const existing=city.facilities.find(f=>f.type===type && (type!=="port" || isCityShipyardSite(city,f))) ??
+function cityProductionWorkPlan(city,type,foundation = null) {
+  if (!city || (foundation ? !city.facilities.includes(foundation) || foundation.type !== type ||
+      foundation.hp !== 0 || !isRebuildableFacility(type) : !Object.hasOwn(CITY_PRODUCTION_WORK,type))) return null;
+  const existing=foundation ?? city.facilities.find(f=>f.type===type && (type!=="port" || isCityShipyardSite(city,f))) ??
     (type==="port" ? city.facilities.find(f=>f.type===type) : null);
   const relocate=type==="port" && !!existing && !isCityShipyardSite(city,existing);
   if (existing?.hp>0 && !relocate) return null;
@@ -12366,16 +12455,29 @@ function cityProductionWorkPlan(city,type) {
   const site=type==="port" ? city.harborOutpost?.post : findAiCityFacilitySite(city,type==="airfield",true);
   if (!existing && (!site || city.facilities.length>=8 ||
       city.facilities.some(f=>f.type===type && f.hp>0))) return null;
-  const cost=existing && !relocate ? Math.ceil(CITY_PRODUCTION_WORK[type]*.8) : CITY_PRODUCTION_WORK[type];
-  return {cost,job:{type,remaining:24,owner:cityTrainingOwner(city),
+  const price = CITY_PRODUCTION_WORK[type] ?? buildSpecs[type].cost;
+  const cost = existing && !relocate ? Math.ceil(price * .8) : price;
+  return {cost,job:{type,remaining:FACILITY_REBUILD_SECONDS,owner:cityTrainingOwner(city),
     slot: existing ? city.facilities.indexOf(existing) : undefined,
     rebuild:existing?.hp<=0 || undefined,relocate:relocate || undefined}};
 }
-function queueCityProductionWork(city,type) {
-  if (!city || city.aiFacilityWork || city.abandoned || city.uprising || city.hp<=0 || cityUnderAttack(city.index)) return false;
-  const plan=cityProductionWorkPlan(city,type);
-  if (!plan || city.stock<plan.cost+CITY_INFRASTRUCTURE_STOCK_FLOOR ||
-      (type==="airfield" && !cityTrainingHasPower(city,{type}))) return false;
+function cityProductionWorkBlock(city, type, plan, continuing = false) {
+  if (city.abandoned || city.uprising || city.hp <= 0) return "城市暫停施工";
+  if (cityUnderAttack(city.index)) return "城市受攻，工程暫停";
+  if (time - (city.lastFortAssaultAt ?? -Infinity) < cityEconomyInterval) return "等待停火穩定";
+  if (type === "airfield" && !cityTrainingHasPower(city,{type})) return "航空工位需本城足夠供電";
+  if (plan?.job.rebuild && type !== "airfield" &&
+      !aiInfrastructureHasPower(city,type,city.facilities[plan.job.slot])) return "本城供電不足，工程暫停";
+  if (continuing) return "";
+  if (city.aiFacilityWork) return "本城已有施工排程";
+  if (!plan) return "無可用工位或出海航道";
+  if (city.stock < plan.cost + CITY_INFRASTRUCTURE_STOCK_FLOOR) return "本城庫存不足";
+  return "";
+}
+function queueCityProductionWork(city,type,foundation = null) {
+  if (!city) return false;
+  const plan=cityProductionWorkPlan(city,type,foundation);
+  if (cityProductionWorkBlock(city,type,plan)) return false;
   city.stock-=plan.cost;
   city.aiFacilityWork=plan.job;
   return true;
@@ -12392,7 +12494,7 @@ function updateAiCityInfrastructure(city, paidDt = null) {
   if (job?.openSite) return 0;
   if ((job?.owner!=null) !== (paidDt!=null)) return 0;
   if (job && !(job.owner==null ? CITY_INFRASTRUCTURE_TYPES.includes(job.type) :
-      Object.hasOwn(CITY_PRODUCTION_WORK,job.type))) {
+      Object.hasOwn(CITY_PRODUCTION_WORK,job.type) || job.rebuild === true && isRebuildableFacility(job.type))) {
     city.aiFacilityWork = undefined;
     return;
   }
@@ -12438,6 +12540,7 @@ function updateAiCityInfrastructure(city, paidDt = null) {
       operationalFacilityKey="";
     }
     facility.hp = rebuilding ? facility.max : Math.min(facility.max, facility.hp + facility.max * .6);
+    if (rebuilding) completeFacilityRebuild(facility);
     facility.mesh.visible = !!(city.owned || city.scouted);
   } else {
     if (!site || !addCityFacility(city, job.type, null, site)) return;
@@ -12560,12 +12663,10 @@ function showCityGroundTraining(city) {
       const btn=$(`#citybuild${type}`);
       if(!btn) continue;
       const plan=cityProductionWorkPlan(city,type);
-      const power=type!=="airfield" || cityTrainingHasPower(city,{type});
-      btn.disabled=!!city.aiFacilityWork || !plan || !power ||
-        city.stock < (plan?.cost??0)+CITY_INFRASTRUCTURE_STOCK_FLOOR || cityUnderAttack(city.index);
+      const block = cityProductionWorkBlock(city,type,plan);
+      btn.disabled=!!block;
       setText(btn,`本城排程${plan?.job.relocate?"遷建":plan?.job.rebuild?"重建":"建造"}${name}${plan?` · 庫存 ${plan.cost}`:""}`);
-      btn.title=!plan?"無可用工位、工程已完成或無出海航道":!power?"航空工位需本城足夠供電":
-        `城市工程 · 保留基本庫存 ${CITY_INFRASTRUCTURE_STOCK_FLOOR}`;
+      btn.title=block || `城市工程 · 保留基本庫存 ${CITY_INFRASTRUCTURE_STOCK_FLOOR}`;
     }
     const a=cityTrainingBlock(city,"jet"), b=cityTrainingBlock(city,"ship");
     setText($("#cityairseastatus"),`城市跑道與泊位不等於生產。空軍：${a||"可生產"}；海軍：${b||"可生產"}。`);
@@ -16341,7 +16442,8 @@ function updateEnemyPatrols() {
     const city = cities[index];
     if (city.owned) continue;
     const hasRadar = (city.advancedDefense && city.fort > 0) ||
-      (!city.uprising && !city.abandoned && city.facilities?.some((f) => f.type === "radar" && f.hp > 0));
+      (!city.uprising && !city.abandoned && city.facilities?.some(f => f.type === "radar" && f.hp > 0) &&
+        aiLocalInfrastructurePower(city) >= 0);
     const scanRad = cityPatrolScanRadius(city);
     const radiusSq = scanRad * scanRad;
     queryCombatGrid(friendlyGrid, city.x, city.z, scanRad, _patrolCandidates);
@@ -16490,6 +16592,44 @@ function facilityContactEligible(city, unit) {
 const facilityCombatMarks = new Map();
 const FACILITY_MARK_LIMIT = 10;
 const FACILITY_MARK_SECONDS = 7;
+function showCityFacilities(city) {
+  const revealed = city.owned || city.scouted;
+  for (const facility of city.facilities ?? []) {
+    facility.mesh.visible = revealed && facility.hp > 0;
+    syncFacilityFoundation(facility, revealed);
+  }
+}
+function removeFacilityFoundation(facility) {
+  if (!facility.foundation) return;
+  facility.foundation.removeFromParent();
+  facility.foundation = undefined;
+}
+function syncFacilityFoundation(facility, revealed = true) {
+  if (facility.hp !== 0 || !isRebuildableFacility(facility.type)) {
+    removeFacilityFoundation(facility);
+    return;
+  }
+  facility.mesh.visible = false;
+  if (!facility.foundation && revealed && facility.mesh.parent) {
+    const ruin = facility.foundation = new THREE.Group();
+    const width = facility.type === "airfield" ? 12 : 7;
+    ruin.position.copy(facility.mesh.position);
+    box(ruin,0,.12,0,width,.24,6,"#4e4a44");
+    box(ruin,-width*.26,.6,-1,width*.34,.7,1.6,"#807263");
+    box(ruin,width*.22,.33,1,width*.31,.47,1.4,"#6a5e52");
+    facility.mesh.parent.add(ruin);
+  }
+  if (facility.foundation) facility.foundation.visible = revealed;
+}
+function completeFacilityRebuild(facility) {
+  removeFacilityFoundation(facility);
+  facility.mesh.visible = true;
+  facility.cooldown = 0;
+  const mark = facilityCombatMarks.get(facility);
+  if (mark) mark.restored = true;
+  operationalFacilityKey = "";
+  cityLabelsDirty = true;
+}
 const facilityMarkProjection = new THREE.Vector3();
 let nextFacilityMarkFrame = 0;
 function facilityCombatName(facility) {
@@ -16497,7 +16637,7 @@ function facilityCombatName(facility) {
 }
 function refreshFacilityCombatMark(mark, facility) {
   const destroyed = facility.hp <= 0;
-  setText(mark.status,`${destroyed ? "已摧毀" : "受擊"} · ${Math.ceil(facility.hp)} / ${Math.ceil(facility.max)}`);
+  setText(mark.status,`${destroyed ? "已摧毀" : mark.restored ? "已重建" : "受擊"} · ${Math.ceil(facility.hp)} / ${Math.ceil(facility.max)}`);
   const width = `${clamp(facility.hp / facility.max,0,1) * 100}%`;
   if (mark.fill.style.width !== width) mark.fill.style.width = width;
   mark.el.classList.toggle("destroyed",destroyed);
@@ -16506,6 +16646,10 @@ function applyFacilityCombatDamage(facility, amount) {
   if (facility.hp <= 0 || !(amount > 0)) return false;
   facility.hp = Math.max(0, facility.hp - amount);
   const city = facilityCity(facility);
+  if (facility.hp === 0) {
+    syncFacilityFoundation(facility, !city || city.owned || city.scouted);
+    operationalFacilityKey = "";
+  }
   if (city && !city.owned && !city.scouted) return true;
   const name = facilityCombatName(facility);
   const label = city ? `${city.name} · ${name}` : name;
@@ -16535,6 +16679,7 @@ function applyFacilityCombatDamage(facility, amount) {
     facilityCombatMarks.delete(facility);
   }
   setText(mark.caption,name);
+  mark.restored = false;
   refreshFacilityCombatMark(mark,facility);
   mark.until = time + FACILITY_MARK_SECONDS;
   facilityCombatMarks.set(facility,mark);
@@ -16564,23 +16709,23 @@ function positionFacilityCombatMarks(frameAt, galleryActive) {
     mark.el.style.top = `${Math.round(y)}px`;
   }
 }
-function updateDefensiveFacilities(facilities, dt, hasPower) {
+function updateDefensiveFacilities(facilities, dt) {
   const radars = [];
   let playerPoweredFacilities;
+  const playerFacilityOnline = (facility) =>
+    (playerPoweredFacilities ??= computePowerAllocation().poweredSet).has(facility);
   for (const facility of facilities) {
     if (facility.type !== "radar" || facility.hp <= 0) continue;
     const city = defensiveFacilityCity(facility);
     if (city?.uprising || city?.abandoned) continue;
-    if (!city || city.owned) {
-      playerPoweredFacilities ??= computePowerAllocation().poweredSet;
-      if (!playerPoweredFacilities.has(facility)) continue;
-    }
+    if (city && !city.owned ? aiLocalInfrastructurePower(city) < 0 : !playerFacilityOnline(facility)) continue;
     radars.push({ facility, city });
     if (!city || city.owned) for (const target of cities) {
       if (!target.scouted && !target.requiresRescout &&
           (target.x - facility.x) ** 2 + (target.z - facility.z) ** 2 < RADAR_GAME_RANGE ** 2) {
         target.scouted = true;
         target.defMesh.visible = target.fort > 0;
+        showCityFacilities(target);
       }
     }
   }
@@ -16594,7 +16739,7 @@ function updateDefensiveFacilities(facilities, dt, hasPower) {
     const city = defensiveFacilityCity(b);
     if (city?.uprising || city?.abandoned) continue;
     const mine = b.type === "mine";
-    if (!mine && (city ? !city.owned : !hasPower)) continue;
+    if (!mine && (city && !city.owned || !playerFacilityOnline(b))) continue;
     b.cooldown -= dt;
     if (b.cooldown > 0) continue;
     const supported = !mine && radars.some(({ facility, city: radarCity }) =>
@@ -18477,12 +18622,29 @@ function simulation(dt) {
       }
     }
   }
-  updateDefensiveFacilities(worldFacilities, dt, hasPower);
-  for (let i = buildings.length - 1; i >= 0; i--)
-    if (buildings[i].hp <= 0 && buildings[i].type !== "hq") {
-      scene.remove(buildings[i].mesh);
+  updateDefensiveFacilities(worldFacilities, dt);
+  for (let i = buildings.length - 1; i >= 0; i--) {
+    const facility = buildings[i];
+    if (facility.hp > 0 || facility.type === "hq") continue;
+    if (!isRebuildableFacility(facility.type)) {
+      scene.remove(facility.mesh);
       buildings.splice(i, 1);
+      continue;
     }
+    if (facility.rebuildRemaining == null) continue;
+    if ((facility.rebuildCheckAt ?? 0) <= time) {
+      facility.rebuildPaused = !!baseRebuildBlock(facility);
+      facility.rebuildCheckAt = time + 0.5;
+    }
+    if (facility.rebuildPaused) continue;
+    facility.rebuildRemaining = Math.max(0,facility.rebuildRemaining - dt);
+    if (facility.rebuildRemaining > 0) continue;
+    facility.rebuildRemaining = undefined;
+    facility.hp = facility.max;
+    completeFacilityRebuild(facility);
+    logBattle(`${facilityCombatName(facility)}已原址重建。`, "resource", facility);
+    save();
+  }
   for (const facility of allCityFacilities()) if (facility.hp <= 0) facility.mesh.visible = false;
   for (let i = units.length - 1; i >= 0; i--)
     if (units[i].dead) {
@@ -18616,7 +18778,10 @@ function positionCityLabels() {
   }
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
-    if (b.bounds) b.mesh.visible = b.hp > 0 && cityFrustum.intersectsSphere(b.bounds);
+    if (!b.bounds) continue;
+    const inView = cityFrustum.intersectsSphere(b.bounds);
+    b.mesh.visible = b.hp > 0 && inView;
+    if (b.foundation) b.foundation.visible = inView;
   }
   for (let i = 0; i < cities.length; i++) {
     const c = cities[i];
@@ -19875,7 +20040,10 @@ if (
       }
       units.length = 0;
       resetCombatGrids();
-      for (const b of buildings) scene.remove(b.mesh);
+      for (const b of buildings) {
+        removeFacilityFoundation(b);
+        scene.remove(b.mesh);
+      }
       buildings.length = 0;
       for (const p of shots) releasePooledMesh(shotMeshPool, p.mesh);
       shots.length = 0;
@@ -19901,6 +20069,7 @@ if (
       for (const [index, c] of cities.entries()) {
         const initial = testCityStarts[index];
         for (const facility of c.facilities) {
+          removeFacilityFoundation(facility);
           if (!initial.facilities.includes(facility)) facility.mesh.removeFromParent();
         }
         c.facilities = [...initial.facilities];

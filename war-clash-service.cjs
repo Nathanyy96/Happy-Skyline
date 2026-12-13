@@ -214,7 +214,9 @@ function validate(state) {
     )
       throw Error("部隊資料無效");
   for (const b of state.buildings)
-    if (!BUILDINGS.has(b.type) || ![b.x, b.z, b.hp].every(Number.isFinite))
+    if (!BUILDINGS.has(b.type) || ![b.x, b.z, b.hp].every(Number.isFinite) ||
+        (b.rebuildRemaining != null && (b.hp !== 0 || ["hq", "wall", "mine"].includes(b.type) ||
+          !Number.isFinite(b.rebuildRemaining) || b.rebuildRemaining <= 0 || b.rebuildRemaining > 24)))
       throw Error("基地資料無效");
   if (state.buildings.filter((b) => b.type === "hq").length !== 1)
     throw Error("指揮中心資料無效");

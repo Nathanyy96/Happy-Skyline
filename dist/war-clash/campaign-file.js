@@ -1,4 +1,6 @@
-export const CITY_INFRASTRUCTURE_TYPES = Object.freeze(["power", "repair", "supply", "factory", "arms", "camp", "refinery"]);
+export const CITY_INFRASTRUCTURE_TYPES = Object.freeze([
+  "power", "repair", "supply", "factory", "arms", "camp", "refinery", "airfield", "port", "radar", "missile",
+]);
 export const RECOVERY_BUILD_SECONDS = 30;
 export const cleanRescueBuild = value => value === -1 ||
   Number.isFinite(value) && value >= 0 && value <= RECOVERY_BUILD_SECONDS ? value : undefined;
@@ -26,6 +28,13 @@ export const CITY_TRAINING = Object.freeze({
   ship: Object.freeze({facility:"port",cost:260,seconds:32}),
 });
 export const CITY_PRODUCTION_WORK = Object.freeze({airfield:360,port:300,power:280});
+export const FACILITY_REBUILD_SECONDS = 24;
+export function isRebuildableFacility(type) {
+  return BUILDINGS.has(type) && type !== "hq" && type !== "wall" && type !== "mine";
+}
+export function cleanFacilityRebuild(value) {
+  return Number.isFinite(value) && value > 0 && value <= FACILITY_REBUILD_SECONDS ? value : undefined;
+}
 export function cleanCityTraining(value) {
   if (!value || !Object.hasOwn(CITY_TRAINING,value.type) || typeof value.owner !== "string" ||
       value.owner.length > 120 || !Number.isFinite(value.remaining) || value.remaining < 0 ||
@@ -323,7 +332,9 @@ function validate(state) {
     )
       throw Error("部隊資料無效");
   for (const b of state.buildings)
-    if (!BUILDINGS.has(b.type) || ![b.x, b.z, b.hp].every(Number.isFinite))
+    if (!BUILDINGS.has(b.type) || ![b.x, b.z, b.hp].every(Number.isFinite) ||
+        (b.rebuildRemaining != null && (b.hp !== 0 || !isRebuildableFacility(b.type) ||
+          cleanFacilityRebuild(b.rebuildRemaining) == null)))
       throw Error("基地資料無效");
   if (state.buildings.filter((b) => b.type === "hq").length !== 1)
     throw Error("指揮中心資料無效");
@@ -365,7 +376,8 @@ function validate(state) {
       (c.autonomous != null && (typeof c.autonomous !== "boolean" || c.autonomous && !c.owned)) ||
       (c.aiFacilityWork != null && (!(c.aiFacilityWork.owner == null ? CITY_INFRASTRUCTURE_TYPES.includes(c.aiFacilityWork.type) :
           typeof c.aiFacilityWork.owner === "string" && c.aiFacilityWork.owner.length <= 120 &&
-            Object.hasOwn(CITY_PRODUCTION_WORK,c.aiFacilityWork.type)) ||
+            (Object.hasOwn(CITY_PRODUCTION_WORK,c.aiFacilityWork.type) ||
+              c.aiFacilityWork.rebuild === true && isRebuildableFacility(c.aiFacilityWork.type))) ||
         (c.aiFacilityWork.campPhase != null
           ? !c.aiFacilityWork.openSite || !["travel","survey","build"].includes(c.aiFacilityWork.campPhase) ||
             !Number.isFinite(c.aiFacilityWork.remaining) || c.aiFacilityWork.remaining < 0 ||
@@ -649,7 +661,7 @@ export function readCampaignFile(json) {
       })) }),
     })),
     buildings: state.buildings.map((building) => ({
-      ...fields(building, ["type", "x", "z", "hp", "ammo"]),
+      ...fields(building, ["type", "x", "z", "hp", "ammo", "rebuildRemaining"]),
       ...(building.type === "repair" && cleanRescueBuild(building.rescueBuild) != null &&
         {rescueBuild:building.rescueBuild}),
     })),

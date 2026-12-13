@@ -971,7 +971,8 @@ await test("建設欄顯示現存數量，敵軍可摧毀暴露在敵城旁的�
   const guard = g.addUnit("heavy", true, city.x, city.z);
   Object.assign(guard, { mode: "guard", guardCity: 0, cooldown: 0 });
   step(2);
-  assert(!g.buildings.includes(depot) && count() === "已建 0 座", "exposed facilities can be destroyed");
+  assert(depot.hp === 0 && g.buildings.includes(depot) && depot.foundation && count() === "已建 0 座",
+    "destroyed facilities leave foundations and no longer count as operating buildings");
 });
 await test("84 座城市與 29 塊陸地座標及全圖視野正確", () => {
   assert(g.cities.length === 84, "city count");

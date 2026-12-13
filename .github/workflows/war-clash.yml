@@ -35,6 +35,8 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Verify city takeover and government transitions in desktop Chromium
         run: node war-clash-city-governance-browser-test.mjs
+      - name: Verify facility damage, reconstruction, port and runway operation in desktop Chromium
+        run: node war-clash-facility-lifecycle-browser-test.mjs
       - name: Check actual air sortie recovery and combat on desktop and mobile
         run: node war-clash-air-sortie-browser-test.mjs
       - name: Check automatic city fortification repairs in Chromium

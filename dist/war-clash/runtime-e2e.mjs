@@ -5057,7 +5057,9 @@ test("敵軍命中會停用玩家建造的真實建築",()=>{
   for(let i=0;i<44;i++) wc.simulation(1/20);
   assert.equal(placed.hp,0);
   assert.match(wc.facilityCombatMarks.get(placed).status.textContent,/已摧毀 · 0/);
-  assert.ok(!wc.buildings.includes(placed),"被摧毀的功能設施停用，不在可運作建築名冊");
+  assert.ok(wc.buildings.includes(placed) && placed.foundation?.parent && !placed.mesh.visible,
+    "被摧毀的設施保留原址地基，正常模型停用");
+  assert.equal(wc.isBuildingPowered(placed),false);
 
 });
 test("接管的城市內功能設施：使用真實戰場座標命中，及時停用並標示",()=>{
