@@ -21,7 +21,8 @@ try {
       t.focusCityForTest(city.index);
       window.autonomousAudit={city,other};
     });
-    assert.match(await page.locator("#defense").textContent(),/自治陸空軍 4 支.*平時.*預備 4 支/);
+    assert.equal(await page.locator("#defense").textContent(),
+      "可用自治部隊 4 支（陸 4／空 0／海 0） · 陸空平時（基本 4 支） · 預備 4 支");
     const mobilized=await page.evaluate(()=>{
       const g=window.warClash,t=g.test,{city,other}=window.autonomousAudit;
       const ally=g.units.find(u=>!u.dead&&u.autonomousHome===city.index);
@@ -37,7 +38,8 @@ try {
     });
     assert.equal(mobilized.units,8);
     assert.ok(mobilized.saved>mobilized.clock);
-    assert.match(await page.locator("#defense").textContent(),/自治陸空軍 8 支.*警戒.*預備 0 支/);
+    assert.equal(await page.locator("#defense").textContent(),
+      "可用自治部隊 8 支（陸 8／空 0／海 0） · 陸空警戒（最多 8 支） · 預備 0 支");
     const ended=await page.evaluate(()=>{
       const g=window.warClash,t=g.test,{city}=window.autonomousAudit;
       const members=()=>g.units.filter(u=>!u.dead&&u.autonomousHome===city.index);
@@ -46,7 +48,8 @@ try {
       return {remaining:members().length,reserve:city.reserveRoster.length};
     });
     assert.deepEqual(ended,{remaining:4,reserve:4});
-    assert.match(await page.locator("#defense").textContent(),/自治陸空軍 4 支.*平時.*預備 4 支/);
+    assert.equal(await page.locator("#defense").textContent(),
+      "可用自治部隊 4 支（陸 4／空 0／海 0） · 陸空平時（基本 4 支） · 預備 4 支");
     assert.deepEqual(errors,[]);
     console.log(`PASS Chromium ${width}px：平時 4、實際受擊動員 8、解除警戒後實體返駐再編回預備隊。`);
     await page.close();

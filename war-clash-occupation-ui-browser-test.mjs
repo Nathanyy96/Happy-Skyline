@@ -24,7 +24,7 @@ try {
     });
     await page.locator("#targetcity").selectOption(String(id));
     assert.match(await page.locator("#targetdesc").textContent(),/軍事據點（無投票權）/);
-    assert.match(await page.locator("#fortdetail").textContent(),/尚未排程/);
+    assert.match(await page.locator("#fortdetail").textContent(),/^工事耐久 0／\d+ · 符合條件後自動修復 · 本城庫存 \d+$/);
     assert.doesNotMatch(await page.locator("#fortdetail").textContent(),/交戰中/);
     const btn=page.locator("#nukesubdev");
     assert.match(await btn.textContent(),/佔領 1\/2/);
