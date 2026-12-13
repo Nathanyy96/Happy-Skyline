@@ -317,8 +317,8 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   elevateAutonomousCity, proposeDemoteElevatedCity,
   commitUnitsToAlliedReserve, releaseUnitsFromAlliedReserve, deployAllianceJointReserve,
   updateAllianceJointReserves, updateAllianceGovernanceVotes, getPlayerAlliedReserveStats, getAllianceJointOrderStatus, updateRivalMission, syncAiAlliedReserves, scheduleReserveVisits, reserveVisitMovement, reserveFulfilsMinimum,
-  updateFuelEconomy, triggerCityUprising, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab, updateRivalCityEconomy, updateSupplyStationLanes, queueTraining, get training() { return training; }, queueCityGroundTraining, queueCityTraining, queueCityProductionWork, updateCityGroundTraining, cityTrainingFacility, cityTrainingHasPower, aiLocalInfrastructurePower, findAiCityFacilitySite, availableCampCrew, findOpenLandCampSite, openLandCampSiteLegal, guardPost,
-  capture, occupyForCity, updateAutonomousSupport, addUnit, addCityFacility, order, save, loadCampaignState, playerVoyageStatus, selectCity, selectResourceIsland, damageUnit, queryCombatGrid, COMBAT_GRID_CELL,
+  setCombatTestSeed(value) { seed = value; }, updateFuelEconomy, triggerCityUprising, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab, updateRivalCityEconomy, updateSupplyStationLanes, queueTraining, get training() { return training; }, queueCityGroundTraining, queueCityTraining, queueCityProductionWork, updateCityGroundTraining, cityTrainingFacility, cityTrainingHasPower, aiLocalInfrastructurePower, findAiCityFacilitySite, availableCampCrew, findOpenLandCampSite, openLandCampSiteLegal, guardPost,
+  capture, occupyForCity, updateAutonomousSupport, addUnit, addCityFacility, applyFacilityCombatDamage, order, save, loadCampaignState, playerVoyageStatus, selectCity, selectResourceIsland, damageUnit, destroyCombatUnit, queryCombatGrid, COMBAT_GRID_CELL,
   populateCombatGrids, allWorldFacilities, facilityCombatMarks, positionFacilityCombatMarks, updateDefensiveFacilities, isBuildingPowered, updateEnemyPatrols, batchUnitModel, updateSpecialIslandsAndSalvage, get supplyStock() { return supplyStock; },
   ALLIED_RESERVE_MAX_RATIO, ALLIED_RESERVE_WEIGHT, UPRISING_CAPTURE_SECONDS, simulation, addBuilding, base, updateSmallIslandLabel, animateSmallIslandInhabitants, updateSmallIslandInhabitantActions, bribePirateStronghold, isPirateBribeActive, salvageDrops, shots, get pirateBribedByPlayer() { return pirateBribedByPlayer; }, set pirateBribedByPlayer(v) { pirateBribedByPlayer = v; }, get pirateBribeUntil() { return pirateBribeUntil; }, set pirateBribeUntil(v) { pirateBribeUntil = v; }, PIRATE_BRIBE_DURATION, isLandPointBlocked, syncCityUpgradeVisuals, buildSpecs,
 };`;
@@ -4046,6 +4046,68 @@ test("救援車失能仍占本站配置，不會靠無限免費重發；被摧�
   assert.equal(city.stock,initial-45,"補車使用本城庫存");
 });
 
+test("玩家、AI 修理站的救援車被摧毀後獨立補產，備份、停工與缺庫存都不能快轉或免費重發", () => {
+  const {wc,localStorageMock}=bootRealEngine(undefined,true);
+  for(const u of wc.units) u.dead=true;
+  const [own,ai,other]=wc.cities;
+  Object.assign(own,{owned:true,autonomous:false,uprising:false,abandoned:false,stock:245});
+  ai.stock=245;other.stock=245;
+  const crew=(w,c)=>w.units.filter(u=>!u.dead&&u.recoveryStationKey===`c:${c.index}`);
+  const tick=(w,seconds)=>{ w.time+=seconds;w.updateReserveGarrisons(); };
+  tick(wc,1);
+  const playerTruck=crew(wc,own)[0], aiTruck=crew(wc,ai)[0], untouched=crew(wc,other)[0];
+  assert.ok(playerTruck&&!playerTruck.enemy&&aiTruck?.enemy&&untouched);
+  wc.setCombatTestSeed(125000); wc.damageUnit(playerTruck,99999);
+  wc.setCombatTestSeed(125000); wc.damageUnit(aiTruck,99999);
+  assert.ok(playerTruck.dead&&aiTruck.dead,"正常受擊路徑必須真的摧毀救援車");
+  tick(wc,1);tick(wc,10);
+  assert.equal(crew(wc,own).length,0);
+  assert.equal(crew(wc,ai).length,0);
+  assert.equal(crew(wc,other).length,1); assert.equal(crew(wc,other)[0],untouched);
+  wc.save();
+  const snapshot=JSON.parse(localStorageMock.getItem("warclash-save"));
+  const portable=JSON.stringify({format:"war-clash-campaign",version:1,campaign:snapshot});
+  const restored=bootRealEngine(campMod.readCampaignFile(portable),true).wc;
+  const [owned,rival,neighbor]=restored.cities;
+  const station=c=>c.facilities.find(f=>f.type==="repair");
+  assert.equal(station(owned).rescueBuild,20);
+  assert.equal(station(rival).rescueBuild,20);
+  const preserved=crew(restored,neighbor)[0];
+  station(owned).hp=0;
+  rival.uprising=true;
+  tick(restored,100);
+  assert.equal(station(owned).rescueBuild,20);
+  assert.equal(station(rival).rescueBuild,20);
+  assert.equal(crew(restored,owned).length,0);
+  assert.equal(crew(restored,rival).length,0);
+  station(owned).hp=station(owned).max;
+  rival.uprising=false;
+  tick(restored,1);tick(restored,19);
+  assert.equal(crew(restored,owned).length,0);
+  assert.equal(crew(restored,rival).length,0);
+  rival.stock=0;
+  tick(restored,1);
+  assert.equal(crew(restored,owned).length,1);
+  assert.equal(owned.stock,200);
+  assert.equal(crew(restored,rival).length,0);
+  assert.equal(station(rival).rescueBuild,0);
+  rival.stock=245;
+  tick(restored,1);
+  assert.equal(crew(restored,rival).length,1);
+  assert.equal(rival.stock,200);
+  assert.equal(crew(restored,neighbor).length,1); assert.equal(crew(restored,neighbor)[0],preserved);
+  assert.equal(neighbor.stock,245);
+  const renewed=crew(restored,owned)[0];
+  const cap=restored.friendlyCount();
+  station(owned).hp=0;
+  tick(restored,1);
+  assert.equal(renewed.recoveryStationKey,`c:${owned.index}`);
+  station(owned).hp=station(owned).max;
+  tick(restored,31);
+  assert.equal(crew(restored,owned).length,1,"不得重複配發"); assert.equal(crew(restored,owned)[0],renewed);
+  assert.equal(restored.friendlyCount(),cap);
+});
+
 test("可用部隊不混入失能、傷損或維修部隊，救援車另列後勤", () => {
   const {wc,mockDoc}=bootRealEngine(undefined,true);
   for(const u of wc.units)u.dead=true;
@@ -6509,3 +6571,283 @@ for (const withAlliedBerth of [false, true]) {
     }
   });
 }
+
+for (const withAlliedBerth of [false, true]) {
+  test(`AI 跨海拖救途中遇出發城市失守：${withAlliedBerth ? "合法盟港接運" : "無盟港保留船上載具"}`, () => {
+    let { wc, localStorageMock } = bootRealEngine();
+    wc.setAutoMuster(false);
+    for (const unit of wc.units) unit.dead = true;
+    const home = wc.cities[4], target = wc.cities[19];
+    home.owned = false;
+    home.facilities[0].hp = home.facilities[0].max;
+    let ship = Object.assign(wc.addUnit("carrier", true, home.landingPosition.x, home.landingPosition.z),
+      { mode: "guard", guardCity: 4 });
+    const repair = home.facilities[0];
+    let truck = Object.assign(wc.addUnit("recovery", true, repair.x, repair.z),
+      { mode: "guard", guardCity: 4 });
+    let victim = Object.assign(wc.addUnit("tank", true, target.x, target.z),
+      { mode: "disabled", guardCity: 4, disabled: true, hp: 1 });
+    wc.simulation(1/30);
+    assert.equal(ship.rescueVictim, victim);
+    for (let i = 0; i < 2000 && ship.ferryStage === "rescueDeparture"; i++) wc.updateFerries(.25);
+    assert.equal(ship.ferryStage, "rescueToIsland");
+    for (let i = 0; i < 20; i++) wc.updateFerries(.25);
+    assert.equal(ship.ferryStage, "rescueToIsland");
+    assert.equal(truck.ferry, ship);
+    assert.equal(truck.mode, "aboard");
+    assert.notEqual(victim.ferry, ship);
+    const casualtyPosition = [victim.x, victim.z];
+    const [x,z,hp] = [ship.x,ship.z,ship.hp];
+    for (const u of wc.units) if (u !== ship && u !== truck && u !== victim && u.enemy &&
+      wc.specs[u.type].domain === "land" && Math.hypot(u.x-home.x,u.z-home.z) < 13) u.dead = true;
+    const refuge = withAlliedBerth ? wc.cities[2] : null;
+    if (refuge) {
+      for (const c of wc.cities) if (c.allianceId === home.index) c.allianceId = undefined;
+      home.allianceId = refuge.allianceId = home.index;
+      refuge.owned = false;
+      assert.ok(wc.navalRoute(ship, refuge.landingPosition).length > 0, "盟城必須有連通的合法海路");
+    } else home.allianceId = undefined;
+    wc.capture(home);
+    assert.equal(home.owned,true);
+    assert.ok(!ship.dead);
+    assert.ok(!truck.dead);
+    assert.ok(!victim.dead);
+    wc.updateFerries(.25);
+    assert.equal(ship.hp,hp);
+    assert.ok(Math.hypot(ship.x-x,ship.z-z) < 15);
+    assert.ok(!truck.dead,"失守不能使尚在船上的拖車直接消失");
+    assert.ok(!victim.dead,"失守不能使尚在船上的傷車直接消失");
+    assert.equal(truck.ferry,ship);
+    assert.notEqual(victim.ferry, ship);
+    assert.deepEqual([victim.x,victim.z], casualtyPosition, "失能載具應留在事故地");
+    if (refuge) {
+      if (!refuge.facilities.some(f => f.type === "port")) assert.ok(wc.addCityFacility(refuge, "port"));
+      const port = refuge.facilities.find(f => f.type === "port");
+      assert.ok(port?.hp > 0);
+      wc.applyFacilityCombatDamage(port, port.hp + 1);
+      assert.equal(port.hp, 0, "摧毀造船設施");
+      for (let i = 0; i < 2000 && ship.ferryStage === "rescueToIsland"; i++) wc.updateFerries(.25);
+      assert.equal(ship.ferryStage, "rescueWaiting");
+      for (let i = 0; i < 900 && ship.ferryStage !== "rescueReturn"; i++) wc.simulation(1/30);
+      assert.equal(ship.ferryStage, "rescueReturn");
+      for (let i = 0; i < 2000 && ship.ferryStage === "rescueReturn"; i++) {
+        const old = [ship.x, ship.z];
+        wc.updateFerries(.25);
+        assert.ok(Math.hypot(ship.x-old[0], ship.z-old[1]) < 15);
+      }
+      assert.equal(ship.ferryStage, undefined);
+      assert.equal(wc.cityIsland(victim), wc.cityIsland(refuge), "固定泊位不等於造船設施");
+      assert.equal(truck.tow, victim);
+      return;
+    }
+    assert.equal(ship.ferryStage, "rescueToIsland");
+    const savedPosition = [ship.x, ship.z];
+    wc.save();
+    const campaign = campMod.readCampaignFile(JSON.stringify({
+      format: "war-clash-campaign", version: 1, campaign: JSON.parse(localStorageMock.getItem("warclash-save")),
+    }));
+    ({ wc } = bootRealEngine(campaign));
+    ship = wc.units.find(u => u.recoveryMission);
+    assert.ok(ship, "需保留載著拖車的外航救援");
+    ({ rescueTruck: truck, rescueVictim: victim } = ship);
+    for (let i = 0; i < 36; i++) wc.updateFerries(.25);
+    assert.deepEqual([ship.x,ship.z], savedPosition);
+    assert.deepEqual([victim.x,victim.z], casualtyPosition);
+    assert.equal(truck.ferry, ship);
+    assert.equal(truck.mode, "aboard");
+    wc.damageUnit(ship, ship.max + 100);
+    wc.updateFerries(.25);
+    assert.ok(ship.dead && truck.dead && !victim.dead, "真正沉船只損失船上的拖車");
+    assert.equal(victim.recoveryTransport, false);
+  });
+}
+
+for (const [scenario, immediateLoad] of [["無盟港", false], ["合法盟港", false], ["玩家基地", false],
+  ["無盟港", true], ["合法盟港", true]]) {
+  test("救援戰損：" + (immediateLoad ? "舊檔缺傷車紀錄不可追認戰損，" : "傷車確定報廢時兩車結算、船不沉，") + scenario, () => {
+    const ai = scenario !== "玩家基地";
+    let { wc, localStorageMock } = bootRealEngine(undefined, !ai);
+    wc.setAutoMuster(false);
+    for (const unit of wc.units) unit.dead = true;
+    const home = ai ? wc.cities[4] : null;
+    const accident = ai ? wc.cities[19] :
+      wc.resourceIslands.find(isl => isl.resourceIsland && isl !== wc.cityIsland(wc.base) &&
+        !wc.cities.some(c => wc.cityIsland(c) === isl));
+    const dock = home?.landingPosition ?? wc.ferryDock;
+    const point = home?.facilities[0] ?? dock.inland;
+    const victimPoint = ai ? accident : accident.landingPosition.inland;
+    if (home) {
+      home.owned = false;
+      home.facilities[0].hp = home.facilities[0].max;
+    }
+    let ship = wc.addUnit(ai ? "carrier" : "troopship", ai, dock.x, dock.z, !ai);
+    let truck = wc.addUnit("recovery", ai, point.x, point.z, !ai);
+    const victim = Object.assign(wc.addUnit("tank", ai, victimPoint.x, victimPoint.z, !ai),
+      { mode: "disabled", disabled: true, hp: 1 });
+    if (ai) {
+      for (const unit of [ship, truck, victim]) unit.guardCity = 4;
+      ship.mode = truck.mode = "guard";
+    }
+    wc.simulation(1/30);
+    assert.ok(ship.rescueVictim === victim, "救援任務確實選中該岸上傷車");
+    for (let i=0; i<2000 && ship.ferryStage==="rescueDeparture"; i++) wc.updateFerries(.25);
+    assert.equal(ship.ferryStage, "rescueToIsland");
+    for (let i=0; i<20; i++) wc.updateFerries(.25);
+    assert.equal(ship.ferryStage, "rescueToIsland");
+    assert.equal(truck.mode, "aboard");
+    assert.ok(truck.ferry === ship, "拖車確實綁定同一艘救援艦");
+    assert.ok(victim.ferry !== ship, "岸上傷車沒有登船");
+
+    const removeGuardsThenCapture = city => {
+      for (const u of wc.units) if (u !== ship && u !== truck && u !== victim && u.enemy &&
+        wc.specs[u.type].domain === "land" && Math.hypot(u.x-city.x,u.z-city.z)<13) u.dead = true;
+      wc.capture(city);
+      assert.equal(city.owned, true);
+    };
+    const refuge = scenario === "合法盟港" ? wc.cities[2] : null;
+    if (ai) {
+      if (refuge) {
+        for (const c of wc.cities) if (c.allianceId === home.index) c.allianceId = undefined;
+        home.allianceId = refuge.allianceId = home.index;
+        refuge.owned = false;
+        assert.ok(wc.navalRoute(ship, refuge.landingPosition).length > 0);
+      } else home.allianceId = undefined;
+      removeGuardsThenCapture(home);
+      wc.updateFerries(.25);
+      assert.ok(truck.ferry === ship, "拖車確實綁定同一艘救援艦");
+      assert.ok(!victim.dead);
+    }
+    const before = [ship.x, ship.z, ship.hp];
+    if (!immediateLoad) {
+      if (ai) removeGuardsThenCapture(accident);
+      else wc.destroyCombatUnit(victim);
+      assert.ok(victim.dead && truck.dead, "確定報廢的傷車和拖車均列戰損");
+      assert.ok(!ship.dead, "運輸艦沒有沉沒");
+      assert.equal(ship.ferryStage, undefined);
+      assert.ok(!ship.recoveryMission && !ship.navalRoute && !truck.ferry && !victim.ferry);
+      assert.deepEqual([ship.x, ship.z, ship.hp], before);
+      assert.equal(truck.recoveryTransport, false);
+      assert.equal(victim.recoveryTransport, false);
+      const warLosses = () => wc.battleLogEntries.filter(e => e.rawText.includes("傷車與救援車共 2 輛列為戰損"));
+      assert.equal(warLosses().length, 1);
+      assert.equal(wc.battleLogEntries.filter(e => e.rawText.includes("救援運輸艦沉沒")).length, 0);
+      if (!ai) wc.save();
+      const state = JSON.parse(localStorageMock.getItem("warclash-save"));
+      assert.ok(!state.units.some(u => u.recoveryMission), "已結算才存檔，不可復活拖車或船運");
+      assert.ok(state.units.some(u => u.type === ship.type && u.x===before[0] && u.z===before[1]));
+      assert.ok(!state.units.some(u => u.type === "recovery" && u.x===truck.x && u.z===truck.z));
+      for (let i=0;i<10;i++) wc.updateFerries(.25);
+      assert.equal(warLosses().length,1);
+      return;
+    }
+    // 焚毀或退出的原因未保留在舊檔：仿先前存檔的單車名冊，不補記無證據的戰損。
+    victim.dead = true;
+    wc.save();
+    assert.ok(victim.dead);
+    if (immediateLoad) {
+      const state = JSON.parse(localStorageMock.getItem("warclash-save"));
+      const vesselIndex = state.units.findIndex(u => u.recoveryMission);
+      const vessel = state.units[vesselIndex];
+      const truckRecord = state.units[vessel?.rescueTruckIndex];
+      assert.equal(vessel?.ferryStage, "rescueToIsland");
+      assert.equal(vessel.rescueVictimIndex, undefined, "傷車已不在自動存檔名冊");
+      assert.equal(truckRecord?.ferryIndex, vesselIndex);
+      const rawPosition = [vessel.x, vessel.z, truckRecord.x, truckRecord.z];
+      ({wc,localStorageMock}=bootRealEngine(campMod.readCampaignFile(JSON.stringify({
+        format:"war-clash-campaign",version:1,campaign:state
+      }))));
+      ship = wc.units.find(u=>u.recoveryMission);
+      assert.ok(ship, "異常發生當下的存檔不能丟掉完好的救援船及拖車");
+      truck = ship.rescueTruck;
+      assert.equal(ship.rescueVictim,null);
+      assert.equal(ship.ferryStage,"rescueReturn");
+      assert.ok(truck?.ferry===ship && truck.mode==="aboard");
+      assert.deepEqual([ship.x,ship.z,truck.x,truck.z],rawPosition);
+    }
+    wc.updateFerries(.25);
+    assert.ok(!ship.dead && !truck.dead, "事故地的傷車消失不能判成乘員隨船沉沒");
+    assert.equal(ship.ferryStage,"rescueReturn");
+    assert.equal(ship.rescueVictim,null);
+    if (!immediateLoad) assert.equal(victim.recoveryTransport,false);
+    assert.ok(truck.ferry === ship, "拖車仍綁定同一艘救援艦");
+    assert.equal(truck.mode,"aboard");
+    assert.equal(ship.hp,before[2]);
+    assert.ok(Math.hypot(ship.x-before[0],ship.z-before[1]) < 15);
+    const atSave = [ship.x, ship.z, truck.x, truck.z];
+    wc.save();
+    const campaign = campMod.readCampaignFile(JSON.stringify({
+      format:"war-clash-campaign",version:1,campaign:JSON.parse(localStorageMock.getItem("warclash-save")),
+    }));
+    ({wc, localStorageMock} = bootRealEngine(campaign, !ai));
+    ship = wc.units.find(u => u.recoveryMission && u.ferryStage === "rescueReturn");
+    assert.ok(ship, "未把已無岸上傷車的返航任務誤判成無效存檔");
+    assert.equal(ship.rescueVictim, null);
+    truck = ship.rescueTruck;
+    assert.deepEqual([ship.x,ship.z,truck.x,truck.z],atSave);
+    assert.ok(truck.ferry === ship, "拖車仍綁定同一艘救援艦");
+    assert.equal(truck.mode,"aboard");
+    if (scenario === "無盟港") {
+      for (let i=0; i<36; i++) wc.updateFerries(.25);
+      assert.deepEqual([ship.x,ship.z,truck.x,truck.z],atSave,"沒有合法碼頭，不靠敵岸或瞬移");
+      assert.ok(!ship.dead && !truck.dead);
+      wc.damageUnit(ship, ship.max + 100);
+      wc.updateFerries(.25);
+      assert.ok(ship.dead && truck.dead,"真正沉船仍會損失船上拖車");
+      return;
+    }
+    let traversed = false;
+    for (let i=0; i<2000 && ship.ferryStage==="rescueReturn"; i++) {
+      const [x,z] = [ship.x,ship.z];
+      wc.updateFerries(.25);
+      const moved = Math.hypot(ship.x-x,ship.z-z);
+      assert.ok(moved < 15, "每個畫格按正常速度航行，不得瞬移");
+      traversed ||= moved > 0;
+    }
+    assert.ok(traversed, "有可用港口須真的沿海路返航");
+    assert.equal(ship.ferryStage, undefined);
+    assert.ok(!ship.dead && !truck.dead);
+    assert.equal(truck.ferry,null);
+    assert.equal(truck.recoveryTransport,false);
+    assert.ok(wc.cityIsland(truck) === wc.cityIsland(refuge ? wc.cities[refuge.index] : wc.base), "卸船地是合法泊位所在陸地");
+  });
+}
+
+test("救援戰損：沉船當格終止航程，已登船才算隨艦損失，不到港", () => {
+  const {wc, localStorageMock}=bootRealEngine(undefined,true);
+  const island=wc.resourceIslands.find(isl=>isl.resourceIsland && isl!==wc.cityIsland(wc.base) &&
+    !wc.cities.some(c=>wc.cityIsland(c)===isl));
+  const p=island.landingPosition.inland;
+  for (const u of wc.units) u.dead=true;
+  wc.setAutoMuster(false);
+  const truck=wc.addUnit("recovery",false,wc.ferryDock.inland.x,wc.ferryDock.inland.z,true);
+  const victim=Object.assign(wc.addUnit("tank",false,p.x,p.z,true),{disabled:true,hp:1,mode:"disabled"});
+  const ship=wc.addUnit("troopship",false,wc.ferryDock.x,wc.ferryDock.z,true);
+  wc.simulation(1/30);
+  assert.equal(ship.rescueTruck,truck);
+  assert.equal(ship.rescueVictim,victim);
+  for(let i=0;i<2000 && ["rescueDeparture","rescueToIsland"].includes(ship.ferryStage);i++) wc.updateFerries(.25);
+  assert.equal(ship.ferryStage,"rescueWaiting");
+  // 用真實任務抵達外島，再固定到兩台車登船之間的同一格。
+  ship.ferryStage="rescueBoarding";
+  Object.assign(truck,{mode:"aboard",ferry:ship,x:ship.x,z:ship.z});
+  Object.assign(victim,{mode:"embarking",ferry:ship});
+  ship.navalRoute={target:wc.ferryDock,route:[wc.ferryDock],step:0};
+  const at=[ship.x,ship.z], victimAt=[victim.x,victim.z];
+  wc.damageUnit(ship,ship.max+100);
+  assert.ok(ship.dead);
+  assert.ok(truck.dead,"已上船拖車不能被強制移回岸上");
+  assert.ok(!victim.dead,"還沒登船的戰車不會隨艦損失");
+  assert.equal(ship.ferryStage,undefined,"當格結束航程，不等待下一個模擬步");
+  assert.ok(!ship.navalRoute);
+  wc.save();
+  const state=JSON.parse(localStorageMock.getItem("warclash-save"));
+  assert.ok(!state.units.some(u=>u.recoveryMission));
+  const report=()=>wc.battleLogEntries.filter(e=>e.rawText.includes("救援運輸艦沉沒"));
+  assert.equal(report().length,1);
+  assert.match(report()[0].rawText,/1 輛隨艦損失/);
+  for(let i=0;i<10;i++)wc.updateFerries(.25);
+  assert.deepEqual([ship.x,ship.z],at);
+  assert.deepEqual([truck.x,truck.z],at,"沉船時不能把車搬回岸上");
+  assert.deepEqual([victim.x,victim.z],victimAt);
+  assert.equal(report().length,1);
+});

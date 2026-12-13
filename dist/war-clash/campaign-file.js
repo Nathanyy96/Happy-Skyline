@@ -1,4 +1,7 @@
 export const CITY_INFRASTRUCTURE_TYPES = Object.freeze(["power", "repair", "supply", "factory", "arms", "camp", "refinery"]);
+export const RECOVERY_BUILD_SECONDS = 30;
+export const cleanRescueBuild = value => value === -1 ||
+  Number.isFinite(value) && value >= 0 && value <= RECOVERY_BUILD_SECONDS ? value : undefined;
 export const FORT_REPAIR_SECONDS = 12;
 export function cleanFortRepairElapsed(value) {
   return Number.isFinite(value) && value >= 0 && value < FORT_REPAIR_SECONDS ? value : undefined;
@@ -150,7 +153,10 @@ function validate(state) {
     state.buildings.length > 120
   )
     throw Error("存檔格式或數量無效");
-  if (state.units.filter((unit) => !unit.enemy && unit.allyTroop !== true && unit.autonomousHome == null).length > maxPlayerUnits) throw Error("我方部隊超過存檔上限");
+  const ownUnits = state.units.filter(unit => unit && !unit.enemy && unit.allyTroop !== true && unit.autonomousHome == null);
+  if (ownUnits.filter(unit => unit.type !== "recovery").length > maxPlayerUnits) throw Error("我方部隊超過存檔上限");
+  if (ownUnits.filter(unit => unit.type === "recovery").length > maxPlayerUnits + state.cities.length + state.buildings.length)
+    throw Error("救援車超過存檔上限");
   const walk = (o, depth = 0) => {
     if (depth > 8) throw Error("存檔層級無效");
     if (typeof o === "number" && !Number.isFinite(o))
@@ -631,10 +637,16 @@ export function readCampaignFile(json) {
         ...(city.aiFacilityWork.openSite && {openSite:fields(city.aiFacilityWork.openSite,["x","z"])})} }),
       ...(Array.isArray(city.facilities) && { facilities: city.facilities.map((facility) => ({
         ...fields(facility, ["type", "hp", "ammo"]),
+        ...(facility.type === "repair" && cleanRescueBuild(facility.rescueBuild) != null &&
+          {rescueBuild:facility.rescueBuild}),
         ...(facility.aiSite && { aiSite: fields(facility.aiSite, ["x", "z"]) }),
       })) }),
     })),
-    buildings: state.buildings.map((building) => fields(building, ["type", "x", "z", "hp", "ammo"])),
+    buildings: state.buildings.map((building) => ({
+      ...fields(building, ["type", "x", "z", "hp", "ammo"]),
+      ...(building.type === "repair" && cleanRescueBuild(building.rescueBuild) != null &&
+        {rescueBuild:building.rescueBuild}),
+    })),
     units: state.units.map((unit) => {
       const result = fields(unit, ["type", "enemy", "x", "z", "hp", "ammo", "target", "mode",
         "disabled", "reserve", "unloaded", "formation", "resumeTarget", "raidGroup", "guardCity", "guardPostX", "guardPostZ",
