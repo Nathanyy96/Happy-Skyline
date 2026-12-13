@@ -62,3 +62,6 @@ jobs:
         run: node war-clash-autonomous-alert-browser-test.mjs
       - name: Check city rescue stations and available army counts
         run: node war-clash-recovery-roster-browser-test.mjs
+
+      - name: Check local defensive facility rules in Chromium
+        run: node war-clash-local-defense-browser-test.mjs

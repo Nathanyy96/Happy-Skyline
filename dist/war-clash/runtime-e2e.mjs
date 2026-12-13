@@ -317,7 +317,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   elevateAutonomousCity, proposeDemoteElevatedCity,
   commitUnitsToAlliedReserve, releaseUnitsFromAlliedReserve, deployAllianceJointReserve,
   updateAllianceJointReserves, updateAllianceGovernanceVotes, getPlayerAlliedReserveStats, getAllianceJointOrderStatus, updateRivalMission, syncAiAlliedReserves, scheduleReserveVisits, reserveVisitMovement, reserveFulfilsMinimum,
-  updateFuelEconomy, triggerCityUprising, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab, updateRivalCityEconomy, queueCityGroundTraining, queueCityTraining, queueCityProductionWork, updateCityGroundTraining, cityTrainingFacility, cityTrainingHasPower, aiLocalInfrastructurePower, findAiCityFacilitySite,
+  updateFuelEconomy, triggerCityUprising, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab, updateRivalCityEconomy, updateSupplyStationLanes, queueTraining, get training() { return training; }, queueCityGroundTraining, queueCityTraining, queueCityProductionWork, updateCityGroundTraining, cityTrainingFacility, cityTrainingHasPower, aiLocalInfrastructurePower, findAiCityFacilitySite,
   capture, occupyForCity, updateAutonomousSupport, addUnit, addCityFacility, order, save, loadCampaignState, playerVoyageStatus, selectCity, selectResourceIsland, damageUnit, queryCombatGrid, COMBAT_GRID_CELL,
   populateCombatGrids, allWorldFacilities, facilityCombatMarks, positionFacilityCombatMarks, updateDefensiveFacilities, isBuildingPowered, updateEnemyPatrols, batchUnitModel, updateSpecialIslandsAndSalvage, get supplyStock() { return supplyStock; },
   ALLIED_RESERVE_MAX_RATIO, ALLIED_RESERVE_WEIGHT, UPRISING_CAPTURE_SECONDS, simulation, addBuilding, base, updateSmallIslandLabel, animateSmallIslandInhabitants, updateSmallIslandInhabitantActions, bribePirateStronghold, isPirateBribeActive, salvageDrops, shots, get pirateBribedByPlayer() { return pirateBribedByPlayer; }, set pirateBribedByPlayer(v) { pirateBribedByPlayer = v; }, get pirateBribeUntil() { return pirateBribeUntil; }, set pirateBribeUntil(v) { pirateBribeUntil = v; }, PIRATE_BRIBE_DURATION, isLandPointBlocked, syncCityUpgradeVisuals, buildSpecs,
@@ -5704,4 +5704,176 @@ test("固定港口可重用岸線檢查而保持相同航線", () => {
   assert.ok(uncached.length > 1, "use a voyage that needs intermediate waypoints");
   assert.deepEqual(route(berth), uncached);
   assert.deepEqual(route(berth), uncached);
+});
+
+test("總部飛彈陣地不選裝甲救援車，仍會攔截逼近的作戰部隊", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  for (const unit of wc.units) unit.dead = true;
+  const { x, z } = wc.base;
+  const battery = wc.addBuilding("missile", x, z);
+  const truck = wc.addUnit("recovery", true, x + 7, z, true);
+  const ammo = battery.ammo;
+  wc.simulation(1 / 30);
+  assert.equal(battery.ammo, ammo, "站在射程內不代表是防禦陣地的作戰目標");
+  const tank = Object.assign(wc.addUnit("tank", true, x + 9, z, true), {
+    mode: "raid", target: null, cooldown: 1000,
+  });
+  wc.simulation(1 / 30);
+  assert.equal(battery.ammo, ammo - 1, "仍應攔截逼近的敵方作戰部隊");
+  assert.ok(!truck.dead && !tank.dead);
+});
+
+test("飛彈陣地不跨進未參與交戰的外城警戒區開火", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  for (const unit of wc.units) unit.dead = true;
+  const neighbor = wc.cities.find(city => !city.owned);
+  const battery = wc.addBuilding("missile", neighbor.x - 18, neighbor.z);
+  const guard = Object.assign(wc.addUnit("tank", true, neighbor.x, neighbor.z, true), {
+    mode: "guard", guardCity: neighbor.index, cooldown: 1000,
+  });
+  const ammo = battery.ammo;
+  wc.simulation(1 / 30);
+  assert.equal(battery.ammo, ammo, "位於自己城市內、沒有參戰的守軍不應引發總部陣地開火");
+});
+
+test("玩家佔領城受城外砲擊時，駐軍在確認命中後朝來襲團隊防守", () => {
+  const {wc}=bootRealEngine(undefined,true);
+  for (const u of wc.units) u.dead=true;
+  wc.setAutoMuster(false);
+  wc.setDefenseRaids(true);
+  wc.setRaidClock(999999);
+  const city=wc.cities.find(c=>c.name==="灰石鎮") ?? wc.cities[0];
+  Object.assign(city,{owned:true,abandoned:false,uprising:false,stock:0,hp:city.max});
+  const island=wc.cityIsland(city);
+  const line=Array.from({length:24},(_,i)=>i*Math.PI/12).map(angle=>({
+    guard:{x:city.x-7*Math.cos(angle),z:city.z-7*Math.sin(angle)},
+    enemy:{x:city.x+28*Math.cos(angle),z:city.z+28*Math.sin(angle)},
+  })).find(({guard,enemy})=>wc.cityIsland(guard)===island && wc.cityIsland(enemy)===island &&
+    !wc.isLandPointBlocked(guard,guard.x,guard.z,0,0)&&
+    !wc.isLandPointBlocked(enemy,enemy.x,enemy.z,0,0)&&worldMod.worldLandClear(island,guard,enemy));
+  assert.ok(line,"該城內外有實際同島地面");
+  const guard=Object.assign(wc.addUnit("tank",false,line.guard.x,line.guard.z,true),
+    {mode:"guard",guardCity:city.index});
+  const enemy=Object.assign(wc.addUnit("artillery",true,line.enemy.x,line.enemy.z,true),
+    {mode:"raid",target:city.index,raidGroup:12345});
+  Object.assign(wc.addUnit("artillery",true,line.enemy.x+.5,line.enemy.z+.5,true),
+    {mode:"raid",target:city.index,raidGroup:12345,cooldown:1000});
+  const initial=city.hp;
+  for(let i=0;i<28 && city.hp===initial;i++) wc.simulation(.125);
+  assert.ok(city.hp<initial,"先確定是引擎真的結算城市受擊");
+  assert.ok(city.defenseTarget === enemy,"城外命中城市後應記住實際攻擊者");
+  assert.ok(Math.hypot(enemy.x-city.x,enemy.z-city.z)>city._defHullCache.radius,"敵人仍在原本警戒區外");
+  const prior=Math.hypot(guard.x-enemy.x,guard.z-enemy.z);
+  for(let i=0;i<12;i++) wc.simulation(.125);
+  assert.ok(Math.hypot(guard.x-enemy.x,guard.z-enemy.z)<prior-1,"守軍必須縮短與攻擊者的距離");
+});
+
+test("玩家主城防守：同島待命戰車主動截擊真正的總部突襲，無關敵軍不觸發", () => {
+  const {wc}=bootRealEngine(undefined,true);
+  for (const unit of wc.units) unit.dead=true;
+  wc.setAutoMuster(false);
+  wc.setDefenseRaids(true);
+  wc.setRaidClock(999999);
+  const site=wc.headquartersDefenseSite(), island=wc.cityIsland(site);
+  const line=Array.from({length:24},(_,i)=>i*Math.PI/12).map(angle=>({
+    start:{x:site.x-10*Math.cos(angle),z:site.z-10*Math.sin(angle)},
+    hostile:{x:site.x+38*Math.cos(angle),z:site.z+38*Math.sin(angle)},
+  })).find(({start,hostile})=>wc.cityIsland(start)===island && wc.cityIsland(hostile)===island &&
+    !wc.isLandPointBlocked(start,start.x,start.z,0,0) && !wc.isLandPointBlocked(hostile,hostile.x,hostile.z,0,0) &&
+    worldMod.worldLandClear(island,start,hostile));
+  assert.ok(line);
+  const {start,hostile}=line;
+  const defender=wc.addUnit("tank",false,start.x,start.z,true);
+  const raider=Object.assign(wc.addUnit("tank",true,hostile.x,hostile.z,true),{mode:"rivalScout",target:0,recoveryTransport:true});
+  assert.ok(Math.hypot(raider.x-defender.x,raider.z-defender.z)>wc.specs.tank.range);
+  for(let i=0;i<8;i++) wc.simulation(.125);
+  assert.ok(Math.hypot(defender.x-start.x,defender.z-start.z)<.01,"不是總部威脅時不離開駐地");
+  Object.assign(raider,{mode:"raid",target:null,recoveryTransport:false,raidGroup:994,cooldown:1000});
+  const wingman=wc.addUnit("tank",true,raider.x,raider.z,true);
+  Object.assign(wingman,{mode:"raid",target:null,raidGroup:994,cooldown:1000});
+  assert.ok(wc.playerHQThreatened(site));
+  for(let i=0;i<16;i++) wc.simulation(.125);
+  assert.ok(Math.hypot(defender.x-start.x,defender.z-start.z)>1, JSON.stringify({target:defender.hqDefenseTarget?.mode, origin:defender.hqDefenseOrigin,route:defender.landAvoidance, raider:[raider.x,raider.z], def:[defender.x,defender.z],start,mode:defender.mode}));
+  assert.ok(defender.hqDefenseTarget===raider || defender.hqDefenseTarget===wingman,"鎖定真正的總部突襲部隊");
+  assert.equal(defender.mode,"idle","不改寫既有正式指令或戰役名冊");
+  assert.ok(defender.target == null);
+  const ammo=defender.ammo;
+  for(let i=0;i<120&&defender.ammo>ammo-2;i++) wc.simulation(.125);
+  assert.ok(defender.ammo<=ammo-2,"守軍必須實際連續開火，不能打一發就回去例行補給");
+  assert.ok(Math.hypot(defender.x-start.x,defender.z-start.z)>2);
+  raider.dead=wingman.dead=true;
+  for(let i=0;i<160&&defender.hqDefenseOrigin;i++) wc.simulation(.125);
+  assert.equal(defender.hqDefenseTarget,null);
+  assert.equal(defender.hqDefenseOrigin,null,"戰鬥解除後應實際返回原本待命位置");
+  assert.ok(Math.hypot(defender.x-start.x,defender.z-start.z)<=2.1);
+});
+
+test("前線補給站獨立產線並行，不占普通訓練佇列；滿編暫停、存檔續接", () => {
+  const { wc, localStorageMock } = bootRealEngine();
+  const origin = wc.base;
+  wc.addBuilding("power",origin.x + 12,origin.z);
+  const make = (x,z) => wc.addBuilding("supply",x,z);
+  const a = make(origin.x - 18,origin.z);
+  const b = make(origin.x + 22,origin.z + 8);
+  wc.queueTraining(["infantry"],0);
+  assert.equal(wc.training.length,1);
+  const originalJob = wc.training[0];
+  const trucks = () => wc.units.filter(u=>!u.dead && !u.enemy && u.type==="truck");
+  const initial = wc.friendlyCount();
+  wc.updateSupplyStationLanes(8);
+  assert.equal(trucks().length,0);
+  assert.equal(a.supplyLane.remaining,12);
+  assert.equal(b.supplyLane.remaining,12);
+  wc.save();
+  const {wc: restored,localStorageMock: restoredStorage} = bootRealEngine(JSON.parse(localStorageMock.getItem("warclash-save")));
+  assert.ok(restored.buildings.filter(f=>f.type==="supply").every(f=>f.supplyLane.remaining===12));
+  restored.updateSupplyStationLanes(12);
+  assert.equal(restored.units.filter(u=>!u.enemy && !u.dead && u.supplyStationId).length,2);
+  assert.equal(restored.friendlyCount(),initial+2);
+  assert.equal(restored.training.length,1);
+  restored.save();
+  const {wc: loaded} = bootRealEngine(JSON.parse(restoredStorage.getItem("warclash-save")));
+  loaded.updateSupplyStationLanes(90);
+  assert.equal(loaded.units.filter(u=>!u.enemy && !u.dead && u.supplyStationId).length,2);
+  assert.equal(loaded.training.length,1);
+  // 普通訓練先占一個名額；兩條補給車產線只能使用最後一格。
+  while (wc.friendlyCount() < wc.armyLimit()-2) wc.addUnit("infantry");
+  wc.updateSupplyStationLanes(12);
+  assert.equal(trucks().length,1);
+  assert.equal(wc.friendlyCount()+wc.training.length,wc.armyLimit());
+  assert.strictEqual(wc.training[0],originalJob);
+  wc.updateSupplyStationLanes(60);
+  assert.equal(trucks().length,1);
+  assert.equal(b.supplyLane.remaining,12);
+  wc.units.find(u=>!u.enemy && u.type==="infantry" && !u.dead).dead=true;
+  wc.updateSupplyStationLanes(12);
+  assert.equal(trucks().length,2);
+});
+
+test("城邦前線補給站遵守本城編制、供電和停機規則", () => {
+  const {wc}=bootRealEngine();
+  const city=wc.cities.find(c=>!c.owned && !c.abandoned && !c.uprising && c.hp>0 &&
+    c.facilities.some(f=>f.type==="supply" && f.hp>0));
+  assert.ok(city,"使用地圖現有的城邦補給站");
+  const facility=city.facilities.find(f=>f.type==="supply" && f.hp>0);
+  assert.equal(wc.cityTrainingHasPower(city,facility),true);
+  const assigned = () => wc.units.filter(u=>!u.dead && u.enemy &&
+    u.supplyStationId===facility.supplyLane?.id && u.type==="truck");
+  city.reserveRoster=Array.from({length:50},()=>"infantry");
+  wc.updateSupplyStationLanes(45);
+  assert.equal(assigned().length,0);
+  assert.equal(facility.supplyLane.remaining,20);
+  city.reserveRoster=[];
+  city.uprising=true;
+  wc.updateSupplyStationLanes(45);
+  assert.equal(assigned().length,0);
+  assert.equal(facility.supplyLane.remaining,20);
+  city.uprising=false;
+  wc.updateSupplyStationLanes(20);
+  assert.equal(assigned().length,1);
+  assert.equal(assigned()[0].guardCity,city.index);
+  assert.equal(wc.cityIsland(assigned()[0]),wc.cityIsland(city));
+  assigned()[0].disabled=true;
+  wc.updateSupplyStationLanes(40);
+  assert.equal(assigned().length,1,"失能未報廢的補給車仍然占名額");
 });
