@@ -6159,7 +6159,7 @@ test("佔領後清除前一場攻城標示，重新遭敵城攻擊才顯示交�
   const repair=mockDoc.getElementById("fortdetail");
   assert.ok(city.owned);
   assert.doesNotMatch(repair.textContent,/交戰中/,"剛接管不應顯示前一任的交戰狀態");
-  assert.match(repair.textContent,/尚未排程/);
+  assert.match(repair.textContent,/符合條件後自動修復/);
   const attacker=Object.assign(wc.addUnit("artillery",true,city.x-20,city.z,true),{
     mode:"raid",target:city.index,raidGroup:294,cooldown:1000,
   });
@@ -6171,7 +6171,7 @@ test("佔領後清除前一場攻城標示，重新遭敵城攻擊才顯示交�
   attacker.dead=wingman.dead=true;
   wc.simulation(.125); wc.updateUI();
   assert.doesNotMatch(repair.textContent,/交戰中|遭敵軍攻擊/);
-  assert.match(repair.textContent,/尚未排程/);
+  assert.match(repair.textContent,/停火等待|剛受攻擊，確認停火中/);
 });
 
 test("跨海拖救完整驗收：退盟不會讓未沉沒的船連同已登船車輛被判定損失", () => {
