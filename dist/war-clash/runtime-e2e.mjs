@@ -11,6 +11,7 @@ import * as cloudMod from "./cloud.js";
 import * as audioMod from "./audio.js";
 import * as worldMod from "./campaign-world.js";
 import * as campMod from "./campaign-file.js";
+import warClashService from "../../war-clash-service.cjs";
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const indexHtml = fs.readFileSync(path.join(dir, "index.html"), "utf8");
@@ -1056,6 +1057,146 @@ test("新戰役按草案配置 84 城、18 島、三座大陸，航點與卸載�
   assert.ok(voyage.every((p, i) => wc.waterRouteClear(i ? voyage[i - 1] : wc.ferryDock, p)));
 });
 
+
+test("普通空島可選取，灰石鎮用既有船與陸軍登島、駐守、返航及讀檔", () => {
+  let ctx = bootRealEngine(undefined, true);
+  let { wc } = ctx;
+  const islandIds = Array.from(wc.resourceIslands, (island) => island.id);
+  assert.deepEqual(islandIds, ["resource", "pirate", "ruins", "nearReef", "northReef", "bayWestReef",
+    "bayEastReef", "eastReef", "open", "openSmall"]);
+  for (const island of wc.resourceIslands.slice(3)) {
+    assert.equal(island.inhabitant, "empty");
+    assert.ok(island.label);
+    assert.equal(wc.cityIsland(island.landingPosition.inland), island);
+    assert.ok(wc.navalRoute(wc.ferryDock, island.landingPosition).length, island.name);
+    assert.ok(wc.navalRoute(island.landingPosition, wc.ferryDock).length, island.name);
+  }
+  const next = ctx.mockDoc.getElementById("nextresource");
+  const viewed = new Set();
+  for (const island of wc.resourceIslands) {
+    next.click();
+    viewed.add(ctx.mockDoc.getElementById("targetname").textContent);
+  }
+  assert.deepEqual(viewed, new Set(Array.from(wc.resourceIslands, (island) => island.name)));
+
+  wc.units.length = 0;
+  const home = wc.cities.find((city) => city.name === "灰石鎮");
+  const dock = home.landingPosition;
+  home.stock = 200;
+  let ship = wc.addUnit("landing", true, dock.x, dock.z, true);
+  const aircraft = wc.addUnit("jet", true, home.x, home.z);
+  const guards = Array.from({length:4}, () => wc.addUnit("infantry", true, home.x, home.z));
+  for (const unit of [ship, aircraft, ...guards]) Object.assign(unit, { guardCity: home.index, mode: "guard" });
+  const unitCount = wc.units.length;
+  wc.setDefenseRaids(false);
+  wc.time = 65;
+  wc.updateResourceIslandsAndAlliedOffensives();
+  assert.equal(ship.ferryStage, "boarding");
+  const islandIndex = ship.ferryIsland;
+  const boarding = guards.filter((unit) => unit.ferry === ship);
+  assert.equal(boarding.length, 3);
+  assert.equal(guards.filter((unit) => unit.mode === "guard" && !unit.ferry).length, 1);
+  assert.equal(aircraft.mode, "guard");
+  assert.equal(wc.resourceIslands[islandIndex].controller, "neutral");
+  assert.ok(boarding.every((unit) => unit.mode === "embarking" && wc.cityIsland(unit) === wc.cityIsland(home)));
+  for (let i = 0; i < 2400 && ship.ferryStage === "boarding"; i++) {
+    wc.time += 0.25;
+    wc.updateFerries(0.25);
+  }
+  assert.equal(ship.ferryStage, "outbound");
+  assert.ok(boarding.every((unit) => unit.mode === "aboard"));
+  for (let i = 0; i < 12; i++) {
+    wc.time += 0.25;
+    wc.updateFerries(0.25);
+  }
+  assert.ok(Math.hypot(ship.x - dock.x, ship.z - dock.z) > 6);
+  assert.equal(wc.resourceIslands[islandIndex].controller, "neutral");
+
+  function readSave() {
+    wc.save();
+    const state = JSON.parse(ctx.localStorageMock.getItem("warclash-save"));
+    warClashService.validate(state);
+    return campMod.readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign: state }));
+  }
+  ctx = bootRealEngine(readSave());
+  wc = ctx.wc;
+  ship = wc.units.find((unit) => unit.ferryIsland === islandIndex && unit.ferryStage === "outbound");
+  assert.ok(ship);
+  let island = wc.resourceIslands[islandIndex];
+  const passengers = wc.units.filter((unit) => unit.ferry === ship);
+  assert.equal(passengers.length, 3);
+  for (let i = 0; i < 3000 && ship.ferryStage === "outbound"; i++) {
+    wc.time += 0.25;
+    wc.updateFerries(0.25);
+  }
+  assert.equal(ship.ferryStage, "returnCoast");
+  assert.ok(passengers.every((unit) => !unit.ferry && unit.mode === "guard" && unit.resourceTarget === island &&
+    unit.guardCity === home.index && wc.cityIsland(unit) === island));
+  wc.updateResourceIslandsAndAlliedOffensives();
+  assert.equal(island.controller, "enemy");
+  assert.equal(island.occupyingCity, home.index);
+  assert.equal(island.garrisonSupply, 30);
+  assert.equal(wc.cities[home.index].stock, 170);
+  assert.equal(wc.units.length, unitCount);
+  wc.selectResourceIsland(island);
+  assert.match(ctx.mockDoc.getElementById("targetdesc").textContent, /灰石鎮駐守.*島嶼駐軍 3 支/);
+  for (let i = 0; i < 3000 && ship.ferryStage; i++) {
+    wc.time += 0.25;
+    wc.updateFerries(0.25);
+  }
+  assert.equal(ship.ferryStage, undefined);
+  assert.ok(Math.hypot(ship.x - dock.x, ship.z - dock.z) < 1.5);
+  const settled = readSave();
+  ctx = bootRealEngine(settled);
+  wc = ctx.wc;
+  island = wc.resourceIslands[islandIndex];
+  assert.equal(island.occupyingCity, home.index);
+  assert.equal(island.garrisonSupply, 30);
+  const garrison = wc.units.filter((unit) => unit.resourceTarget === island && unit.mode === "guard");
+  assert.equal(garrison.length, 3);
+  garrison[0].ammo -= 3;
+  wc.simulation(0.5);
+  assert.equal(garrison[0].ammo, wc.specs.infantry.ammo);
+  assert.equal(island.garrisonSupply, 27);
+  assert.equal(wc.cityIsland(garrison[0]), island);
+});
+
+test("空島遠征缺船時以本城造船廠付費等工時，港口毀損則暫停", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  wc.units.length = 0;
+  const island = wc.resourceIslands.find((site) => site.id === "nearReef");
+  const home = wc.cities.filter((city) => Math.hypot(city.x - city.landingPosition.inland.x,
+    city.z - city.landingPosition.inland.z) <= 95).sort((a, b) => Math.hypot(a.x - island.x, a.z - island.z) -
+      Math.hypot(b.x - island.x, b.z - island.z))[0];
+  assert.ok(home && wc.addCityFacility(home, "port", null, home.harborOutpost.post));
+  home.stock = 1000;
+  const dock = home.landingPosition;
+  for (let i = 0; i < 4; i++) {
+    const guard = wc.addUnit("infantry", true, dock.inland.x + i, dock.inland.z);
+    Object.assign(guard, { mode: "guard", guardCity: home.index });
+  }
+  wc.time = 65;
+  wc.updateResourceIslandsAndAlliedOffensives();
+  assert.equal(home.cityTraining?.type, "landing");
+  assert.equal(home.stock, 1000 - campMod.CITY_TRAINING.landing.cost);
+  assert.equal(wc.units.length, 4);
+  const shipyard = home.facilities.find((site) => site.type === "port");
+  const health = shipyard.hp;
+  shipyard.hp = 0;
+  wc.updateCityGroundTraining(24);
+  assert.equal(home.cityTraining.remaining, 24);
+  assert.equal(wc.units.length, 4);
+  shipyard.hp = health;
+  wc.updateCityGroundTraining(23);
+  assert.equal(home.cityTraining.remaining, 1);
+  assert.equal(wc.units.length, 4);
+  wc.updateCityGroundTraining(1);
+  const vessel = wc.units.find((unit) => unit.type === "landing" && unit.guardCity === home.index);
+  assert.ok(vessel && wc.waterRouteClear(dock, vessel));
+  wc.time = 133;
+  wc.updateResourceIslandsAndAlliedOffensives();
+  assert.equal(vessel.ferryStage, "boarding");
+});
 
 test("新舊地圖 84 座城市港口皆能雙向航行，曾斷線的六個新港也可互通", () => {
   const formerlyDisconnected = new Set(["西隘城", "暮谷堡", "曙光首府", "遠洋前哨", "熔岩要塞", "斷崖軍港"]);
@@ -5434,7 +5575,7 @@ test("84 城覆蓋：和平、庫存足夠且編制未滿時，每座原生城�
     for(const c of wc.cities) if(c.cityTraining) enqueued.add(c.index);
   };
   const produce=()=>new Set(wc.units
-    .filter(u=>!initialUnits.has(u)&&!u.dead&&["infantry","tank"].includes(u.type))
+    .filter(u=>!initialUnits.has(u)&&!u.dead&&Object.hasOwn(campMod.CITY_GROUND_TRAINING,u.type))
     .map(u=>u.originCity));
   for(let step=12;step<=360;step+=12) tick(step);
   const natural=produce(), ready=wc.cities.filter(pipeline);
@@ -6078,7 +6219,7 @@ test("佔領後清除前一場攻城標示，重新遭敵城攻擊才顯示交�
   const repair=mockDoc.getElementById("fortdetail");
   assert.ok(city.owned);
   assert.doesNotMatch(repair.textContent,/交戰中/,"剛接管不應顯示前一任的交戰狀態");
-  assert.match(repair.textContent,/尚未排程/);
+  assert.match(repair.textContent,/符合條件後自動修復/);
   const attacker=Object.assign(wc.addUnit("artillery",true,city.x-20,city.z,true),{
     mode:"raid",target:city.index,raidGroup:294,cooldown:1000,
   });
@@ -6090,7 +6231,7 @@ test("佔領後清除前一場攻城標示，重新遭敵城攻擊才顯示交�
   attacker.dead=wingman.dead=true;
   wc.simulation(.125); wc.updateUI();
   assert.doesNotMatch(repair.textContent,/交戰中|遭敵軍攻擊/);
-  assert.match(repair.textContent,/尚未排程/);
+  assert.match(repair.textContent,/停火等待 12 秒/);
 });
 
 test("跨海拖救完整驗收：退盟不會讓未沉沒的船連同已登船車輛被判定損失", () => {

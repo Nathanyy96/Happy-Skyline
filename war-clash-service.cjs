@@ -147,14 +147,33 @@ function validate(state) {
         entry.facilityCity < 0 || entry.facilityCity >= state.cities.length))
     )
   )) throw Error("訓練佇列資料無效");
+  const world = state.campaignLayout === "continents-v1";
+  const islandLimit = world ? 10 : 7;
+  const isOrdinaryIsland = (index) => world && Number.isInteger(index) && index >= 3 && index < islandLimit;
+  if (state.resourceIslandsState !== undefined && (
+    !Array.isArray(state.resourceIslandsState) || state.resourceIslandsState.length > islandLimit ||
+    state.resourceIslandsState.some((island, index) => island && (
+      (island.occupyingCity != null && (!isOrdinaryIsland(index) || island.controller !== "enemy" ||
+        !Number.isInteger(island.occupyingCity) || !state.cities[island.occupyingCity])) ||
+      (island.garrisonSupply != null && (island.occupyingCity == null || !Number.isFinite(island.garrisonSupply) ||
+        island.garrisonSupply < 0 || island.garrisonSupply > 30))
+    ))
+  )) throw Error("島嶼駐守資料無效");
   for (const u of state.units)
     if (
       !TYPES.has(u.type) ||
       typeof u.enemy !== "boolean" ||
-      (u.ferryIsland != null && (u.enemy || u.ferryDestination != null ||
-        !Number.isInteger(u.ferryIsland) || u.ferryIsland < 0 || u.ferryIsland >= 7 ||
+      (u.ferryIsland != null && (u.ferryDestination != null ||
+        !Number.isInteger(u.ferryIsland) || u.ferryIsland < 0 || u.ferryIsland >= islandLimit ||
         !["landing", "troopship", "supplyship", "carrier"].includes(u.type) ||
-        !["boarding", "outbound", "pickup", "returnCoast", "returnDock"].includes(u.ferryStage))) ||
+        !(u.recoveryMission === true
+          ? ["rescueDeparture", "rescueToIsland", "rescueWaiting", "rescueBoarding", "rescueReturn"].includes(u.ferryStage)
+          : (!u.enemy || isOrdinaryIsland(u.ferryIsland) && Number.isInteger(u.guardCity) &&
+            u.raidGroup == null && u.ferryJointOrderId == null && u.ferryStage !== "pickup") &&
+            ["boarding", "outbound", "crossing", "arrival", "pickup", "returnCoast", "returnDock", "returnSea"].includes(u.ferryStage)))) ||
+      (u.resourceGuardIsland != null && (!Number.isInteger(u.resourceGuardIsland) ||
+        u.resourceGuardIsland < 0 || u.resourceGuardIsland >= islandLimit ||
+        (u.enemy && !(isOrdinaryIsland(u.resourceGuardIsland) && Number.isInteger(u.guardCity))))) ||
       (u.allyTroop != null && typeof u.allyTroop !== "boolean") ||
       (u.allyTroop === true && (u.enemy || !Number.isInteger(u.allyHome) ||
         u.allyHome < 0 || u.allyHome >= state.cities.length)) ||

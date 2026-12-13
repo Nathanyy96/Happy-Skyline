@@ -216,6 +216,18 @@ function validate(state) {
         entry.facilityCity < 0 || entry.facilityCity >= state.cities.length))
     )
   )) throw Error("訓練佇列資料無效");
+  const world = state.campaignLayout === WORLD_LAYOUT;
+  const islandLimit = world ? 10 : 7;
+  const isOrdinaryIsland = (index) => world && Number.isInteger(index) && index >= 3 && index < islandLimit;
+  if (state.resourceIslandsState !== undefined && (
+    !Array.isArray(state.resourceIslandsState) || state.resourceIslandsState.length > islandLimit ||
+    state.resourceIslandsState.some((island, index) => island && (
+      (island.occupyingCity != null && (!isOrdinaryIsland(index) || island.controller !== "enemy" ||
+        !Number.isInteger(island.occupyingCity) || !state.cities[island.occupyingCity])) ||
+      (island.garrisonSupply != null && (island.occupyingCity == null || !Number.isFinite(island.garrisonSupply) ||
+        island.garrisonSupply < 0 || island.garrisonSupply > 30))
+    ))
+  )) throw Error("島嶼駐守資料無效");
   for (const u of state.units)
     if (
       !TYPES.has(u.type) ||
@@ -224,19 +236,22 @@ function validate(state) {
         u.ferrySupport || u.ferryJointOrderId != null || u.raidGroup != null ||
         !["boarding","outbound","crossing","arrival","aidStandby","pickup","returnCoast","returnSea","returnDock"].includes(u.ferryStage))) ||
       (u.ferryIsland != null && (u.ferryDestination != null ||
-        !Number.isInteger(u.ferryIsland) || u.ferryIsland < 0 || u.ferryIsland >= 7 ||
+        !Number.isInteger(u.ferryIsland) || u.ferryIsland < 0 || u.ferryIsland >= islandLimit ||
         !isFerryType(u.type) ||
         !(u.recoveryMission === true
           ? ["rescueDeparture", "rescueToIsland", "rescueWaiting", "rescueBoarding", "rescueReturn"].includes(u.ferryStage)
-          : !u.enemy && ["boarding", "outbound", "crossing", "arrival", "pickup", "returnCoast", "returnDock", "returnSea"].includes(u.ferryStage)))) ||
+          : (!u.enemy || isOrdinaryIsland(u.ferryIsland) && Number.isInteger(u.guardCity) &&
+            u.raidGroup == null && u.ferryJointOrderId == null && u.ferryStage !== "pickup") &&
+            ["boarding", "outbound", "crossing", "arrival", "pickup", "returnCoast", "returnDock", "returnSea"].includes(u.ferryStage)))) ||
       (u.ferryManifestSize != null && (!isFerryType(u.type) || !Number.isInteger(u.ferryManifestSize) ||
         u.ferryManifestSize < 1 || u.ferryManifestSize > 8)) ||
       (u.ferryLeftAshore != null && (u.enemy || !isFerryType(u.type) ||
         !["returnDock", "returnCoast", "returnSea"].includes(u.ferryStage) ||
         !Number.isInteger(u.ferryLeftAshore) || u.ferryLeftAshore < 1 ||
         !Number.isInteger(u.ferryManifestSize) || u.ferryLeftAshore > u.ferryManifestSize)) ||
-      (u.resourceGuardIsland != null && (u.enemy || !Number.isInteger(u.resourceGuardIsland) ||
-        u.resourceGuardIsland < 0 || u.resourceGuardIsland >= 7)) ||
+      (u.resourceGuardIsland != null && (!Number.isInteger(u.resourceGuardIsland) ||
+        u.resourceGuardIsland < 0 || u.resourceGuardIsland >= islandLimit ||
+        (u.enemy && !(isOrdinaryIsland(u.resourceGuardIsland) && Number.isInteger(u.guardCity))))) ||
       (u.reserveCity != null && (!u.enemy || !Number.isInteger(u.reserveCity) ||
         u.reserveCity < 0 || u.reserveCity >= state.cities.length)) ||
       (u.guardCity != null && (!Number.isInteger(u.guardCity) ||
@@ -548,7 +563,7 @@ export function readCampaignFile(json) {
     }),
     ...(Array.isArray(state.resourceIslandsState) && {
       resourceIslandsState: state.resourceIslandsState.slice(0, 12).map((isl) =>
-        isl && typeof isl === "object" ? fields(isl, ["name", "inhabitant", "controller", "loyalty", "bribed", "bribeUntil", "outpost"]) : null),
+        isl && typeof isl === "object" ? fields(isl, ["name", "inhabitant", "controller", "loyalty", "bribed", "bribeUntil", "outpost", "occupyingCity", "garrisonSupply"]) : null),
     }),
     ...(state.view && typeof state.view === "object" && {
       view: fields(state.view, ["x", "z", "yaw", "zoom", "selected", "overview"]),
