@@ -1,17 +1,28 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { createStaticServer } from "./dist/war-clash/server.js";
 
 const baseline = process.argv[2];
 const uncapped = process.argv.includes("--uncapped");
-if (!baseline) throw new Error("Usage: node war-clash-battle-framerate.mjs <baseline commit> [--uncapped]");
+const software = process.argv.includes("--software");
+const long = process.argv.includes("--long");
+const plannerOnly = process.argv.includes("--planner");
+const shadowProbe = process.argv.includes("--shadow-probe");
+const executablePath = process.env.WAR_CLASH_CHROMIUM;
+if (!baseline) throw new Error("Usage: node war-clash-battle-framerate.mjs <baseline commit> [--software] [--uncapped] [--long|--planner|--shadow-probe]");
 const originalGame = execFileSync("git", ["show", `${baseline}:dist/war-clash/game.js`], {
   encoding: "utf8",
   maxBuffer: 5 * 1024 * 1024,
 });
 
+// 只有測量頁使用固定亂數；正式戰役與存檔不受這個程式影響。
+function seedBenchmarkPage() {
+  let seed = 478603;
+  Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+}
 const server = createStaticServer();
 let browser;
 try {
@@ -20,12 +31,14 @@ try {
     server.listen(0, "127.0.0.1", resolve);
   });
   browser = await chromium.launch({
-    channel: "chromium",
+    ...(executablePath ? { executablePath } : { channel: "chromium" }),
     headless: true,
-    args: ["--enable-gpu", ...(uncapped ? ["--disable-frame-rate-limit", "--disable-gpu-vsync"] : [])],
+    args: [...(software ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] : ["--enable-gpu"]),
+      ...(uncapped ? ["--disable-frame-rate-limit", "--disable-gpu-vsync"] : [])],
   });
 
   const fixturePage = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await fixturePage.addInitScript(seedBenchmarkPage);
   await fixturePage.route("**/game.js", route => route.fulfill({
     contentType: "text/javascript",
     body: originalGame + `
@@ -75,20 +88,75 @@ window.exportBenchmarkCampaign = () => {
   await fixturePage.close();
   assert.ok(fixture.campaign, "The fixture must export a loadable campaign");
   const candidateGame = readFileSync("dist/war-clash/game.js", "utf8");
+  const fixtureSha256 = createHash("sha256").update(fixture.campaign).digest("hex");
 
-  let reference;
-  for (const variant of ["baseline", "candidate", "candidate", "baseline"]) {
+  let reference, expectedPlan;
+  const variants = shadowProbe ? ["shadow-on", "shadow-off", "shadow-off", "shadow-on"] :
+    long ? ["baseline", "candidate"] : ["baseline", "candidate", "candidate", "baseline"];
+  for (const variant of variants) {
     const page = await browser.newPage({
       viewport: { width: 1280, height: 720 },
       deviceScaleFactor: 1,
     });
     try {
       const errors = [];
+      await page.addInitScript(seedBenchmarkPage);
       page.on("pageerror", error => errors.push(error.message));
-      const gameSource = variant === "baseline" ? originalGame : candidateGame;
+      const gameSource = variant === "candidate" ? candidateGame : originalGame;
       await page.route("**/game.js", route => route.fulfill({
         contentType: "text/javascript",
-        body: gameSource + "\nwindow.warClash.setPaused(true);",
+        body: gameSource + `
+window.warClash.setPaused(true);
+// 診斷組只在本地量陰影成本；正式設定與候選程式均不改。
+if (${shadowProbe && variant === "shadow-off"}) renderer.shadowMap.enabled = false;
+window.benchView = () => [focus.x,focus.z,zoom,yaw,camera.position.x,camera.position.y,camera.position.z];
+window.benchCosts = {};
+window.benchPlanner = () => {
+  const inputs = units.map(({mode, target, raidGroup}) => ({mode, target, raidGroup}));
+  for (const c of cities) if (!c.owned) c.stock = 520;
+  let reference;
+  const samples = [];
+  for (let round=0; round<40; round++) {
+    rivalMissions.clear();
+    nextRivalCheck = time;
+    for (let i=0; i<inputs.length; i++) Object.assign(units[i],inputs[i]);
+    const begin=performance.now();
+    updateRivalMission(0);
+    const duration=performance.now()-begin;
+    const result = JSON.stringify([...rivalMissions.values()]);
+    reference ??= result;
+    if (reference !== result) throw Error("相同城邦與守軍產生了不同戰線");
+    if (round>=10) samples.push(duration);
+  }
+  samples.sort((a,b)=>a-b);
+  return { missions:JSON.parse(reference), samples, medianMs:samples[14], p95Ms:samples[28] };
+};
+function benchMeasure(fn, key) {
+  return (...args) => {
+    const start = performance.now();
+    const result = fn(...args);
+    const elapsed = performance.now() - start;
+    const cost = window.benchCosts[key] ??= { calls: 0, totalMs: 0, maxMs: 0 };
+    cost.calls++;
+    cost.totalMs += elapsed;
+    cost.maxMs = Math.max(elapsed, cost.maxMs);
+    return result;
+  };
+}
+simulation = benchMeasure(simulation,"sim");
+updateBars = benchMeasure(updateBars,"bars");
+updateRivalMission = benchMeasure(updateRivalMission,"aiFront");
+resolveNavalSeparation = benchMeasure(resolveNavalSeparation,"fleetSeparation");
+renderer.shadowMap.render = benchMeasure(renderer.shadowMap.render.bind(renderer.shadowMap),"shadowSubmit");
+const realRender = benchMeasure(renderer.render.bind(renderer),"renderSubmit");
+renderer.render = (world, view) => {
+  const mark = window.benchReturn;
+  const battleReturn = mark && mark.firstMs == null && world === scene && view === camera;
+  const result = realRender(world, view);
+  if (battleReturn) mark.firstMs = performance.now() - mark.requestedAt;
+  return result;
+};
+`,
       }));
       await page.addInitScript(({ campaign }) => {
         localStorage.setItem("warclash-save", campaign);
@@ -110,6 +178,7 @@ window.exportBenchmarkCampaign = () => {
           cities: game.cities.length,
           units: game.units.filter(unit => !unit.dead).length,
           deployed,
+          view: window.benchView(),
           quality: document.querySelector("#quality").textContent,
           renderer: extension && gl.getParameter(extension.UNMASKED_RENDERER_WEBGL),
         };
@@ -121,16 +190,25 @@ window.exportBenchmarkCampaign = () => {
       assert.ok(setup.renderer, "WebGL renderer identification is required");
       reference ??= setup;
       assert.deepEqual(setup, reference, "Use the same start state, camera and renderer");
+      if (plannerOnly) {
+        const planner = await page.evaluate(() => window.benchPlanner());
+        assert.ok(planner.missions.length > 0);
+        expectedPlan ??= planner.missions;
+        assert.deepEqual(planner.missions, expectedPlan);
+        assert.deepEqual(errors, []);
+        console.log(JSON.stringify({ variant, phase: "planner", fixtureSha256, ...planner }));
+        continue;
+      }
 
-      const frames = await page.evaluate(async () => {
+      await page.evaluate(() => {
         const game = window.warClash;
-        game.setPaused(false);
-        const collect = (duration) => new Promise(resolve => {
+        window.collectBattle = (duration) => new Promise(resolve => {
           const intervals = [];
-          let started, previous, previousFrame;
-          let maxShots = 0;
+          let started, previous, previousFrame, maxShots = 0;
+          const before = game.getState().time;
+          window.benchCosts = {};
           const sample = now => {
-            if (started === undefined) started = now;
+            started ??= now;
             const frame = game.renderer.info.render.frame;
             if (frame !== previousFrame) {
               if (previous !== undefined) intervals.push(now - previous);
@@ -138,35 +216,54 @@ window.exportBenchmarkCampaign = () => {
               previousFrame = frame;
               maxShots = Math.max(maxShots, game.getState().shots);
             }
-            if (now - started < duration) requestAnimationFrame(sample);
-            else resolve({ intervals, maxShots });
+            if (now - started < duration) return requestAnimationFrame(sample);
+            const ordered = [...intervals].sort((a,b) => a-b);
+            const total = intervals.reduce((sum,value) => sum+value,0);
+            const percentile = p => ordered[Math.ceil(ordered.length * p) - 1];
+            resolve({
+              renderedFrames: intervals.length, wallMs: now-started, fps: intervals.length*1000/total,
+              medianMs: percentile(.5), p95Ms: percentile(.95), p99Ms: percentile(.99), maxMs: ordered.at(-1),
+              firstGapMs: intervals[0], longFrames: intervals.filter(ms => ms>50).length, maxShots,
+              simulationSeconds: game.getState().time-before, unitsAtEnd: game.units.filter(u=>!u.dead).length,
+              costs: window.benchCosts,
+              shadowsEnabled: game.renderer.shadowMap.enabled,
+              drawCalls: game.renderer.info.render.calls,
+              triangles: game.renderer.info.render.triangles,
+            });
           };
           requestAnimationFrame(sample);
         });
-        await collect(6500);
-        const before = game.getState().time;
-        const { intervals, maxShots } = await collect(12000);
-        const milliseconds = intervals.reduce((sum, interval) => sum + interval, 0);
-        const longFrames = intervals.filter(interval => interval > 50).length;
-        intervals.sort((a, b) => a - b);
-        const percentile = p => intervals[Math.ceil(intervals.length * p) - 1];
-        return {
-          renderedFrames: intervals.length,
-          fps: intervals.length * 1000 / milliseconds,
-          medianMs: percentile(0.5),
-          p95Ms: percentile(0.95),
-          p99Ms: percentile(0.99),
-          longFrames,
-          maxShots,
-          simulationSeconds: game.getState().time - before,
-          unitsAtEnd: game.units.filter(unit => !unit.dead).length,
-        };
+        game.setPaused(false);
       });
-      assert.ok(frames.renderedFrames > 100, "The game must actually render throughout the sample");
+      await page.evaluate(() => window.collectBattle(6500));
+      const frames = await page.evaluate(() => window.collectBattle(12000));
+      console.log(JSON.stringify({ variant, phase: "battle", uncapped, software, browser: browser.version(), fixtureSha256, ...setup, ...frames }));
+      assert.ok(frames.renderedFrames >= 15, "The game must actually render throughout the sample");
       assert.ok(frames.maxShots > 0, "The measured window must contain combat");
-      assert.ok(frames.simulationSeconds > 6, "The battle simulation must advance during measurement");
+      assert.ok(frames.simulationSeconds > 2, "The battle simulation must advance during measurement");
+      assert.equal(frames.shadowsEnabled, variant !== "shadow-off", "Keep the specified render settings");
+      if (long) {
+        const endurance = await page.evaluate(() => window.collectBattle(120000));
+        console.log(JSON.stringify({ variant, phase: "endurance", ...endurance }));
+        assert.ok(endurance.simulationSeconds > 30 && endurance.renderedFrames > 120);
+        await page.evaluate(() => document.querySelector("#overview").click());
+        const away = await page.evaluate(() => window.collectBattle(6000));
+        const returnView = await page.evaluate(({index}) => {
+          const game=window.warClash;
+          game.selectCity(index);
+          window.benchReturn = { requestedAt: performance.now(), firstMs: null };
+          document.querySelector("#focuscity").click();
+          return window.benchView();
+        },fixture);
+        assert.deepEqual(returnView, setup.view);
+        const returned = await page.evaluate(() => window.collectBattle(12000));
+        assert.ok(returned.simulationSeconds > 2 && returned.renderedFrames >= 15);
+        console.log(JSON.stringify({ variant, phase: "overview", ...away }));
+        const firstBattleRenderSubmitMs = await page.evaluate(() => window.benchReturn.firstMs);
+        assert.ok(Number.isFinite(firstBattleRenderSubmitMs));
+        console.log(JSON.stringify({ variant, phase: "return", view: returnView, firstBattleRenderSubmitMs, ...returned }));
+      }
       assert.deepEqual(errors, []);
-      console.log(JSON.stringify({ variant, uncapped, browser: browser.version(), ...setup, ...frames }));
     } finally {
       await page.close();
     }

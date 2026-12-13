@@ -316,7 +316,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   startAllianceVote, castPlayerAllianceVote, resolveAllianceVote, advanceAllianceBallots, updateActiveAllianceVotes, computeVoteTally, getVoteCooldownRemaining,
   elevateAutonomousCity, proposeDemoteElevatedCity,
   commitUnitsToAlliedReserve, releaseUnitsFromAlliedReserve, deployAllianceJointReserve,
-  updateAllianceJointReserves, updateAllianceGovernanceVotes, getPlayerAlliedReserveStats, getAllianceJointOrderStatus, updateRivalMission, syncAiAlliedReserves, scheduleReserveVisits, reserveVisitMovement, reserveFulfilsMinimum,
+  updateAllianceJointReserves, updateAllianceGovernanceVotes, getPlayerAlliedReserveStats, getAllianceJointOrderStatus, updateRivalMission, snapshotRivalPlanningGuards, activeJointUnitOrder, syncAiAlliedReserves, scheduleReserveVisits, reserveVisitMovement, reserveFulfilsMinimum,
   setCombatTestSeed(value) { seed = value; }, updateFuelEconomy, triggerCityUprising, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab, updateRivalCityEconomy, updateSupplyStationLanes, queueTraining, get training() { return training; }, queueCityGroundTraining, queueCityTraining, queueCityProductionWork, updateCityGroundTraining, cityTrainingFacility, cityTrainingHasPower, aiLocalInfrastructurePower, findAiCityFacilitySite, availableCampCrew, findOpenLandCampSite, openLandCampSiteLegal, guardPost,
   capture, occupyForCity, updateAutonomousSupport, addUnit, addCityFacility, applyFacilityCombatDamage, order, save, loadCampaignState, playerVoyageStatus, selectCity, selectResourceIsland, damageUnit, destroyCombatUnit, queryCombatGrid, COMBAT_GRID_CELL,
   populateCombatGrids, allWorldFacilities, facilityCombatMarks, positionFacilityCombatMarks, updateDefensiveFacilities, isBuildingPowered, updateEnemyPatrols, batchUnitModel, updateSpecialIslandsAndSalvage, get supplyStock() { return supplyStock; },
@@ -6852,4 +6852,31 @@ test("救援戰損：沉船當格終止航程，已登船才算隨艦損失，�
   assert.deepEqual([truck.x,truck.z],at,"沉船時不能把車搬回岸上");
   assert.deepEqual([victim.x,victim.z],victimAt);
   assert.equal(report().length,1);
+});
+
+test("城際戰線規劃的單次守軍快照依照原本條件、城市與部隊順序", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  const a = wc.cities.find(c => !c.owned);
+  const add = (type, state = {}, enemy = true) => Object.assign(
+    wc.addUnit(type, enemy, a.x + 5, a.z + 2, true),
+    { guardCity: a.index, mode: "guard" }, state
+  );
+  const tank = add("tank");
+  const infantry = add("infantry");
+  const air = add("jet");
+  const disabled = add("tank", { disabled:true });
+  const sea = add("ship");
+  const friend = add("tank", {}, false);
+  const scout = add("tank", {mode:"rivalScout"});
+  const camp = add("tank", {resourceTarget:wc.resourceIslands[0]});
+  const reference = index => wc.units.filter(u => u.enemy && !u.dead && !u.disabled &&
+    !wc.activeJointUnitOrder(u) && u.guardCity === index && u.mode === "guard" &&
+    !u.resourceTarget && wc.specs[u.type].domain !== "sea");
+  const groups = wc.snapshotRivalPlanningGuards();
+  for (const city of wc.cities) assert.deepEqual(Array.from(groups.get(city.index) ?? []),
+    Array.from(reference(city.index)));
+  assert.deepEqual(Array.from(groups.get(a.index)).slice(-3), [tank, infantry, air]);
+  for (const u of [disabled,sea,friend,scout,camp]) assert.ok(!groups.get(a.index).includes(u));
+  tank.mode = "rivalAttack";
+  assert.ok(!wc.snapshotRivalPlanningGuards().get(a.index).includes(tank));
 });

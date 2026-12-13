@@ -12076,9 +12076,22 @@ function updateAllianceDefense(now = false, focusIndex = null) {
   return sent;
 }
 
+function isAvailableRivalGuard(unit) {
+  return unit.enemy && !unit.dead && !unit.disabled && unit.mode === "guard" &&
+    !unit.resourceTarget && specs[unit.type].domain !== "sea" && !activeJointUnitOrder(unit);
+}
 function rivalGuards(index) {
-  return units.filter((unit) => unit.enemy && !unit.dead && !unit.disabled && !activeJointUnitOrder(unit) &&
-    unit.guardCity === index && unit.mode === "guard" && !unit.resourceTarget && specs[unit.type].domain !== "sea");
+  return units.filter((unit) => unit.guardCity === index && isAvailableRivalGuard(unit));
+}
+function snapshotRivalPlanningGuards() {
+  const byCity = new Map();
+  for (const unit of units) {
+    if (!Number.isInteger(unit.guardCity) || !isAvailableRivalGuard(unit)) continue;
+    let guards = byCity.get(unit.guardCity);
+    if (!guards) byCity.set(unit.guardCity, guards = []);
+    guards.push(unit);
+  }
+  return byCity;
 }
 function validReserveEntry(entry) {
   if (typeof entry === "string") return Object.hasOwn(specs, entry);
@@ -13393,10 +13406,11 @@ function updateRivalMission(dt = 0) {
     } else if (phase === "scout" && away.some((unit) =>
       Math.hypot(unit.x - destination.x, unit.z - destination.z) < 16)) {
       returnHome();
-      const reserves = rivalGuards(source).filter((unit) =>
+      const homeGuards = rivalGuards(source);
+      const reserves = homeGuards.filter((unit) =>
         specs[unit.type].damage > 0 && !specs[unit.type].antiAir && unit.ammo > 0);
       reserves.sort((a, b) => Number(specs[b.type].domain === "land") - Number(specs[a.type].domain === "land"));
-      if (rivalGuards(source).length < 2 || reserves.length < 2) {
+      if (homeGuards.length < 2 || reserves.length < 2) {
         rivalMissions.delete(source);
         continue;
       }
@@ -13434,20 +13448,25 @@ function updateRivalMission(dt = 0) {
   if (time < nextRivalCheck || rivalMissions.size >= maxRivalFronts) return;
   nextRivalCheck = time + 32;
   const busy = new Set([...rivalMissions.values()].flatMap(({ source, target }) => [source, target]));
+  // 候選蒐集階段不會更動部隊；每輪只讀一次守軍，之後再依既有排序出兵。
+  const planningGuards = snapshotRivalPlanningGuards();
   const candidates = [];
   for (const [source, city] of cities.entries()) {
     if (city.owned || isJuniorAlliedCity(city) || busy.has(source)) continue; // 次等盟軍城市不得獨立發動進攻
-    const guards = rivalGuards(source);
-    if (guards.length < 2 || city.stock < 340) continue;
+    if (city.stock < 340) continue;
+    const guards = planningGuards.get(source);
+    if (!guards || guards.length < 2) continue;
+    const originIsland = cityIsland(city);
+    const canCross = guards.some((g) => specs[g.type].domain === "air" || isFerry(g));
     for (const [target, other] of cities.entries()) {
       const reclaim = city.allianceId != null && other.formerAllianceId === city.allianceId;
       const playerTarget = allowRaids && other.owned && !playerAllied(city);
       if (source === target || (other.owned && !playerTarget) || busy.has(target) ||
-          (!playerTarget && citiesAllied(city, other)) || (cityIsland(city) !== cityIsland(other) && !guards.some((g) => specs[g.type].domain === "air" || isFerry(g))) ||
-          (!playerTarget && !rivalGuards(target).length) ||
-          Math.hypot(city.x - other.x, city.z - other.z) > 480) continue;
+          (!playerTarget && (!planningGuards.has(target) || citiesAllied(city, other)))) continue;
       const distance = Math.hypot(city.x - other.x, city.z - other.z);
-      const crossing = cityIsland(city) !== cityIsland(other);
+      if (distance > 480) continue;
+      const crossing = originIsland !== cityIsland(other);
+      if (crossing && !canCross) continue;
       candidates.push({ source, target, guards, reclaim, playerTarget, score: distance + (crossing ? 160 : 0) });
     }
   }
