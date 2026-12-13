@@ -10834,22 +10834,27 @@ function loadCampaignState(s) {
       if (record.recoveryMission === true) {
         const truck = restoredUnits[record.rescueTruckIndex];
         const victim = restoredUnits[record.rescueVictimIndex];
+        const aboardThisFerry = (cargoIndex) => unitRecords[cargoIndex]?.mode === "aboard" &&
+          unitRecords[cargoIndex]?.ferryIndex === index;
         const returningWithCargo = record.ferryStage === "rescueReturn" &&
-          [record.rescueTruckIndex, record.rescueVictimIndex].every((cargoIndex) =>
-            unitRecords[cargoIndex]?.mode === "aboard" && unitRecords[cargoIndex]?.ferryIndex === index);
+          [record.rescueTruckIndex, record.rescueVictimIndex].every(aboardThisFerry);
+        // 傷車已從任務中移除時，只還原明確屬於此船的已登船拖車。
+        const returningWithTruckOnly = record.ferryStage === "rescueReturn" &&
+          record.rescueVictimIndex == null && !truck?.disabled && aboardThisFerry(record.rescueTruckIndex);
         // 已登船的拖車在原城失守後仍須讀回，不能因傷車尚未接運而消失。
         const holdingRescueTruck = unit.enemy && cities[unit.guardCity]?.owned &&
           ["rescueToIsland", "rescueReturn"].includes(record.ferryStage) &&
-          unitRecords[record.rescueTruckIndex]?.mode === "aboard" &&
-          unitRecords[record.rescueTruckIndex]?.ferryIndex === index;
-        if (isFerry(unit) && truck?.type === "recovery" && victim?.disabled && truck !== victim &&
-            truck.enemy === unit.enemy && (canRecoverUnit(truck, victim) || returningWithCargo || holdingRescueTruck) &&
-            truck.recoveryTransport && victim.recoveryTransport) {
+          aboardThisFerry(record.rescueTruckIndex);
+        const hasRescuePair = truck && victim?.disabled && truck !== victim && victim.recoveryTransport &&
+          (canRecoverUnit(truck, victim) || returningWithCargo || holdingRescueTruck);
+        if (isFerry(unit) && truck?.type === "recovery" &&
+            truck.enemy === unit.enemy && truck.recoveryTransport && (returningWithTruckOnly || hasRescuePair)) {
           unit.recoveryMission = true;
           unit.rescueTruck = truck;
-          unit.rescueVictim = victim;
+          unit.rescueVictim = returningWithTruckOnly ? null : victim;
           const destination = resourceIslands[record.ferryIsland] ?? cities[record.ferryDestination];
-          truck.rescuePickup = destination?.landingPosition.inland ?? unitRecords[record.rescueTruckIndex]?.rescuePickup;
+          truck.rescuePickup = returningWithTruckOnly ? null :
+            destination?.landingPosition.inland ?? unitRecords[record.rescueTruckIndex]?.rescuePickup;
         } else {
           if (truck) truck.recoveryTransport = false;
           if (victim) victim.recoveryTransport = false;
@@ -10863,6 +10868,7 @@ function loadCampaignState(s) {
       if (isFerry(unit) && ["boarding", "outbound", "crossing", "arrival", "pickup", "rescueDeparture", "rescueToIsland", "rescueWaiting", "rescueBoarding", "rescueReturn",
         "returnCoast", "returnSea", "returnDock", "aidStandby"].includes(record.ferryStage) &&
           (cities[record.ferryDestination] ||
+            (unit.recoveryMission && record.ferryStage === "rescueReturn" && !unit.rescueVictim) ||
             (unit.enemy && record.ferryDestination === PLAYER_HQ_DEFENSE && record.raidGroup == null &&
               record.ferryJointOrderId == null && ["boarding","outbound","crossing","arrival","aidStandby","pickup",
                 "returnCoast","returnSea","returnDock"].includes(record.ferryStage)) ||
@@ -15004,17 +15010,31 @@ function updateFerries(dt) {
     if (!ship.ferryStage) continue;
     if (ship.recoveryMission) {
       const truck = ship.rescueTruck;
-      const victim = ship.rescueVictim;
+      let victim = ship.rescueVictim;
       const cargo = units.filter((unit) => !unit.dead && unit.ferry === ship);
       const city = ferryMissionDestination(ship);
+      const truckAboard = truck?.ferry === ship && truck.mode === "aboard" && !truck.dead && !truck.disabled;
+      if (!ship.dead && truckAboard && victim?.dead) {
+        // 傷車在岸上被清除，不是船沉。保留船上拖車，沿合法海路返港；沒有盟港就等候。
+        if (truck.tow === victim) releaseTow(truck);
+        victim.recoveryTransport = false;
+        truck.rescuePickup = null;
+        ship.rescueVictim = victim = null;
+        ship.ferryStage = "rescueReturn";
+        ship.ferryProgress = null;
+        ship.navalRoute = null;
+        if (!ship.enemy) logBattle("岸上的救援目標已不存在，運輸艦搭載拖車返港。", "warn", ship);
+      }
+      const returningWithTruckOnly = ship.ferryStage === "rescueReturn" && truckAboard && !victim;
       const returningWithCargo = ship.ferryStage === "rescueReturn" && [truck, victim].every((unit) =>
         unit && unit.ferry === ship && unit.mode === "aboard");
       const home = ship.enemy ? cities[ship.guardCity] : cities[ship.ferryOriginCity];
       const holdingRescueTruck = ship.enemy && (!home || home.owned) &&
         ["rescueToIsland", "rescueReturn"].includes(ship.ferryStage) &&
         truck?.ferry === ship && truck.mode === "aboard";
-      if (ship.dead || !city || !truck || !victim || truck.dead || truck.disabled ||
-          victim.dead || (!returningWithCargo && !holdingRescueTruck && !canRecoverUnit(truck, victim))) {
+      if (ship.dead || !truck || truck.dead || truck.disabled ||
+          (!returningWithTruckOnly && (!city || !victim || victim.dead ||
+            (!returningWithCargo && !holdingRescueTruck && !canRecoverUnit(truck, victim))))) {
         releaseFerry(ship, cargo);
         continue;
       }
@@ -15130,7 +15150,7 @@ function updateFerries(dt) {
         ship.rescueTruck = ship.rescueVictim = null;
         truck.rescuePickup = null;
         truck.recoveryTransport = false;
-        victim.recoveryTransport = false;
+        if (victim) victim.recoveryTransport = false;
         releaseFerry(ship, []);
         save();
         if (landedVictim && !ship.enemy) notify(truck.tow === victim
@@ -15139,7 +15159,7 @@ function updateFerries(dt) {
       } else {
         truck.x = ship.x;
         truck.z = ship.z;
-        if (victim.ferry === ship) {
+        if (victim?.ferry === ship) {
           victim.x = ship.x;
           victim.z = ship.z;
         }
