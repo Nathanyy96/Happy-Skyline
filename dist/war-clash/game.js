@@ -1683,6 +1683,8 @@ function advanceUnit(unit, dx, dz) {
   const domain = specs[unit.type].domain;
   if (domain === "land" && (!groundCanMove(unit, x, z) ||
       unit.landAvoidance?.hazards.some((hazard) => warningZoneIntersects(unit, {x, z}, hazard)))) return;
+  if (domain === "air" && unit.cityAvoidance?.mode === unit.mode && unit.cityAvoidance.target === unit.target &&
+      unit.cityAvoidance.hazards.some(h => warningZoneIntersects(unit,{x,z},h))) return;
   if (domain === "sea") {
     const r = isShipNearAssignedStation(unit) ? 1.35 : shipHullRadius(unit.type);
     if (!seaHullClear(x, z, r)) {
@@ -1733,6 +1735,50 @@ function warningZoneIntersects(from, to, hazard) {
   const fraction = clamp(-projected / (dx * dx + dz * dz || 1), 0, 1);
   return (ox + dx * fraction) ** 2 + (oz + dz * fraction) ** 2 < limit;
 }
+// 空軍巡航沒有地形障礙；在重疊警戒區之間找完整的安全折線。
+function airPatrolBypass(unit, goal, hazards) {
+  const inside = (spot, h, pad=0) => (spot.x-h.x)**2 + (spot.z-h.z)**2 < (h.radius+pad)**2;
+  if (hazards.some(h => inside(goal, h))) return null;
+  const start = { x:unit.x, z:unit.z };
+  const legDistance = (hazard) => {
+    const dx=goal.x-start.x, dz=goal.z-start.z;
+    const t=clamp(((hazard.x-start.x)*dx+(hazard.z-start.z)*dz)/(dx*dx+dz*dz || 1),0,1);
+    return Math.hypot(start.x+t*dx-hazard.x,start.z+t*dz-hazard.z)-hazard.radius;
+  };
+  const points = [start, goal];
+  const rings = hazards.map(h => ({h, gap:legDistance(h)})).filter(v => v.gap < 95)
+    .sort((a,b) => a.gap-b.gap).slice(0,8);
+  for (const {h} of rings) {
+    for (let i=0;i<16;i++) {
+      const angle=i*Math.PI/8, radius=h.radius+7;
+      const spot={x:h.x+Math.cos(angle)*radius,z:h.z+Math.sin(angle)*radius};
+      if (!hazards.some(zone => inside(spot,zone,1))) points.push(spot);
+    }
+  }
+  const costs=points.map(() => Infinity), prior=points.map(() => -1), visited=points.map(() => false);
+  costs[0]=0;
+  while (true) {
+    let at=-1;
+    for (let i=0;i<points.length;i++)
+      if (!visited[i] && costs[i] < (at<0 ? Infinity : costs[at])) at=i;
+    if (at<0) return null;
+    if (at===1) {
+      const route=[];
+      for (let i=at;i>0;i=prior[i]) route.unshift(points[i]);
+      return route;
+    }
+    visited[at]=true;
+    for (let i=1;i<points.length;i++) {
+      if (visited[i]) continue;
+      const a=points[at], b=points[i];
+      const total=costs[at]+Math.hypot(b.x-a.x,b.z-a.z);
+      if (total<costs[i] && !hazards.some(h => warningZoneIntersects(a,b,h))) {
+        costs[i]=total;
+        prior[i]=at;
+      }
+    }
+  }
+}
 function cityAvoidanceWaypoint(unit, x, z, refuge = null, routeDestination = null, navalLookahead = null) {
   if (specs[unit.type]?.domain === "land")
     return landAvoidanceWaypoint(unit, x, z, refuge, routeDestination);
@@ -1740,8 +1786,14 @@ function cityAvoidanceWaypoint(unit, x, z, refuge = null, routeDestination = nul
   if (!navalLookahead && previous && previous.mode === unit.mode && previous.target === unit.target && previous.refuge === refuge &&
       previous.destination === routeDestination &&
       time < previous.until && Math.hypot(x - previous.x, z - previous.z) < 6 &&
-      (!previous.point || Math.hypot(unit.x - previous.point.x, unit.z - previous.point.z) > 2))
+      (previous.airRoute || !previous.point || Math.hypot(unit.x - previous.point.x, unit.z - previous.point.z) > 2)) {
+    if (previous.airRoute) {
+      while (previous.airRoute[previous.step] && Math.hypot(unit.x-previous.airRoute[previous.step].x,
+        unit.z-previous.airRoute[previous.step].z) < 1.25) previous.step++;
+      return previous.airRoute[previous.step] ?? null;
+    }
     return previous.point;
+  }
 
   const dom = specs[unit.type]?.domain ?? "land";
   const island = dom === "land" ? cityIsland(unit) : null;
@@ -1768,7 +1820,8 @@ function cityAvoidanceWaypoint(unit, x, z, refuge = null, routeDestination = nul
     // 忽略遠離這一段路線的標記，不把整張地圖加入每個單位的迴避計算。
     if (!nearLeg(point, radius * 2 + 20)) return;
     // 正式的駐防點、修理設施或返港位置不能被旁邊重疊的警戒圈封死。
-    const room = Math.hypot(destination.x - point.x, destination.z - point.z) - 3;
+    const room = dom === "air" && target && target !== refuge ? Infinity :
+      Math.hypot(destination.x - point.x, destination.z - point.z) - 3;
     if (room < 5) return;
     hazards.push({ x: point.x, z: point.z, radius: Math.min(radius, room) });
   };
@@ -1809,6 +1862,13 @@ function cityAvoidanceWaypoint(unit, x, z, refuge = null, routeDestination = nul
   };
   if (navalLookahead) return hazards;
   const blocker = hazards.find((city) => intersects(unit, goal, city));
+  if (dom === "air") {
+    const airRoute = blocker ? airPatrolBypass(unit, goal, hazards) : null;
+    const point = airRoute?.[0] ?? (blocker ? unit : null);
+    unit.cityAvoidance = { mode:unit.mode,target:unit.target,refuge,destination:routeDestination,
+      x,z,point,hazards,airRoute,step:0,until:time+(blocker ? airRoute ? 5 : 2 : 0.75) };
+    return point;
+  }
   let point = null;
   if (blocker) {
     let best = Infinity;
@@ -6345,6 +6405,29 @@ function updateSelectedAllyPrestigeChip() {
   el.classList.toggle("ally-summary-pill", !!detail);
   setText(el,detail);
 }
+function updateAutonomousDefenseReadout(city) {
+  if (!city?.owned || !city.autonomous) return false;
+  const ready = {land:0, air:0, sea:0};
+  let disabled = 0, support = 0, supportDisabled = 0;
+  for (const unit of units) {
+    if (unit.dead || unit.enemy || unit.autonomousHome !== city.index || !isCombatRosterType(unit.type)) continue;
+    if (unit.type === "truck" && unit.supplyStationId != null) {
+      support++;
+      if (unit.disabled) supportDisabled++;
+      continue;
+    }
+    if (unit.disabled) disabled++;
+    else ready[specs[unit.type].domain]++;
+  }
+  const roster = `可用自治部隊 ${ready.land + ready.air + ready.sea} 支（陸 ${ready.land}／空 ${ready.air}／海 ${ready.sea}）`;
+  const pending = disabled ? ` · 待救援 ${disabled} 支` : "";
+  const status = city.uprising ? `叛軍 ${uprisingUnits(city.index).length} 支` :
+    autonomousDefenseAlert(city) ? "陸空警戒（最多 8 支）" : "陸空平時（基本 4 支）";
+  const reserve = `預備 ${city.reserveRoster?.length ?? 0} 支${city.uprising ? "（暫停調用）" : ""}`;
+  const supportText = support ? ` · 配屬補給車 ${support} 輛（占編制${supportDisabled ? `；失能 ${supportDisabled} 輛` : ""}）` : "";
+  setText($("#defense"), `${roster}${pending} · ${status} · ${reserve}${supportText}`);
+  return true;
+}
 function updateTarget() {
   updateSelectedAllyPrestigeChip();
   const harborButton = $("#focusharbor");
@@ -6565,22 +6648,15 @@ function updateTarget() {
     : c.scouted
       ? "已偵查"
       : "未知防禦";
-  const stationed = units.filter((unit) => unit.enemy !== c.owned &&
-    !unit.dead && unit.mode === "guard" && unit.guardCity === selected).length;
-  const loyalAutonomous = c.owned && c.autonomous
-    ? autonomousGarrison(selected).filter((unit) => !unit.enemy) : [];
-  const loyalAutonomousReady = loyalAutonomous.filter((unit) => !unit.disabled).length;
-  const loyalDisabled = loyalAutonomous.length - loyalAutonomousReady;
-  const loyalDisabledText = loyalDisabled ? ` · 待救援 ${loyalDisabled} 支` : "";
-  $("#defense").textContent = c.owned
-    ? c.uprising
-      ? `${c.autonomous ? `可用自治陸空軍 ${loyalAutonomousReady} 支${loyalDisabledText}` : `我方駐軍 ${stationed} 支`} · 叛軍 ${uprisingUnits(selected).length} 支 · 預備 ${c.reserveRoster?.length ?? 0} 支（暫停調用）`
-      : c.autonomous
-        ? `可用自治陸空軍 ${loyalAutonomousReady} 支${loyalDisabledText} · ${autonomousDefenseAlert(c) ? "警戒（最多 8 支）" : "平時（基本 4 支）"} · 預備 ${c.reserveRoster?.length ?? 0} 支`
+  if (!updateAutonomousDefenseReadout(c)) {
+    const stationed = units.filter((unit) => unit.enemy !== c.owned &&
+      !unit.dead && unit.mode === "guard" && unit.guardCity === selected).length;
+    setText($("#defense"), c.owned
+      ? c.uprising ? `我方駐軍 ${stationed} 支 · 叛軍 ${uprisingUnits(selected).length} 支 · 預備 ${c.reserveRoster?.length ?? 0} 支（暫停調用）`
         : `駐軍 ${stationed} 支`
-    : c.scouted
-      ? `駐軍 ${stationed} 支 · 預備 ${c.reserveRoster?.length ?? 0} 支 · 工事 ${Math.ceil(c.fort)}`
-      : "未知";
+      : c.scouted ? `駐軍 ${stationed} 支 · 預備 ${c.reserveRoster?.length ?? 0} 支 · 工事 ${Math.ceil(c.fort)}`
+        : "未知");
+  }
   $("#defensebar").style.width = (clamp(c.hp / c.max, 0, 1) * 100) + "%";
   displayTargetIncome(c);
   updateFortRepairReadout(c);

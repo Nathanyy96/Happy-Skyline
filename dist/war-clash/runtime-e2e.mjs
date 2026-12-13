@@ -3834,6 +3834,32 @@ test("自治城收到手動求援或遇到無攻擊命令的路過兵，不會�
   assert.ok(!(city.autonomousAlertUntil>wc.time));
 });
 
+test("自治城戰術欄即時區分陸海空、待救援、預備與非本城單位", () => {
+  const { wc, mockDoc } = bootRealEngine();
+  const [city, other] = wc.cities;
+  Object.assign(city, {owned:true, autonomous:true, uprising:false, abandoned:false, reserveRoster:["infantry"]});
+  const add = (type, flags = {}) => Object.assign(wc.addUnit(type, false, city.x, city.z, true),
+    {autonomousHome:city.index, guardCity:city.index, mode:"guard"}, flags);
+  const naval = add("ship");
+  add("infantry", {autonomousHome:other.index});
+  add("tank", {dead:true});
+  add("truck", {supplyStationId:42});
+  add("recovery");
+  const readout = mockDoc.getElementById("defense");
+  wc.selectCity(city.index);
+  assert.match(readout.textContent, /可用自治部隊 1 支（陸 0／空 0／海 1）.*預備 1 支/);
+  assert.match(readout.textContent, /配屬補給車 1 輛（占編制）/);
+  const infantry = add("infantry", {mode:"autonomousSupport"});
+  add("heli");
+  naval.disabled = true;
+  wc.updateUI();
+  assert.match(readout.textContent, /可用自治部隊 2 支（陸 1／空 1／海 0） · 待救援 1 支/);
+  naval.disabled = false;
+  infantry.dead = true;
+  wc.updateUI();
+  assert.match(readout.textContent, /可用自治部隊 2 支（陸 0／空 1／海 1）/);
+  assert.doesNotMatch(readout.textContent, /待救援/);
+});
 test("自治城叛變：實際名冊與地圖票權同步，陸空軍倒戈但預備隊不計入可用兵力", () => {
   const { wc, mockDoc } = bootRealEngine();
   const [city, ally] = wc.cities;
@@ -3851,7 +3877,7 @@ test("自治城叛變：實際名冊與地圖票權同步，陸空軍倒戈但�
   wc.selectCity(city.index);
   const badge = city.label.querySelector(".city-alliance");
   assert.match(badge.textContent, /0\.5 票/);
-  assert.match(mockDoc.getElementById("defense").textContent, /可用自治陸空軍 4 支/);
+  assert.match(mockDoc.getElementById("defense").textContent, /可用自治部隊 4 支（陸 4／空 0／海 0）/);
 
   wc.triggerCityUprising(city.index);
   wc.updateActiveAllianceVotes();
@@ -3861,7 +3887,7 @@ test("自治城叛變：實際名冊與地圖票權同步，陸空軍倒戈但�
   assert.match(badge.textContent, /叛變期間暫停投票/);
   assert.doesNotMatch(badge.textContent, /0\.5/);
   assert.match(mockDoc.getElementById("targetdesc").textContent, /叛變期間暫停投票/);
-  assert.match(mockDoc.getElementById("defense").textContent, /可用自治陸空軍 0 支 · 叛軍 4 支 · 預備 11 支（暫停調用）/);
+  assert.match(mockDoc.getElementById("defense").textContent, /可用自治部隊 0 支（陸 0／空 0／海 0） · 叛軍 4 支 · 預備 11 支（暫停調用）/);
   assert.equal(mockDoc.getElementById("localrecruits").disabled, true);
 
   for (const unit of wc.units) if (unit.enemy && unit.mode === "uprising" && unit.target === city.index) unit.dead = true;

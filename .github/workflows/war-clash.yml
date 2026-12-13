@@ -65,3 +65,6 @@ jobs:
 
       - name: Check local defensive facility rules in Chromium
         run: node war-clash-local-defense-browser-test.mjs
+
+      - name: Check actual route transit around unrelated territory
+        run: node war-clash-route-transit-browser-test.mjs
