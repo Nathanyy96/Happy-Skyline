@@ -24,6 +24,10 @@ jobs:
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [core, cities, routing-rescue, interface]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,67 +38,96 @@ jobs:
           npm install --no-save --no-package-lock playwright@1.56.1
           npx playwright install --with-deps chromium
       - name: Verify city takeover and government transitions in desktop Chromium
+        if: matrix.shard == 'cities'
         run: node war-clash-city-governance-browser-test.mjs
       - name: Verify facility damage, reconstruction, port and runway operation in desktop Chromium
+        if: matrix.shard == 'cities'
         run: node war-clash-facility-lifecycle-browser-test.mjs
       - name: Check actual air sortie recovery and combat on desktop and mobile
+        if: matrix.shard == 'routing-rescue'
         run: node war-clash-air-sortie-browser-test.mjs
       - name: Check automatic city fortification repairs in Chromium
+        if: matrix.shard == 'cities'
         run: node war-clash-fort-auto-browser-test.mjs
       - name: Check occupied-city automatic training in Chromium
+        if: matrix.shard == 'cities'
         run: node war-clash-occupied-training-browser-test.mjs
       - name: Check city cycling with normal controls and keyboard
+        if: matrix.shard == 'core'
         run: WIDTH=1440 node war-clash-next-city-browser-test.mjs && WIDTH=390 node war-clash-next-city-browser-test.mjs
       - name: Verify existing AI ferries and soldiers settle vacant islands
+        if: matrix.shard == 'routing-rescue'
         run: node war-clash-ai-island-expedition-browser-test.mjs
       - name: Verify AI landings, pirate defenses and contested special islands in desktop Chromium
+        if: matrix.shard == 'cities'
         run: node war-clash-special-island-browser-test.mjs
       - name: Verify AI building a functional camp on open land
+        if: matrix.shard == 'cities'
         run: node war-clash-ai-open-camp-browser-test.mjs
       - name: Run the game regression suite in Chromium
+        if: matrix.shard == 'core'
         run: node war-clash-browser-test.mjs
 
       - name: Check alliance applications and rejection isolation in Chromium
+        if: matrix.shard == 'interface'
         run: node war-clash-diplomacy-browser-test.mjs
       - name: Check mobile in-game confirmations and campaign restore
+        if: matrix.shard == 'interface'
         run: node war-clash-confirmation-browser-test.mjs
       - name: Check player eligibility in an election already in progress
+        if: matrix.shard == 'interface'
         run: node war-clash-leader-election-browser-test.mjs
       - name: Check stalled movement continuity and explicit idle visibility
+        if: matrix.shard == 'interface'
         run: node war-clash-movement-continuity-browser-test.mjs
       - name: Check actual allied recovery after a city is captured
+        if: matrix.shard == 'routing-rescue'
         run: node war-clash-allied-recovery-browser-test.mjs
       - name: Check harbor marker and selected city's berth on mobile
+        if: matrix.shard == 'routing-rescue'
         run: node war-clash-harbors-browser-test.mjs
       - name: Check recovery with automatic recruitment switched off
+        if: matrix.shard == 'routing-rescue'
         run: node war-clash-rescue-browser-test.mjs
       - name: Check offscreen rendering without affecting combat
+        if: matrix.shard == 'core'
         run: node war-clash-offscreen-performance-browser-test.mjs
       - name: Check assigned city route and retaliation on desktop and mobile
+        if: matrix.shard == 'routing-rescue'
         run: node war-clash-assigned-route-browser-test.mjs
       - name: Check starter training prerequisites on desktop and mobile
+        if: matrix.shard == 'interface'
         run: node war-clash-training-blockers-browser-test.mjs
       - name: Check real frontline towing without a surviving city order
+        if: matrix.shard == 'routing-rescue'
         run: node war-clash-frontline-recovery-browser-test.mjs
       - name: Check responsive autonomous defense mobilization and stand-down
+        if: matrix.shard == 'cities'
         run: node war-clash-autonomous-alert-browser-test.mjs
       - name: Check city rescue stations and available army counts
+        if: matrix.shard == 'interface'
         run: node war-clash-recovery-roster-browser-test.mjs
 
       - name: Check local defensive facility rules in Chromium
+        if: matrix.shard == 'cities'
         run: node war-clash-local-defense-browser-test.mjs
 
       - name: Check actual route transit around unrelated territory
+        if: matrix.shard == 'routing-rescue'
         run: node war-clash-route-transit-browser-test.mjs
 
       - name: Check occupation readouts and development eligibility on both viewports
+        if: matrix.shard == 'cities'
         run: node war-clash-occupation-ui-browser-test.mjs
 
       - name: Verify recovery truck visual position during actual towing
+        if: matrix.shard == 'routing-rescue'
         run: node war-clash-recovery-visual-browser-test.mjs
 
       - name: Keep deployable and disabled troop counts visible on small screens
+        if: matrix.shard == 'interface'
         run: node war-clash-readiness-browser-test.mjs
 
       - name: Verify a rescue truck approaches blocked urban pickups without teleporting
+        if: matrix.shard == 'routing-rescue'
         run: node war-clash-recovery-pickup-browser-test.mjs
