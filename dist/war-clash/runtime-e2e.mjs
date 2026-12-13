@@ -6356,3 +6356,45 @@ test("城邦按城市型態補足不同陸軍並從本地工位部署，可攜�
   assert.equal(loaded.units.filter(u=>!u.dead && u.originCity===tankCity.index && u.type==="tank").length,1);
   assert.ok(cases.every(([c])=>loaded.cities[c.index].cityTraining==null));
 });
+
+test("跨海拖救艦沉沒：戰報區分仍在陸上的傷車與實際隨艦損失",()=>{
+  for(const boarded of [false,true]){
+    const {wc}=bootRealEngine(undefined,true);
+    const island=wc.resourceIslands.find(isl=>isl.resourceIsland &&
+      isl!==wc.cityIsland(wc.base) && !wc.cities.some(c=>wc.cityIsland(c)===isl));
+    const p=island.landingPosition.inland;
+    for(const u of wc.units)u.dead=true;
+    wc.setAutoMuster(false);
+    const truck=wc.addUnit("recovery",false,wc.ferryDock.inland.x,wc.ferryDock.inland.z,true);
+    const victim=wc.addUnit("heavy",false,p.x,p.z,true);
+    Object.assign(victim,{disabled:true,hp:1,mode:"disabled"});
+    const ship=wc.addUnit("troopship",false,wc.ferryDock.x,wc.ferryDock.z,true);
+    wc.simulation(1/30);
+    assert.equal(ship.rescueVictim,victim);
+    assert.equal(ship.rescueTruck,truck);
+    for(let i=0;i<2000 && ["rescueDeparture","rescueToIsland"].includes(ship.ferryStage);i++) wc.updateFerries(.25);
+    assert.equal(ship.ferryStage,"rescueWaiting");
+    if(boarded){
+      for(let i=0;i<300&&ship.ferryStage!=="rescueReturn";i++) wc.simulation(1/30);
+      assert.equal(ship.ferryStage,"rescueReturn");
+      for(let i=0;i<25;i++) wc.updateFerries(.25);
+      assert.ok(Math.hypot(ship.x-island.landingPosition.x,ship.z-island.landingPosition.z)>10);
+      assert.equal(truck.mode,"aboard");
+      assert.equal(victim.mode,"aboard");
+    }
+    const [x,z]=[victim.x,victim.z];
+    wc.damageUnit(ship,ship.max+100);
+    wc.updateFerries(.25);
+    assert.ok(ship.dead);
+    assert.equal(Boolean(truck.dead),boarded);
+    assert.equal(Boolean(victim.dead),boarded);
+    assert.ok(victim.ferry==null);
+    assert.equal(victim.recoveryTransport,false);
+    if(!boarded) assert.deepEqual([victim.x,victim.z],[x,z]);
+    const find=()=>wc.battleLogEntries.filter(e=>e.rawText.includes("救援運輸艦沉沒"));
+    assert.equal(find().length,1,"救援失敗必須有可查的戰報");
+    assert.match(find()[0].rawText,boarded ? /2 輛隨艦損失/ : /1 輛失能載具仍在島上，可再派救援/);
+    wc.updateFerries(.25);
+    assert.equal(find().length,1,"重複畫格不應再次通報");
+  }
+});

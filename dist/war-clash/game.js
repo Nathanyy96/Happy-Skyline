@@ -14904,6 +14904,16 @@ function releaseFerry(ship, cargo) {
     boardingInland = ferryMissionDestination(ship)?.landingPosition?.inland ?? null;
   }
   const sunk = boardingInland ? 0 : aboard;
+  if (ship.dead && ship.recoveryMission && !ship.enemy) {
+    const destination = ferryMissionDestination(ship);
+    const passenger = ship.rescueVictim;
+    const ashore = passenger && passenger.disabled && !passenger.dead && (passenger.mode !== "aboard" || !!boardingInland);
+    const report = ["救援運輸艦沉沒"];
+    if (sunk) report.push(`${sunk} 輛隨艦損失`);
+    if (ashore) report.push("1 輛失能載具仍在島上，可再派救援");
+    if (boardingInland && aboard) report.push(`${aboard} 輛已安全離船`);
+    logBattle(`${destination?.name ? `${destination.name}：` : ""}${report.join(" · ")}。`, "warn", ship);
+  }
   const left = ship.ferryLeftAshore ?? 0;
   const lost = Math.max(0, count - cargo.length - left) + sunk;
   if (count && !ship.ferryVoyageReport && (ship.dead || !cargo.length) && ordinaryPlayerFerry(ship)) {
