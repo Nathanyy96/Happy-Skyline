@@ -15011,6 +15011,9 @@ function updateFerries(dt) {
       }
       const home = ship.enemy ? cities[ship.guardCity] : cities[ship.ferryOriginCity];
       if (ship.enemy ? !home || home.owned : home && (!home.owned || home.uprising || home.abandoned)) {
+        // 失守後有合法盟城時，遷都會更新 guardCity，下一次照常往盟城靠岸。
+        // 尚無合法 AI 港口時載兩車留在海上；不能套用沉船時的乘員清理。
+        if (ship.enemy && returningWithCargo) continue;
         // 未出航時取消；航行中改回玩家港口，不把已登船的車移到敵方岸上。
         if (ship.enemy || ship.ferryStage === "rescueDeparture") {
           releaseFerry(ship, cargo);
