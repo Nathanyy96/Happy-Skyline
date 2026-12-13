@@ -12277,11 +12277,31 @@ function tryMatureCityAirSeaProduction(city,index,minimum,cityCmdCount,groundCou
   }
   return false;
 }
+// 城邦補最欠缺的陸軍類別，不逐城複製同一份坦克清單。權重反映既有城市型態；
+// 所有類別仍需原本的本地工位、供電、工時、費用及編制空額。
+const RIVAL_GROUND_TYPES = ["tank", "apc", "recon"];
+const RIVAL_GROUND_MIX = {
+  stronghold:[4,2,1], port:[1,4,2], rural:[1,2,4], urban:[2,3,2],
+};
+function rivalGroundTrainingChoices(city, stationed, roster, needsCommander) {
+  if (city.owned) return needsCommander ? ["infantry","tank"] : ["tank","infantry"];
+  const profile = city.isRelocatedCapital || (city.fortressTier ?? 1) >= 2 || city.archetype === "citadel"
+    ? "stronghold" : city.maritimePower || city.archetype === "crescent" ? "port"
+    : city.archetype === "terraced" ? "rural" : "urban";
+  const weights = RIVAL_GROUND_MIX[profile], totals = RIVAL_GROUND_TYPES.map(type=>stationed?.[type] ?? 0);
+  for (const entry of roster) {
+    const index = RIVAL_GROUND_TYPES.indexOf(Array.isArray(entry) ? entry[0] : entry);
+    if (index >= 0) totals[index]++;
+  }
+  const vehicles = [0,1,2].sort((a,b)=>(totals[a]+1)/weights[a]-(totals[b]+1)/weights[b])
+    .map(index=>RIVAL_GROUND_TYPES[index]);
+  return needsCommander ? ["infantry",...vehicles] : [...vehicles,"infantry"];
+}
 function updateRivalCityEconomy() {
   if (time < nextCityEconomy) return;
   nextCityEconomy = (Math.floor(time / cityEconomyInterval) + 1) * cityEconomyInterval;
   const standing = new Map(), commanders = new Map();
-  const ground = new Map(), aircraft = new Map(), ships = new Map();
+  const ground = new Map(), aircraft = new Map(), ships = new Map(), vehicleMix = new Map();
   const directGuard = new Map(), directCommanders = new Map();
   for (const unit of units) {
     if (unit.dead || (!(specs[unit.type]?.damage > 0) && !unit.supplyStationId)) continue;
@@ -12300,6 +12320,11 @@ function updateRivalCityEconomy() {
     const branch=domain==="sea"?ships:domain==="air"?aircraft:ground;
     branch.set(cityId,(branch.get(cityId)??0)+1);
     if (unit.type === "infantry") commanders.set(cityId, (commanders.get(cityId) ?? 0) + 1);
+    else if (RIVAL_GROUND_TYPES.includes(unit.type)) {
+      let counts = vehicleMix.get(cityId);
+      if (!counts) { counts = Object.create(null); vehicleMix.set(cityId,counts); }
+      counts[unit.type] = (counts[unit.type] ?? 0)+1;
+    }
   }
   for (const [index, city] of cities.entries()) {
     const reconstructionBudget = updateAiCityInfrastructure(city) ?? 0;
@@ -12326,7 +12351,8 @@ function updateRivalCityEconomy() {
     const cityCmdCount = (commanders.get(index) ?? 0) +
       roster.filter(entry => (Array.isArray(entry) ? entry[0] : entry) === "infantry").length;
     const cityActiveFronts = rivalMissions.has(index) ? 1 : 0;
-    const choices = cityCmdCount < Math.max(1, cityActiveFronts) ? ["infantry", "tank"] : ["tank", "infantry"];
+    const choices = rivalGroundTrainingChoices(city,vehicleMix.get(index),roster,
+      cityCmdCount < Math.max(1, cityActiveFronts));
     // 新訓練不應反覆侵蝕重建必要設施的城市預算；既有守軍動員不變。
     const minimum = aiCityProductionBudget(city,reconstructionBudget);
     if (tryMatureCityAirSeaProduction(city,index,minimum,cityCmdCount,ground.get(index)??0,

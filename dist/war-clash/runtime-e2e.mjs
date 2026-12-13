@@ -6224,3 +6224,54 @@ test("空軍編隊出擊：僚機返航補給不能把領先飛機拖回去繞�
   assert.equal(lead.target,target.index);
   assert.equal(wing.target,target.index);
 });
+
+test("城邦按城市型態補足不同陸軍並從本地工位部署，可攜存檔保留兩種新訂單", () => {
+  const {wc,mockDoc,localStorageMock}=bootRealEngine(undefined,true);
+  const cityWithFacilities=(kind)=>wc.cities.find(c=>!c.owned && !c.abandoned &&
+    c.archetype===kind && (kind==="citadel" || (c.fortressTier??1)<2 && !c.isRelocatedCapital) &&
+    (kind!=="terraced" || !c.maritimePower) && wc.cityTrainingFacility(c,"infantry") &&
+    wc.cityTrainingHasPower(c,{type:"factory"}) && wc.findAiCityFacilitySite(c));
+  const cases=[["citadel","tank"],["crescent","apc"],["terraced","recon"]].map(([kind,type])=>[cityWithFacilities(kind),type]);
+  assert.ok(cases.every(([city])=>city),"三種原生城市皆有本地營區和足夠供電");
+  for(const [c] of cases)
+    if(!wc.cityTrainingFacility(c,"tank")) assert.ok(wc.addCityFacility(c,"factory",null,wc.findAiCityFacilitySite(c)));
+  for(const u of wc.units) u.dead=true;
+  for(const [c] of cases) Object.assign(c,{scouted:true,stock:500,reserveRoster:[],cityTraining:undefined});
+  wc.time=13;
+  wc.updateRivalCityEconomy();
+  for(const [c] of cases) assert.equal(c.cityTraining?.type,"infantry");
+  wc.updateCityGroundTraining(12);
+  wc.time=25;
+  wc.updateRivalCityEconomy();
+  for(const [c,type] of cases){
+    assert.equal(c.cityTraining?.type,type,c.name);
+    wc.selectCity(c.index);
+    assert.match(mockDoc.getElementById("citytrainingstatus").textContent,/本城軍事生產.*剩/);
+  }
+  wc.updateCityGroundTraining(5);
+  wc.save();
+  const state=JSON.parse(localStorageMock.getItem("warclash-save"));
+  const portable=campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:state}));
+  const {wc: loaded}=bootRealEngine(portable,true);
+  for(const [c,type] of cases){
+    const restored=loaded.cities[c.index];
+    assert.equal(restored.cityTraining.type,type);
+    assert.equal(restored.cityTraining.remaining,c.cityTraining.remaining);
+    assert.equal(restored.stock,c.stock,"讀檔不重扣本城庫存");
+  }
+  loaded.updateCityGroundTraining(14);
+  for(const [c,type] of cases){
+    const current=loaded.cities[c.index];
+    assert.equal(loaded.units.filter(u=>!u.dead && u.originCity===c.index && u.type===type).length,type==="tank"?0:1);
+    if(type!=="tank"){
+      const deployed=loaded.units.find(u=>!u.dead && u.originCity===c.index && u.type===type);
+      const facility=loaded.cityTrainingFacility(current,type);
+      assert.equal(loaded.cityIsland(deployed),loaded.cityIsland(current));
+      assert.ok(Math.hypot(deployed.x-facility.x,deployed.z-facility.z)<5.1);
+    }
+  }
+  loaded.updateCityGroundTraining(1);
+  const tankCity=cases[0][0];
+  assert.equal(loaded.units.filter(u=>!u.dead && u.originCity===tankCity.index && u.type==="tank").length,1);
+  assert.ok(cases.every(([c])=>loaded.cities[c.index].cityTraining==null));
+});

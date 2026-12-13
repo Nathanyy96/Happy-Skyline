@@ -12,6 +12,8 @@ export const HQ_DEFENSE_DAMAGE_SECONDS = 15;
 export const CITY_GROUND_TRAINING = Object.freeze({
   infantry: Object.freeze({facility:"camp",cost:60,seconds:12}),
   tank: Object.freeze({facility:"factory",cost:120,seconds:20}),
+  apc: Object.freeze({facility:"factory",cost:90,seconds:16}),
+  recon: Object.freeze({facility:"factory",cost:75,seconds:14}),
 });
 export const CITY_TRAINING = Object.freeze({
   ...CITY_GROUND_TRAINING,
