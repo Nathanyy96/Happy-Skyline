@@ -258,7 +258,8 @@ try {
   assert.equal(await cityPicker.inputValue(), "1");
   assert.equal(await cityPicker.locator("optgroup").count(), 4);
   assert.equal(await cityPicker.locator("option").count(), 84);
-  assert.match(await cityPicker.locator('option[value="1"]').textContent(), /橡木驛 · 次等盟軍·佔領/);
+  assert.equal(await cityPicker.locator('option[value="1"]').textContent(), "橡木驛 · 我方佔領");
+  assert.match(await page.locator("#targetdesc").textContent(), /無投票權/);
   await page.getByRole("button", { name: "全圖", exact: true }).click();
   await page.getByRole("button", { name: "定位選定城鎮" }).click();
   const focusedCity = await page.evaluate(() => {
