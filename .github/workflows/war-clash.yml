@@ -43,6 +43,8 @@ jobs:
         run: WIDTH=1440 node war-clash-next-city-browser-test.mjs && WIDTH=390 node war-clash-next-city-browser-test.mjs
       - name: Verify existing AI ferries and soldiers settle vacant islands
         run: node war-clash-ai-island-expedition-browser-test.mjs
+      - name: Verify AI landings, pirate defenses and contested special islands in desktop Chromium
+        run: node war-clash-special-island-browser-test.mjs
       - name: Verify AI building a functional camp on open land
         run: node war-clash-ai-open-camp-browser-test.mjs
       - name: Run the game regression suite in Chromium

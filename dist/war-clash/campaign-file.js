@@ -36,6 +36,18 @@ export function cleanCityTraining(value) {
 const FERRY_TYPES = new Set(["landing", "troopship", "supplyship", "carrier"]);
 export const isFerryType = (type) => FERRY_TYPES.has(type);
 
+export function isAiIslandVoyage(unit, layout) {
+  const current = unit.aiIslandExpedition === true && unit.ferryOriginCity === unit.guardCity;
+  // islands.1 stored the mission implicitly as a city-owned ferry headed to an ordinary island.
+  const earlier = unit.aiIslandExpedition == null && unit.ferryOriginCity == null && unit.ferryIsland >= 3;
+  return layout === WORLD_LAYOUT && unit.enemy === true && isFerryType(unit.type) &&
+    Number.isInteger(unit.guardCity) && Number.isInteger(unit.ferryIsland) &&
+    unit.ferryIsland >= 0 && unit.ferryIsland < 10 && unit.ferryDestination == null &&
+    unit.ferryJointOrderId == null && !unit.ferrySupport && unit.raidGroup == null && !unit.recoveryMission &&
+    ["boarding", "outbound", "crossing", "arrival", "returnCoast", "returnDock", "returnSea"].includes(unit.ferryStage) &&
+    (current || earlier);
+}
+
 const TYPES = new Set([
   "tank",
   "apc",
@@ -217,6 +229,17 @@ function validate(state) {
     )
   )) throw Error("訓練佇列資料無效");
   const islandLimit = state.campaignLayout === WORLD_LAYOUT ? 10 : 7;
+  if (state.resourceIslandsState !== undefined && (
+    !Array.isArray(state.resourceIslandsState) || state.resourceIslandsState.length > islandLimit ||
+    state.resourceIslandsState.some((island) => island && (
+      [island.aiControllerIndex, island.occupyingCity].some((owner) => owner != null &&
+        (!Number.isInteger(owner) || owner < 0 || owner >= state.cities.length)) ||
+      (island.contested != null && typeof island.contested !== "boolean") ||
+      [[island.garrisonSupply, 30], [island.pirateShoreHp, 100], [island.specialCache, 80],
+        [island.recontestAt, state.time + 80]].some(([value, max]) => value != null &&
+          (!Number.isFinite(value) || value < 0 || value > max))
+    ))
+  )) throw Error("島嶼資料無效");
   for (const u of state.units)
     if (
       !TYPES.has(u.type) ||
@@ -224,16 +247,13 @@ function validate(state) {
       (u.ferryDestination === PLAYER_HQ_DEFENSE && (!u.enemy || !isFerryType(u.type) ||
         u.ferrySupport || u.ferryJointOrderId != null || u.raidGroup != null ||
         !["boarding","outbound","crossing","arrival","aidStandby","pickup","returnCoast","returnSea","returnDock"].includes(u.ferryStage))) ||
-      (u.aiIslandExpedition != null && (u.aiIslandExpedition !== true || !u.enemy ||
-        state.campaignLayout !== WORLD_LAYOUT || !["landing","troopship"].includes(u.type) ||
-        u.ferryIsland == null || u.ferryOriginCity == null || u.ferryOriginCity !== u.guardCity ||
-        u.ferryJointOrderId != null || u.ferrySupport || u.raidGroup != null || u.recoveryMission)) ||
+      (u.aiIslandExpedition != null && !isAiIslandVoyage(u, state.campaignLayout)) ||
       (u.ferryIsland != null && (u.ferryDestination != null ||
         !Number.isInteger(u.ferryIsland) || u.ferryIsland < 0 || u.ferryIsland >= islandLimit ||
         !isFerryType(u.type) ||
         !(u.recoveryMission === true
           ? ["rescueDeparture", "rescueToIsland", "rescueWaiting", "rescueBoarding", "rescueReturn"].includes(u.ferryStage)
-          : (!u.enemy || u.aiIslandExpedition === true && u.ferryStage !== "pickup") &&
+          : (!u.enemy || isAiIslandVoyage(u, state.campaignLayout)) &&
           ["boarding", "outbound", "crossing", "arrival", "pickup", "returnCoast", "returnDock", "returnSea"].includes(u.ferryStage)))) ||
       (u.ferryManifestSize != null && (!isFerryType(u.type) || !Number.isInteger(u.ferryManifestSize) ||
         u.ferryManifestSize < 1 || u.ferryManifestSize > 8)) ||
@@ -559,7 +579,8 @@ export function readCampaignFile(json) {
     }),
     ...(Array.isArray(state.resourceIslandsState) && {
       resourceIslandsState: state.resourceIslandsState.slice(0, 12).map((isl) =>
-        isl && typeof isl === "object" ? fields(isl, ["name", "inhabitant", "controller", "loyalty", "bribed", "bribeUntil", "outpost"]) : null),
+        isl && typeof isl === "object" ? fields(isl, ["name", "inhabitant", "controller", "loyalty", "bribed", "bribeUntil", "outpost", "aiControllerIndex", "occupyingCity",
+          "contested", "garrisonSupply", "pirateShoreHp", "specialCache", "recontestAt"]) : null),
     }),
     ...(state.view && typeof state.view === "object" && {
       view: fields(state.view, ["x", "z", "yaw", "zoom", "selected", "overview"]),

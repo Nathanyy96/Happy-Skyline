@@ -147,14 +147,40 @@ function validate(state) {
         entry.facilityCity < 0 || entry.facilityCity >= state.cities.length))
     )
   )) throw Error("訓練佇列資料無效");
+  const world = state.campaignLayout === "continents-v1";
+  const islandLimit = world ? 10 : 7;
+  const ferryTypes = new Set(["landing", "troopship", "supplyship", "carrier"]);
+  const voyageStages = ["boarding", "outbound", "crossing", "arrival", "returnCoast", "returnDock", "returnSea"];
+  const aiIslandVoyage = (u) => world && u.enemy && ferryTypes.has(u.type) &&
+    Number.isInteger(u.guardCity) && Number.isInteger(u.ferryIsland) &&
+    u.ferryIsland >= 0 && u.ferryIsland < islandLimit && u.ferryDestination == null &&
+    u.ferryJointOrderId == null && !u.ferrySupport && u.raidGroup == null && !u.recoveryMission &&
+    voyageStages.includes(u.ferryStage) &&
+    (u.aiIslandExpedition === true && u.ferryOriginCity === u.guardCity ||
+      u.aiIslandExpedition == null && u.ferryOriginCity == null && u.ferryIsland >= 3);
+  if (state.resourceIslandsState !== undefined && (
+    !Array.isArray(state.resourceIslandsState) || state.resourceIslandsState.length > islandLimit ||
+    state.resourceIslandsState.some((island) => island && (
+      [island.aiControllerIndex, island.occupyingCity].some((owner) => owner != null &&
+        (!Number.isInteger(owner) || owner < 0 || owner >= state.cities.length)) ||
+      (island.contested != null && typeof island.contested !== "boolean") ||
+      [[island.garrisonSupply, 30], [island.pirateShoreHp, 100], [island.specialCache, 80],
+        [island.recontestAt, state.time + 80]].some(([value, max]) => value != null &&
+          (!Number.isFinite(value) || value < 0 || value > max))
+    ))
+  )) throw Error("島嶼資料無效");
   for (const u of state.units)
     if (
       !TYPES.has(u.type) ||
       typeof u.enemy !== "boolean" ||
-      (u.ferryIsland != null && (u.enemy || u.ferryDestination != null ||
-        !Number.isInteger(u.ferryIsland) || u.ferryIsland < 0 || u.ferryIsland >= 7 ||
-        !["landing", "troopship", "supplyship", "carrier"].includes(u.type) ||
-        !["boarding", "outbound", "pickup", "returnCoast", "returnDock"].includes(u.ferryStage))) ||
+      (u.aiIslandExpedition != null && !aiIslandVoyage(u)) ||
+      (u.ferryIsland != null && (u.ferryDestination != null ||
+        !Number.isInteger(u.ferryIsland) || u.ferryIsland < 0 || u.ferryIsland >= islandLimit || !ferryTypes.has(u.type) ||
+        !(u.recoveryMission === true
+          ? ["rescueDeparture", "rescueToIsland", "rescueWaiting", "rescueBoarding", "rescueReturn"].includes(u.ferryStage)
+          : u.enemy ? aiIslandVoyage(u) : u.ferryStage === "pickup" || voyageStages.includes(u.ferryStage)))) ||
+      (u.resourceGuardIsland != null && (!Number.isInteger(u.resourceGuardIsland) ||
+        u.resourceGuardIsland < 0 || u.resourceGuardIsland >= islandLimit)) ||
       (u.allyTroop != null && typeof u.allyTroop !== "boolean") ||
       (u.allyTroop === true && (u.enemy || !Number.isInteger(u.allyHome) ||
         u.allyHome < 0 || u.allyHome >= state.cities.length)) ||

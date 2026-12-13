@@ -67,6 +67,11 @@ try {
         const savedShip=state.units.find(u=>u.aiIslandExpedition);
         verify(savedShip?.guardCity===expedition.origin&&savedShip.ferryIsland===expedition.index,
           "海上存檔須保存探勘來源與目的");
+        if (savedShip.ferryIsland >= 3) {
+          // Restore an islands.1 voyage that identified the city and destination without an explicit mission flag.
+          delete savedShip.aiIslandExpedition;
+          delete savedShip.ferryOriginCity;
+        }
         load(state);
         voyage=g.units.find(u=>u.aiIslandExpedition);
         verify(voyage?.ferryStage==="outbound"&&g.units.some(u=>u.ferry===voyage&&u.mode==="aboard"),

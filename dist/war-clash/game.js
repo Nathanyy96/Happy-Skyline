@@ -1,5 +1,5 @@
 import { gameStorage, persistCampaignRestore } from "./storage.js";
-import { AIR_OPERATION_PHASE_LIMITS, ALLIED_DEFENSE_SECONDS, ALLY_INVITE_SECONDS, PLAYER_HQ_DEFENSE, HQ_DEFENSE_DAMAGE_SECONDS, CITY_INFRASTRUCTURE_TYPES, FORT_REPAIR_SECONDS, cleanFortRepairElapsed, MAX_TRAINING_SLOTS, CITY_GROUND_TRAINING, CITY_TRAINING, CITY_PRODUCTION_WORK, cleanCityTraining, cleanAllianceVoteRecords, cleanAllianceJointOrders, cleanAllianceDiplomacy, cleanPlayerVoyageReports, isFerryType, restoreCityRecords } from "./campaign-file.js";
+import { AIR_OPERATION_PHASE_LIMITS, ALLIED_DEFENSE_SECONDS, ALLY_INVITE_SECONDS, PLAYER_HQ_DEFENSE, HQ_DEFENSE_DAMAGE_SECONDS, CITY_INFRASTRUCTURE_TYPES, FORT_REPAIR_SECONDS, cleanFortRepairElapsed, MAX_TRAINING_SLOTS, CITY_GROUND_TRAINING, CITY_TRAINING, CITY_PRODUCTION_WORK, cleanCityTraining, cleanAllianceVoteRecords, cleanAllianceJointOrders, cleanAllianceDiplomacy, cleanPlayerVoyageReports, isFerryType, isAiIslandVoyage, restoreCityRecords } from "./campaign-file.js";
 import { WORLD_BASE, WORLD_LAYOUT, chooseCampaignLayout, savedCampaignLayout, createWorldLandmasses, placeWorldCities, worldContains, worldWaterClear, coastDistance, worldBerth, worldWaterWaypoints, worldLandClear, worldGroundRoute } from "./campaign-world.js";
 import * as THREE from "./vendor/three.module.js";
 import { createMilitaryModel, optimizeStatic } from "./models.js";
@@ -818,6 +818,7 @@ function isPirateBribeActive(isl = null) {
   return pirateBribeUntil > 0 && time < pirateBribeUntil;
 }
 // 沿用原有資源島索引，基地外海小島附加於末尾，避免舊存檔錯置。
+const PIRATE_SHORE_HP = 100;
 const resourceIslands = islands.filter((isl) => isl.resourceIsland)
   .concat(islands.filter((isl) => isl.harborOutpost))
   .concat(worldCampaign ? islands.filter(isl => isl.kind === "empty" && !isl.resourceIsland) : []);
@@ -1191,6 +1192,11 @@ function rollSmallIslandInhabitants() {
     isl.inhabitant = kind;
     isl.controller = kind === "pirate" ? "pirate" : "neutral";
     isl.aiControllerIndex = undefined;
+    isl.contested = false;
+    isl.recontestAt = undefined;
+    isl.garrisonSupply = undefined;
+    isl.pirateShoreHp = worldCampaign && kind === "pirate" ? PIRATE_SHORE_HP : undefined;
+    isl.specialCache = isl.id === "ruins" ? 80 : isl.id === "pirate" ? 45 : undefined;
     isl.loyalty = kind === "indigenous" ? 68 : undefined;
     updateSmallIslandLabel(isl);
   }
@@ -3198,7 +3204,7 @@ function reserveIsHealthy(unit) {
     unit.ammo >= 1 && unit.hp > unit.max * .35;
 }
 function reserveCanBeAssigned(unit) {
-  return reserveIsHealthy(unit) && !unit.ferry && !unit.ferryStage && !unit.allianceOrderLocked &&
+  return reserveIsHealthy(unit) && !unit.ferry && !unit.ferryStage && !unit.allianceOrderLocked && !unit.resourceTarget &&
     !(unit.safePassageUntil > time) && !unit.rally && ["idle", "guard"].includes(unit.mode);
 }
 function reserveFulfilsMinimum(unit, allianceId) {
@@ -5640,8 +5646,11 @@ function displayTargetIncome(subject, isIsland = false) {
     const localOwner = subject.controller === "enemy" ? aiIslandOwner(subject) : null;
     if (localOwner) {
       setText(label, `${localOwner.name}取得補給`);
-      setText(reward, `+${subject.bonusIncome} 庫存 / 12 秒`);
-      setText(note, "島上駐軍留守且城邦仍掌控時入庫；不超過城市庫存上限。");
+      setText(reward, subject.contested ? "交戰中暫停" : `+${islandSupplyYield(subject)} 庫存 / 12 秒`);
+      const cache = subject.specialCache > 0 ? `，可回收 ${subject.specialCache} 庫存` : "";
+      const use = subject.id === "resource" ? "聚落民心影響產量"
+        : subject.id === "pirate" ? "海盜倉庫" : subject.id === "ruins" ? "遺跡發掘" : "島上駐軍";
+      setText(note, `${use}${cache}。補給不超過城市庫存上限。`);
       return;
     }
     const amount = ally ? Math.round(subject.bonusIncome * 0.6) : subject.bonusIncome;
@@ -6484,7 +6493,8 @@ function updateTarget() {
       : "中立可佔領";
     const roleTxt = isl.inhabitant === "pirate" ? "海盜據點"
       : isl.inhabitant === "indigenous" ? `原住民聚落（民心 ${Math.round(isl.loyalty ?? 68)}%）`
-      : "戰略資源島";
+      : isl.id === "ruins" ? "遺跡補給點" : isl.id === "pirate" ? "海盜倉庫"
+      : isl.kind === "empty" ? "普通空島" : "戰略資源島";
     const garrisonCount = units.filter(u => !u.dead && !u.disabled &&
       (localOwner ? u.enemy && u.resourceTarget === isl && u.guardCity === localOwner.index &&
         cityIsland(u) === isl : !u.enemy &&
@@ -6494,10 +6504,13 @@ function updateTarget() {
     $("#targetname").textContent = isl.name;
     if ($("#targetmini")) $("#targetmini").textContent = `· ${isl.name}`;
     let desc = `${roleTxt} · ${statusTxt} · 島嶼駐軍 ${garrisonCount} 支`;
+    if (isl.contested) desc += " · 登陸交戰中";
     if (owned && isl.outpost) desc += " · 軍事據點（前線回防、跨海跳板、本地徵兵）";
     $("#targetdesc").textContent = desc;
-    $("#defense").textContent = owned ? `駐軍 ${garrisonCount}` : (isl.controller === "pirate" ? "海盜警戒" : "無固定城防");
-    $("#defensebar").style.width = owned ? `${Math.min(100, garrisonCount * 16)}%` : (isl.controller === "pirate" ? "45%" : "12%");
+    const shoreHp = pirateShoreActive(isl) ? Math.ceil(isl.pirateShoreHp ?? PIRATE_SHORE_HP) : null;
+    $("#defense").textContent = shoreHp != null ? `海盜岸防 ${shoreHp}／${PIRATE_SHORE_HP}`
+      : garrisonCount ? `駐軍 ${garrisonCount}` : "無固定城防";
+    $("#defensebar").style.width = shoreHp != null ? `${shoreHp}%` : `${Math.min(100, garrisonCount * 16)}%`;
     displayTargetIncome(isl, true);
     $("#fortdetail").hidden = true;
     $("#scout").disabled = true;
@@ -10352,8 +10365,14 @@ function save() {
         allianceGovernance: [...allianceGovernance.entries()].map(([id, g]) => ({ id, name: g.name, mode: g.mode, leaderId: g.leaderId ?? g.leaderIndex ?? null, leaderIndex: g.leaderIndex, lastAttackVoteAt: g.lastAttackVoteAt ?? -9999, lastConstitutionalVoteAt: g.lastConstitutionalVoteAt ?? -9999 })),
         emergentCount,
         dynastyCount,
-        resourceIslandsState: resourceIslands.map(({ name, inhabitant, controller, loyalty, bribed, bribeUntil, outpost }) =>
-          ({ name, inhabitant, controller, loyalty, bribed: !!bribed, bribeUntil: Number.isFinite(bribeUntil) ? bribeUntil : 0, outpost: !!outpost })),
+        resourceIslandsState: resourceIslands.map(({
+          name, inhabitant, controller, loyalty, bribed, bribeUntil, outpost, aiControllerIndex, contested,
+          garrisonSupply, pirateShoreHp, specialCache, recontestAt,
+        }) => ({
+          name, inhabitant, controller, loyalty, bribed: !!bribed, bribeUntil: Number.isFinite(bribeUntil) ? bribeUntil : 0,
+          outpost: !!outpost, aiControllerIndex, contested: contested || undefined,
+          garrisonSupply, pirateShoreHp, specialCache, recontestAt,
+        })),
         buildings: buildings.map(({ type, x, z, hp, ammo, supplyLane }) => ({
           supplyLane,
           type,
@@ -10581,6 +10600,15 @@ function loadCampaignState(s) {
         isl.bribed = savedIsl.bribed === true;
         isl.bribeUntil = Number.isFinite(savedIsl.bribeUntil) ? Math.max(0, savedIsl.bribeUntil) : 0;
         isl.outpost = savedIsl.outpost === true;
+        isl.aiControllerIndex = isl.controller === "enemy"
+          ? savedIsl.aiControllerIndex ?? savedIsl.occupyingCity : undefined;
+        isl.contested = savedIsl.contested === true;
+        isl.garrisonSupply = Number.isFinite(savedIsl.garrisonSupply) ? clamp(savedIsl.garrisonSupply, 0, 30) : undefined;
+        isl.pirateShoreHp = Number.isFinite(savedIsl.pirateShoreHp) ? clamp(savedIsl.pirateShoreHp, 0, PIRATE_SHORE_HP)
+          : worldCampaign && isl.inhabitant === "pirate" ? PIRATE_SHORE_HP : undefined;
+        isl.specialCache = (isl.id === "ruins" || isl.id === "pirate") ? Number.isFinite(savedIsl.specialCache)
+          ? clamp(savedIsl.specialCache, 0, isl.id === "ruins" ? 80 : 45) : (isl.id === "ruins" ? 80 : 45) : undefined;
+        isl.recontestAt = Number.isFinite(savedIsl.recontestAt) ? clamp(savedIsl.recontestAt, 0, time + 80) : undefined;
         updateSmallIslandLabel(isl);
       });
     }
@@ -10850,11 +10878,7 @@ function loadCampaignState(s) {
           if (victim) victim.recoveryTransport = false;
         }
       }
-      const islandExpedition = unit.enemy && ["landing","troopship"].includes(unit.type) &&
-        record.aiIslandExpedition === true && Number.isInteger(record.ferryIsland) &&
-        !!resourceIslands[record.ferryIsland] && !!cities[record.guardCity] &&
-        record.ferryOriginCity === record.guardCity && record.ferryDestination == null &&
-        record.ferryJointOrderId == null && record.raidGroup == null;
+      const islandExpedition = isAiIslandVoyage(record, campaignLayout) && !!cities[record.guardCity];
       if (isFerry(unit) && ["boarding", "outbound", "crossing", "arrival", "pickup", "rescueDeparture", "rescueToIsland", "rescueWaiting", "rescueBoarding", "rescueReturn",
         "returnCoast", "returnSea", "returnDock", "aidStandby"].includes(record.ferryStage) &&
           (cities[record.ferryDestination] ||
@@ -10875,19 +10899,20 @@ function loadCampaignState(s) {
           unit.ferryManifestSize = record.ferryManifestSize;
         if (Number.isInteger(record.ferryLeftAshore) && record.ferryLeftAshore > 0 &&
             record.ferryLeftAshore <= unit.ferryManifestSize) unit.ferryLeftAshore = record.ferryLeftAshore;
-        if (Number.isInteger(record.ferryOriginCity) && (cities[record.ferryOriginCity]?.owned || islandExpedition)) {
+        if (islandExpedition) unit.ferryOriginCity = record.guardCity;
+        else if (Number.isInteger(record.ferryOriginCity) && cities[record.ferryOriginCity]?.owned)
           unit.ferryOriginCity = record.ferryOriginCity;
-        }
       }
     });
     for (const island of resourceIslands) {
-      island.aiControllerIndex = undefined;
       if (island.controller !== "enemy") continue;
       const sponsors = new Set(restoredUnits.filter(u => u && !u.disabled && aiIslandGuard(u) &&
         u.resourceTarget === island && cityIsland(u) === island && aiIslandOriginEligible(cities[u.guardCity])).map(u=>u.guardCity));
-      if (sponsors.size===1) island.aiControllerIndex = sponsors.values().next().value;
+      if (!sponsors.has(island.aiControllerIndex))
+        island.aiControllerIndex = sponsors.size === 1 ? sponsors.values().next().value : undefined;
       updateSmallIslandLabel(island);
     }
+    nextResourceCheck = time;
     unitRecords.forEach((record, index) => {
       const unit = restoredUnits[index];
       if (!unit || !["embarking", "aboard"].includes(unit.mode)) return;
@@ -12429,11 +12454,10 @@ function updateRivalCityEconomy() {
     const tier = city.fortressTier ?? 1;
     const isDynasty = !!city.dynastyName;
     const stockCap = worldCampaign ? cityStockCap(city) : isDynasty || tier >= 2 ? 900 : 500;
-    const islandStock = !city.owned ? resourceIslands.reduce((stock,isl) => stock +
-      (isl.controller==="enemy" && isl.aiControllerIndex===index ? isl.bonusIncome : 0),0) : 0;
-    const production = islandStock + (operational("arms") ? 80 : operational("supply") || operational("refinery") ? 40 : 20)
+    const production = (operational("arms") ? 80 : operational("supply") || operational("refinery") ? 40 : 20)
       * (tier === 3 ? 1.65 : tier === 2 ? 1.3 : 1) * (isDynasty ? 1.25 : 1) * (1 + 0.10 * urbanGrowth(city));
     city.stock += Math.max(0, Math.min(production, stockCap - city.stock));
+    if (!city.owned) collectIslandSupplies(city, stockCap);
     if (city.cityTraining) continue;
     if (city.owned && !city.autonomous) {
       if (directCityAutoTraining(city)) {
@@ -12581,7 +12605,7 @@ function updateReserveGarrisons() {
   for (const unit of units) {
     if (!unit.enemy || unit.dead || unit.guardCity == null || !isCombatRosterType(unit.type)) continue;
     deployed.set(unit.guardCity, (deployed.get(unit.guardCity) ?? 0) + 1);
-    if (!unit.disabled && unit.mode === "guard")
+    if (!unit.disabled && unit.mode === "guard" && !aiIslandGuard(unit))
       standing.set(unit.guardCity, (standing.get(unit.guardCity) ?? 0) + 1);
     if (!unit.disabled && (unit.mode === "alliedSupport" ||
         (unit.mode === "embarking" || unit.mode === "aboard") && unit.ferry &&
@@ -12592,7 +12616,7 @@ function updateReserveGarrisons() {
   for (const unit of units) {
     const index = unit.reserveCity;
     const home = cities[index];
-    if (!home || home.owned || unit.dead || unit.disabled || unit.mode !== "guard" ||
+    if (!home || home.owned || unit.dead || unit.disabled || unit.mode !== "guard" || aiIslandGuard(unit) ||
         !isCombatRosterType(unit.type) || unit.guardCity !== index || frontline.has(index) || spotting.has(index) ||
         (standing.get(index) ?? 0) <= peacetimeGarrisonSize(home) ||
         Math.hypot(unit.x - home.x, unit.z - home.z) > 27) continue;
@@ -13715,25 +13739,64 @@ function aiIslandOwner(island) {
   const city=cities[island.aiControllerIndex];
   return aiIslandOriginEligible(city) ? city : null;
 }
+function islandSupplyYield(island) {
+  return island.inhabitant === "indigenous" && island.id === "resource"
+    ? Math.floor(island.bonusIncome * (island.loyalty ?? 68) / 100) : island.bonusIncome;
+}
+
+function collectIslandSupplies(city, stockCap) {
+  for (const island of resourceIslands) {
+    if (island.controller !== "enemy" || island.aiControllerIndex !== city.index || island.contested) continue;
+    if (island.id === "resource" && island.inhabitant === "indigenous") {
+      island.loyalty = clamp((island.loyalty ?? 68) + (city.stock >= 120 ? 4 : -6), 0, 100);
+      updateSmallIslandLabel(island);
+    }
+    const regular = Math.max(0, Math.min(stockCap - city.stock, islandSupplyYield(island)));
+    city.stock += regular;
+    const recovered = Math.max(0, Math.min(Math.floor(stockCap - city.stock), island.specialCache ?? 0));
+    if (!recovered) continue;
+    city.stock += recovered;
+    island.specialCache -= recovered;
+    const source = island.id === "ruins" ? "發掘遺跡" : "接收海盜倉庫";
+    logBattle(`${city.name}在${island.name}${source}，本城庫存增加 ${recovered}。`, "resource", island);
+  }
+}
+
 function aiIslandGuard(unit) {
   return unit.enemy && unit.mode === "guard" && unit.resourceTarget &&
     specs[unit.type]?.domain === "land";
 }
-function emptyExpeditionIsland(island) {
-  return island?.inhabitant === "empty" && island.controller === "neutral" &&
-    !island.outpost && !!island.landingPosition;
+function expeditionTargetAllowed(city, island) {
+  if (!aiIslandOriginEligible(city) || playerAllied(city) || !island?.landingPosition) return false;
+  if (island.controller === "neutral" || island.controller === "pirate") return true;
+  if (island.controller === "player") return allowRaids;
+  const holder = aiIslandOwner(island);
+  return !!holder && holder !== city && !citiesAllied(city, holder);
+}
+
+function islandRivalsInCombat(a, b) {
+  const island = a.resourceTarget;
+  if (!island || island !== b.resourceTarget || a.guardCity === b.guardCity ||
+      !aiIslandGuard(a) || !aiIslandGuard(b) || cityIsland(a) !== island || cityIsland(b) !== island) return null;
+  const home = cities[a.guardCity], rival = cities[b.guardCity];
+  return aiIslandOriginEligible(home) && aiIslandOriginEligible(rival) &&
+    !citiesAllied(home, rival) && !(playerAllied(home) && playerAllied(rival)) ? island : null;
 }
 function dispatchAiIslandExpedition() {
-  if (!worldCampaign || units.some(u => u.aiIslandExpedition && !u.dead && u.ferryStage)) return false;
-  const activeOrigins = new Set(resourceIslands.filter(i => i.controller==="enemy").map(i=>i.aiControllerIndex));
+  if (!worldCampaign) return false;
+  const voyages = units.filter(u => u.aiIslandExpedition && !u.dead && u.ferryStage);
+  if (voyages.some(u => !u.disabled && aiIslandOriginEligible(cities[u.guardCity]))) return false;
+  const destinations = resourceIslands.filter((island, index) =>
+    !island.contested && time >= (island.recontestAt ?? 0) && !voyages.some(u => u.ferryIsland === index));
+  if (!destinations.length) return false;
   const spares = new Map();
   for (const u of units) {
     if (!u.enemy || u.dead || u.disabled || u.mode !== "guard" || u.ferry || u.ferryStage ||
         u.target != null || u.resourceTarget || u.allianceOrderLocked || u.alliedReserve || u.ammo < 1 ||
         u.hp < u.max*.55 || specs[u.type]?.domain !== "land" || specs[u.type].damage <= 0) continue;
     const city=cities[u.guardCity];
-    if (!aiIslandOriginEligible(city) || !city.port || playerAllied(city) || activeOrigins.has(city.index) ||
-        !city.landingPosition?.inland || cityIsland(u)!==cityIsland(city) ||
+    if (!aiIslandOriginEligible(city) || !city.port || playerAllied(city) ||
+        isProtectedBySafePassage(u) || !city.landingPosition?.inland || cityIsland(u)!==cityIsland(city) ||
         Math.hypot(u.x-city.landingPosition.inland.x,u.z-city.landingPosition.inland.z)>125) continue;
     if (!spares.has(city.index)) spares.set(city.index,[]);
     spares.get(city.index).push(u);
@@ -13745,26 +13808,92 @@ function dispatchAiIslandExpedition() {
         !["landing","troopship"].includes(ship.type) || time-(ship.lastIslandExpeditionAt??-Infinity)<120) continue;
     const city=cities[ship.guardCity], cargo=spares.get(ship.guardCity);
     if (!city || !cargo || cargo.length<3 || rivalMissions.has(city.index) || cityUnderAttack(city.index)) continue;
-    for (const [index,island] of resourceIslands.entries()) {
-      if (!emptyExpeditionIsland(island) || cityIsland(city)===island) continue;
-      const distance=Math.hypot(city.landingPosition.x-island.landingPosition.x,city.landingPosition.z-island.landingPosition.z);
-      candidates.push({ship,city,cargo,index,island,distance});
+    for (const island of destinations) {
+      if (!expeditionTargetAllowed(city, island) || cityIsland(city) === island) continue;
+      const index = resourceIslands.indexOf(island);
+      const distance = Math.hypot(city.landingPosition.x - island.landingPosition.x,
+        city.landingPosition.z - island.landingPosition.z);
+      const priority = island.kind === "special" && time >= 120 ? 0 : 1;
+      const opposition = island.controller === "neutral" ? 0 : 1;
+      candidates.push({ship,city,cargo,index,island,distance,priority,opposition});
     }
   }
-  candidates.sort((a,b)=>a.distance-b.distance || a.index-b.index || a.city.index-b.city.index);
+  candidates.sort((a,b)=>a.priority-b.priority || a.opposition-b.opposition ||
+    a.distance-b.distance || a.index-b.index || a.city.index-b.city.index);
   for (const {ship,city,cargo,index,island} of candidates.slice(0,12)) {
     const dock=city.landingPosition;
-    if (!navalRoute(dock,island.landingPosition).length ||
+    if (!connectedRecoveryBerths(dock, island.landingPosition) ||
         Math.hypot(ship.x-dock.x,ship.z-dock.z)>1.5 && !navalRoute(ship,dock).length) continue;
-    const troops=cargo.sort((a,b)=>Math.hypot(a.x-dock.inland.x,a.z-dock.inland.z)-
-      Math.hypot(b.x-dock.inland.x,b.z-dock.inland.z)).slice(0,Math.min(2,cargo.length-2));
+    const limit = island.controller === "neutral" ? 2 : 3;
+    const ready = cargo.slice().sort((a,b)=>Math.hypot(a.x-dock.inland.x,a.z-dock.inland.z)-
+      Math.hypot(b.x-dock.inland.x,b.z-dock.inland.z));
+    const troops = ready.slice(0, Math.min(limit, ferryCapacity(ship), cargo.length - 2));
     Object.assign(ship,{mode:"ferry",ferryStage:"boarding",ferryIsland:index,
       ferryOriginCity:city.index,aiIslandExpedition:true,lastIslandExpeditionAt:time});
     for (const unit of troops) Object.assign(unit,{mode:"embarking",ferry:ship});
-    logBattle(`${city.name}派出${troops.length}支陸軍前往${island.name}探勘。`,"resource",island);
+    logBattle(`${city.name}派出${troops.length}支陸軍前往${island.name}。`,"resource",island);
+    save();
     return true;
   }
+  return trainIslandExpeditionTransport(spares, destinations);
+}
+
+function trainIslandExpeditionTransport(spares, destinations) {
+  if (cities.some(city => !city.owned && city.cityTraining?.type === "landing")) return false;
+  const portsWithTransport = new Set(units.filter(u => u.enemy && !u.dead && isFerry(u)).map(u => u.guardCity));
+  const candidates = [];
+  for (const [index, guards] of spares) {
+    const home = cities[index];
+    if (guards.length < 3 || home.cityTraining || portsWithTransport.has(index) ||
+        rivalMissions.has(index) || cityUnderAttack(index)) continue;
+    const dock = home.landingPosition;
+    for (const island of destinations) {
+      if (!expeditionTargetAllowed(home, island)) continue;
+      const distance = Math.hypot(dock.x - island.landingPosition.x, dock.z - island.landingPosition.z);
+      if (distance <= 360) candidates.push({ home, dock, island, distance });
+    }
+  }
+  candidates.sort((a, b) => a.distance - b.distance);
+  for (const { home, dock, island } of candidates) {
+    const repair = nextAiCityFacilityWork(home);
+    const reserve = aiCityProductionBudget(home, repair?.mandatory ? repair.cost + CITY_INFRASTRUCTURE_STOCK_FLOOR : 0);
+    if (home.stock < reserve + CITY_TRAINING.landing.cost || !connectedRecoveryBerths(dock, island.landingPosition)) continue;
+    const headcount = (home.reserveRoster?.length ?? 0) + units.filter(u =>
+      u.enemy && !u.dead && u.guardCity === home.index && isCombatRosterType(u.type)).length;
+    if (headcount >= 50) continue;
+    const portWork = cityProductionWorkPlan(home, "port");
+    if (queueCityTraining(home, "landing") ||
+        portWork && home.stock >= reserve + portWork.cost && queueCityProductionWork(home, "port")) {
+      save();
+      return true;
+    }
+  }
   return false;
+}
+
+function pirateShoreActive(island) {
+  return worldCampaign && island?.controller === "pirate" && island.inhabitant === "pirate" &&
+    (island.pirateShoreHp ?? PIRATE_SHORE_HP) > 0;
+}
+
+function pirateShorePosition(island) {
+  return { x: island.x - 4.5, z: island.z + 3.5 };
+}
+
+function updatePirateShoreFire(island, landed) {
+  const fort = pirateShorePosition(island);
+  let nearest = null, distance = 30 ** 2;
+  for (const unit of landed) {
+    const d2 = (unit.x - fort.x) ** 2 + (unit.z - fort.z) ** 2;
+    if (d2 < distance && !isProtectedBySafePassage(unit)) {
+      distance = d2;
+      nearest = unit;
+    }
+  }
+  if (!nearest) return;
+  projectile(_projB.set(fort.x, 3, fort.z), nearest.mesh.position.clone(), "#ef9372", () => {
+    if (pirateShoreActive(island) && cityIsland(nearest) === island) damageUnit(nearest, 10);
+  });
 }
 
 function updateResourceIslandsAndAlliedOffensives() {
@@ -13773,10 +13902,13 @@ function updateResourceIslandsAndAlliedOffensives() {
 
   if (time >= nextResourceCheck) {
     nextResourceCheck = time + 2.5;
+    let changed = false;
     for (let i = 0; i < resourceIslands.length; i++) {
       const isl = resourceIslands[i];
       let playerPresence = 0, allyPresence = 0, enemyPresence = 0;
-      const sponsors = new Map();
+      const sponsors = new Set();
+      const defendingPirates = pirateShoreActive(isl);
+      const invaders = defendingPirates ? [] : null;
       for (let bIdx = 0; bIdx < buildings.length; bIdx++) {
         const b = buildings[bIdx];
         if (b.hp > 0 && cityIsland(b) === isl) playerPresence += 2;
@@ -13784,29 +13916,47 @@ function updateResourceIslandsAndAlliedOffensives() {
       for (let uIdx = 0; uIdx < units.length; uIdx++) {
         const u = units[uIdx];
         if (u.dead || u.disabled || u.mode === "aboard" || specs[u.type].domain !== "land" || cityIsland(u) !== isl) continue;
-        if (!u.enemy) {
-          if (u.allyTroop) allyPresence++;
+        if (defendingPirates && specs[u.type].damage > 0) invaders.push(u);
+        const home = cities[u.guardCity];
+        if (!u.enemy || worldCampaign && aiIslandGuard(u) && playerAllied(home)) {
+          if (u.allyTroop || u.enemy) allyPresence++;
           else playerPresence++;
         } else {
           enemyPresence++;
-          if (aiIslandGuard(u) && u.resourceTarget === isl && aiIslandOriginEligible(cities[u.guardCity]))
-            sponsors.set(u.guardCity,(sponsors.get(u.guardCity)??0)+1);
+          if (aiIslandGuard(u) && u.resourceTarget === isl && aiIslandOriginEligible(home)) sponsors.add(u.guardCity);
         }
       }
+      if (defendingPirates) updatePirateShoreFire(isl, invaders);
       const previousSponsor = isl.aiControllerIndex;
-      const eligible = [...sponsors.keys()].sort((a,b)=>sponsors.get(b)-sponsors.get(a)||a-b);
       const prev = isl.controller;
-      if (playerPresence > 0 && enemyPresence === 0) isl.controller = "player";
-      else if (allyPresence > 0 && enemyPresence === 0) isl.controller = "ally";
-      else if (enemyPresence > 0 && playerPresence === 0 && allyPresence === 0) isl.controller = "enemy";
-      else if (playerPresence === 0 && allyPresence === 0 && enemyPresence === 0 && prev !== "player" && prev !== "pirate") isl.controller = "neutral";
-
-      isl.aiControllerIndex = isl.controller === "enemy" && (eligible.length===1 || eligible[0]===previousSponsor)
-        ? eligible[0] : undefined;
-      if (isl.aiControllerIndex !== previousSponsor && aiIslandOwner(isl)) {
-        logBattle(`${aiIslandOwner(isl).name}已在${isl.name}建立駐軍，定期取得島上補給。`,"resource",isl);
+      const wasContested = isl.contested;
+      const lead = sponsors.has(previousSponsor) ? previousSponsor : sponsors.values().next().value;
+      const rivalsAshore = [...sponsors].some(index => index !== lead && !citiesAllied(cities[lead], cities[index]));
+      isl.contested = (defendingPirates && invaders.length > 0) ||
+        (enemyPresence > 0 && (playerPresence > 0 || allyPresence > 0 || rivalsAshore));
+      if (!isl.contested && !defendingPirates) {
+        if (playerPresence > 0) isl.controller = "player";
+        else if (allyPresence > 0) isl.controller = "ally";
+        else if (enemyPresence > 0) isl.controller = "enemy";
+        else if (prev !== "player" && prev !== "pirate") isl.controller = "neutral";
+        isl.aiControllerIndex = isl.controller === "enemy" ? lead : undefined;
       }
-      if (isl.aiControllerIndex !== previousSponsor || isl.controller !== prev && prev) {
+      if (isl.contested && !wasContested && rivalsAshore)
+        logBattle(`${isl.name}爆發城邦登陸戰，島上物資暫停出庫。`, "warn", isl);
+      if (isl.aiControllerIndex !== previousSponsor || isl.controller !== prev) {
+        changed = true;
+        if (worldCampaign) {
+          isl.garrisonSupply = undefined;
+          isl.recontestAt = time + 80;
+        }
+        const owner = aiIslandOwner(isl);
+        if (owner) {
+          isl.garrisonSupply = Math.max(0, Math.min(30, Math.floor(owner.stock)));
+          owner.stock -= isl.garrisonSupply;
+          logBattle(previousSponsor != null
+            ? `${owner.name}在登陸戰後從${cities[previousSponsor].name}手中取得${isl.name}。`
+            : `${owner.name}已在${isl.name}建立駐軍，定期取得島上補給。`, "resource", isl);
+        }
         // When a Pirate Island is defeated & captured, defeated pirates automatically choose to submit as residents OR wander!
         if (prev === "pirate" && (isl.controller === "player" || isl.controller === "enemy" || isl.controller === "ally")) {
           if (Math.random() < 0.55) {
@@ -13819,6 +13969,7 @@ function updateResourceIslandsAndAlliedOffensives() {
             if (refuge) {
               refuge.inhabitant = "pirate";
               refuge.controller = "pirate";
+              if (worldCampaign) refuge.pirateShoreHp = PIRATE_SHORE_HP;
               updateSmallIslandLabel(refuge);
             }
             logBattle(`海盜流浪：${isl.name} 海盜戰敗後選擇出走流浪${refuge ? `，餘部轉進 ${refuge.name}` : "，餘部撤往外海"}！`, "warn", isl);
@@ -13828,14 +13979,15 @@ function updateResourceIslandsAndAlliedOffensives() {
         if (selectedResourceIsland === isl) updateTarget();
         if (isl.controller === "player") logBattle(`已控制小島 ${isl.name}（可自由建造軍事據點、岩洞潛艦基地與跑道）`, "resource", isl);
         else if (isl.controller === "enemy" && prev === "player") logBattle(`警告：敵軍奪取了小島 ${isl.name}！`, "warn", isl);
-      }
+      } else if (isl.contested !== wasContested && selectedResourceIsland === isl) updateTarget();
     }
+    if (changed) save();
   }
 
   if (time >= nextResourceContest && resourceIslands.length) {
     nextResourceContest = time + 68;
     dispatchAiIslandExpedition();
-    const contested = allowRaids && resourceIslands.find(isl => isl.controller === "player");
+    const contested = !worldCampaign && allowRaids && resourceIslands.find(isl => isl.controller === "player");
     if (contested) {
       let nearestEnemy = null, bestD2 = Infinity;
       for (let i = 0; i < cities.length; i++) {
@@ -15187,7 +15339,7 @@ function updateFerries(dt) {
     const raidAllowed = invading && allowRaids && city.owned && !home?.owned &&
       !playerAllied(home) && time - lastEnemy < 150;
     if (home && ["boarding", "outbound", "crossing", "arrival"].includes(ship.ferryStage) &&
-        !(ship.aiIslandExpedition ? aiIslandOriginEligible(home) && emptyExpeditionIsland(island) :
+        !(ship.aiIslandExpedition ? expeditionTargetAllowed(home, island) :
           invading ? raidAllowed : jointValid || canSupportCity(city, home) &&
           (ship.ferryDestination !== PLAYER_HQ_DEFENSE || needsAlliedSupport(PLAYER_HQ_DEFENSE)))) {
       recallFerry(ship);
@@ -15212,7 +15364,7 @@ function updateFerries(dt) {
       ship.ferryStage = survivors.length ? "pickup" : "returnDock";
       continue;
     }
-    if (ordinaryPlayerFerry(ship) && ship.disabled) {
+    if ((ordinaryPlayerFerry(ship) || ship.aiIslandExpedition) && ship.disabled) {
       if (!ship.ferryDisabledNotice) {
         ship.ferryDisabledNotice = true;
         logBattle(`${city.name}：運輸艦失能，${cargo.length} 支部隊暫停航行、等待修復。`, "warn", city);
@@ -16278,6 +16430,12 @@ function simulation(dt) {
     if (u.dead || u.ferry || u.ferryStage) continue;
     const s = specs[u.type];
     if (aiIslandGuard(u) && cityIsland(u) === u.resourceTarget) {
+      const island = u.resourceTarget;
+      if (island.aiControllerIndex === u.guardCity && island.garrisonSupply > 0 && !u.disabled) {
+        const ammo = Math.max(0, Math.min(island.garrisonSupply, s.ammo - u.ammo, 5 * dt));
+        u.ammo += ammo;
+        island.garrisonSupply -= ammo;
+      }
       u.mesh.position.set(u.x,0.25,u.z);
       continue; // 留在登陸點，不被母城的值勤／補給邏輯叫回。
     }
@@ -16940,8 +17098,11 @@ function simulation(dt) {
     const borderHome = unitBorderHome(u);
     const cannotHitAir = u.type === "tank" || u.type === "heavy" ||
       u.type === "artillery" || u.type === "longmissile";
-    if (s.damage > 0 && u.mode !== "rivalScout" && !isProtectedBySafePassage(u) &&
-        (allowRaids || !aiIslandGuard(u) || recentAttacker)) {
+    const islandGuard = aiIslandGuard(u);
+    const shoreFort = pirateShoreActive(u.resourceTarget) && s.domain === "land" &&
+      s.damage > 0 && !s.antiAir && cityIsland(u) === u.resourceTarget && !isProtectedBySafePassage(u)
+      ? pirateShorePosition(u.resourceTarget) : null;
+    if (s.damage > 0 && u.mode !== "rivalScout" && !isProtectedBySafePassage(u)) {
       const gx0 = Math.floor((u.x-s.range) / cellSize), gx1 = Math.floor((u.x+s.range) / cellSize);
       const gz0 = Math.floor((u.z-s.range) / cellSize), gz1 = Math.floor((u.z+s.range) / cellSize);
       const checkGrid = (grid) => {
@@ -16962,14 +17123,15 @@ function simulation(dt) {
                     (borderHome && isProtectedNeighborPair(u, v, borderHome)))) continue;
               if ((u.allyTroop && v.enemy && v.guardCity === u.allyHome) ||
                   (v.allyTroop && u.enemy && u.guardCity === v.allyHome)) continue;
-              if (v.enemy === u.enemy && !rivalsInCombat(u, v) &&
+              const islandBattle = islandGuard && v.enemy && islandRivalsInCombat(u, v);
+              if (v.enemy === u.enemy && !islandBattle && !rivalsInCombat(u, v) &&
                   !alliedAgainstRaid(u, v) && !alliedAgainstRaid(v, u)) continue;
               if (u.enemy && u.mode === "guard" && u.guardCity === watchtideIndex && s.domain === "sea" &&
                   !v.enemy && domain === "land" &&
                   (v.target !== watchtideIndex || !["attack", "suppress"].includes(v.mode))) continue;
               // 指定城戰線不因距離近就轉向別城守軍；仍可還擊，也要接戰目標城的增援。
               if (assignedCityAttack && v !== recentAttacker && unrelatedCityContact(v, u.target)) continue;
-              if (!allowRaids && aiIslandGuard(u) && v !== recentAttacker) continue;
+              if (!allowRaids && islandGuard && !islandBattle && v !== recentAttacker) continue;
               let score = distance;
               if (v.type === "recovery" && v.recoveryStationKey && !v.tow && !v.recoveryTransport) score += maxRangeSq;
               if (v === recentAttacker) score *= 0.18;
@@ -16984,8 +17146,8 @@ function simulation(dt) {
         }
       };
       if (u.enemy) {
-        checkGrid(friendlyGrid);
-        if (enemyInfighting) checkGrid(enemyGrid);
+        if (!islandGuard || allowRaids || recentAttacker) checkGrid(friendlyGrid);
+        if (enemyInfighting || islandGuard) checkGrid(enemyGrid);
       } else {
         checkGrid(enemyGrid);
       }
@@ -17205,7 +17367,7 @@ function simulation(dt) {
         u.guardReturning = !canIntercept && (anchor.x - u.x) ** 2 + (anchor.z - u.z) ** 2 > 1;
       } else if (u.resourceTarget) {
         const isl = u.resourceTarget;
-        const anchor = guardPost(u, isl);
+        const anchor = shoreFort ?? guardPost(u, isl);
         const islRad = Math.max(isl.rx ?? 30, isl.rz ?? 30) + 6;
         queryCombatGrid(enemyGrid, isl.x, isl.z, islRad, _playerDefCandidates);
         let threat = null, bestD2 = Infinity;
@@ -17229,8 +17391,13 @@ function simulation(dt) {
         u.mode = "idle";
       }
     } else if (aiIslandGuard(u) && cityIsland(u) === u.resourceTarget) {
-      // 外島留守；接戰仍沿用一般戰鬥迴圈，不追逐到陸地外。
-      tx=u.x; tz=u.z;
+      // 攻打海盜岸防時上岸接近工事，其餘時間守住登陸點。
+      const island = u.resourceTarget;
+      ({ x: tx, z: tz } = shoreFort ?? island.landingPosition.inland);
+      if (shoreFort && Math.hypot(u.x - tx, u.z - tz) < s.range * 0.8) {
+        tx = u.x;
+        tz = u.z;
+      }
     } else if (u.enemy && u.mode === "guard") {
       if (u.guardCity === undefined || cities[u.guardCity]?.owned) {
         let nearestCity = -1;
@@ -17634,6 +17801,7 @@ function simulation(dt) {
         u.lastCombatAt = time;
         const launchedDuringRaid = u.enemy && (u.mode === "raid" || !!u.ferryStage && u.raidGroup != null);
         const rivalry = rivalsInCombat(u, victim);
+        const islandRivalry = islandGuard && islandRivalsInCombat(u, victim);
         u.ammo--;
         projectile(
           scratchFrom.copy(u.mesh.position).add(muzzleOffset),
@@ -17642,6 +17810,7 @@ function simulation(dt) {
           () => {
             if (!victim.dead && (u.enemy === victim.enemy || !playerAllied(cities[(u.enemy ? u : victim).guardCity])) &&
                 (!rivalry || rivalEngagementActive(rivalry, u, victim)) &&
+                (!islandRivalry || islandRivalsInCombat(u, victim) === islandRivalry) &&
                 (!launchedDuringRaid || (allowRaids && (u.mode === "raid" ||
                   u.raidGroup != null && u.ferryStage && u.ferryStage !== "pickup" && !u.ferryStage.startsWith("return"))))) {
               const vetDmg = u.vet === 2 ? 1.3 : u.vet === 1 ? 1.15 : 1;
@@ -17672,6 +17841,17 @@ function simulation(dt) {
           }
         }
         u.cooldown = (s.reload ?? (u.type === "apc" ? 0.65 : 1.3)) * vetReload * cmdReload;
+      } else if (shoreFort && Math.hypot(u.x - shoreFort.x, u.z - shoreFort.z) < s.range) {
+        const island = u.resourceTarget;
+        u.ammo--;
+        u.lastCombatAt = time;
+        u.cooldown = s.reload ?? 1.3;
+        projectile(u.mesh.position, _projB.set(shoreFort.x, 2, shoreFort.z), "#eff6ae", () => {
+          if (!pirateShoreActive(island)) return;
+          island.pirateShoreHp = Math.max(0, (island.pirateShoreHp ?? PIRATE_SHORE_HP) - s.damage);
+          if (!island.pirateShoreHp) logBattle(`${island.name}的海盜岸防已被登陸部隊擊破。`, "resource", island);
+          if (selectedResourceIsland === island) updateTarget();
+        });
       } else if (siegeFacility) {
         fireAtSiegeFacility(u,city,siegeFacility,s);
       } else if (
@@ -18840,8 +19020,12 @@ function updateBars() {
       !u.recoveryMission && u !== inspected;
     const travelingToStation = !!u.reserveVisit || u.stationAnchor && Math.hypot(u.x - u.stationAnchor.x,
       u.z - u.stationAnchor.z) > (u.stationAnchor.isSubPen ? 10 : 18);
-    const resting = quiet && !travelingToStation && !showIdleUnits;
+    const selectedIslandGuard = !!selectedResourceIsland && u.resourceTarget === selectedResourceIsland &&
+      aiIslandGuard(u);
+    const islandConvoy = (u.ferry ?? u).aiIslandExpedition === true;
+    const resting = quiet && !travelingToStation && !showIdleUnits && !selectedIslandGuard;
     const visible = !u.dead && u.mode !== "aboard" && (
+      selectedIslandGuard || islandConvoy ||
       !u.enemy ||
       inCombat ||
       (u.airOperation && (u.allyTroop || playerAllied(post))) ||
