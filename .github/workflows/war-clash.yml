@@ -156,3 +156,6 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Check 1x rescue waits after hostile takeover and resumes when an allied berth reopens
         run: node war-clash-reopened-rescue-port-1x.mjs && TOUCH=1 node war-clash-reopened-rescue-port-1x.mjs
+
+      - name: Check three simultaneous rescue ships reserve distinct holding spots and berth one at a time
+        run: node war-clash-three-rescue-1x-probe.mjs && TOUCH=1 node war-clash-three-rescue-1x-probe.mjs

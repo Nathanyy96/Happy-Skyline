@@ -15551,7 +15551,7 @@ function settleRescueVehicleLoss(victim) {
   logBattle(`${location}${result}；救援運輸艦未沉沒，任務已停止。`, "warn", ship);
 }
 function releaseFerry(ship, cargo) {
-  ship.rescueBerthHold = null;
+  ship.rescueBerthHold = ship.rescueBerthApproach = null;
   ship.rescueRefuge = ship.rescueRefugeRetryAt = undefined;
   const rescueSunk = ship.dead && ship.recoveryMission;
   const count = ship.ferryManifestSize ?? cargo.length;
@@ -15770,32 +15770,47 @@ function updateFerries(dt) {
         truck.z = ship.z;
       }
       const destination = ship.ferryStage === "rescueToIsland" ? city.landingPosition : dock;
-      // 接運船先用固定泊位。下一艘先尋找偏離返航線的可停水面，
-      // 不能停在同一條進出水道正中央、讓返航船與等候船迎面相疊。
+      // 只有一艘船得到進港權。等候位置同時檢查其他船身與已預留水面，
+      // 不能只看目前座標：同格更新的後船還沒移到前船已選好的等候點。
       if (ship.ferryStage === "rescueToIsland") {
         const dockDistance = Math.hypot(ship.x - destination.x, ship.z - destination.z);
         const pendingHold = ship.rescueBerthHold?.destination === destination ? ship.rescueBerthHold : null;
-        const blocked = (pendingHold || dockDistance < 16) &&
-          units.some(other => other !== ship && !other.dead && other.recoveryMission &&
+        const inBerthQueue = pendingHold || dockDistance < 26 || ship.rescueBerthApproach === destination;
+        const blocked = inBerthQueue && units.some(other =>
+          other !== ship && !other.dead && other.recoveryMission && ferryMissionDestination(other) === city &&
+          (other.ferryStage === "rescueToIsland" && other.rescueBerthApproach === destination ||
             (other.ferryStage === "rescueWaiting" || other.ferryStage === "rescueBoarding" ||
               other.ferryStage === "rescueReturn") &&
-            ferryMissionDestination(other) === city &&
             Math.hypot(other.x - destination.x, other.z - destination.z) <
-              (other.ferryStage === "rescueReturn" ? 28 : 16));
+              (other.ferryStage === "rescueReturn" ? 28 : 16)));
         if (blocked) {
-          if (!pendingHold) {
+          ship.rescueBerthApproach = null;
+          if (!pendingHold || !pendingHold.point && time >= pendingHold.retryAt) {
             const span = Math.max(0.1, dockDistance);
             const ux = (ship.x - destination.x) / span, uz = (ship.z - destination.z) / span;
             const radius = shipHullRadius(ship.type);
-            const candidates = [-1, 1].map(side => ({
-              x: destination.x + ux * 17 - uz * 12 * side,
-              z: destination.z + uz * 17 + ux * 12 * side,
-            }));
+            // 同一側已被預訂時，試較外側的水面，不要求後船在原航道一字排開。
+            const candidates = [17, 25, 34].flatMap(along => [12, 19].flatMap(lateral => [-1, 1].map(side => ({
+              x: destination.x + ux * along - uz * lateral * side,
+              z: destination.z + uz * along + ux * lateral * side,
+            }))));
+            const occupied = units.filter(other => other !== ship && !other.dead && specs[other.type]?.domain === "sea");
+            const tooClose = (p, other, at) => at &&
+              Math.hypot(at.x - p.x, at.z - p.z) < radius + shipHullRadius(other.type) + 1;
+            const safePath = (p, other) => {
+              const dx = p.x - ship.x, dz = p.z - ship.z;
+              const distanceSq = dx * dx + dz * dz || 1;
+              const ratio = clamp(((other.x - ship.x) * dx + (other.z - ship.z) * dz) / distanceSq, 0, 1);
+              const nearest = {x:ship.x + ratio * dx, z:ship.z + ratio * dz};
+              // 原本已貼近時允許直線先遠離，而不是阻止脫困。
+              return !tooClose(nearest, other, other) ||
+                ratio <= 0.01 && !tooClose(p, other, other);
+            };
             const point = candidates.find(p => seaHullClear(p.x, p.z, radius) &&
               waterRouteClear(ship, p) && waterRouteClear(p, destination) &&
-              !units.some(other => other !== ship && !other.dead && specs[other.type]?.domain === "sea" &&
-                Math.hypot(other.x - p.x, other.z - p.z) < radius + shipHullRadius(other.type) + 1));
-            ship.rescueBerthHold = {destination, point};
+              occupied.every(other => !tooClose(p, other, other) && safePath(p, other) &&
+                !tooClose(p, other, other.rescueBerthHold?.point)));
+            ship.rescueBerthHold = {destination, point, retryAt:time + 2};
           }
           const hold = ship.rescueBerthHold.point;
           if (hold && Math.hypot(ship.x - hold.x, ship.z - hold.z) > 1.4) {
@@ -15803,11 +15818,12 @@ function updateFerries(dt) {
             truck.x = ship.x;
             truck.z = ship.z;
           }
-          // 有意等泊不計入航線停滯；覓不到安全停泊點時，留在進港圈外。
+          // 等泊不計入航線停滯，不因排隊而返航或丟棄任務。
           ship.progressWatch = null;
           continue;
         }
-      }
+        ship.rescueBerthApproach = inBerthQueue ? destination : null;
+      } else if (ship.rescueBerthApproach) ship.rescueBerthApproach = null;
       if (ship.rescueBerthHold) ship.rescueBerthHold = null;
       const waypoint = navalWaypoint(ship, destination);
       if (waypoint) moveFerryUnit(ship, waypoint.x, waypoint.z, dt);
