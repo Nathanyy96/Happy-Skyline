@@ -10837,8 +10837,13 @@ function loadCampaignState(s) {
         const returningWithCargo = record.ferryStage === "rescueReturn" &&
           [record.rescueTruckIndex, record.rescueVictimIndex].every((cargoIndex) =>
             unitRecords[cargoIndex]?.mode === "aboard" && unitRecords[cargoIndex]?.ferryIndex === index);
+        // 已登船的拖車在原城失守後仍須讀回，不能因傷車尚未接運而消失。
+        const holdingRescueTruck = unit.enemy && cities[unit.guardCity]?.owned &&
+          ["rescueToIsland", "rescueReturn"].includes(record.ferryStage) &&
+          unitRecords[record.rescueTruckIndex]?.mode === "aboard" &&
+          unitRecords[record.rescueTruckIndex]?.ferryIndex === index;
         if (isFerry(unit) && truck?.type === "recovery" && victim?.disabled && truck !== victim &&
-            truck.enemy === unit.enemy && (canRecoverUnit(truck, victim) || returningWithCargo) &&
+            truck.enemy === unit.enemy && (canRecoverUnit(truck, victim) || returningWithCargo || holdingRescueTruck) &&
             truck.recoveryTransport && victim.recoveryTransport) {
           unit.recoveryMission = true;
           unit.rescueTruck = truck;
@@ -15004,16 +15009,19 @@ function updateFerries(dt) {
       const city = ferryMissionDestination(ship);
       const returningWithCargo = ship.ferryStage === "rescueReturn" && [truck, victim].every((unit) =>
         unit && unit.ferry === ship && unit.mode === "aboard");
+      const home = ship.enemy ? cities[ship.guardCity] : cities[ship.ferryOriginCity];
+      const holdingRescueTruck = ship.enemy && (!home || home.owned) &&
+        ["rescueToIsland", "rescueReturn"].includes(ship.ferryStage) &&
+        truck?.ferry === ship && truck.mode === "aboard";
       if (ship.dead || !city || !truck || !victim || truck.dead || truck.disabled ||
-          victim.dead || (!returningWithCargo && !canRecoverUnit(truck, victim))) {
+          victim.dead || (!returningWithCargo && !holdingRescueTruck && !canRecoverUnit(truck, victim))) {
         releaseFerry(ship, cargo);
         continue;
       }
-      const home = ship.enemy ? cities[ship.guardCity] : cities[ship.ferryOriginCity];
       if (ship.enemy ? !home || home.owned : home && (!home.owned || home.uprising || home.abandoned)) {
         // 失守後有合法盟城時，遷都會更新 guardCity，下一次照常往盟城靠岸。
-        // 尚無合法 AI 港口時載兩車留在海上；不能套用沉船時的乘員清理。
-        if (ship.enemy && returningWithCargo) continue;
+        // 尚無合法 AI 港口時留在海上；不能套用沉船時的乘員清理。
+        if (holdingRescueTruck) continue;
         // 未出航時取消；航行中改回玩家港口，不把已登船的車移到敵方岸上。
         if (ship.enemy || ship.ferryStage === "rescueDeparture") {
           releaseFerry(ship, cargo);
