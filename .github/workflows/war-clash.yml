@@ -159,3 +159,6 @@ jobs:
 
       - name: Check three simultaneous rescue ships reserve distinct holding spots and berth one at a time
         run: node war-clash-three-rescue-1x-probe.mjs && TOUCH=1 node war-clash-three-rescue-1x-probe.mjs
+
+      - name: Check three homebound rescue ships and both sides’ reload-safe clearance
+        run: node war-clash-three-rescue-return-1x.mjs && TOUCH=1 node war-clash-three-rescue-return-1x.mjs && AI=1 node war-clash-three-rescue-return-1x.mjs

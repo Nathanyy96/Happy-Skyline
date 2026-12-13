@@ -1569,6 +1569,8 @@ function shipHullRadius(type) {
 }
 function isShipNearAssignedStation(unit) {
   if (unit.ferryStage) return true;
+  const clearingBerth = unit.rescueBerthExit?.destination;
+  if (clearingBerth && Math.hypot(unit.x - clearingBerth.x, unit.z - clearingBerth.z) < 9) return true;
   if (unit.mode === "retreat" || unit.mode === "repair" || unit.mode === "resupply") return true;
   const targetCity = Number.isInteger(unit.target) ? cities[unit.target] : null;
   const station = unit.type === "landing" ? targetCity?.landingPosition : targetCity?.navalPosition;
@@ -14286,7 +14288,7 @@ function dispatchAiIslandExpedition() {
   }
   const candidates=[];
   for (const ship of units) {
-    if (!ship.enemy || ship.dead || ship.disabled || ship.mode !== "guard" || ship.ferryStage ||
+    if (!ship.enemy || ship.dead || ship.disabled || ship.mode !== "guard" || ship.ferryStage || ship.rescueBerthExit ||
         ship.target != null || ship.allianceOrderLocked || ship.alliedReserve || ship.ferry ||
         !["landing","troopship"].includes(ship.type) || time-(ship.lastIslandExpeditionAt??-Infinity)<120) continue;
     const city=cities[ship.guardCity], cargo=spares.get(ship.guardCity);
@@ -14838,7 +14840,7 @@ function sendFerry(index, automatic = false, limit = 6, toIsland = false, forDef
   if (campaignDefeated()) return showDefeat();
   const minimum = toIsland || forDefense || options ? 1 : 3;
   const ships = units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled && !unit.allyTroop &&
-    !unit.allianceOrderLocked && !unit.ferryStage && isFerry(unit) && unit.mode === "idle" &&
+    !unit.allianceOrderLocked && !unit.ferryStage && !unit.rescueBerthExit && isFerry(unit) && unit.mode === "idle" &&
     (unit.type !== "carrier" || isCarrierIdleAndSafe(unit)) && (!options?.ship || unit === options.ship));
   const priority = limit >= 4 ? ["troopship","landing","supplyship","carrier"] : ["landing","troopship","supplyship","carrier"];
   ships.sort((a,b) => priority.indexOf(a.type) - priority.indexOf(b.type));
@@ -15042,7 +15044,7 @@ function dispatchCarrierRecovery(enemy) {
   if (enemy && !trucks.length) return false;
   const order = { troopship:0, landing:1, supplyship:2, carrier:3 };
   const ships = units.filter((vessel) => isFerry(vessel) && vessel.enemy === enemy &&
-    !vessel.dead && !vessel.disabled && !vessel.ferryStage && !vessel.allianceOrderLocked &&
+    !vessel.dead && !vessel.disabled && !vessel.ferryStage && !vessel.rescueBerthExit && !vessel.allianceOrderLocked &&
     (enemy ? vessel.mode === "guard" : vessel.mode === "idle" &&
       (vessel.type !== "carrier" || isCarrierIdleAndSafe(vessel))));
   for (const victim of units) {
@@ -15675,8 +15677,153 @@ function retryRescueRefuge(ship, truck, victim) {
   ship.navalRoute = ship.progressWatch = null;
   return true;
 }
+function rescueReturnDock(ship) {
+  const home = cities[ship.enemy ? ship.guardCity : ship.ferryOriginCity];
+  if (ship.enemy) return home && !home.owned && !ship.rescueRefuge?.waiting ? home.landingPosition : null;
+  return home?.owned && !home.uprising && !home.abandoned ? home.landingPosition ?? ferryDock : ferryDock;
+}
+function distinctRescueAnchorage(ship, dock, clearing = false) {
+  const radius = shipHullRadius(ship.type);
+  const dx = ship.x - dock.x, dz = ship.z - dock.z;
+  const distance = Math.hypot(dx, dz);
+  const seaX = dock.x - (dock.inland?.x ?? dock.x - 1), seaZ = dock.z - (dock.inland?.z ?? dock.z);
+  const seaward = Math.hypot(seaX, seaZ) || 1;
+  const ux = distance > 1 ? dx / distance : seaX / seaward;
+  const uz = distance > 1 ? dz / distance : seaZ / seaward;
+  const candidates = [17, 25, 34].flatMap(along =>
+    (clearing ? [11, 18, 26] : [12, 19]).flatMap(lateral => [-1, 1].map(side => ({
+      x: dock.x + ux * along - uz * lateral * side,
+      z: dock.z + uz * along + ux * lateral * side,
+    }))));
+  if (clearing) {
+    // 狹灣港入口不一定與陸端連線同向；外圈依順序檢查其他合法出口。
+    const facing = Math.atan2(uz, ux);
+    for (const span of [13, 18, 26, 36, 44]) {
+      for (let step = 0; step < 24; step++) {
+        const angle = facing + (step % 2 ? -1 : 1) * Math.ceil(step / 2) * Math.PI / 12;
+        candidates.push({x:dock.x + Math.cos(angle) * span, z:dock.z + Math.sin(angle) * span});
+      }
+    }
+  }
+  const occupied = units.filter(other => other !== ship && !other.dead && specs[other.type]?.domain === "sea");
+  const tooClose = (p, other, at) => at &&
+    Math.hypot(at.x - p.x, at.z - p.z) < radius + shipHullRadius(other.type) + 1;
+  const safePath = (p, other) => {
+    const vx = p.x - ship.x, vz = p.z - ship.z;
+    const squared = vx * vx + vz * vz || 1;
+    const ratio = clamp(((other.x - ship.x) * vx + (other.z - ship.z) * vz) / squared, 0, 1);
+    const nearest = {x:ship.x + ratio * vx, z:ship.z + ratio * vz};
+    return !tooClose(nearest, other, other) || ratio <= 0.01 && !tooClose(p, other, other);
+  };
+  const reservesBerthLane = (p, other) => {
+    if (!clearing || other.ferryStage !== "rescueReturn" ||
+        rescueReturnDock(other) !== dock || Math.hypot(other.x - dock.x, other.z - dock.z) > 50) return false;
+    return [other, other.rescueBerthHold?.point].some(start => {
+      if (!start) return false;
+      const vx = dock.x - start.x, vz = dock.z - start.z;
+      const ratio = clamp(((p.x - start.x) * vx + (p.z - start.z) * vz) / (vx * vx + vz * vz || 1), 0, 1);
+      return tooClose(p, other, {x:start.x + ratio * vx, z:start.z + ratio * vz});
+    });
+  };
+  const hullPassage = p => {
+    if (!clearing) return true;
+    const x = p.x - ship.x, z = p.z - ship.z;
+    const steps = Math.max(1, Math.ceil(Math.hypot(x, z) / 0.8));
+    for (let i = 1; i <= steps; i++) {
+      const px = ship.x + x * i / steps, pz = ship.z + z * i / steps;
+      const radiusHere = Math.hypot(px - dock.x, pz - dock.z) < 9 ? 1.35 : radius;
+      if (!seaHullClear(px, pz, radiusHere)) return false;
+    }
+    return true;
+  };
+  return candidates.find(p => seaHullClear(p.x, p.z, radius) &&
+    waterRouteClear(ship, p) && (clearing || waterRouteClear(p, dock)) && hullPassage(p) &&
+    occupied.every(other => !tooClose(p, other, other) && safePath(p, other) &&
+      !tooClose(p, other, other.rescueBerthHold?.point) && !reservesBerthLane(p, other)));
+}
+function clearRescueBerth(ship, dt) {
+  const exit = ship.rescueBerthExit;
+  if (!exit) return false;
+  if (ship.dead || ship.disabled || ship.ferryStage || ship.rally || ship.target != null ||
+      !(ship.enemy ? ship.mode === "guard" : ship.mode === "idle")) {
+    ship.rescueBerthExit = null;
+    return false;
+  }
+  if (!exit.point && time >= exit.retryAt) {
+    exit.point = distinctRescueAnchorage(ship, exit.destination, true);
+    exit.retryAt = time + 2;
+  }
+  if (exit.point && moveFerryUnit(ship, exit.point.x, exit.point.z, dt)) {
+    const home = ship.enemy ? cities[ship.guardCity] : null;
+    if (home && !home.owned && home.landingPosition === exit.destination) {
+      // 保留原母城與守備身分；改到同港的安全水面，避免巡防立刻回堵泊位。
+      ship.guardAnchor = {home, x:exit.point.x, z:exit.point.z,
+        navalPost:home.navalPosition ?? home.landingPosition};
+    }
+    ship.rescueBerthExit = null;
+    ship.navalRoute = null;
+  }
+  return true;
+}
+function occupyRescueBerth(ship, destination, city, cargo, dt) {
+  const inbound = ship.ferryStage === "rescueToIsland";
+  const returning = ship.ferryStage === "rescueReturn";
+  const dockDistance = Math.hypot(ship.x - destination.x, ship.z - destination.z);
+  const pendingHold = ship.rescueBerthHold?.destination === destination ? ship.rescueBerthHold : null;
+  const inBerthQueue = !!pendingHold || dockDistance < 26 || ship.rescueBerthApproach === destination;
+  let blocked = false, clearingLock = false;
+  if (inBerthQueue) {
+    for (const other of units) {
+      if (other === ship || other.dead) continue;
+      if ((!other.disabled || Math.hypot(other.x - destination.x, other.z - destination.z) < 7) &&
+          (other.rescueBerthApproach === destination || other.rescueBerthExit?.destination === destination)) {
+        blocked = true;
+        clearingLock = other.rescueBerthExit?.destination === destination;
+        break;
+      }
+      if (inbound && other.recoveryMission && ferryMissionDestination(other) === city &&
+          ["rescueWaiting", "rescueBoarding", "rescueReturn"].includes(other.ferryStage) &&
+          Math.hypot(other.x - destination.x, other.z - destination.z) <
+            (other.ferryStage === "rescueReturn" ? 28 : 16)) {
+        blocked = true;
+        break;
+      }
+      if (returning && !other.ferryStage && isFerry(other) && other.enemy === ship.enemy &&
+          !other.disabled && !other.rally && other.target == null &&
+          (other.enemy ? other.mode === "guard" : other.mode === "idle") &&
+          Math.hypot(other.x - destination.x, other.z - destination.z) < 6) {
+        // 卸載後存檔重開，靠泊船可能已是待命；從現場位置重建清泊，不改存檔格式。
+        other.rescueBerthExit = {destination, point:null, retryAt:time};
+        blocked = clearingLock = true;
+        break;
+      }
+    }
+  }
+  if (blocked) {
+    ship.rescueBerthApproach = null;
+    if (!pendingHold || !pendingHold.point && time >= pendingHold.retryAt) {
+      ship.rescueBerthHold = {destination, point:distinctRescueAnchorage(ship, destination), retryAt:time + 2};
+    }
+    const hold = ship.rescueBerthHold.point;
+    // 前船正在清泊時保留等候位置，但不讓後船橫穿移動中的出港路徑。
+    if (hold && !clearingLock && Math.hypot(ship.x - hold.x, ship.z - hold.z) > 1.4) {
+      moveFerryUnit(ship, hold.x, hold.z, dt);
+    }
+    for (const vehicle of cargo) if (vehicle.mode === "aboard") {
+      vehicle.x = ship.x;
+      vehicle.z = ship.z;
+    }
+    ship.progressWatch = null;
+    return false;
+  }
+  ship.rescueBerthApproach = inBerthQueue ? destination : null;
+  if (pendingHold) ship.navalRoute = null;
+  ship.rescueBerthHold = null;
+  return true;
+}
 function updateFerries(dt) {
   for (const ship of units) {
+    if (clearRescueBerth(ship, dt)) continue;
     if (!ship.ferryStage) continue;
     if (ship.recoveryMission) {
       const truck = ship.rescueTruck;
@@ -15770,61 +15917,7 @@ function updateFerries(dt) {
         truck.z = ship.z;
       }
       const destination = ship.ferryStage === "rescueToIsland" ? city.landingPosition : dock;
-      // 只有一艘船得到進港權。等候位置同時檢查其他船身與已預留水面，
-      // 不能只看目前座標：同格更新的後船還沒移到前船已選好的等候點。
-      if (ship.ferryStage === "rescueToIsland") {
-        const dockDistance = Math.hypot(ship.x - destination.x, ship.z - destination.z);
-        const pendingHold = ship.rescueBerthHold?.destination === destination ? ship.rescueBerthHold : null;
-        const inBerthQueue = pendingHold || dockDistance < 26 || ship.rescueBerthApproach === destination;
-        const blocked = inBerthQueue && units.some(other =>
-          other !== ship && !other.dead && other.recoveryMission && ferryMissionDestination(other) === city &&
-          (other.ferryStage === "rescueToIsland" && other.rescueBerthApproach === destination ||
-            (other.ferryStage === "rescueWaiting" || other.ferryStage === "rescueBoarding" ||
-              other.ferryStage === "rescueReturn") &&
-            Math.hypot(other.x - destination.x, other.z - destination.z) <
-              (other.ferryStage === "rescueReturn" ? 28 : 16)));
-        if (blocked) {
-          ship.rescueBerthApproach = null;
-          if (!pendingHold || !pendingHold.point && time >= pendingHold.retryAt) {
-            const span = Math.max(0.1, dockDistance);
-            const ux = (ship.x - destination.x) / span, uz = (ship.z - destination.z) / span;
-            const radius = shipHullRadius(ship.type);
-            // 同一側已被預訂時，試較外側的水面，不要求後船在原航道一字排開。
-            const candidates = [17, 25, 34].flatMap(along => [12, 19].flatMap(lateral => [-1, 1].map(side => ({
-              x: destination.x + ux * along - uz * lateral * side,
-              z: destination.z + uz * along + ux * lateral * side,
-            }))));
-            const occupied = units.filter(other => other !== ship && !other.dead && specs[other.type]?.domain === "sea");
-            const tooClose = (p, other, at) => at &&
-              Math.hypot(at.x - p.x, at.z - p.z) < radius + shipHullRadius(other.type) + 1;
-            const safePath = (p, other) => {
-              const dx = p.x - ship.x, dz = p.z - ship.z;
-              const distanceSq = dx * dx + dz * dz || 1;
-              const ratio = clamp(((other.x - ship.x) * dx + (other.z - ship.z) * dz) / distanceSq, 0, 1);
-              const nearest = {x:ship.x + ratio * dx, z:ship.z + ratio * dz};
-              // 原本已貼近時允許直線先遠離，而不是阻止脫困。
-              return !tooClose(nearest, other, other) ||
-                ratio <= 0.01 && !tooClose(p, other, other);
-            };
-            const point = candidates.find(p => seaHullClear(p.x, p.z, radius) &&
-              waterRouteClear(ship, p) && waterRouteClear(p, destination) &&
-              occupied.every(other => !tooClose(p, other, other) && safePath(p, other) &&
-                !tooClose(p, other, other.rescueBerthHold?.point)));
-            ship.rescueBerthHold = {destination, point, retryAt:time + 2};
-          }
-          const hold = ship.rescueBerthHold.point;
-          if (hold && Math.hypot(ship.x - hold.x, ship.z - hold.z) > 1.4) {
-            moveFerryUnit(ship, hold.x, hold.z, dt);
-            truck.x = ship.x;
-            truck.z = ship.z;
-          }
-          // 等泊不計入航線停滯，不因排隊而返航或丟棄任務。
-          ship.progressWatch = null;
-          continue;
-        }
-        ship.rescueBerthApproach = inBerthQueue ? destination : null;
-      } else if (ship.rescueBerthApproach) ship.rescueBerthApproach = null;
-      if (ship.rescueBerthHold) ship.rescueBerthHold = null;
+      if (!occupyRescueBerth(ship, destination, city, cargo, dt)) continue;
       const waypoint = navalWaypoint(ship, destination);
       if (waypoint) moveFerryUnit(ship, waypoint.x, waypoint.z, dt);
       const leg = waypoint ?? destination;
@@ -15879,6 +15972,10 @@ function updateFerries(dt) {
         truck.recoveryTransport = false;
         if (victim) victim.recoveryTransport = false;
         releaseFerry(ship, []);
+        if (units.some(other => other !== ship && !other.dead && other.recoveryMission &&
+            other.ferryStage === "rescueReturn" && rescueReturnDock(other) === dock)) {
+          ship.rescueBerthExit = {destination:dock, point:null, retryAt:time};
+        }
         save();
         if (landedVictim && !ship.enemy) notify(truck.tow === victim
           ? "外島失能載具已由運輸艦接回，正拖往維修設施。"
@@ -17074,7 +17171,7 @@ function simulation(dt) {
     }
   }
   for (const u of units) {
-    if (u.dead || u.ferry || u.ferryStage || u.mode === "campWork") continue;
+    if (u.dead || u.ferry || u.ferryStage || u.rescueBerthExit || u.mode === "campWork") continue;
     const s = specs[u.type];
     if (aiIslandGuard(u) && cityIsland(u) === u.resourceTarget) {
       const island = u.resourceTarget;
@@ -18332,6 +18429,7 @@ function simulation(dt) {
         worldFacilities.some((b) => b.hp > 0 && (b.cityIndex == null || cities[b.cityIndex]?.owned) &&
           (b.x - u.x) ** 2 + (b.z - u.z) ** 2 < s.range ** 2)) fighting = true;
     if (
+      !u.rescueBerthExit &&
       (!fighting || passingRetaliation || (closingForSuppression && u.mode === "suppress") ||
         (detour && !engagingCity) || navalTravel || u.mode === "raidRetreat" || u.mode === "alliedDefenseReturn" ||
         (!u.enemy && u.mode === "retreat")) &&
