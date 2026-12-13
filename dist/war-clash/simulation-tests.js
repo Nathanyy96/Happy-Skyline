@@ -1758,7 +1758,10 @@ await test("擴張後的 84 座城市皆可在防守減員下交火佔領並觸�
       );
     t.selectCity(i);
     t.order("attack");
-    step(i >= 36 ? 110 : i >= 20 ? 70 : 35);
+    // 每城沿用原本的最長模擬時間；佔領後就檢查結果，不再空跑剩餘時間。
+    const maxTicks = (i >= 36 ? 110 : i >= 20 ? 70 : 35) * 30;
+    for (let tick = 0; tick < maxTicks && !c.owned; tick++)
+      t.simulate(1 / 30);
     assert(c.owned, `${c.name} can be captured (HP ${c.hp}, fort ${c.fort}, ${g.units.map((u) => u.mode)})`);
     t.addBuilding("supply", c.x + 22, c.z);
     // Keep earlier captures governed so this test measures capture and victory,
