@@ -295,7 +295,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
     worldFacilities = facilities;
     rebuildFacilitySpatialGrid(facilities);
   },
-  startAirportDeparture, nearestAirBase, carrierAirBase, guardPost, landingShore,
+  startAirportDeparture, updateAirportOperations, nearestAirBase, carrierAirBase, guardPost, landingShore,
   get money() { return money; }, set money(v) { money = v; },
   get fuelStock() { return fuelStock; }, set fuelStock(v) { fuelStock = v; },
   get playerAlliance() { return playerAlliance; },
@@ -2099,26 +2099,30 @@ test("遠程命中暫停工事、停火後由可用維修站按進度逐步修�
   assert.ok(wc.battleLogEntries.some(entry => entry.text?.includes("維修站完成一段工事修復")));
 });
 
-test("玩家工事從本城維修站排程、按工時耗庫，匯出匯入不跳進度或免費修", () => {
+test("玩家工事停火後自動用本城維修站、按工時耗庫，匯出匯入不跳進度或免費修", () => {
   const {wc, mockDoc, localStorageMock} = bootRealEngine(undefined,true);
   for (const u of wc.units) u.dead = true;
   wc.setAutoMuster(false);
   const city = wc.cities.find(c => c.maxfort > 0 && c.facilities.some(f => f.type === "repair" && f.localRescuePost));
   assert.ok(city);
   const idx=city.index;
-  Object.assign(city,{owned:true,scouted:true,fort:0,stock:200,autonomous:false,rebuildDelay:12});
-  // 不移植玩家總部的錢；工事必須消耗選定城市的庫存。
+  Object.assign(city,{owned:true,scouted:true,fort:0,stock:200,autonomous:false,rebuildDelay:0});
+  // 不按任何排程按鈕；直轄城和 AI 共享停火等待、維修時間和本城庫存規則。
   wc.selectCity(idx);
-  const button = mockDoc.getElementById("repairfort");
-  assert.equal(button.hidden,false);
-  button.click();
-  assert.equal(city.fort,0);
-  assert.equal(city.fortRepairElapsed,0);
-  assert.equal(button.disabled,true);
   const stock = city.stock;
+  for(let i=0;i<47;i++) wc.simulation(.25);
+  assert.equal(city.fort,0);
+  assert.equal(city.fortRepairElapsed,undefined);
+  assert.ok(city.stock>=stock,"等待期間不支付修復成本");
+  wc.updateUI();
+  assert.match(mockDoc.getElementById("fortdetail").textContent,/停火等待/);
   for(let i=0;i<8;i++) wc.simulation(.25);
+  wc.updateUI();
+  assert.match(mockDoc.getElementById("fortdetail").textContent,/自動施工/);
   assert.ok(city.fort > 0 && city.fort < city.maxfort*.08);
-  assert.ok(city.stock < stock);
+  const stockDuringWork = city.stock;
+  wc.simulation(.1);
+  assert.ok(city.stock < stockDuringWork,"施工當下支付超過同時補充的庫存");
   wc.save();
   const snapshot=JSON.parse(localStorageMock.getItem("warclash-save"));
   const portable=campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:snapshot}));
@@ -5240,6 +5244,50 @@ test("王國和正式盟城以本地訓練營與庫存排程，不再立刻增�
   }
 });
 
+test("直轄城不按鈕也會自動補充陸軍，保留本城庫存、總部編制及設施規則", () => {
+  const {wc,mockDoc}=bootRealEngine(undefined,true);
+  for(const u of wc.units) u.dead=true;
+  const candidates=wc.cities.filter(c=>c.facilities.some(f=>f.type==="camp"&&f.hp>0));
+  const [city,post,halt,low]=candidates;
+  assert.ok(low);
+  for(const c of [city,post,halt,low]) Object.assign(c,{owned:true,autonomous:false,abandoned:false,uprising:false,
+    outpost:false,stock:500,reserveRoster:[]});
+  post.outpost=true;
+  halt.uprising=true;
+  low.stock=0;
+  wc.time=12;
+  wc.updateRivalCityEconomy();
+  wc.selectCity(city.index);
+  assert.equal(city.cityTraining?.type,"infantry");
+  assert.equal(city.cityTraining.remaining,12);
+  assert.equal(city.stock,440,"只用本城庫存付款");
+  assert.match(mockDoc.getElementById("citytrainingstatus").textContent,/剩 12 秒.*陸軍自動補充已啟用/);
+  for(const c of [post,halt,low]) assert.equal(c.cityTraining,undefined);
+  assert.equal(post.aiFacilityWork,undefined,"據點不會被自動蓋設施");
+  low.abandoned=true;
+  const owns=()=>wc.units.filter(u=>!u.dead&&!u.enemy&&u.originCity===city.index);
+  wc.updateCityGroundTraining(11.9);
+  assert.equal(owns().length,0);
+  wc.updateCityGroundTraining(.2);
+  assert.equal(owns().length,1);
+  assert.equal(wc.cityIsland(owns()[0]),wc.cityIsland(city));
+  for(let i=0;i<3;i++) Object.assign(wc.addUnit("tank",false,city.x,city.z,true),{
+    guardCity:city.index,originCity:city.index,disabled:i===0});
+  wc.time=24;
+  wc.updateRivalCityEconomy();
+  wc.updateUI();
+  assert.equal(city.cityTraining,undefined,"平時目標計入尚待救援的原有部隊");
+  assert.match(mockDoc.getElementById("citytrainingstatus").textContent,/已達平時補充目標 4[/]4 支/);
+  Object.assign(low,{abandoned:false,stock:500});
+  // 填滿軍令線的預留槽，未達平時守備目標也不得占掉玩家的四個空額。
+  for(let j=wc.friendlyCount();j<wc.armyLimit()-4;j++) wc.addUnit("tank",false,wc.base.x,wc.base.z,true);
+  wc.time=36;
+  wc.updateRivalCityEconomy();
+  wc.selectCity(low.index);
+  assert.equal(low.cityTraining,undefined);
+  assert.match(mockDoc.getElementById("citytrainingstatus").textContent,/保留全軍 4 個編制給玩家/);
+});
+
 test("自治與直轄生產等營區、供電與遊戲時間，便攜存檔保留訂單且不重複扣款", () => {
   const original=bootRealEngine(undefined,true);
   const {wc,mockDoc,localStorageMock}=original;
@@ -5250,17 +5298,14 @@ test("自治與直轄生產等營區、供電與遊戲時間，便攜存檔保�
   Object.assign(city,{owned:true,autonomous:false,abandoned:false,uprising:false,stock:500,reserveRoster:[]});
   Object.assign(autonomous,{owned:true,autonomous:true,abandoned:false,uprising:false,stock:300,reserveRoster:[]});
   wc.selectCity(city.index);
-  const control = mockDoc.getElementById("citytraininfantry");
-  assert.equal(control.hidden,false);
-  assert.equal(control.disabled,false);
-  control.click();
-  assert.equal(city.cityTraining?.type,"infantry");
-  assert.equal(city.stock,440);
-  assert.match(mockDoc.getElementById("citytrainingstatus").textContent,/剩 12 秒/);
   wc.updateAutonomousSupport();
   assert.ok(!wc.units.some(u=>!u.dead&&u.autonomousHome===autonomous.index),"自治城不能臨時生成兵員");
   wc.time += 13;
   wc.updateRivalCityEconomy();
+  wc.updateUI();
+  assert.equal(city.cityTraining?.type,"infantry");
+  assert.equal(city.stock,440);
+  assert.match(mockDoc.getElementById("citytrainingstatus").textContent,/剩 12 秒/);
   assert.ok(autonomous.cityTraining);
   assert.ok(!wc.units.some(u=>!u.dead&&u.autonomousHome===autonomous.index));
   wc.updateCityGroundTraining(5);
@@ -6103,4 +6148,79 @@ test("跨海拖救完整驗收：退盟不會讓未沉沒的船連同已登船�
   assert.equal(victim.ferry,null);
   assert.notEqual(truck.tow,victim,"退盟後不自動接著修");
   assert.equal(wc.cityIsland(victim),wc.cityIsland(wc.base));
+});
+
+test("受損飛機在機場整補到能出勤才再次起飛，保留原出擊目標", () => {
+  const {wc}=bootRealEngine(undefined,true);
+  for(const u of wc.units) u.dead=true;
+  wc.setAutoMuster(false);
+  const home=wc.cities[0], target=wc.cities[1];
+  Object.assign(home,{owned:true,abandoned:false,uprising:false,stock:0});
+  const heli=wc.addUnit("heli",false,home.airBase.x,home.airBase.z,true);
+  Object.assign(heli,{mode:"attack",target:target.index,guardCity:home.index,hp:1,fuel:100,rtb:true,altitude:10});
+  const hpLimit=heli.max*.28;
+  let seenRefuel=false, seenTakeoff=false;
+  for(let i=0;i<600&&!seenTakeoff;i++){
+    wc.simulation(1/30);
+    if(heli.flightState==="refuel") seenRefuel=true;
+    if(heli.flightState==="takeoff"){
+      seenTakeoff=true;
+      assert.ok(heli.hp>=hpLimit,`耐久 ${heli.hp.toFixed(1)} 未達出勤門檻 ${hpLimit}`);
+      assert.equal(heli.target,target.index);
+    }
+  }
+  assert.ok(seenRefuel&&seenTakeoff);
+});
+
+test("滿油仍到不了目標：航空部隊保留戰線，停機待命不反覆起飛", () => {
+  const {wc}=bootRealEngine(undefined,true);
+  for(const u of wc.units) u.dead=true;
+  wc.setAutoMuster(false);
+  wc.setDefenseRaids(false);
+  const home=wc.cities[0], spec=wc.specs.heli;
+  const target=wc.cities.filter(c=>c!==home).sort((a,b)=>
+    Math.hypot(b.x-home.airBase.x,b.z-home.airBase.z)-Math.hypot(a.x-home.airBase.x,a.z-home.airBase.z))[0];
+  const d=Math.hypot(target.x-home.airBase.x,target.z-home.airBase.z);
+  assert.ok(d>spec.speed*(spec.fuelMax??100)*.78/.65+spec.range+10,`真實地圖距離 ${d}`);
+  for(const enemy of [false,true]){
+    for(const u of wc.units)u.dead=true;
+    Object.assign(home,{owned:!enemy,abandoned:false,uprising:false});
+    Object.assign(target,{owned:enemy,abandoned:false,uprising:false});
+    const heli=wc.addUnit("heli",enemy,home.airBase.x,home.airBase.z,true);
+    Object.assign(heli,{mode:enemy?"rivalAttack":"attack",target:target.index,guardCity:home.index,
+      hp:heli.max,fuel:6,rtb:true,altitude:10});
+    const stages=new Set();
+    for(let i=0;i<150;i++){
+      // 城邦自己是否發起遠征由另外的 AI 規則決定；固定 AI 已接到命令，驗機場閘門。
+      if(enemy){wc.time+=.1;wc.updateAirportOperations(heli,spec,.1);}
+      else wc.simulation(.1);
+      stages.add(heli.flightState);
+    }
+    assert.ok(stages.has("refuel"));
+    assert.ok(!stages.has("takeoff"),`航程不足不應再出發（${enemy?"AI":"玩家"}）：${[...stages]}，${heli.mode} ${heli.target} ${heli.airOperation?.airport?.cityIndex}`);
+    assert.equal(heli.target,target.index);
+    assert.equal(heli.flightState,"refuel");
+  }
+});
+
+test("空軍編隊出擊：僚機返航補給不能把領先飛機拖回去繞圈", () => {
+  const {wc}=bootRealEngine();
+  for(const u of wc.units)u.dead=true;
+  wc.setAutoMuster(false);
+  wc.setDefenseRaids(false);
+  const [target,home]=wc.cities;
+  Object.assign(target,{owned:false,x:100,z:90,harborOutpost:null});
+  Object.assign(home,{owned:true,x:-110,z:90,harborOutpost:null});
+  for(const c of wc.cities.slice(2)){c.x+=10000;c.z+=10000;c.harborOutpost=null;}
+  // 只安排兩架戰機，測試既有小隊中心是否會把出擊中的領機拉向回航僚機。
+  const lead=wc.addUnit("jet",false,0,90,true), wing=wc.addUnit("jet",false,-85,90,true);
+  for(const u of [lead,wing])Object.assign(u,{formation:420,mode:"attack",target:target.index,
+    guardCity:home.index,offsetX:0,offsetZ:0,altitude:10});
+  wing.rtb=true;
+  wing.fuel=10;
+  let min=lead.x;
+  for(let i=0;i<20;i++){wc.simulation(1/30);min=Math.min(min,lead.x);}
+  assert.ok(lead.x>4 && min>=-0.1,`領機 ${lead.x.toFixed(2)}，曾折返至 ${min.toFixed(2)}`);
+  assert.equal(lead.target,target.index);
+  assert.equal(wing.target,target.index);
 });

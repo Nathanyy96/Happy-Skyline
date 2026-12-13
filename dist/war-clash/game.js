@@ -6485,7 +6485,6 @@ function updateTarget() {
     $("#defensebar").style.width = owned ? `${Math.min(100, garrisonCount * 16)}%` : (isl.controller === "pirate" ? "45%" : "12%");
     displayTargetIncome(isl, true);
     $("#fortdetail").hidden = true;
-    $("#repairfort").hidden = true;
     $("#scout").disabled = true;
     $("#scout").textContent = "島嶼情報已掌握";
     for (const id of ["#stabilizecity", "#abandoncity", "#upgradecity", "#autonomous", "#elevateally", "#renamecity", "#inviteally", "#alliance-application-reason", "#invitewar", "#allianceoffer", "#rejectalliance", "#squad-size"]) {
@@ -9042,7 +9041,23 @@ function startAirportDeparture(u, airport) {
   u.altitude = airport.deckY;
   showAirportAircraft(u, pose.dx, pose.dz);
 }
+const AIR_SORTIE_FUEL_BURN = 0.65;
+const AIR_SORTIE_RESERVE = 0.22;
+const AIR_SORTIE_MIN_HEALTH = 0.28;
+function airportSortieFuelNeeded(u, s, pose, half, fuelMax) {
+  if (!["attack", "suppress", "rivalAttack", "raid", "alliedSupport", "autonomousSupport"].includes(u.mode))
+    return 0;
+  const target = alliedDefenseDestination(u.target);
+  if (!target) return 0;
+  const reach = s.range + (u.enemy ? 0 : 4);
+  const roll = half ? half + 6 : 0;
+  const x = pose.x + pose.dx * roll, z = pose.z + pose.dz * roll;
+  // 先排除滿油連直線都到不了的任務。仍由原有偵測及繞行判定實際航路。
+  const minimumCruise = Math.max(0, Math.hypot(target.x - x, target.z - z) - reach);
+  return minimumCruise * AIR_SORTIE_FUEL_BURN / s.speed + fuelMax * AIR_SORTIE_RESERVE;
+}
 function updateAirportOperations(u, s, dt) {
+  u.flightHoldReason = null;
   const fuelMax = s.fuelMax ?? 100;
   u.fuel ??= fuelMax;
   u.flares ??= s.flares ?? 4;
@@ -9058,7 +9073,7 @@ function updateAirportOperations(u, s, dt) {
   if (op && !airBaseAvailable(u, op.airport)) op = u.airOperation = null;
   if (u.rtb && op?.phase === "takeoff" && u.safePassagePhase === "airReturn") op = u.airOperation = null;
   if (!op) {
-    if ((u.rtb || u.fuel < fuelMax * 0.22 || u.hp < u.max * 0.28 || (s.damage > 0 && u.ammo < 1)) &&
+    if ((u.rtb || u.fuel < fuelMax * AIR_SORTIE_RESERVE || u.hp < u.max * AIR_SORTIE_MIN_HEALTH || (s.damage > 0 && u.ammo < 1)) &&
         time >= (u.nextAirportSearch ?? 0)) {
       u.nextAirportSearch = time + 1;
       const airport = nearestAirBase(u);
@@ -9071,7 +9086,7 @@ function updateAirportOperations(u, s, dt) {
     if (!op) {
       u.flightState = "cruise";
       u.altitude = Math.min(10, u.altitude + dt * 3.2);
-      u.fuel = Math.max(0, u.fuel - dt * 0.65);
+      u.fuel = Math.max(0, u.fuel - dt * AIR_SORTIE_FUEL_BURN);
       u.mesh.rotation.x = 0;
       return false;
     }
@@ -9110,6 +9125,16 @@ function updateAirportOperations(u, s, dt) {
     u.flares = Math.min(s.flares ?? 4, u.flares + dt * 2);
     u.hp = Math.min(u.max, u.hp + dt * 14);
     if (op.elapsed >= 0.5 && u.fuel >= fuelMax * 0.96 && (!s.ammo || u.ammo >= s.ammo * 0.95)) {
+      if (u.hp < u.max * AIR_SORTIE_MIN_HEALTH) {
+        u.flightHoldReason = "機體仍在維修，完成後再起飛";
+        return true;
+      }
+      const requiredFuel = u.safePassagePhase ? 0 : airportSortieFuelNeeded(u, s, pose, op.half, fuelMax);
+      if (requiredFuel > fuelMax) {
+        u.flightHoldReason = "滿油也無法抵達目標，停機等待改派";
+        return true;
+      }
+      if (u.fuel < requiredFuel) return true;
       // 補給後自停機位置起飛，避免瞬移至跑道另一端。
       op.phase = "takeoff"; op.elapsed = 0; op.fromCenter = true;
       u.rtb = false;
@@ -10044,10 +10069,6 @@ function advanceFortRepair(c, dt, getPower) {
   c.rebuildDelay = underPressure ? 0 : Math.min(FORT_REPAIR_QUIET, quiet + dt);
   const battleLabel = activelyAttacked ? (c.owned ? "遭敵軍攻擊" : "交戰中") :
     recent ? "剛受攻擊，確認停火中" : "";
-  if (c.fortRepairElapsed == null && c.owned && !c.autonomous) {
-    c.fortRepairPause = battleLabel || "尚未排程";
-    return;
-  }
   const stop = underPressure ? battleLabel
     : c.rebuildDelay < FORT_REPAIR_QUIET ? `停火等待 ${Math.ceil(FORT_REPAIR_QUIET-c.rebuildDelay)} 秒`
     : fortWorkshopState(c,c.owned ? getPower() : null) ||
@@ -10072,25 +10093,20 @@ function advanceFortRepair(c, dt, getPower) {
   }
 }
 function updateFortRepairReadout(city) {
-  const note = $("#fortdetail"), button = $("#repairfort");
+  const note = $("#fortdetail");
   const present = !!city && city.maxfort > 0 && (city.owned || city.scouted);
   note.hidden = !present;
-  button.hidden = !present || !city.owned;
   if (!present) return;
   const busy = city.fortRepairElapsed != null;
   const complete = city.fort >= city.maxfort - 1e-6;
   const cannot = city.uprising ? "叛變中" : city.abandoned ? "無人管理" : "";
-  const pause = cannot || city.fortRepairPause || (city.owned && !city.autonomous && !busy ? "尚未排程" : "");
-  const progress = busy ? ` · 施工 ${Math.floor(city.fortRepairElapsed / FORT_REPAIR_SECONDS * 100)}%` : "";
+  const pause = cannot || city.fortRepairPause;
+  const progress = busy ? ` · 自動施工 ${Math.floor(city.fortRepairElapsed / FORT_REPAIR_SECONDS * 100)}%` : "";
   const recent = (city.lastFortRepairAt ?? -Infinity) + 8 > time;
   const stock = city.owned && !complete ? ` · 本城庫存 ${Math.floor(city.stock)}` : "";
-  setText(note, `工事耐久 ${Math.ceil(city.fort)}／${city.maxfort}${progress}` +
-    (pause && !complete ? ` · ${busy ? "暫停：" : ""}${pause}` : recent ? " · 維修站完成修復" : "") + stock);
-  if (!button.hidden) {
-    button.disabled = busy || complete || !!cannot;
-    setText(button, busy ? "工事維修已排程" : complete ? "工事完整" : "排程修復工事");
-    button.title = "施工時間 12 秒，每段最多耗用本城庫存 25，恢復至多 30%；至少停火 12 秒才開工。";
-  }
+  const state = pause && !complete ? ` · ${busy ? "暫停：" : ""}${pause}` :
+    recent ? " · 維修站完成一段修復" : !complete && !busy ? " · 符合條件後自動修復" : "";
+  setText(note, `工事耐久 ${Math.ceil(city.fort)}／${city.maxfort}${progress}${state}${stock}`);
 }
 function updateFortRepairLabels() {
   for (const c of cities) {
@@ -10104,16 +10120,6 @@ function updateFortRepairLabels() {
     }
   }
 }
-$("#repairfort").onclick = () => {
-  const city = !selectedResourceIsland ? cities[selected] : null;
-  if (!city?.owned || city.uprising || city.abandoned || city.fortRepairElapsed != null ||
-      city.maxfort <= 0 || city.fort >= city.maxfort - 1e-6) return;
-  city.fortRepairElapsed = 0;
-  city.fortRepairPause = fortWorkshopState(city,computePowerAllocation().poweredSet);
-  updateFortRepairReadout(city);
-  updateFortRepairLabels();
-  save();
-};
 function updateUI() {
   if (!selectedResourceIsland) updateFortRepairReadout(cities[selected]);
   updateFortRepairLabels();
@@ -12034,21 +12040,34 @@ function queueCityTraining(city, type) {
 function queueCityGroundTraining(city,type) {
   return Object.hasOwn(CITY_GROUND_TRAINING,type) && queueCityTraining(city,type);
 }
+const DIRECT_CITY_GROUND_TARGET = 4;
+const DIRECT_CITY_HQ_HEADROOM = 4;
+const directCityAutoTraining = city => !!city?.owned && !city.autonomous && !city.outpost;
+function directCityGroundRosterUnit(unit) {
+  return !unit.dead && !unit.enemy && !unit.allyTroop && unit.autonomousHome == null &&
+    specs[unit.type].domain === "land" && specs[unit.type].damage > 0;
+}
+function directCityAutoTrainingPlan(city, count, commanderCount) {
+  if (city.uprising || city.abandoned || city.hp <= 0) return { reason:"城市暫停生產" };
+  if (count >= DIRECT_CITY_GROUND_TARGET) return { reason:`已達平時補充目標 ${count}/${DIRECT_CITY_GROUND_TARGET} 支` };
+  if (friendlyCount() + combatTrainingCount() + 1 + DIRECT_CITY_HQ_HEADROOM > armyLimit() + 1e-6)
+    return { reason:`保留全軍 ${DIRECT_CITY_HQ_HEADROOM} 個編制給玩家` };
+  const options = commanderCount > 0 ? ["tank","infantry"] : ["infantry","tank"];
+  let minimum = Infinity;
+  const blocked = [];
+  for (const type of options) {
+    const reason = cityTrainingBlock(city,type);
+    if (reason) { blocked.push(reason); continue; }
+    const stockRequired = CITY_GROUND_TRAINING[type].cost + CITY_INFRASTRUCTURE_STOCK_FLOOR;
+    if (city.stock >= stockRequired) return {type};
+    minimum = Math.min(minimum,stockRequired);
+  }
+  return {reason:Number.isFinite(minimum) ? `庫存需達 ${minimum}（預留 ${CITY_INFRASTRUCTURE_STOCK_FLOOR}）` : blocked.join("／")};
+}
 function showCityGroundTraining(city) {
   const status = $("#citytrainingstatus");
   const section = $("#cityairsea");
   const canOrder = !!city?.owned && !city.autonomous && !city.abandoned && !city.uprising;
-  for (const type of ["infantry", "tank"]) {
-    const btn = $(`#citytrain${type}`);
-    if (!btn) continue;
-    btn.hidden = !canOrder;
-    if (!canOrder) continue;
-    const detail = CITY_TRAINING[type];
-    const block = cityTrainingBlock(city, type);
-    btn.disabled = !!city.cityTraining || !!block || city.stock < detail.cost ||
-      friendlyCount() + combatTrainingCount() + 1 > armyLimit() + 1e-6;
-    btn.title = block || `本城庫存 ${Math.floor(city.stock)} · ${detail.seconds} 秒 · 完成後在本城生產設施部署`;
-  }
   if (section) section.hidden = !canOrder;
   if (canOrder) {
     for (const type of ["heli","jet","landing","ship"]) {
@@ -12077,16 +12096,24 @@ function showCityGroundTraining(city) {
   status.hidden = !city || (!city.owned && !city.scouted && !playerAllied(city));
   if (status.hidden) return;
   const job = city.cityTraining;
-  const unavailable = !job && canOrder ? ["infantry", "tank"].map(type => {
-    const block=cityTrainingBlock(city,type);
-    return block ? `${specs[type].name}：${block}` : "";
-  }).filter(Boolean).join("；") : "";
   const info = job
     ? `${specs[job.type].name} · ${cityTrainingBlock(city,job.type) || (job.remaining > 0
       ? `剩 ${Math.ceil(job.remaining)} 秒`
       : "完成，等待安全部署或編制空額")}`
-    : unavailable || "無排程";
-  setText(status, `本城軍事生產：${info} · 庫存 ${Math.floor(city.stock)}`);
+    : "無排程";
+  let automation = "";
+  const directAuto = directCityAutoTraining(city);
+  if (directAuto) {
+    if (job) automation = " · 陸軍自動補充已啟用";
+    else {
+      const own = units.filter(unit => directCityGroundRosterUnit(unit) &&
+        (unit.guardCity ?? unit.originCity) === city.index);
+      const plan = directCityAutoTrainingPlan(city,own.length,own.filter(unit => unit.type === "infantry").length);
+      automation = ` · 陸軍自動補充：${plan.reason || `下一輪訓練${specs[plan.type].name}`}`;
+    }
+  }
+  if (city.owned && !city.autonomous && city.outpost) automation = " · 軍事據點不自動補充陸軍";
+  setText(status, `本城軍事生產：${directAuto && !job ? "無產製中訂單" : info}${automation} · 庫存 ${Math.floor(city.stock)}`);
 }
 function orderCityTraining(type) {
   const city = !selectedResourceIsland && cities[selected];
@@ -12099,7 +12126,7 @@ function orderCityTraining(type) {
   showCityGroundTraining(city);
   save();
 }
-for(const type of Object.keys(CITY_TRAINING)) $(`#citytrain${type}`)?.addEventListener("click",()=>orderCityTraining(type));
+for(const type of ["heli","jet","landing","ship"]) $(`#citytrain${type}`)?.addEventListener("click",()=>orderCityTraining(type));
 for(const type of Object.keys(CITY_PRODUCTION_WORK)) $(`#citybuild${type}`)?.addEventListener("click",()=>{
   const city=!selectedResourceIsland && cities[selected];
   if (!city?.owned || city.autonomous || campaignDefeated() || !queueCityProductionWork(city,type)) return;
@@ -12255,8 +12282,16 @@ function updateRivalCityEconomy() {
   nextCityEconomy = (Math.floor(time / cityEconomyInterval) + 1) * cityEconomyInterval;
   const standing = new Map(), commanders = new Map();
   const ground = new Map(), aircraft = new Map(), ships = new Map();
+  const directGuard = new Map(), directCommanders = new Map();
   for (const unit of units) {
     if (unit.dead || (!(specs[unit.type]?.damage > 0) && !unit.supplyStationId)) continue;
+    if (directCityGroundRosterUnit(unit)) {
+      const home = unit.guardCity ?? unit.originCity;
+      if (Number.isInteger(home)) {
+        directGuard.set(home,(directGuard.get(home)??0)+1);
+        if (unit.type === "infantry") directCommanders.set(home,(directCommanders.get(home)??0)+1);
+      }
+    }
     const cityId = unit.autonomousHome ?? (unit.allyTroop ? unit.allyHome : unit.enemy ? unit.guardCity : null);
     if (!Number.isInteger(cityId)) continue;
     standing.set(cityId, (standing.get(cityId) ?? 0) + 1);
@@ -12276,7 +12311,14 @@ function updateRivalCityEconomy() {
     const production = (operational("arms") ? 80 : operational("supply") || operational("refinery") ? 40 : 20)
       * (tier === 3 ? 1.65 : tier === 2 ? 1.3 : 1) * (isDynasty ? 1.25 : 1) * (1 + 0.10 * urbanGrowth(city));
     city.stock += Math.max(0, Math.min(production, stockCap - city.stock));
-    if (city.cityTraining || city.owned && !city.autonomous) continue;
+    if (city.cityTraining) continue;
+    if (city.owned && !city.autonomous) {
+      if (directCityAutoTraining(city)) {
+        const plan = directCityAutoTrainingPlan(city,directGuard.get(index)??0,directCommanders.get(index)??0);
+        if (plan.type) queueCityGroundTraining(city,plan.type);
+      }
+      continue;
+    }
     const roster = city.reserveRoster ?? [];
     const count = standing.get(index) ?? 0;
     const ceiling = city.owned ? (autonomousDefenseAlert(city) ? AUTONOMOUS_ALERT_GARRISON : AUTONOMOUS_PEACE_GARRISON) : 50;
@@ -17213,11 +17255,12 @@ function simulation(dt) {
         city = null;
         tx = base.x;
         tz = base.z;
-      } else if (!u.bypass && !detour && squad.length) {
+      } else if (s.domain === "land" && !u.bypass && !detour && squad.length) {
+        // 空軍按自己的任務航點前進；返航補給的僚機不把其他飛機拉離航線。
         const peers = squad.filter((v) => specs[v.type].domain === s.domain);
         const cx = peers.reduce((a, v) => a + v.x, 0) / Math.max(1, peers.length),
           cz = peers.reduce((a, v) => a + v.z, 0) / Math.max(1, peers.length);
-        if (peers.length > 1 && Math.hypot(u.x - cx, u.z - cz) > (s.domain === "air" ? 15 : 9)) {
+        if (peers.length > 1 && Math.hypot(u.x - cx, u.z - cz) > 9) {
           tx = cx;
           tz = cz;
         }
@@ -18518,6 +18561,7 @@ function updateBars() {
         (!isolated && cargoName ? ` · 拖運：${cargoName}` : "") +
         (!isolated && inspected.towLocalDetour ? " · 正在繞行街廓" : "") +
         (contact && !contact.dead && !contact.disabled && orderTarget ? ` · 接觸敵軍：${specs[contact.type].name}` : "") +
+        (inspected.flightHoldReason ? " · " + inspected.flightHoldReason : "") +
         (service ? " · " + service : "") + (transport ? " · " + transport : "") +
         (!inspected.disabled && inspected.bypass > 0 ? " · 正在嘗試脫離障礙" : "");
       const vetTag = inspected.vet === 2 ? ` · ★★王牌(${inspected.kills}殺)` : inspected.vet === 1 ? ` · ★精銳(${inspected.kills}殺)` : "";

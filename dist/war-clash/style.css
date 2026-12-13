@@ -894,7 +894,7 @@ footer {
   .target:not(.expanded) > p,
   .target:not(.expanded) > .target-stat,
   .target:not(.expanded) > .track,
-  .target:not(.expanded) > small {
+  .target:not(.expanded) > small:not(#fortdetail, #citytrainingstatus) {
     display: none;
   }
   .target {
