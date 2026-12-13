@@ -4415,7 +4415,7 @@ Object.assign(specs, {
     range: 62,
     need: "port",
     domain: "sea",
-    desc: "解鎖條件：3 城以上聯盟核潛聯合開發；超遠程戰略飛彈核潛艦",
+    desc: "解鎖條件：持有 2 座已攻佔的城市，或加入符合條件的聯盟並完成核潛開發",
   },
   dieselsub: {
     name: "常規戰鬥潛艦",
@@ -5668,6 +5668,7 @@ for (const [i, c] of cities.entries()) {
   c.max = c.hp;
   c.stock = 500;
   c.owned = false;
+  c.playerConquered = false;
   c.scouted = false;
   c.fort = 80 + i * 28;
   c.maxfort = c.fort;
@@ -6703,10 +6704,10 @@ function updateTarget() {
     const repairing = !c.raidTarget && recovering(c);
     c.label.classList.toggle("recovering", repairing);
     const status = c.uprising ? "叛變中" : c.raidTarget ? "反攻目標" : allianceOffer === i ? "結盟邀請"
-      : c.owned && c.autonomous ? "次等盟軍·自治"
-      : c.owned && c.outpost ? "次等盟軍·據點"
-      : c.owned && c.stability <= 20 ? "次等·叛變風險"
-      : c.owned ? "次等盟軍·佔領"
+      : c.owned && c.outpost ? "我方據點"
+      : c.owned && c.autonomous ? "我方自治"
+      : c.owned && c.stability <= 20 ? "佔領中·叛變風險"
+      : c.owned ? "我方佔領"
       : playerAllied(c) ? (isJuniorAlliedCity(c) ? `次等盟軍 · ${cityVoteStatus(c)}` : `玩家盟友 · ${cityVoteStatus(c)}`)
       : isJuniorAlliedCity(c) ? `次等盟軍 · ${cityVoteStatus(c)}`
       : c.activeFront ? "我方戰線" : repairing ? "整補中"
@@ -7354,8 +7355,8 @@ function renderAllianceTab() {
     {
       id: "ally-nukesub",
       badge: "$900",
-      title: "聯盟聯合開發核潛",
-      desc: "總部加 2 座 AI 盟城，並預留 3 個編制名額。一次付款，即時解鎖並交付 3 艘。",
+      title: "核潛開發",
+      desc: "持有 2 座已攻佔城市可自行研發；或由總部與 2 座 AI 盟城聯合開發。自行研發需 2 個編制名額，聯合開發需 3 個。",
       status: alliedNuclearDevelopmentStatus(),
       cls: "domain-alliance",
       disabled: playerNukeSubUnlocked,
@@ -7499,7 +7500,7 @@ function renderCards() {
           if (tab !== "build" && (key === "dieselsub" || key === "midgetsub") && countFriendlyNavalUnits() < 3)
             return notify("解鎖常規／微型戰鬥潛艦需先擁有至少 3 支海軍單位。");
           if (tab !== "build" && (key === "submarine" || key === "ssbn") && !playerNukeSubUnlocked)
-            return notify("請到「聯盟」完成核潛艦聯合開發；完成後仍需可運作且有電的軍事港口才能生產。");
+            return notify("請先完成「核潛開發」；可自行研發或與盟城聯合開發。後續生產仍需可運作且有電的軍事港口。");
           if (money < s.cost)
             return notify("資金不足，請等待收入或佔領更多城鎮。");
           if (tab !== "build" && !hasOperationalFacility(s.need))
@@ -9220,6 +9221,7 @@ function capture(c) {
   c.elevatedAlly = false;
   c.demoteDefiance = false;
   if (prevNation) handleAICapitalShiftAndExile(c, prevNation);
+  c.playerConquered = true;
   delete c.cityTraining;
   alliedDefenseCalls.delete(c.index);
   manualDefenseCalls.delete(c.index);
@@ -9235,6 +9237,8 @@ function capture(c) {
   c.hp = c.max;
   c.fort = 0;
   c.fortRepairElapsed = undefined;
+  c.fortRepairPause = "";
+  c.lastFortAssaultAt = c.lastFortRepairAt = undefined;
   c.rebuildDelay = 0;
   c.defMesh.visible = false;
   c.flag.material = mat("#d9ee91");
@@ -10003,13 +10007,20 @@ function advanceFortRepair(c, dt, getPower) {
     .some(u => !u.dead && !u.disabled && u.target === c.index &&
       (u.mode === "attack" || u.mode === "suppress") && !isProtectedNeighborContact(c,u));
   const rivalAttacking = queryCombatGrid(enemyGrid, c.x, c.z, 35).some(u =>
-    !u.dead && !u.disabled && u.target === c.index && (u.mode === "rivalAttack" || c.owned && u.mode === "raid" &&
-      allowRaids && !playerAllied(cities[u.guardCity])));
-  const underPressure = recent || !!nearPlayers || rivalAttacking;
+    !u.dead && !u.disabled && u.target === c.index &&
+    (c.owned ? !playerAllied(unitBorderHome(u)) && (u.mode === "rivalAttack" || u.mode === "raid" && allowRaids) :
+      u.mode === "rivalAttack" && !canSupportCity(c, unitBorderHome(u))));
+  const activelyAttacked = !!nearPlayers || rivalAttacking;
+  const underPressure = recent || activelyAttacked;
   const quiet = c.rebuildDelay ?? 0;
   c.rebuildDelay = underPressure ? 0 : Math.min(FORT_REPAIR_QUIET, quiet + dt);
-  if (c.fortRepairElapsed == null && c.owned && !c.autonomous) return;
-  const stop = underPressure ? "交戰中"
+  const battleLabel = activelyAttacked ? (c.owned ? "遭敵軍攻擊" : "交戰中") :
+    recent ? "剛受攻擊，確認停火中" : "";
+  if (c.fortRepairElapsed == null && c.owned && !c.autonomous) {
+    c.fortRepairPause = battleLabel || "尚未排程";
+    return;
+  }
+  const stop = underPressure ? battleLabel
     : c.rebuildDelay < FORT_REPAIR_QUIET ? `停火等待 ${Math.ceil(FORT_REPAIR_QUIET-c.rebuildDelay)} 秒`
     : fortWorkshopState(c,c.owned ? getPower() : null) ||
       (c.stock < FORT_REPAIR_COST / FORT_REPAIR_SECONDS * 0.25 ? "本城庫存不足" : "");
@@ -10041,7 +10052,7 @@ function updateFortRepairReadout(city) {
   const busy = city.fortRepairElapsed != null;
   const complete = city.fort >= city.maxfort - 1e-6;
   const cannot = city.uprising ? "叛變中" : city.abandoned ? "無人管理" : "";
-  const pause = cannot || city.fortRepairPause;
+  const pause = cannot || city.fortRepairPause || (city.owned && !city.autonomous && !busy ? "尚未排程" : "");
   const progress = busy ? ` · 施工 ${Math.floor(city.fortRepairElapsed / FORT_REPAIR_SECONDS * 100)}%` : "";
   const recent = (city.lastFortRepairAt ?? -Infinity) + 8 > time;
   const stock = city.owned && !complete ? ` · 本城庫存 ${Math.floor(city.stock)}` : "";
@@ -10107,7 +10118,12 @@ function updateUI() {
   const bribeBtn = $("#piratebribe");
   if (nukeBtn) {
     nukeBtn.hidden = playerNukeSubUnlocked;
-    nukeBtn.title = alliedNuclearDevelopmentStatus();
+    if (!playerNukeSubUnlocked) {
+      const plan = nuclearDevelopmentPlan();
+      nukeBtn.title = alliedNuclearDevelopmentStatus(plan);
+      const action = plan.allied ? "核潛聯合開發" : plan.eligible ? "核潛自行研發" : "核潛開發";
+      setText(nukeBtn, `${action} $900 · 佔領 ${Math.min(2,plan.held)}/2`);
+    }
   }
   if (bribeBtn) {
     const hasPirate = resourceIslands.some((isl) => isl.inhabitant === "pirate" && isl.controller === "pirate" && !isl.bribed);
@@ -10295,10 +10311,11 @@ function save() {
           hp,
           ammo,
         })),
-        cities: cities.map(({ hp, fort, owned, scouted, stock, stability, uprising, uprisingCapture, alliedDefenseDamageUntil, autonomousAlertUntil, allianceId, rebuildDelay, fortRepairElapsed, lastFortAssaultAt, reserveRoster, cityTraining, requiresRescout, outpost, outpostRecruitAt, formerAllianceId, sharedBy, abandoned, autonomous, elevatedAlly, demoteDefiance, nation, aiOutpost, aiSubordinate, aiElevatedAlly, sovereignCity, isRelocatedCapital, nukeSubUnlocked, fortressTier, dynastyName, maritimePower, customName, lastDemoteVoteAt, facilities, aiFacilityWork }) => ({
+        cities: cities.map(({ hp, fort, owned, playerConquered, scouted, stock, stability, uprising, uprisingCapture, alliedDefenseDamageUntil, autonomousAlertUntil, allianceId, rebuildDelay, fortRepairElapsed, lastFortAssaultAt, reserveRoster, cityTraining, requiresRescout, outpost, outpostRecruitAt, formerAllianceId, sharedBy, abandoned, autonomous, elevatedAlly, demoteDefiance, nation, aiOutpost, aiSubordinate, aiElevatedAlly, sovereignCity, isRelocatedCapital, nukeSubUnlocked, fortressTier, dynastyName, maritimePower, customName, lastDemoteVoteAt, facilities, aiFacilityWork }) => ({
           hp,
           fort,
           owned,
+          playerConquered: !!playerConquered,
           scouted,
           stock,
           stability,
@@ -10655,6 +10672,10 @@ function loadCampaignState(s) {
       c.sovereignCity = !c.owned && Number.isInteger(s.cities[i]?.sovereignCity) ? s.cities[i].sovereignCity : undefined;
       c.isRelocatedCapital = s.cities[i]?.isRelocatedCapital === true;
       c.nukeSubUnlocked = s.cities[i]?.nukeSubUnlocked === true;
+      // 舊戰役沒有征服欄位；一般城市開局不屬玩家，升格盟城同樣由玩家治理城轉換。
+      const savedCity = s.cities[i];
+      c.playerConquered = typeof savedCity?.playerConquered === "boolean"
+        ? savedCity.playerConquered : !!(savedCity?.owned || savedCity?.elevatedAlly);
       c.fortressTier = Number.isInteger(s.cities[i]?.fortressTier) ? clamp(s.cities[i].fortressTier, 1, 3) : 1;
       c.dynastyName = typeof s.cities[i]?.dynastyName === "string" ? s.cities[i].dynastyName : undefined;
       c.maritimePower = s.cities[i]?.maritimePower === true;
@@ -12472,6 +12493,8 @@ function occupyForCity(target, attacker) {
   city.hp = city.max;
   city.fort = 0;
   city.fortRepairElapsed = undefined;
+  city.fortRepairPause = "";
+  city.lastFortAssaultAt = city.lastFortRepairAt = undefined;
   city.rebuildDelay = 0;
   city.defMesh.visible = false;
   city.flag.material = mat("#b96855");
@@ -13188,13 +13211,26 @@ function nuclearSubRosterLabel(friendly = units) {
   }
   return `攻擊型 ${attack}／戰略型 ${strategic}／盟軍共用 ${shared}`;
 }
-function alliedNuclearDevelopmentStatus() {
-  if (playerNukeSubUnlocked) return `科技已解鎖 · ${nuclearSubRosterLabel()}`;
-  if (playerAlliance == null || cities.filter(activePlayerAlly).length < 2) return "需總部與至少 2 座 AI 盟城";
-  if (friendlyCount() + combatTrainingCount() + ALLIED_NUCLEAR_DELIVERY_SIZE > armyLimit())
-    return "需 3 個空餘編制名額（含訓練佇列）才能一次交付";
-  if (money < ALLIED_NUCLEAR_RESEARCH_COST) return "研發需 $900，目前資金不足";
-  return "付款 $900 即時解鎖並交付 3 艘";
+function heldConqueredCities() {
+  // 總部不是 cities 的元素；獨立盟城、升格盟城及失去主權的城都不計入。
+  return cities.reduce((n,c)=>n+Number(c.playerConquered && c.owned && !c.abandoned && c.hp>0),0);
+}
+function nuclearDevelopmentPlan() {
+  const partners = playerAlliance == null ? [] : cities.filter(activePlayerAlly);
+  const held = heldConqueredCities();
+  const free = armyLimit() - friendlyCount() - combatTrainingCount();
+  // 若兩條路線皆可走，預設維持既有聯合開發。
+  const allied = partners.length >= 2;
+  const size = allied ? ALLIED_NUCLEAR_DELIVERY_SIZE : 2;
+  return {held,allied,partners,size,free,eligible:allied || held>=2};
+}
+function alliedNuclearDevelopmentStatus(plan = nuclearDevelopmentPlan()) {
+  if (playerNukeSubUnlocked) return "科技已解鎖 · " + nuclearSubRosterLabel();
+  const progress = "持有已攻佔城市 " + Math.min(2,plan.held) + "/2";
+  if (!plan.eligible) return progress + " · 自行研發需 2 城，或由總部與至少 2 座 AI 盟城聯合研發";
+  if (plan.free < plan.size) return progress + " · 需 " + plan.size + " 個空餘編制名額（含訓練佇列）";
+  if (money < ALLIED_NUCLEAR_RESEARCH_COST) return progress + " · 研發需 $900，目前資金不足";
+  return progress + " · " + (plan.allied ? "聯合開發" : "自行研發") + "：付款 $900，即時解鎖並交付 " + plan.size + " 艘";
 }
 function scrapSharedAlliedNuclearSubs(reason = "聯盟解散") {
   let removed = 0;
@@ -13213,15 +13249,14 @@ function scrapSharedAlliedNuclearSubs(reason = "聯盟解散") {
 }
 function developAlliedNuclearSub() {
   if (campaignDefeated()) return showDefeat();
-  const partners = cities.filter(activePlayerAlly);
-  if (playerNukeSubUnlocked || playerAlliance == null || partners.length < 2 ||
-      friendlyCount() + combatTrainingCount() + ALLIED_NUCLEAR_DELIVERY_SIZE > armyLimit() ||
+  const plan = nuclearDevelopmentPlan();
+  if (playerNukeSubUnlocked || !plan.eligible || plan.free < plan.size ||
       money < ALLIED_NUCLEAR_RESEARCH_COST) return notify(alliedNuclearDevelopmentStatus());
   // 先確認編制足以完整交付；資金、科技與艦艇在同一次操作更新。
   const attackSub = addUnit("submarine", false, fleetHarbor.x, fleetHarbor.z);
   const strategicSub = addUnit("ssbn", false, fleetHarbor.x - 8, fleetHarbor.z + 5);
-  const sharedSub = addUnit("submarine", false, fleetHarbor.x + 8, fleetHarbor.z + 4);
-  if (!attackSub || !strategicSub || !sharedSub) {
+  const sharedSub = plan.allied ? addUnit("submarine", false, fleetHarbor.x + 8, fleetHarbor.z + 4) : null;
+  if (!attackSub || !strategicSub || plan.allied && !sharedSub) {
     for (const unit of [attackSub, strategicSub, sharedSub]) {
       if (!unit) continue;
       unit.dead = true;
@@ -13231,11 +13266,16 @@ function developAlliedNuclearSub() {
     return notify("研發未付款：艦艇尚未能完整交付。");
   }
   money -= ALLIED_NUCLEAR_RESEARCH_COST;
-  sharedSub.sharedAlliedNukeSub = true;
   playerNukeSubUnlocked = true;
-  for (const c of partners) c.nukeSubUnlocked = true;
-  logBattle(`聯盟聯合核潛艦開發完成：已付款 $900，我軍與 ${partners.length} 座盟城解鎖科技，交付攻擊型、戰略型與盟軍共用各 1 艘（退盟撤銷共用艦）。`, "ally");
-  notify("已付款 $900：交付攻擊型、戰略型與盟軍共用各 1 艘，皆計入目前部隊編制。");
+  if (sharedSub) {
+    sharedSub.sharedAlliedNukeSub = true;
+    for (const c of plan.partners) c.nukeSubUnlocked = true;
+    logBattle("聯盟聯合核潛艦開發完成：已付款 $900，我軍與 " + plan.partners.length + " 座盟城解鎖科技，交付攻擊型、戰略型與盟軍共用各 1 艘（退盟撤銷共用艦）。", "ally");
+    notify("已付款 $900：交付攻擊型、戰略型與盟軍共用各 1 艘，皆計入目前部隊編制。");
+  } else {
+    logBattle("自行核潛艦研發完成：已付款 $900，解鎖科技並交付我軍兩艘，均列入部隊編制。", "info");
+    notify("自行研發完成：已付款 $900，交付攻擊型與戰略型各 1 艘，不受聯盟異動影響。");
+  }
   updateUI();
   if (tab === "units") renderCards();
   save();
@@ -18988,6 +19028,7 @@ if (
         c.maritimePower = false;
         c.isRelocatedCapital = false;
         c.nukeSubUnlocked = false;
+        c.playerConquered = false;
         c.sharedBy = undefined;
         c.requiresRescout = false;
         c.owned = true;

@@ -5903,3 +5903,132 @@ test("城邦前線補給站遵守本城編制、供電和停機規則", () => {
   wc.updateSupplyStationLanes(40);
   assert.equal(assigned().length,1,"失能未報廢的補給車仍然占名額");
 });
+
+test("持有兩座實際攻佔城市可自行研發；總部、盟友及失守城市不計", () => {
+  const {wc,mockDoc,localStorageMock}=bootRealEngine();
+  const btn=mockDoc.getElementById("nukesubdev");
+  const [friendly,a,b,attackerCity]=wc.cities;
+  wc.money=3000;
+  wc.updateUI();
+  assert.match(btn.textContent,/佔領 0\/2/);
+  assert.match(btn.title,/0\/2/);
+  wc.stageAllianceOffer(friendly.index);
+  assert.equal(wc.playerAlliance,null);
+  wc.updateUI();
+  assert.match(btn.textContent,/佔領 0\/2/);
+  const seize=c=>{
+    for(const u of wc.units) if(u.enemy && u.guardCity===c.index) u.disabled=true;
+    wc.capture(c);
+    assert.equal(c.owned,true);
+    assert.equal(c.playerConquered,true);
+    wc.updateUI();
+  };
+  seize(a);
+  assert.match(btn.textContent,/佔領 1\/2/);
+  const balance=wc.money;
+  btn.click();
+  assert.equal(wc.money,balance);
+  assert.equal(wc.units.filter(u=>!u.dead && !u.enemy && ["submarine","ssbn"].includes(u.type)).length,0);
+  seize(b);
+  assert.match(btn.textContent,/佔領 2\/2/);
+  assert.match(btn.title,/自行研發/);
+  wc.occupyForCity(b.index,{guardCity:attackerCity.index});
+  wc.updateUI();
+  assert.match(btn.title,/1\/2/);
+  const uninsured=wc.money;
+  btn.click();
+  assert.equal(wc.money,uninsured);
+  seize(b);
+  a.autonomous=true;
+  wc.updateUI();
+  assert.match(btn.title,/2\/2.*自行研發/);
+  wc.save();
+  const raw=JSON.parse(localStorageMock.getItem("warclash-save"));
+  assert.equal(raw.cities[a.index].playerConquered,true);
+  for(const city of raw.cities) delete city.playerConquered; // 舊存檔無欄位。
+  const imported=campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:raw}));
+  const prior=bootRealEngine(imported);
+  assert.match(prior.mockDoc.getElementById("nukesubdev").title,/2\/2.*自行研發/);
+  while(wc.armyLimit()-wc.friendlyCount()>1)
+    wc.addUnit("tank",false,wc.base.x,wc.base.z,true);
+  wc.updateUI();
+  assert.match(btn.title,/需 2 個空餘編制名額/);
+  const before=wc.money;
+  btn.click();
+  assert.equal(wc.money,before);
+  wc.units.find(u=>u.type==="tank" && !u.dead && !u.enemy && !u.alliedReserve && u.autonomousHome==null).dead=true;
+  const count=wc.friendlyCount();
+  btn.click();
+  assert.equal(wc.money,before-900);
+  assert.equal(wc.friendlyCount(),count+2);
+  assert.equal(friendly.nukeSubUnlocked,undefined);
+  assert.equal(btn.hidden,true);
+  const save=JSON.parse(localStorageMock.getItem("warclash-save"));
+  assert.equal(save.playerNukeSubUnlocked,true);
+  assert.equal(save.units.filter(u=>u.sharedAlliedNukeSub).length,0);
+  assert.equal(save.units.filter(u=>["submarine","ssbn"].includes(u.type)).length,2);
+});
+
+test("攻佔與聯盟兩條路線皆符合時維持聯合開發", () => {
+  const {wc,mockDoc,localStorageMock}=bootRealEngine();
+  const [ally1,ally2,a,b]=wc.cities;
+  wc.money=3000;
+  assert.ok(wc.joinPlayerAlliance(ally1));
+  assert.ok(wc.joinPlayerAlliance(ally2));
+  wc.updateUI();
+  assert.match(mockDoc.getElementById("nukesubdev").title,/0\/2.*聯合開發/);
+  for(const c of [a,b]){
+    for(const u of wc.units) if(u.enemy && u.guardCity===c.index)u.disabled=true;
+    wc.capture(c);
+    assert.equal(c.playerConquered,true);
+  }
+  wc.updateUI();
+  const btn=mockDoc.getElementById("nukesubdev");
+  assert.match(btn.title,/2\/2.*聯合開發/);
+  btn.click();
+  const save=JSON.parse(localStorageMock.getItem("warclash-save"));
+  assert.equal(save.units.filter(u=>u.sharedAlliedNukeSub).length,1);
+  assert.equal(save.cities[ally1.index].nukeSubUnlocked,true);
+  assert.equal(save.cities[ally2.index].nukeSubUnlocked,true);
+});
+
+test("玩家軍事據點地圖標示與戰術欄一致，不被寫成次等盟軍", () => {
+  const { wc, mockDoc } = bootRealEngine(undefined,true);
+  const city = wc.cities.find(c=>c.name==="赤岩城") ?? wc.cities[5];
+  Object.assign(city,{owned:true,outpost:true,autonomous:false,scouted:true,uprising:false,abandoned:false});
+  wc.selectCity(city.index);
+  assert.match(mockDoc.getElementById("targetdesc").textContent,/軍事據點（無投票權）/);
+  assert.equal(city.label.querySelector("small").textContent,"我方據點");
+  assert.doesNotMatch(city.label.querySelector(".city-alliance").textContent,/次等盟軍/);
+  Object.assign(city,{outpost:false,autonomous:true});
+  wc.selectCity(city.index);
+  assert.match(mockDoc.getElementById("targetdesc").textContent,/自治城市（0\.5 票/);
+  assert.equal(city.label.querySelector("small").textContent,"我方自治");
+});
+
+test("佔領後清除前一場攻城標示，重新遭敵城攻擊才顯示交戰", () => {
+  const {wc,mockDoc}=bootRealEngine(undefined,true);
+  for(const unit of wc.units) unit.dead=true;
+  const city=wc.cities[0];
+  wc.setDefenseRaids(true);
+  wc.setRaidClock(999999);
+  Object.assign(city,{owned:false,scouted:true,fort:0,lastFortAssaultAt:wc.time,fortRepairPause:"交戰中"});
+  wc.capture(city);
+  wc.selectCity(city.index);
+  const repair=mockDoc.getElementById("fortdetail");
+  assert.ok(city.owned);
+  assert.doesNotMatch(repair.textContent,/交戰中/,"剛接管不應顯示前一任的交戰狀態");
+  assert.match(repair.textContent,/尚未排程/);
+  const attacker=Object.assign(wc.addUnit("artillery",true,city.x-20,city.z,true),{
+    mode:"raid",target:city.index,raidGroup:294,cooldown:1000,
+  });
+  const wingman=Object.assign(wc.addUnit("artillery",true,city.x-20,city.z+1,true),{
+    mode:"raid",target:city.index,raidGroup:294,cooldown:1000,
+  });
+  wc.simulation(.125); wc.updateUI();
+  assert.match(repair.textContent,/遭敵軍攻擊/);
+  attacker.dead=wingman.dead=true;
+  wc.simulation(.125); wc.updateUI();
+  assert.doesNotMatch(repair.textContent,/交戰中|遭敵軍攻擊/);
+  assert.match(repair.textContent,/尚未排程/);
+});

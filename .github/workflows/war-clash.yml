@@ -68,3 +68,6 @@ jobs:
 
       - name: Check actual route transit around unrelated territory
         run: node war-clash-route-transit-browser-test.mjs
+
+      - name: Check occupation readouts and development eligibility on both viewports
+        run: node war-clash-occupation-ui-browser-test.mjs
