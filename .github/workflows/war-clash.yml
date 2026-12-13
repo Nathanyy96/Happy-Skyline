@@ -92,6 +92,9 @@ jobs:
       - name: Check offscreen rendering without affecting combat
         if: matrix.shard == 'core'
         run: node war-clash-offscreen-performance-browser-test.mjs
+      - name: Check the HQ panel and overview unit detail on desktop and touch
+        if: matrix.shard == 'core'
+        run: node war-clash-hq-panel-browser-test.mjs && node war-clash-overview-unit-browser-test.mjs
       - name: Check assigned city route and retaliation on desktop and mobile
         if: matrix.shard == 'routing-rescue'
         run: node war-clash-assigned-route-browser-test.mjs
