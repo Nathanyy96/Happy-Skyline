@@ -196,17 +196,39 @@ export function placeWorldCities(roster, islands) {
 const LAND_STEP = 32;
 const LAND_DIRECTIONS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
 function landDistance(a, b) { return Math.hypot(a.x - b.x, a.z - b.z); }
+const groundGridTerrain = new WeakMap();
+function fixedGroundGrid(island, gridStep) {
+  if (gridStep !== 12 && gridStep !== LAND_STEP) return null;
+  let grids = groundGridTerrain.get(island);
+  if (!grids || grids.edges !== island.edges || grids.rows !== island.edgeRows) {
+    grids = {edges:island.edges, rows:island.edgeRows, byStep:new Map()};
+    groundGridTerrain.set(island, grids);
+  }
+  let points = grids.byStep.get(gridStep);
+  if (!points) grids.byStep.set(gridStep, points = new Map());
+  return points;
+}
+
 
 export function worldGroundRoute(island, from, to, mayTraverse = null, gridStep = LAND_STEP) {
   const clear = (a, b) => (!mayTraverse || mayTraverse(a, b)) && worldLandClear(island, a, b);
   if (clear(from, to)) return [to];
   if (!worldContains(island, from.x, from.z) || !worldContains(island, to.x, to.z)) return [];
   const nodes = new Map();
+  const terrain = fixedGroundGrid(island, gridStep);
   const get = (ix, iz) => {
     const key = ix + ":" + iz;
     if (!nodes.has(key)) {
       const x = ix * gridStep, z = iz * gridStep;
-      nodes.set(key, worldContains(island, x, z) ? { x, z, ix, iz, g: Infinity, done: false } : null);
+      let cell = terrain?.get(key);
+      if (!cell) {
+        cell = {land:worldContains(island, x, z), known:0, clear:0};
+        if (terrain) {
+          if (terrain.size >= 8192) terrain.clear();
+          terrain.set(key, cell);
+        }
+      }
+      nodes.set(key, cell.land ? { x, z, ix, iz, g: Infinity, done: false, cell } : null);
     }
     return nodes.get(key);
   };
@@ -246,10 +268,19 @@ export function worldGroundRoute(island, from, to, mayTraverse = null, gridStep 
       }
       return clean;
     }
-    for (const [dx, dz] of LAND_DIRECTIONS) {
+    for (let edge = 0; edge < LAND_DIRECTIONS.length; edge++) {
+      const [dx, dz] = LAND_DIRECTIONS[edge];
       const next = get(current.ix + dx, current.iz + dz);
       const g = next ? current.g + landDistance(current, next) : Infinity;
-      if (!next || next.done || g >= next.g || !clear(current, next)) continue;
+      if (!next || next.done || g >= next.g || (mayTraverse && !mayTraverse(current, next))) continue;
+      // 只重用固定海岸。城市、據點、目的地與部隊通行條件每次重新驗證。
+      const bit = 1 << edge;
+      const cell = current.cell;
+      if (!(cell.known & bit)) {
+        cell.known |= bit;
+        if (!crossesCoast(island, current, next, 0)) cell.clear |= bit;
+      }
+      if (!(cell.clear & bit)) continue;
       if (!Number.isFinite(next.g)) open.push(next);
       next.via = current;
       next.g = g;
