@@ -71,3 +71,12 @@ jobs:
 
       - name: Check occupation readouts and development eligibility on both viewports
         run: node war-clash-occupation-ui-browser-test.mjs
+
+      - name: Verify recovery truck visual position during actual towing
+        run: node war-clash-recovery-visual-browser-test.mjs
+
+      - name: Keep deployable and disabled troop counts visible on small screens
+        run: node war-clash-readiness-browser-test.mjs
+
+      - name: Verify a rescue truck approaches blocked urban pickups without teleporting
+        run: node war-clash-recovery-pickup-browser-test.mjs

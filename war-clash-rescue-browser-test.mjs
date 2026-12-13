@@ -22,8 +22,9 @@ try {
     waitUntil: "domcontentloaded", timeout: 90000,
   });
   await page.waitForFunction(() => !!window.warClash?.test);
-  for (const [type, checkpoint] of [["troopship", "rescueToIsland"], ["supplyship", "rescueReturn"]]) {
-    const result = await page.evaluate(async ({ type, checkpoint }) => {
+  for (const [type, checkpoint, victimType] of [["troopship", "rescueToIsland", "tank"],
+    ["supplyship", "rescueReturn", "tank"], ["troopship", "rescueToIsland", "recovery"]]) {
+    const result = await page.evaluate(async ({ type, checkpoint, victimType }) => {
       const g = window.warClash, t = g.test;
       const { readCampaignFile } = await import("./campaign-file.js");
       const verify = (ok, message) => { if (!ok) throw Error(message); };
@@ -36,7 +37,7 @@ try {
       const target = g.cities[19];
       let ship = g.addUnit(type, false, t.ferryDock.x, t.ferryDock.z);
       let truck = g.addUnit("recovery", false, t.base.x, t.base.z);
-      let victim = Object.assign(g.addUnit("tank", false, target.x, target.z),
+      let victim = Object.assign(g.addUnit(victimType, false, target.x, target.z),
         { hp: 1, disabled: true, mode: "disabled" });
       const seen = new Set();
       let restoredStage = null;
@@ -48,7 +49,8 @@ try {
         const state = JSON.parse(t.serializedCampaign());
         t.loadCampaignState(readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign: state })));
         ship = g.units.find((unit) => unit.type === type && unit.recoveryMission);
-        verify(ship?.ferryStage === checkpoint && ship.rescueTruck?.rescuePickup && ship.rescueVictim?.disabled,
+        verify(ship?.ferryStage === checkpoint && ship.rescueTruck?.rescuePickup && ship.rescueVictim?.disabled &&
+          ship.rescueVictim.type === victimType && ship.rescueTruck !== ship.rescueVictim,
           "存讀檔後應保留救援階段、拖車、受損載具及會合點");
         truck = ship.rescueTruck;
         victim = ship.rescueVictim;
@@ -61,9 +63,9 @@ try {
         `拖救應完成並維修：${ship.ferryStage}/${truck.mode}/${victim.mode}`);
       return [restoredStage, seen.has("rescueWaiting"), seen.has("rescueReturn"),
         Math.hypot(victim.x - t.base.x, victim.z - t.base.z) < 40];
-    }, { type, checkpoint });
+    }, { type, checkpoint, victimType });
     assert.deepEqual(result, [checkpoint, true, true, true]);
-    console.log(`PASS ${type}：${checkpoint} 海上備份重讀後，關閉自動補兵仍能接運、原戰車返港修復`);
+    console.log(`PASS ${type}：${checkpoint} 海上備份重讀後，關閉自動補兵仍能接運、原${victimType === "recovery" ? "救援車" : "戰車"}返港修復`);
   }
   assert.deepEqual(errors, []);
 } finally {

@@ -4056,6 +4056,21 @@ test("可用部隊不混入失能、傷損或維修部隊，救援車另列後�
   wc.updateUI();
   assert.match(mockDoc.getElementById("unitinfo").textContent,/待命可用 1 支 · 失能 1 支 · 傷損\/整補 3 支 · 後勤救援 1 台/);
   assert.match(mockDoc.getElementById("army").textContent,/^6 \/ /);
+  assert.equal(mockDoc.getElementById("armyready").textContent,"1");
+  assert.equal(mockDoc.getElementById("armydisabled").textContent,"1");
+  const city=wc.cities[0];
+  Object.assign(city,{owned:true, autonomous:false, uprising:false});
+  Object.assign(wc.addUnit("tank",false,city.x,city.z,true),{mode:"guard",guardCity:city.index});
+  Object.assign(wc.addUnit("tank",false,city.x,city.z,true),{mode:"disabled",guardCity:city.index,hp:1});
+  Object.assign(wc.addUnit("tank",false,city.x,city.z,true),{mode:"guard",guardCity:city.index,ammo:0});
+  Object.assign(wc.addUnit("recovery",false,city.x,city.z,true),{mode:"guard",guardCity:city.index});
+  Object.assign(wc.addUnit("truck",false,city.x,city.z,true),{mode:"guard",guardCity:city.index,supplyStationId:42});
+  wc.selectCity(city.index);
+  wc.updateUI();
+  assert.match(mockDoc.getElementById("defense").textContent,/可用駐軍 1 支 · 失能 1 支 · 整補 1 支 · 後勤 2 組/);
+  assert.equal(mockDoc.getElementById("armyready").textContent,"1");
+  assert.equal(mockDoc.getElementById("armydisabled").textContent,"2");
+  assert.match(mockDoc.getElementById("army").textContent,/^10 \/ /);
 });
 
 test("起義救援站只停本城；卡在無關警戒圈的出勤車會解單，留給另一站接手", () => {

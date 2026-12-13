@@ -1699,6 +1699,8 @@ function advanceUnit(unit, dx, dz) {
   }
   unit.x = x;
   unit.z = z;
+  // 拖車在派遣、拖行與回站分支會提前結束這一幀，不會經過一般部隊的模型更新。
+  if (unit.type === "recovery") unit.mesh.position.set(x, 0.25, z);
 }
 function citiesAllied(first, second) {
   return first !== second && first && second && !first.owned && !second.owned &&
@@ -3822,6 +3824,7 @@ const fortressBonus = () => Math.min(36, cities.reduce((sum, city) =>
   sum + (city.owned && (city.fortressTier ?? 1) >= 2 ? ((city.fortressTier ?? 1) === 3 ? 6 : 3) : 0), 0));
 const armyLimit = () => 56 + 4 * upgradeLevel + outpostBonus() + fortressBonus();
 const isCombatRosterType = type => type !== "recovery";
+const unitIncapacitated = unit => unit.disabled || unit.mode === "disabled";
 const combatTrainingCount = () => training.reduce((n, entry) => n + Number(isCombatRosterType(entry.type)), 0) +
   cities.reduce((n, city) => n + Number(city.owned && !city.autonomous && !!city.cityTraining), 0);
 function friendlyCount() {
@@ -4692,16 +4695,22 @@ function groundRecoveryPairClear(from, to, offset, island, hazards) {
     groundRecoverySegmentClear(cargo(from),cargo(to),island,hazards);
 }
 function startGroundRecoveryDetour(truck, victim, site) {
-  if (truck.recoveryTransport || !victim.towing || !canRecoverUnit(truck,victim) ||
+  if (truck.recoveryTransport || !canRecoverUnit(truck,victim) ||
       Math.hypot(truck.x-site.x,truck.z-site.z) > 40) return false;
+  const hauling = !!victim.towing;
+  // 未掛接時只驗證拖車的街道路線；掛接後必須同時清查兩輛車。
+  if (!hauling && site !== victim) return false;
   const island = cityIsland(truck);
   if (!island || cityIsland(victim) !== island || cityIsland(site) !== island) return false;
   const attempted = (truck.towLocalAttempts ??= new Set());
   if (attempted.has(site)) return false;
   attempted.add(site);
-  const offset = {x:victim.x - truck.x,z:victim.z - truck.z};
-  if (Math.hypot(offset.x,offset.z) > 3) return false;
+  const offset = hauling ? {x:victim.x - truck.x,z:victim.z - truck.z} : null;
+  if (offset && Math.hypot(offset.x,offset.z) > 3) return false;
+  const radius = hauling ? 5.45 : 1.85;
   const hazards = truck.landAvoidance?.hazards ?? [];
+  const clear = (from,to) => offset ? groundRecoveryPairClear(from,to,offset,island,hazards) :
+    groundRecoverySegmentClear(from,to,island,hazards);
   const anchor = {x:truck.x,z:truck.z,ix:0,iz:0,g:0,f:0};
   const distance = (p) => Math.hypot(p.x-site.x,p.z-site.z);
   const key = (ix,iz) => (ix + 20)*41 + iz + 20;
@@ -4714,10 +4723,10 @@ function startGroundRecoveryDetour(truck, victim, site) {
     for(let i=1;i<open.length;i++) if(open[i].f<open[low].f) low=i;
     const [p]=open.splice(low,1);
     if (p.g !== best.get(key(p.ix,p.iz))) continue;
-    if (p.via && distance(p)<=5.45) {
+    if (p.via && distance(p)<=radius) {
       const route=[];
       for (let point=p;point.via;point=point.via) route.unshift(point);
-      truck.towLocalDetour={site,island,route,until:time+22};
+      truck.towLocalDetour={site,island,hauling,route,until:time+22};
       return true;
     }
     for (const [dx,dz] of directions) {
@@ -4726,8 +4735,8 @@ function startGroundRecoveryDetour(truck, victim, site) {
       const g=p.g+Math.hypot(dx,dz)*2, id=key(ix,iz);
       if (g >= (best.get(id) ?? Infinity)) continue;
       const next={x:anchor.x+ix*2,z:anchor.z+iz*2,ix,iz,g,via:p};
-      if (!groundRecoveryPairClear(p,next,offset,island,hazards)) continue;
-      next.f=g+Math.max(0,distance(next)-5.45);
+      if (!clear(p,next)) continue;
+      next.f=g+Math.max(0,distance(next)-radius);
       best.set(id,g);
       open.push(next);
     }
@@ -4736,10 +4745,10 @@ function startGroundRecoveryDetour(truck, victim, site) {
 }
 function followGroundRecoveryDetour(truck,victim,site,dt) {
   const plan=truck.towLocalDetour;
-  if (plan.site!==site || plan.until<=time || !victim.towing || !canRecoverUnit(truck,victim)) return false;
+  if (plan.site!==site || plan.until<=time || plan.hauling!==!!victim.towing || !canRecoverUnit(truck,victim)) return false;
   const goal=plan.route[0];
   if (!goal) return false;
-  landAvoidanceWaypoint(truck,site.x,site.z,null,site); // 重新取得現行的警戒圈，不能沿用失效的規劃。
+  landAvoidanceWaypoint(truck,site.x,site.z,null,plan.hauling ? site : truck.towPickupSite); // 重查當前警戒圈。
   const dx=goal.x-truck.x,dz=goal.z-truck.z,d=Math.hypot(dx,dz);
   if (d<0.025) { plan.route.shift(); return true; }
   const turned=turnToward(truck.mesh.rotation.y,Math.atan2(dx,dz)+Math.PI,4.6*dt);
@@ -4748,12 +4757,16 @@ function followGroundRecoveryDetour(truck,victim,site,dt) {
   const speed=Math.min(specs[truck.type].speed*dt,d);
   const ff=fuelSpeedFactor(truck);
   const x=truck.x,z=truck.z;
-  const offset={x:victim.x-x,z:victim.z-z};
   const to={x:x+dx/d*speed*ff,z:z+dz/d*speed*ff};
-  if (!groundRecoveryPairClear(truck,to,offset,plan.island,truck.landAvoidance?.hazards ?? [])) return false;
+  const hazards=truck.landAvoidance?.hazards ?? [];
+  const offset={x:victim.x-x,z:victim.z-z};
+  if (!(plan.hauling ? groundRecoveryPairClear(truck,to,offset,plan.island,hazards) :
+    groundRecoverySegmentClear(truck,to,plan.island,hazards))) return false;
   advanceUnit(truck,dx/d*speed,dz/d*speed);
-  victim.x+=truck.x-x;
-  victim.z+=truck.z-z;
+  if (plan.hauling) {
+    victim.x+=truck.x-x;
+    victim.z+=truck.z-z;
+  }
   if (Math.hypot(truck.x-goal.x,truck.z-goal.z)<0.025) plan.route.shift();
   return true;
 }
@@ -6417,7 +6430,7 @@ function updateAutonomousDefenseReadout(city) {
       if (unit.disabled) supportDisabled++;
       continue;
     }
-    if (unit.disabled) disabled++;
+    if (unitIncapacitated(unit)) disabled++;
     else ready[specs[unit.type].domain]++;
   }
   const roster = `可用自治部隊 ${ready.land + ready.air + ready.sea} 支（陸 ${ready.land}／空 ${ready.air}／海 ${ready.sea}）`;
@@ -6650,13 +6663,28 @@ function updateTarget() {
       ? "已偵查"
       : "未知防禦";
   if (!updateAutonomousDefenseReadout(c)) {
-    const stationed = units.filter((unit) => unit.enemy !== c.owned &&
-      !unit.dead && unit.mode === "guard" && unit.guardCity === selected).length;
-    setText($("#defense"), c.owned
-      ? c.uprising ? `我方駐軍 ${stationed} 支 · 叛軍 ${uprisingUnits(selected).length} 支 · 預備 ${c.reserveRoster?.length ?? 0} 支（暫停調用）`
-        : `駐軍 ${stationed} 支`
-      : c.scouted ? `駐軍 ${stationed} 支 · 預備 ${c.reserveRoster?.length ?? 0} 支 · 工事 ${Math.ceil(c.fort)}`
-        : "未知");
+    if (c.owned) {
+      const counts = {ready:0, disabled:0, service:0, logistics:0};
+      for (const unit of units) {
+        if (unit.enemy || unit.dead || unit.guardCity !== c.index) continue;
+        if (!isCombatRosterType(unit.type) || specs[unit.type].damage <= 0) {
+          if (unit.mode === "guard" || !isCombatRosterType(unit.type) || unit.supplyStationId != null) counts.logistics++;
+        } else if (unitIncapacitated(unit)) counts.disabled++;
+        else if (unit.mode === "repair" || unit.mode === "resupply" ||
+                 (unit.mode === "guard" && (unit.ammo < 1 || unit.hp <= unit.max * .35))) counts.service++;
+        else if (unit.mode === "guard" && !unit.ferry && !unit.ferryStage) counts.ready++;
+      }
+      const state = `可用駐軍 ${counts.ready} 支 · 失能 ${counts.disabled} 支` +
+        (counts.service ? ` · 整補 ${counts.service} 支` : "") +
+        (counts.logistics ? ` · 後勤 ${counts.logistics} 組` : "");
+      setText($("#defense"), state + (c.uprising ?
+        ` · 叛軍 ${uprisingUnits(selected).length} 支 · 預備 ${c.reserveRoster?.length ?? 0} 支（暫停調用）` : ""));
+    } else {
+      const stationed = c.scouted ? units.filter((unit) => unit.enemy && !unit.dead &&
+        unit.mode === "guard" && unit.guardCity === selected).length : 0;
+      setText($("#defense"), c.scouted ?
+        `駐軍 ${stationed} 支 · 預備 ${c.reserveRoster?.length ?? 0} 支 · 工事 ${Math.ceil(c.fort)}` : "未知");
+    }
   }
   $("#defensebar").style.width = (clamp(c.hp / c.max, 0, 1) * 100) + "%";
   displayTargetIncome(c);
@@ -8393,7 +8421,7 @@ $("#scout").onclick = () => {
   save();
 };
 function readyToFight(u) {
-  return !u.enemy && !u.allyTroop && u.autonomousHome == null && !u.dead && !u.disabled && u.ammo >= 1 &&
+  return !u.enemy && !u.allyTroop && u.autonomousHome == null && !u.dead && !unitIncapacitated(u) && u.ammo >= 1 &&
     u.hp > u.max * 0.35 && specs[u.type].damage > 0;
 }
 function enemyRepairEligible(city, home, island) {
@@ -10179,8 +10207,8 @@ function updateUI() {
     isCombatRosterType(u.type) && specs[u.type]?.damage > 0);
   const available = ownCombatants.filter(u => u.mode === "idle" && u.guardCity == null &&
     !u.ferry && !u.ferryStage && !u.allianceOrderLocked && readyToFight(u)).length;
-  const disabled = ownCombatants.filter(u => u.disabled || u.mode === "disabled").length;
-  const servicing = ownCombatants.filter(u => !u.disabled && u.mode !== "disabled" &&
+  const disabled = ownCombatants.filter(unitIncapacitated).length;
+  const servicing = ownCombatants.filter(u => !unitIncapacitated(u) &&
     (["resupply","repair"].includes(u.mode) || u.hp <= u.max * 0.35 || u.ammo < 1)).length;
   const recovery = friendly.filter(u => u.type === "recovery").length;
   setText($("#unitinfo"),
@@ -10201,7 +10229,8 @@ function updateUI() {
   setText($("#money"), Math.floor(money).toLocaleString());
   setText($("#income"), "+" + incomeAmount(income()));
   setText($("#army"), friendlyCount() + " / " + armyLimit());
-  $("#army").title = "作戰編制：包含編制內失能部隊，不含救援車";
+  setText($("#armyready"), String(available));
+  setText($("#armydisabled"), String(disabled));
   let n = 0;
   for (let i = 0; i < cities.length; i++) if (cities[i].owned) n++;
   setText($("#progress"), n + " / " + cities.length);
@@ -14143,7 +14172,7 @@ function dispatchCarrierRecovery(enemy) {
       (vessel.type !== "carrier" || isCarrierIdleAndSafe(vessel))));
   for (const victim of units) {
     if (victim.dead || !victim.disabled || victim.beingTowed || victim.ferry ||
-        victim.recoveryTransport || victim.type === "recovery" || specs[victim.type]?.domain !== "land") continue;
+        victim.recoveryTransport || specs[victim.type]?.domain !== "land") continue;
     if (!enemy && !victim.enemy) victim.recoveryWaitReason = null;
     if (victim.enemy !== enemy && !activePlayerAlly(cities[victim.guardCity]) && !enemy) continue;
     const island = cityIsland(victim);

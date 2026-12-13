@@ -2771,6 +2771,22 @@ aside.target.collapsed .target-title {
   .mission.expanded #help { display: block; min-height: 44px; }
 }
 
+/* 戰備狀態與編制各自標名；手機先顯示這組數字，不需橫向滑動。 */
+.resources > #hud-army {
+  font-size: 11px;
+  gap: 10px;
+  white-space: nowrap;
+}
+#hud-army > span { display: inline-flex; align-items: baseline; gap: 3px; }
+#hud-army strong { font-size: 15px; font-variant-numeric: tabular-nums; }
+#armyready { color: #d9ee91; }
+#armydisabled { color: #ffb592; }
+@media (max-width: 560px) {
+  .resources > #hud-army { order: -1; gap: 8px; }
+  #hud-army strong { font-size: 13px; }
+}
+.target #defense { min-width: 0; overflow-wrap: anywhere; }
+
 /* 手機版操作鍵不能被資源列擠出畫面；資源可獨立橫向滑動。 */
 @media (max-width: 560px) {
   header {
