@@ -154,7 +154,11 @@ function validate(state) {
   )
     throw Error("存檔格式或數量無效");
   const ownUnits = state.units.filter(unit => unit && !unit.enemy && unit.allyTroop !== true && unit.autonomousHome == null);
-  if (ownUnits.filter(unit => unit.type !== "recovery").length > maxPlayerUnits) throw Error("我方部隊超過存檔上限");
+  const fieldUnits = ownUnits.filter(unit => unit.type !== "recovery");
+  const released = fieldUnits.filter(unit => unit.releasedAutonomous === true).length;
+  // 自治守軍改編後仍要存檔，即使一般部隊正滿編。
+  if (fieldUnits.length - released > maxPlayerUnits || released > state.cities.length * 12)
+    throw Error("我方部隊超過存檔上限");
   if (ownUnits.filter(unit => unit.type === "recovery").length > maxPlayerUnits + state.cities.length + state.buildings.length)
     throw Error("救援車超過存檔上限");
   const walk = (o, depth = 0) => {
@@ -281,6 +285,8 @@ function validate(state) {
         u.autonomousHome < 0 || u.autonomousHome >= state.cities.length ||
         state.cities[u.autonomousHome]?.autonomous !== true ||
         (u.enemy && u.mode !== "uprising"))) ||
+      (u.releasedAutonomous != null && (u.releasedAutonomous !== true ||
+        u.enemy || u.autonomousHome != null || u.allyTroop === true)) ||
       (u.allyTroop != null && typeof u.allyTroop !== "boolean") ||
       (u.allyHome != null && (!Number.isInteger(u.allyHome) || u.allyHome < 0 ||
         u.allyHome >= state.cities.length || u.allyTroop !== true || u.enemy)) ||
@@ -652,7 +658,7 @@ export function readCampaignFile(json) {
         "disabled", "reserve", "unloaded", "formation", "resumeTarget", "raidGroup", "guardCity", "guardPostX", "guardPostZ",
         "allyTroop", "allyHome", "jointOccupation", "recoveryTransport", "recoveryStationKey", "recoveryMission", "alliedRepairCity", "rescueTruckIndex", "rescueVictimIndex", "rescuePickup", "rally", "rallyX", "rallyZ", "towIndex", "towAttached", "ferryIndex", "ferryStage", "ferrySupport", "fuel", "launchCarrierIndex",
         "ferryDestination", "ferryIsland", "ferryOriginCity", "aiIslandExpedition", "ferryManifestSize", "ferryLeftAshore", "resourceGuardIsland",
-        "reserveCity", "originCity", "autonomousHome",
+        "reserveCity", "originCity", "autonomousHome", "releasedAutonomous",
         "sharedAlliedNukeSub", "originNation", "kills", "vetLevel",
         "alliedReserve", "alliedReserveLockedUntil", "allianceOrderLocked"]);
       const aircraftOperation = cleanAircraftOperation(unit, state);

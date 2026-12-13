@@ -5681,6 +5681,7 @@ function localRecruitmentRule(subject, isIsland = false) {
   let reason = "";
   if (!mine) reason = "須先由我方控制";
   else if (!isIsland && subject.uprising) reason = "起義期間暫停";
+  else if (!isIsland && subject.abandoned) reason = "撤軍期間暫停";
   else if (!isIsland && subject.autonomous) reason = "自治城市不徵調";
   else if (!subject.outpost) reason = "須先設軍事據點";
   else if (recruits >= reserveLimit) reason = `預備役已滿 ${reserveLimit}/${reserveLimit}`;
@@ -6709,6 +6710,7 @@ function updateTarget() {
         ` · 叛軍 ${uprisingUnits(selected).length} 支 · 預備 ${c.reserveRoster?.length ?? 0} 支（暫停調用）` : ""));
     } else {
       const stationed = c.scouted ? units.filter((unit) => unit.enemy && !unit.dead &&
+        !unit.disabled && !unit.ferry && !unit.ferryStage && !aiIslandGuard(unit) &&
         unit.mode === "guard" && unit.guardCity === selected).length : 0;
       setText($("#defense"), c.scouted ?
         `駐軍 ${stationed} 支 · 預備 ${c.reserveRoster?.length ?? 0} 支 · 工事 ${Math.ceil(c.fort)}` : "未知");
@@ -8232,8 +8234,9 @@ function setCityAutonomy(city) {
     for (const unit of units) if (!unit.enemy && unit.target === index &&
         ["attack", "suppress"].includes(unit.mode)) recallUnit(unit);
   } else {
-    demobilizeAutonomousGarrison(index);
+    releaseAutonomousGarrison(city);
   }
+  updateCityProductionGovernment(city);
   updateUI();
   save();
   notify(`${city.name}已${city.autonomous ? "轉為自治城市（高穩定、自動民兵協防、稅收 80%）" : "降格為一般佔領城市"}。`);
@@ -8243,8 +8246,9 @@ function setCityOutpost(city) {
   if (money < 300) return notify("設立軍事據點需要 $300。");
   money -= 300;
   if (city.autonomous) {
-    demobilizeAutonomousGarrison(city.index);
+    releaseAutonomousGarrison(city);
     city.autonomous = false;
+    updateCityProductionGovernment(city);
   }
   city.abandoned = false;
   city.outpost = true;
@@ -8393,8 +8397,9 @@ function abandonCityGarrison(city) {
   if (campaignDefeated() || !city.owned) return;
   const index = city.index;
   if (city.autonomous) {
-    demobilizeAutonomousGarrison(index);
+    releaseAutonomousGarrison(city);
     city.autonomous = false;
+    if (city.cityTraining) city.cityTraining.owner = cityTrainingOwner(city);
   }
   city.abandoned = true;
   city.sharedBy = undefined;
@@ -9294,6 +9299,99 @@ function hostileCityDefender(unit, city) {
     spec.domain === "land" && spec.damage > 0 && !playerAllied(cities[unit.guardCity]) &&
     Math.hypot(unit.x - city.x, unit.z - city.z) < 13;
 }
+function resetCityOccupationState(city) {
+  const index = city.index;
+  stopOpenCampWork(city);
+  alliedDefenseCalls.delete(index);
+  manualDefenseCalls.delete(index);
+  defensePlayerReplies.delete(index);
+  defenseAiReplies.delete(index);
+  attackOrders.delete(index);
+  rivalMissions.delete(index);
+  Object.assign(city, {
+    cityTraining: undefined, aiFacilityWork: undefined,
+    patrolContact: null, defenseTarget: null, defenseAlertUntil: 0, alertUntil: 0,
+    retaliationUntil: 0, autonomousAlertUntil: 0, alliedDefenseDamageUntil: 0,
+    fort: 0, hp: city.max, fortRepairElapsed: undefined, fortRepairPause: "",
+    lastFortAssaultAt: undefined, lastFortRepairAt: undefined, rebuildDelay: 0,
+    elevatedAlly: false, demoteDefiance: false, isRelocatedCapital: false, lastDemoteVoteAt: undefined,
+    abandoned: false, autonomous: false, outpost: false, outpostRecruitAt: undefined,
+    aiOutpost: false, aiSubordinate: false, aiElevatedAlly: false, sovereignCity: undefined,
+    sharedBy: undefined, uprising: false, uprisingCapture: undefined,
+  });
+  city.defMesh.visible = false;
+  for (const facility of city.facilities ?? []) {
+    facility.lastCombatAt = -Infinity;
+    facility.supplyLane = undefined;
+    facility.rescueBuild = undefined;
+    facility.lastRescueBuildCheck = undefined;
+  }
+  operationalFacilityKey = "";
+}
+function relocateOccupiedGarrison(city, winner = null, attacker = null) {
+  const { index, nation, allianceId } = city;
+  const candidates = city.owned ? [] : cities.filter((other) => !other.owned && !other.uprising &&
+    other !== city && other !== winner && (!winner || !citiesAllied(other, winner)) &&
+    (allianceId != null ? other.allianceId === allianceId : other.nation === nation));
+  const rescueRefuges = new Map();
+  for (const ship of units) {
+    if (ship.dead || !ship.enemy || !ship.recoveryMission || ship.guardCity !== index) continue;
+    const port = candidates.filter(other => allianceId != null && other.landingPosition).sort((a, b) =>
+      Math.hypot(a.x-ship.x,a.z-ship.z) - Math.hypot(b.x-ship.x,b.z-ship.z))
+      .find(other => navalRoute(ship, other.landingPosition).length);
+    // 船、拖車和事故地的傷車共用返航身分。沒有安全港時，已登船的拖車原地待命。
+    const post = port?.index ?? (winner ? undefined : index);
+    rescueRefuges.set(ship, post);
+    if (ship.rescueTruck?.guardCity === index) rescueRefuges.set(ship.rescueTruck, post);
+    if (ship.rescueVictim?.guardCity === index) rescueRefuges.set(ship.rescueVictim, post);
+  }
+  for (const unit of units) {
+    if (unit.dead || unit === attacker) continue;
+    const wasAutonomous = unit.autonomousHome === index;
+    if (!wasAutonomous && unit.guardCity !== index &&
+        !(unit.enemy && unit.type === "recovery" && unit.originCity === index)) continue;
+    if (wasAutonomous) releaseAutonomousUnit(unit);
+    if (unit.reserveCity === index) unit.reserveCity = undefined;
+    if (unit.recoveryStationKey === `c:${index}`) unit.recoveryStationKey = undefined;
+    clearReserveVisit(unit);
+    unit.guardAnchor = undefined;
+    const inTransit = unit.ferry || unit.ferryStage || unit.tow || unit.beingTowed || unit.recoveryTransport;
+    if (!unit.enemy) {
+      unit.guardCity = undefined;
+      if (!inTransit && !unit.disabled) {
+        if (unit.allyTroop) returnAlliedTroop(unit);
+        else if (specs[unit.type].domain === "sea") recallUnit(unit);
+        else sendToOwnedCity(unit);
+      }
+      continue;
+    }
+    unit.originNation ??= nation;
+    if (unit.originCity === index) unit.originCity = undefined;
+    if (rescueRefuges.has(unit)) {
+      unit.guardCity = rescueRefuges.get(unit);
+      continue;
+    }
+    const domain = specs[unit.type].domain;
+    const island = domain === "land" ? cityIsland(unit) : null;
+    let refuge;
+    let distance = Infinity;
+    for (const other of candidates) {
+      if (domain === "land" && (!island || cityIsland(other) !== island)) continue;
+      if (domain === "air" && !other.airBase) continue;
+      if (domain === "sea" && !other.navalPosition) continue;
+      const squared = (other.x - unit.x) ** 2 + (other.z - unit.z) ** 2;
+      if (squared < distance) {
+        refuge = other;
+        distance = squared;
+      }
+    }
+    unit.guardCity = refuge?.index;
+    if (!unit.disabled && !inTransit) {
+      Object.assign(unit, { mode: refuge ? "guard" : "routed", target: null, resumeTarget: null,
+        raidGroup: undefined, formation: null, rally: false, resourceTarget: null });
+    }
+  }
+}
 function capture(c) {
   if (c.owned || playerAllied(c)) return;
   const defenders = units.filter((unit) => hostileCityDefender(unit, c));
@@ -9310,39 +9408,18 @@ function capture(c) {
   startPrestigeGovernance(c);
   const prevNation = c.nation;
   c.formerAllianceId = c.allianceId;
+  relocateOccupiedGarrison(c);
+  resetCityOccupationState(c);
   c.owned = true;
-  c.elevatedAlly = false;
-  c.demoteDefiance = false;
-  if (prevNation) handleAICapitalShiftAndExile(c, prevNation);
-  c.playerConquered = true;
-  delete c.cityTraining;
-  stopOpenCampWork(c);
-  alliedDefenseCalls.delete(c.index);
-  manualDefenseCalls.delete(c.index);
-  c.alliedDefenseDamageUntil = 0;
-  battleStats.captured++;
-  c.abandoned = false;
-  c.autonomous = false;
   c.allianceId = undefined;
+  c.playerConquered = true;
   c.reserveRoster ??= [];
   c.stability = 70;
-  c.uprising = false;
-  operationalFacilityKey = "";
-  c.hp = c.max;
-  c.fort = 0;
-  c.fortRepairElapsed = undefined;
-  c.fortRepairPause = "";
-  c.lastFortAssaultAt = c.lastFortRepairAt = undefined;
-  c.rebuildDelay = 0;
-  c.defMesh.visible = false;
   c.flag.material = mat("#d9ee91");
   c.scouted = true;
   c.requiresRescout = false;
-  for (const facility of c.facilities ?? []) {
-    facility.mesh.visible = facility.hp > 0;
-    facility.lastCombatAt = -Infinity;
-  }
-  operationalFacilityKey = "";
+  for (const facility of c.facilities ?? []) facility.mesh.visible = facility.hp > 0;
+  if (prevNation) handleAICapitalShiftAndExile(c, prevNation);
   money += 250;
   const occupiers = units.filter((u) => !u.enemy && !u.dead && !u.disabled &&
     cities[u.target] === c);
@@ -10441,6 +10518,7 @@ function save() {
               allyTroop,
               allyHome,
               autonomousHome,
+              releasedAutonomous,
               jointOccupation,
               alliedReserve,
               alliedReserveLockedUntil,
@@ -10497,6 +10575,7 @@ function save() {
               allyTroop,
               allyHome,
               autonomousHome,
+              releasedAutonomous: !enemy && releasedAutonomous === true ? true : undefined,
               jointOccupation,
               alliedReserve,
               alliedReserveLockedUntil,
@@ -10856,6 +10935,7 @@ function loadCampaignState(s) {
         supplyStationId: u.type === "truck" && validSupplyStationId(u.supplyStationId) ? u.supplyStationId : undefined,
         recoveryStationKey: u.type === "recovery" && typeof u.recoveryStationKey === "string" ? u.recoveryStationKey : undefined,
         fuel: specs[u.type].domain === "air" && Number.isFinite(u.fuel) ? clamp(u.fuel, 0, specs[u.type].fuelMax ?? 100) : undefined,
+        releasedAutonomous: u.releasedAutonomous === true && !u.enemy,
         originCity: Number.isInteger(u.originCity) && cities[u.originCity] ? u.originCity : undefined,
         sharedAlliedNukeSub: u.sharedAlliedNukeSub === true,
         originNation: typeof u.originNation === "string" ? u.originNation : undefined,
@@ -10915,7 +10995,8 @@ function loadCampaignState(s) {
         const returningWithTruckOnly = ["rescueToIsland", "rescueReturn"].includes(record.ferryStage) &&
           record.rescueVictimIndex == null && !truck?.disabled && aboardThisFerry(record.rescueTruckIndex);
         // 已登船的拖車在原城失守後仍須讀回，不能因傷車尚未接運而消失。
-        const holdingRescueTruck = unit.enemy && cities[unit.guardCity]?.owned &&
+        const home = cities[unit.guardCity];
+        const holdingRescueTruck = unit.enemy && (!home || home.owned) &&
           ["rescueToIsland", "rescueReturn"].includes(record.ferryStage) &&
           aboardThisFerry(record.rescueTruckIndex);
         const hasRescuePair = truck && victim?.disabled && truck !== victim && victim.recoveryTransport &&
@@ -11322,6 +11403,26 @@ function standDownAutonomousExtras(index) {
     excess--;
   }
   return excess > 0;
+}
+function releaseAutonomousUnit(unit) {
+  unit.autonomousHome = undefined;
+  if (!unit.enemy) unit.releasedAutonomous = true;
+}
+function releaseAutonomousGarrison(city) {
+  city.autonomousAlertUntil = 0;
+  city.reserveRoster ??= [];
+  for (const unit of units) {
+    if (unit.dead || unit.autonomousHome !== city.index) continue;
+    releaseAutonomousUnit(unit);
+    const locallyPosted = unit.mode === "guard" && unit.guardCity === city.index &&
+      Math.hypot(unit.x - city.x, unit.z - city.z) <= 24 && cityIsland(unit) === cityIsland(city);
+    // 艦艇、在外部隊與正在接受服務的部隊繼續以原位置和狀態服役。
+    if (!locallyPosted || specs[unit.type].domain !== "land" || unit.disabled ||
+        unit.type === "recovery" || unit.ferry || unit.ferryStage || unit.tow ||
+        unit.beingTowed || unit.recoveryTransport || city.reserveRoster.length >= 50) continue;
+    city.reserveRoster.push([unit.type, Number(unit.hp.toFixed(2)), Number(unit.ammo.toFixed(2))]);
+    unit.dead = true;
+  }
 }
 function demobilizeAutonomousGarrison(index, preserveFleet = false) {
   const city = cities[index];
@@ -12347,6 +12448,14 @@ function updateAiCityInfrastructure(city, paidDt = null) {
   const next = nextAiCityFacilityWork(city);
   return next?.mandatory ? next.cost + CITY_INFRASTRUCTURE_STOCK_FLOOR : 0;
 }
+function updateCityProductionGovernment(city) {
+  const owner = cityTrainingOwner(city);
+  if (city.cityTraining) city.cityTraining.owner = owner;
+  if (city.aiFacilityWork?.owner != null) city.aiFacilityWork.owner = owner;
+  for (const facility of city.facilities ?? []) {
+    if (facility.supplyLane) facility.supplyLane.owner = owner;
+  }
+}
 function cityTrainingOwner(city) {
   return city.owned ? city.autonomous ? "自治" : "直轄" : `城邦:${city.nation ?? ""}`;
 }
@@ -12945,15 +13054,17 @@ function updateReserveGarrisons() {
     }
   }
 }
-function occupyForCity(target, attacker) {
+function occupyForCity(target, attacker, establishOutpost = false) {
   const city = cities[target];
-  const wasPlayerOwned = city.owned;
-  alliedDefenseCalls.delete(target);
-  manualDefenseCalls.delete(target);
-  city.alliedDefenseDamageUntil = 0;
-  if (city.autonomous) demobilizeAutonomousGarrison(target);
-  if (!city.owned) city.formerAllianceId = city.allianceId;
   const origin = cities[attacker.guardCity];
+  const previousNation = city.nation;
+  const previousAlliance = city.owned ? undefined : city.allianceId;
+  // 撤離時不得把剛失守的城市選為回防地點。
+  city.abandoned = true;
+  relocateOccupiedGarrison(city, origin, attacker);
+  resetCityOccupationState(city);
+  if (!city.owned) city.formerAllianceId = previousAlliance;
+  city.allianceId = undefined;
   if (origin && !origin.owned) {
     notePrestigeCapture(origin, city);
     startPrestigeGovernance(city);
@@ -12967,49 +13078,20 @@ function occupyForCity(target, attacker) {
     city.aiSubordinate = true;
     city.sovereignCity = origin.index;
     city.allianceChangedAt = origin.allianceChangedAt = time;
-  } else {
-    city.allianceId = undefined;
-    city.aiSubordinate = false;
-    city.sovereignCity = undefined;
   }
   city.owned = false;
-  delete city.cityTraining;
-  stopOpenCampWork(city);
-  won = false;
-  city.elevatedAlly = false;
-  city.demoteDefiance = false;
-  city.abandoned = false;
-  city.autonomous = false;
-  city.outpost = false;
-  city.sharedBy = undefined;
-  city.uprising = false;
+  city.aiOutpost = establishOutpost;
   city.stability = undefined;
-  city.hp = city.max;
-  city.fort = 0;
-  city.fortRepairElapsed = undefined;
-  city.fortRepairPause = "";
-  city.lastFortAssaultAt = city.lastFortRepairAt = undefined;
-  city.rebuildDelay = 0;
-  city.defMesh.visible = false;
+  won = false;
   city.flag.material = mat("#b96855");
-  Object.assign(attacker, { mode: "guard", guardCity: target, target: null, raidGroup: undefined });
-  if (wasPlayerOwned) {
-    seedCityReserve(target);
-    for (let slot = 0; slot < 2 && city.stock >= 40 && city.reserveRoster?.length; slot++) {
-      const entry = city.reserveRoster[0];
-      const [type, hp, ammo] = typeof entry === "string" ? [entry] : entry;
-      const guard = addUnit(type, true, city.x + (slot ? 4 : -4), city.z + 6);
-      if (!guard) break;
-      Object.assign(guard, { mode: "guard", guardCity: target, reserveCity: target });
-      startAirportDeparture(guard, city.airBase);
-      if (hp != null) guard.hp = Math.min(guard.max, hp);
-      if (ammo != null) guard.ammo = Math.min(specs[type].ammo, ammo);
-      city.stock -= 40;
-      city.reserveRoster.shift();
-    }
-  }
+  clearReserveVisit(attacker);
+  Object.assign(attacker, { mode: "guard", guardCity: target, target: null, resumeTarget: null,
+    reserveCity: undefined, guardAnchor: undefined, raidGroup: undefined, formation: null, rally: false });
+  if (previousAlliance != null && previousAlliance !== city.allianceId)
+    handleAICapitalShiftAndExile(city, previousNation);
   if (city.scouted) notify(`${city.name}遭佔領${city.allianceId == null ? "" : `，加入${allianceLabel(city)}`}。`);
   updateTarget();
+  save();
 }
 let playerWarDuration = 0;
 let nextWarAttritionNotice = 0;
@@ -13204,11 +13286,8 @@ function updateRivalMission(dt = 0) {
         Math.hypot(unit.x - destination.x, unit.z - destination.z) < 16);
       if (!occupier) continue;
       returnHome();
-      const prevNation = destination.nation;
-      occupyForCity(target, occupier);
-      destination.aiOutpost = true;
+      occupyForCity(target, occupier, true);
       logBattle(`${originCity.name} 攻佔了 ${destination.name} 並設立前線據點！`, "warn", destination);
-      if (prevNation !== originCity.nation) handleAICapitalShiftAndExile(destination, prevNation);
       rivalMissions.delete(source);
     } else if (phase === "scout" && away.some((unit) =>
       Math.hypot(unit.x - destination.x, unit.z - destination.z) < 16)) {
@@ -13504,14 +13583,6 @@ function handleAICapitalShiftAndExile(lostCity, prevNation) {
   const remaining = cities.filter((c) => !c.owned && c.allianceId === oldAllianceId && c !== lostCity);
   if (remaining.length > 0) {
     const refuge = remaining.sort((a, b) => Math.hypot(a.x - lostCity.x, a.z - lostCity.z) - Math.hypot(b.x - lostCity.x, b.z - lostCity.z))[0];
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i];
-      if (u.enemy && !u.dead && u.guardCity === lostCity.index) {
-        if (!u.originNation) u.originNation = prevNation;
-        u.guardCity = refuge.index;
-        u.reserveCity = refuge.index;
-      }
-    }
     const gov = allianceGovernance.get(oldAllianceId);
     const includesPlayer = playerAlliance != null && oldAllianceId === playerAlliance;
     if (gov && gov.mode === "hegemony" && (gov.leaderId === lostCity.index || gov.leaderIndex === lostCity.index)) {
@@ -17708,6 +17779,11 @@ function simulation(dt) {
         tx = u.x;
         tz = u.z;
       }
+    } else if (u.enemy && (u.mode === "routed" ||
+      (u.mode === "guard" && u.guardCity == null && u.originNation))) {
+      u.mode = "routed";
+      tx = u.x;
+      tz = u.z;
     } else if (u.enemy && u.mode === "guard") {
       if (u.guardCity === undefined || cities[u.guardCity]?.owned) {
         let nearestCity = -1;

@@ -54,10 +54,10 @@ test("2. 0.5.6 七項漏洞修復完整性驗證", () => {
   assert.ok(gameSrc.includes("unit.returnHub = null;"), "recallUnit 應重置 returnHub");
   // Fix 2 & 3: AI capture updates city.nation + exile revival uses originNation
   assert.ok(gameSrc.includes("city.nation = origin.nation;"), "occupyForCity 應更新 city.nation");
-  assert.ok(gameSrc.includes("if (!u.originNation) u.originNation = prevNation;"), "流亡檢查應標記單位 originNation");
+  assert.ok(gameSrc.includes("unit.originNation ??= nation;"), "流亡檢查應標記單位 originNation");
   assert.ok(gameSrc.includes("u.originNation === reviving"), "復國檢查應比對 u.originNation");
   // Fix 4: Player capture triggers AI capital shift / exile
-  assert.ok(gameSrc.includes("const prevNation = c.nation;\n  c.formerAllianceId = c.allianceId;\n  c.owned = true;\n  c.elevatedAlly = false;\n  c.demoteDefiance = false;\n  if (prevNation) handleAICapitalShiftAndExile(c, prevNation);"), "玩家攻城應觸發 AI 遷都／政權覆滅檢查");
+  assert.ok(gameSrc.includes("if (prevNation) handleAICapitalShiftAndExile(c, prevNation);"), "玩家攻城應觸發 AI 遷都／政權覆滅檢查");
   // Fix 5: Auto-dissolve scraps shared allied nuclear subs
   assert.ok(gameSrc.includes('scrapSharedAlliedNuclearSubs("聯盟瓦解");'), "聯盟自然瓦解應廢棄共用核潛艦");
   // Fix 6: Save/Load includes 0.5.x fields

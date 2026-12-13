@@ -76,7 +76,13 @@ function validate(state) {
     state.buildings.length > 120
   )
     throw Error("存檔格式或數量無效");
-  if (state.units.filter((unit) => !unit.enemy && unit.allyTroop !== true && unit.autonomousHome == null).length > maxPlayerUnits) throw Error("我方部隊超過存檔上限");
+  const ownUnits = state.units.filter(unit => unit && !unit.enemy && unit.allyTroop !== true && unit.autonomousHome == null);
+  const fieldUnits = ownUnits.filter(unit => unit.type !== "recovery");
+  const released = fieldUnits.filter(unit => unit.releasedAutonomous === true).length;
+  if (fieldUnits.length - released > maxPlayerUnits || released > state.cities.length * 12)
+    throw Error("我方部隊超過存檔上限");
+  if (ownUnits.length - fieldUnits.length > maxPlayerUnits + state.cities.length + state.buildings.length)
+    throw Error("救援車超過存檔上限");
   const walk = (o, depth = 0) => {
     if (depth > 8) throw Error("存檔層級無效");
     if (typeof o === "number" && !Number.isFinite(o))
@@ -181,6 +187,8 @@ function validate(state) {
           : u.enemy ? aiIslandVoyage(u) : u.ferryStage === "pickup" || voyageStages.includes(u.ferryStage)))) ||
       (u.resourceGuardIsland != null && (!Number.isInteger(u.resourceGuardIsland) ||
         u.resourceGuardIsland < 0 || u.resourceGuardIsland >= islandLimit)) ||
+      (u.releasedAutonomous != null && (u.releasedAutonomous !== true ||
+        u.enemy || u.autonomousHome != null || u.allyTroop === true)) ||
       (u.allyTroop != null && typeof u.allyTroop !== "boolean") ||
       (u.allyTroop === true && (u.enemy || !Number.isInteger(u.allyHome) ||
         u.allyHome < 0 || u.allyHome >= state.cities.length)) ||
