@@ -2460,7 +2460,8 @@ await test("玩家可派現有部隊駐防已佔領城鎮", () => {
   other.mode = "guard";
   other.guardCity = 2;
   t.selectCity(1);
-  assert(document.querySelector("#defense").textContent === "駐軍 1 支", "city shows its own garrison");
+  const defenseReadout = document.querySelector("#defense").textContent;
+  assert(defenseReadout === "可用駐軍 1 支 · 失能 0 支", `city shows its own ready and disabled garrison: ${defenseReadout}`);
   document.querySelector("#recallguard").click();
   assert(defender.mode === "retreat" && defender.guardCity === undefined, "selected city's garrison returns");
   assert(other.mode === "guard" && other.guardCity === 2, "another city stays defended");
