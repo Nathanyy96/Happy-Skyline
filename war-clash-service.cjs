@@ -233,6 +233,16 @@ function validate(state) {
         c.uprisingCapture < 0 || c.uprisingCapture > 30 || !c.owned || c.uprising !== true)) ||
       (c.outpost != null && typeof c.outpost !== "boolean") ||
       (c.autonomous != null && (typeof c.autonomous !== "boolean" || c.autonomous && !c.owned)) ||
+      (c.aiFacilityWork?.openSite != null && (!world || c.aiFacilityWork.type !== "camp" ||
+        c.aiFacilityWork.owner != null || c.aiFacilityWork.slot != null ||
+        ![c.aiFacilityWork.openSite.x,c.aiFacilityWork.openSite.z].every(v => Number.isFinite(v) && Math.abs(v)<3200) ||
+        !Number.isFinite(c.aiFacilityWork.remaining) || c.aiFacilityWork.remaining < 0 ||
+        c.aiFacilityWork.remaining > (c.aiFacilityWork.campPhase === "survey" ? 12 : 24) ||
+        (c.aiFacilityWork.campPhase != null && !["travel","survey","build"].includes(c.aiFacilityWork.campPhase)) ||
+        (c.aiFacilityWork.campPaid != null && c.aiFacilityWork.campPaid !== true) ||
+        (c.aiFacilityWork.campPhase === "build" && c.aiFacilityWork.campPaid !== true) ||
+        (c.aiFacilityWork.builderIndex != null && (!Number.isInteger(c.aiFacilityWork.builderIndex) ||
+          state.units[c.aiFacilityWork.builderIndex]?.mode !== "campWork")))) ||
       (c.facilities != null && (!Array.isArray(c.facilities) || c.facilities.length > 11 ||
         c.facilities.some((facility) => !facility || !BUILDINGS.has(facility.type) ||
           !Number.isFinite(facility.hp) || facility.hp < 0 || facility.hp > 500 ||

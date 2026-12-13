@@ -354,9 +354,17 @@ function validate(state) {
       (c.aiFacilityWork != null && (!(c.aiFacilityWork.owner == null ? CITY_INFRASTRUCTURE_TYPES.includes(c.aiFacilityWork.type) :
           typeof c.aiFacilityWork.owner === "string" && c.aiFacilityWork.owner.length <= 120 &&
             Object.hasOwn(CITY_PRODUCTION_WORK,c.aiFacilityWork.type)) ||
-        (c.aiFacilityWork.owner == null ? ![12,24].includes(c.aiFacilityWork.remaining) :
-          !Number.isFinite(c.aiFacilityWork.remaining) || c.aiFacilityWork.remaining<=0 || c.aiFacilityWork.remaining>24) ||
-        (c.aiFacilityWork.openSite != null && (c.aiFacilityWork.type !== "camp" ||
+        (c.aiFacilityWork.campPhase != null
+          ? !c.aiFacilityWork.openSite || !["travel","survey","build"].includes(c.aiFacilityWork.campPhase) ||
+            !Number.isFinite(c.aiFacilityWork.remaining) || c.aiFacilityWork.remaining < 0 ||
+            c.aiFacilityWork.remaining > (c.aiFacilityWork.campPhase === "survey" ? 12 : 24) ||
+            (c.aiFacilityWork.campPaid != null && c.aiFacilityWork.campPaid !== true) ||
+            (c.aiFacilityWork.campPhase === "build" && c.aiFacilityWork.campPaid !== true) ||
+            (c.aiFacilityWork.builderIndex != null && (!Number.isInteger(c.aiFacilityWork.builderIndex) ||
+              state.units[c.aiFacilityWork.builderIndex]?.mode !== "campWork"))
+          : c.aiFacilityWork.owner == null ? ![12,24].includes(c.aiFacilityWork.remaining) :
+            !Number.isFinite(c.aiFacilityWork.remaining) || c.aiFacilityWork.remaining<=0 || c.aiFacilityWork.remaining>24) ||
+        (c.aiFacilityWork.openSite != null && (c.aiFacilityWork.type !== "camp" || state.campaignLayout !== WORLD_LAYOUT ||
           c.aiFacilityWork.owner != null || c.aiFacilityWork.slot != null ||
           ![c.aiFacilityWork.openSite.x,c.aiFacilityWork.openSite.z].every(v => Number.isFinite(v) && Math.abs(v)<3200))) ||
         (c.aiFacilityWork.relocate != null && (c.aiFacilityWork.relocate !== true ||
@@ -618,7 +626,8 @@ export function readCampaignFile(json) {
       ...(Number.isFinite(city.lastFortAssaultAt) && city.lastFortAssaultAt <= state.time &&
         city.lastFortAssaultAt >= Math.max(0,state.time-2) && { lastFortAssaultAt: city.lastFortAssaultAt }),
       ...(Array.isArray(city.wallHp) && { wallHp: [...city.wallHp] }),
-      ...(city.aiFacilityWork && { aiFacilityWork: {...fields(city.aiFacilityWork, ["type", "remaining", "slot", "rebuild", "owner", "relocate"]),
+      ...(city.aiFacilityWork && { aiFacilityWork: {...fields(city.aiFacilityWork, ["type", "remaining", "slot", "rebuild", "owner", "relocate",
+        "campPhase", "campPaid", "builderIndex"]),
         ...(city.aiFacilityWork.openSite && {openSite:fields(city.aiFacilityWork.openSite,["x","z"])})} }),
       ...(Array.isArray(city.facilities) && { facilities: city.facilities.map((facility) => ({
         ...fields(facility, ["type", "hp", "ammo"]),

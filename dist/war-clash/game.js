@@ -6593,7 +6593,8 @@ function updateTarget() {
 
   if ((c.owned || c.scouted) && c.aiFacilityWork) {
     const job = c.aiFacilityWork;
-    $("#targetdesc").textContent += ` · 城市工程：${job.openSite ? "外圍訓練營" : buildSpecs[job.type]?.name ?? "設施"}${c.uprising || cityUnderAttack(c.index) ? "（暫停）" : "（施工中）"}`;
+    $("#targetdesc").textContent += job.openSite ? ` · ${openCampWorkDescription(c)}` :
+      ` · 城市工程：${buildSpecs[job.type]?.name ?? "設施"}${c.uprising || cityUnderAttack(c.index) ? "（暫停）" : "（施工中）"}`;
   }
   if ((c.owned || c.scouted) && c.civicBuildings?.length) {
     const civicNames = c.civicBuildings.map((k) => civicBuildingSpecs[k]?.name).filter(Boolean);
@@ -8178,7 +8179,9 @@ function restoreAlliedTroop(unit, home) {
 function addCityFacility(city, fType, restoredSlot = null, aiSite = null) {
   const restoring = Number.isInteger(restoredSlot);
   if (!city || !buildSpecs[fType] || (city.facilities?.length ?? 0) >= (restoring ? 11 : 8)) return false;
-  if (!restoring && city.facilities.some((f) => f.type === fType && f.hp > 0)) return false;
+  const remoteCamp = fType === "camp" && aiSite && isRemoteCampSite(city,aiSite);
+  if (!restoring && city.facilities.some(f => f.type === fType &&
+      (remoteCamp ? isOpenLandCamp(city,f) && isRemoteCampSite(city,f) : f.hp > 0))) return false;
   const slotIdx = restoring ? restoredSlot : city.facilities.length;
   const angle = (slotIdx / 8) * Math.PI * 2 + 0.4;
   const radius = 11 + (slotIdx >= 4 ? 5 : 0);
@@ -9304,7 +9307,7 @@ function capture(c) {
   if (prevNation) handleAICapitalShiftAndExile(c, prevNation);
   c.playerConquered = true;
   delete c.cityTraining;
-  if (c.aiFacilityWork?.openSite) c.aiFacilityWork = undefined;
+  stopOpenCampWork(c);
   alliedDefenseCalls.delete(c.index);
   manualDefenseCalls.delete(c.index);
   c.alliedDefenseDamageUntil = 0;
@@ -10406,7 +10409,11 @@ function save() {
           nation, aiOutpost: !!aiOutpost, aiSubordinate: !!aiSubordinate, aiElevatedAlly: !!aiElevatedAlly, sovereignCity: Number.isInteger(sovereignCity) ? sovereignCity : undefined, isRelocatedCapital: !!isRelocatedCapital, nukeSubUnlocked: !!nukeSubUnlocked,
           fortressTier: fortressTier ?? 1, dynastyName: dynastyName || undefined, maritimePower: !!maritimePower, customName: customName || undefined,
           facilities: facilities.map(({ type, hp, ammo, aiSite, supplyLane }) => ({ type, hp, ammo, aiSite, supplyLane })),
-          aiFacilityWork,
+          aiFacilityWork: aiFacilityWork?.openSite ? {
+            ...aiFacilityWork, builder: undefined,
+            builderIndex: aiFacilityWork.builder?.mode === "campWork" && !aiFacilityWork.builder.disabled
+              ? savedUnitIndex.get(aiFacilityWork.builder) : undefined,
+          } : aiFacilityWork,
           formerAllianceId,
           sharedBy,
           abandoned,
@@ -10681,17 +10688,27 @@ function loadCampaignState(s) {
     }
     nextAllianceDefenseCheck = time;
     playerAlliance = Number.isInteger(s.playerAlliance) && cities[s.playerAlliance] ? s.playerAlliance : null;
+    // 清除上一場戰役的動態設施，再依存檔復原所有城的營地與本地工位。
+    for (const city of cities) {
+      const dynamic = city.facilities.filter(f=>f.aiSite);
+      if (!dynamic.length) continue;
+      for (const facility of dynamic) city.mesh.remove(facility.mesh);
+      city.facilities = city.facilities.filter(f=>!f.aiSite);
+      cityFacilityRevision++;
+      operationalFacilityKey = "";
+    }
     cities.forEach((c, i) => {
       c.stock = Number.isFinite(c.stock) ? c.stock : 500;
       const savedFacilities = [...(s.cities[i]?.facilities ?? [])];
-      // AI 新設施保留經驗證的施工位置，不改動地圖原始建築或重複讀入。
-      for (const facility of c.facilities.filter(f => f.aiSite)) c.mesh.remove(facility.mesh);
-      if (c.facilities.some(f => f.aiSite)) {
-        c.facilities = c.facilities.filter(f => !f.aiSite);
-        cityFacilityRevision++;
-        operationalFacilityKey = "";
+      if (c.aiFacilityWork) {
+        c.aiFacilityWork = { ...c.aiFacilityWork };
+        const job = c.aiFacilityWork;
+        if (job.openSite && !job.campPhase) {
+          // 舊版已扣款，續案仍由實體部隊走到工地，保留已付工期。
+          job.campPhase = "travel";
+          job.campPaid = true;
+        }
       }
-      if (c.aiFacilityWork) c.aiFacilityWork = { ...c.aiFacilityWork };
       // 依設施種類復原，不讓新增的基本救援站把舊存檔的動態設施向後擠掉。
       const matchingSlots = new Map();
       for (const [slot, savedFacility] of savedFacilities.entries()) {
@@ -10702,7 +10719,7 @@ function loadCampaignState(s) {
           if (!site) addCityFacility(c, savedFacility.type, slot);
           else if ((savedFacility.type === "port" ? isCityShipyardSite(c,site) :
               (Math.hypot(site.x - c.x, site.z - c.z) <= 56 ||
-                savedFacility.type === "camp" && openLandCampSiteLegal(c,site))) &&
+                savedFacility.type === "camp" && openLandCampSiteLegal(c,site,true))) &&
               cityIsland(site) === cityIsland(c) && isSolidIslandLand(site.x, site.z))
             addCityFacility(c, savedFacility.type, slot, site);
         }
@@ -10841,6 +10858,20 @@ function loadCampaignState(s) {
         rallyZ: rally?.z,
       });
     });
+    const builders = new Set();
+    for (const city of cities) {
+      const job = city.aiFacilityWork;
+      if (!job?.openSite) continue;
+      const builder = restoredUnits[job.builderIndex];
+      delete job.builderIndex;
+      if (builder?.mode === "campWork" && builder.guardCity === city.index &&
+          builder.enemy === !city.owned && !builder.disabled && cityIsland(builder) === cityIsland(city)) {
+        job.builder = builder;
+        builders.add(builder);
+      }
+    }
+    for (const unit of restoredUnits)
+      if (unit?.mode === "campWork" && !builders.has(unit)) unit.mode = unit.disabled ? "disabled" : "guard";
     unitRecords.forEach((record, index) =>
       restoreAirOperation(restoredUnits[index], record?.aircraftOperation, restoredUnits));
     unitRecords.forEach((record, index) => {
@@ -11893,67 +11924,118 @@ function findAiCityFacilitySite(city, avoidRunway = false, ensureSolidLand = avo
 }
 const OPEN_CAMP_MIN_DISTANCE = 60;
 const OPEN_CAMP_MAX_DISTANCE = 86;
+const REMOTE_CAMP_MIN_DISTANCE = 100;
+const REMOTE_CAMP_MAX_DISTANCE = 168;
+const CAMP_CLAIM_RADIUS = 12;
+const CAMP_SURVEY_SECONDS = 12;
+const CAMP_BUILD_SECONDS = 24;
+
+function campDistance(city, point) {
+  return Math.hypot(point.x - city.x, point.z - city.z);
+}
+function isRemoteCampSite(city, site) {
+  const distance = campDistance(city, site);
+  return distance >= REMOTE_CAMP_MIN_DISTANCE && distance <= REMOTE_CAMP_MAX_DISTANCE;
+}
 function isOpenLandCamp(city, facility) {
-  return facility?.type === "camp" && !!facility.aiSite &&
-    Math.hypot(facility.x - city.x, facility.z - city.z) >= OPEN_CAMP_MIN_DISTANCE;
+  return facility?.type === "camp" && !!facility.aiSite && campDistance(city, facility) >= OPEN_CAMP_MIN_DISTANCE;
 }
-function openCampClaimClear(city, x, z) {
-  const own = Math.hypot(x-city.x,z-city.z);
-  if (Math.hypot(x-base.x,z-base.z) < own + 12) return false;
-  // 只在本城較近、鄰城警戒和既有用地之外擴建；不代表佔領另一國的領土。
-  return cities.every(other => {
-    if (other === city) return true;
-    const d = Math.hypot(x-other.x,z-other.z);
-    if (d < own + 12 || d < cityDefenseRadius(other) + 8) return false;
-    const reserved = other.aiFacilityWork?.openSite;
-    return !(reserved && Math.hypot(x-reserved.x,z-reserved.z)<12) &&
-      !(other.developmentPads ?? []).some(p => Math.hypot(x-p.x,z-p.z)<p.radius+6) &&
-      !other.facilities.some(f => Math.hypot(x-f.x,z-f.z)<9) &&
-      !(other.harborOutpost?.post && Math.hypot(x-other.harborOutpost.post.x,z-other.harborOutpost.post.z)<10);
-  });
-}
-function openLandCampSiteLegal(city, site) {
-  const island = cityIsland(city);
-  if (!worldCampaign || !island || island.resourceIsland || !site || !Number.isFinite(site.x) ||
-      !Number.isFinite(site.z)) return false;
-  const distance = Math.hypot(site.x-city.x,site.z-city.z);
-  if (distance < OPEN_CAMP_MIN_DISTANCE-1e-6 || distance > OPEN_CAMP_MAX_DISTANCE+1e-6) return false;
-  const solid = (x,z) => cityIsland({x,z}) === island && isSolidIslandLand(x,z);
-  const blocked = (x,z,pad) => cityBuildingAt(x,z,pad) || [...city.facilities,...buildings]
-    .some(f => f.hp > 0 && Math.hypot(x-f.x,z-f.z)<pad+4);
-  if (![[0,0],[-4,-4],[-4,4],[4,-4],[4,4]].every(([dx,dz]) =>
-        solid(site.x+dx,site.z+dz) && openCampClaimClear(city,site.x+dx,site.z+dz) &&
-        !blocked(site.x+dx,site.z+dz,3))) return false;
-  // 僅使用已核實可走的陸上走廊；不把水面、建築或鄰城地段當作通路。
-  const angle = Math.atan2(site.z-city.z,site.x-city.x);
-  for (const offset of [0,.18,-.18,.36,-.36]) {
-    const start = {x:city.x+Math.cos(angle+offset)*16,z:city.z+Math.sin(angle+offset)*16};
-    const dx=site.x-start.x,dz=site.z-start.z;
-    const steps=Math.ceil(Math.hypot(dx,dz)/2);
-    if (Array.from({length:steps+1},(_,i)=>i/steps).every(t=>{
-      const x=start.x+dx*t,z=start.z+dz*t;
-      return solid(x,z) && openCampClaimClear(city,x,z) && !blocked(x,z,1);
-    })) return true;
+function campExclusions(city) {
+  const circles = [{ center: base, radius: 30 }];
+  const runways = [];
+  for (const other of cities) {
+    if (campDistance(city, other) > REMOTE_CAMP_MAX_DISTANCE * 2 + 45) continue;
+    if (other !== city) {
+      circles.push({ center: other, radius: cityDefenseRadius(other) + 8 });
+      for (const pad of other.developmentPads ?? []) circles.push({ center: pad, radius: pad.radius + 6 });
+      const reserved = other.aiFacilityWork?.openSite;
+      if (reserved) circles.push({ center: reserved, radius: CAMP_CLAIM_RADIUS });
+    }
+    const harbor = other.harborOutpost?.post;
+    if (harbor) circles.push({ center: harbor, radius: 10 });
+    if (other.airBase) runways.push(other.airBase);
+    for (const facility of other.facilities) {
+      const claim = isOpenLandCamp(other, facility) && !other.abandoned;
+      if (facility.hp > 0 || claim)
+        circles.push({ center: facility, radius: claim ? CAMP_CLAIM_RADIUS : 6 });
+    }
   }
-  return false;
+  for (const building of buildings) if (building.hp > 0) circles.push({ center: building, radius: 6 });
+  return { city, island: cityIsland(city), circles, runways };
 }
-function findOpenLandCampSite(city) {
-  if (!worldCampaign || city.facilities.length >= 8 || cityIsland(city)?.resourceIsland) return null;
-  for (const radius of [62,70,78]) for (let i=0;i<24;i++) {
+
+function campPointClear(context, x, z, clearance = 0) {
+  if (!worldContains(context.island, x, z) || !isSolidIslandLand(x, z)) return false;
+  for (const { center, radius } of context.circles)
+    if ((x-center.x)**2 + (z-center.z)**2 < (radius + clearance)**2) return false;
+  for (const runway of context.runways) {
+    const dx = x - runway.x, dz = z - runway.z;
+    if (Math.abs(dx*runway.dx + dz*runway.dz) < runway.half + 4 + clearance &&
+        Math.abs(dx*runway.dz - dz*runway.dx) < 5 + clearance) return false;
+  }
+  return !cityBuildingAt(x,z,clearance);
+}
+
+function campCorridorClear(context, from, to) {
+  const steps = Math.ceil(Math.hypot(to.x-from.x,to.z-from.z)/0.75);
+  for (let i=1; i<=steps; i++) {
+    const t=i/steps;
+    if (!campPointClear(context, from.x+(to.x-from.x)*t, from.z+(to.z-from.z)*t, 0.5)) return false;
+  }
+  return true;
+}
+
+function campConstructionRoute(context, builder, site) {
+  const clear = (a,b) => campDistance(context.city,b) <= REMOTE_CAMP_MAX_DISTANCE + 12 &&
+    campCorridorClear(context,a,b);
+  if (clear(builder,site)) return [site];
+  return worldGroundRoute(context.island,builder,site,clear,8);
+}
+
+function openLandCampSiteLegal(city, site, restoring = false, context = null) {
+  if (!worldCampaign || !site || !Number.isFinite(site.x) || !Number.isFinite(site.z)) return false;
+  const distance = campDistance(city, site);
+  const remote = isRemoteCampSite(city, site);
+  if (!remote && (distance < OPEN_CAMP_MIN_DISTANCE || distance > OPEN_CAMP_MAX_DISTANCE)) return false;
+  const ground = context?.island ?? cityIsland(city);
+  if (!ground) return false;
+  const margin = remote ? CAMP_CLAIM_RADIUS : 4;
+  const offsets = [[0,0],[-margin,0],[margin,0],[0,-margin],[0,margin],[-4,-4],[-4,4],[4,-4],[4,4]];
+  if (restoring) return offsets.every(([x,z]) => worldContains(ground,site.x+x,site.z+z) &&
+    isSolidIslandLand(site.x+x,site.z+z));
+  context ??= campExclusions(city);
+  return offsets.every(([dx,dz]) => campPointClear(context, site.x+dx, site.z+dz, 3));
+}
+
+function availableCampCrew(city) {
+  const ground = cityIsland(city);
+  return units.filter(unit => unit.guardCity === city.index && unit.enemy === !city.owned &&
+    !unit.dead && !unit.disabled && unit.mode === "guard" && !unit.ferry && !unit.resourceTarget &&
+    !unit.allianceOrderLocked && !unit.alliedReserve && !unit.reserveVisit && specs[unit.type].domain === "land" &&
+    specs[unit.type].damage > 0 && unit.hp > unit.max * 0.55 && unit.ammo >= 1 &&
+    campDistance(city,unit) < 34 && cityIsland(unit) === ground);
+}
+
+function findOpenLandCampSite(city, remote = false, crew = null) {
+  if (!worldCampaign || city.facilities.length >= 8 || !cityIsland(city)) return null;
+  const context = campExclusions(city);
+  for (const radius of remote ? [106,126,146,166] : [62,70,78]) for (let i=0;i<24;i++) {
     const angle = (i/24)*Math.PI*2 + city.index*.19;
     const site = {x:city.x+Math.cos(angle)*radius,z:city.z+Math.sin(angle)*radius};
-    if (openLandCampSiteLegal(city,site)) return site;
+    if (!openLandCampSiteLegal(city,site,false,context)) continue;
+    if (!crew) return site;
+    const builder = crew.find(unit => campCorridorClear(context, unit, site));
+    if (builder) return { site, builder };
   }
   return null;
 }
 function nextAiCityFacilityWork(city) {
   const existing = (type) => city.facilities.find(f => f.type === type);
   // 有原地基就先修復，不另占用一個據點；復原後才考慮擴建。
-  let type = CITY_INFRASTRUCTURE_TYPES.find(key => existing(key)?.hp <= 0);
+  let type = CITY_INFRASTRUCTURE_TYPES.find(key => city.facilities.some(f=>f.type===key && f.hp<=0));
   const mandatory = !!type;
   if (!type) type = CITY_INFRASTRUCTURE_TYPES.find(key => {
-    const facility = existing(key);
-    return facility?.hp > 0 && facility.hp < facility.max * 0.6;
+    return city.facilities.some(f=>f.type===key && f.hp>0 && f.hp<f.max*.6);
   });
   if (!type && time >= 120 + (city.index % 7) * cityEconomyInterval) {
     const factory = cityTrainingFacility(city, "tank");
@@ -11972,22 +12054,162 @@ function nextAiCityFacilityWork(city) {
     else if ((city.fortressTier ?? 1) >= 2 && existing("factory")?.hp > 0 && !existing("arms"))
       type = "arms";
   }
+  const mature = !type && !city.owned && worldCampaign && time >= 240 &&
+    Math.floor(time / cityEconomyInterval) % 7 === city.index % 7 && existing("camp")?.hp > 0 &&
+    !city.facilities.some(f=>isOpenLandCamp(city,f) && isRemoteCampSite(city,f));
+  if (mature) return openCampDevelopmentPlan(city, true);
   if (!type) return null;
-  let facility = existing(type);
+  let facility = city.facilities.find(f=>f.type===type && f.hp<=0) ??
+    city.facilities.find(f=>f.type===type && f.hp<f.max*.6) ?? existing(type);
   if (type !== "power" && (!facility || facility.hp <= 0) && !aiInfrastructureHasPower(city,type,facility)) {
     if (existing("power")?.hp > 0 || city.owned && !existing("power")) return null;
     type = "power";
     facility = existing(type);
   }
-  const openSite = !facility && type === "camp" ? findOpenLandCampSite(city) : null;
-  if (!facility && !openSite && !findAiCityFacilitySite(city)) return null;
+  const openCamp = !facility && type === "camp" ? openCampDevelopmentPlan(city, false) : null;
+  if (openCamp) return openCamp;
+  if (!facility && !findAiCityFacilitySite(city)) return null;
   const price = buildSpecs[type].cost;
   const cost = !facility ? price : facility.hp <= 0 ? Math.ceil(price * .8) :
     Math.max(25, Math.ceil(price * .55 * (1 - facility.hp / facility.max)));
   return { cost, mandatory, job: { type, remaining: facility?.hp > 0 ? 12 : 24,
     slot: facility ? city.facilities.indexOf(facility) : undefined,
-    rebuild: facility?.hp <= 0 || undefined, ...(openSite && {openSite}) } };
+    rebuild: facility?.hp <= 0 || undefined } };
 }
+function openCampDevelopmentPlan(city, remote) {
+  const cost = buildSpecs.camp.cost;
+  if (!worldCampaign || city.stock < cost + CITY_INFRASTRUCTURE_STOCK_FLOOR || city.facilities.length >= 8 ||
+      !aiInfrastructureHasPower(city,"camp")) return null;
+  const crew = availableCampCrew(city);
+  if (crew.length < 2) return null;
+  const plan = findOpenLandCampSite(city,remote,crew);
+  return plan ? { cost, job:{ type:"camp", remaining:CAMP_BUILD_SECONDS, openSite:plan.site,
+    campPhase:"travel", builder:plan.builder } } : null;
+}
+
+function openCampWorkDescription(city) {
+  const job = city.aiFacilityWork;
+  const name = isRemoteCampSite(city,job.openSite) ? "遠地訓練營" : "外圍訓練營";
+  if (city.uprising || campWorkChecks.get(job)?.paused) return name + "：工程暫停";
+  if (!job.builder || job.builder.dead || job.builder.disabled) return name + "：等待施工隊";
+  if (campDistance(job.openSite,job.builder) > 5.5) return name + "：施工隊徒步前往";
+  if (job.campPhase === "survey")
+    return name + (job.remaining > 0 ? `：現地勘查剩 ${Math.ceil(job.remaining)} 秒` : "：等待本城庫存");
+  return name + `：施工剩 ${Math.ceil(job.remaining)} 秒`;
+}
+
+function stopOpenCampWork(city) {
+  const job = city.aiFacilityWork;
+  if (!job?.openSite) return;
+  if (job.builder?.mode === "campWork") job.builder.mode = "guard";
+  city.aiFacilityWork = undefined;
+}
+
+function assignOpenCampCrew(job, builder) {
+  job.builder = builder;
+  Object.assign(builder,{mode:"campWork",landAvoidance:null,progressWatch:null});
+}
+function campHasOpposition(builder,site) {
+  return !!builder && units.some(u=>u!==builder && !u.dead && !u.disabled && !u.ferry &&
+    specs[u.type].domain === "land" && specs[u.type].damage > 0 &&
+    (u.x-site.x)**2+(u.z-site.z)**2 < CAMP_CLAIM_RADIUS**2 && !areUnitsAllied(builder,u));
+}
+
+const campWorkChecks = new WeakMap();
+const campRoutes = new WeakMap();
+
+function advanceCampCrew(job, builder, context, dt) {
+  const site = job.openSite;
+  let travel = campRoutes.get(job);
+  if (!travel || travel.builder !== builder || !travel.route.length && travel.retry <= time) {
+    travel = { builder, route: campConstructionRoute(context,builder,site), leg:0, retry:time+6 };
+    campRoutes.set(job,travel);
+  }
+  if (!travel.route.length) return false;
+  let waypoint = travel.route[travel.leg];
+  if (travel.leg < travel.route.length-1 && campDistance(waypoint,builder) < 0.2)
+    waypoint = travel.route[++travel.leg];
+  const stopRadius = travel.leg === travel.route.length-1 ? 5.25 : 0;
+  const distance = campDistance(waypoint,builder);
+  const step = Math.min(distance - stopRadius, specs[builder.type].speed * dt);
+  if (step <= 0) return true;
+  const dx = (waypoint.x-builder.x)/distance, dz = (waypoint.z-builder.z)/distance;
+  if (campPointClear(context,builder.x+dx*step,builder.z+dz*step,0.5)) {
+    builder.mesh.rotation.y = turnToward(builder.mesh.rotation.y,Math.atan2(dx,dz)+Math.PI,dt*6).angle;
+    advanceUnit(builder,dx*step,dz*step);
+    builder.mesh.position.set(builder.x,.25,builder.z);
+  }
+  if (observeProgress(builder,waypoint,campDistance(waypoint,builder))) campRoutes.delete(job);
+  return true;
+}
+
+function updateOpenCampWork(city, dt) {
+  const job = city.aiFacilityWork, site = job.openSite;
+  if (city.abandoned || city.hp <= 0 || city.owned && !city.autonomous || city.facilities.length >= 8) {
+    stopOpenCampWork(city);
+    return;
+  }
+  let check = campWorkChecks.get(job);
+  if (!check || time >= check.next) {
+    const context = campExclusions(city);
+    const legal = openLandCampSiteLegal(city,site,false,context);
+    if (!legal && !job.campPaid) {
+      stopOpenCampWork(city);
+      return;
+    }
+    check = { context, next: time + 1, paused: !legal || city.uprising || cityUnderAttack(city.index) ||
+      !aiInfrastructureHasPower(city,"camp") || campHasOpposition(job.builder,site) };
+    campWorkChecks.set(job,check);
+  }
+  if (check.paused) return;
+  let builder = job.builder;
+  if (!builder || builder.dead || builder.disabled || builder.mode !== "campWork" ||
+      builder.guardCity !== city.index || builder.enemy === city.owned) {
+    const waiting = campRoutes.get(job);
+    if (waiting?.retry > time) return;
+    const crew = availableCampCrew(city);
+    let route = [];
+    builder = crew.length >= 2 ? crew.find(u=>{
+      route = campConstructionRoute(check.context,u,site);
+      return route.length;
+    }) : null;
+    if (!builder) {
+      job.builder = undefined;
+      campRoutes.set(job,{ route:[], retry:time+6 });
+      return;
+    }
+    assignOpenCampCrew(job,builder);
+    campRoutes.set(job,{ builder, route, leg:0 });
+  }
+  if ((builder.lastAttackedAt ?? -Infinity) > time - 4) return;
+  if (campDistance(site,builder) > 5.5) {
+    if (!advanceCampCrew(job,builder,check.context,dt) && !job.campPaid) stopOpenCampWork(city);
+    return;
+  }
+  if (job.campPhase === "travel") {
+    job.campPhase = job.campPaid ? "build" : "survey";
+    if (!job.campPaid) job.remaining = isRemoteCampSite(city,site) ? CAMP_SURVEY_SECONDS : 0;
+  }
+  job.remaining = Math.max(0,job.remaining-dt);
+  if (job.remaining > 0 || campHasOpposition(builder,site)) return;
+  if (job.campPhase === "survey") {
+    const cost = buildSpecs.camp.cost;
+    if (city.stock < cost + CITY_INFRASTRUCTURE_STOCK_FLOOR) return;
+    city.stock -= cost;
+    Object.assign(job,{campPhase:"build",campPaid:true,remaining:CAMP_BUILD_SECONDS});
+    return;
+  }
+  if (!openLandCampSiteLegal(city,site) || !addCityFacility(city,"camp",null,site)) {
+    stopOpenCampWork(city);
+    return;
+  }
+  builder.guardAnchor = { home:city, x:builder.x, z:builder.z };
+  stopOpenCampWork(city);
+  const activity = isRemoteCampSite(city,site) ? "取得無主地塊並建成遠地訓練營" : "建成外圍訓練營";
+  logBattle(`${city.name}${activity}，原施工隊留守。`,"resource",site);
+  if (cities[selected] === city && !selectedResourceIsland) updateTarget();
+}
+
 function isCityShipyardSite(city, site) {
   const post=city.harborOutpost?.post;
   return !!post && Math.hypot(site.x-post.x,site.z-post.z)<1;
@@ -12034,11 +12256,13 @@ function queueCityProductionWork(city,type) {
 function updateAiCityInfrastructure(city, paidDt = null) {
   if (city.abandoned || city.hp <= 0 || (city.owned && !city.autonomous && city.aiFacilityWork?.owner==null) ||
       (city.aiFacilityWork?.owner!=null && city.aiFacilityWork.owner!==cityTrainingOwner(city))) {
-    city.aiFacilityWork = undefined;
+    if (city.aiFacilityWork?.openSite) stopOpenCampWork(city);
+    else city.aiFacilityWork = undefined;
     return;
   }
   if (city.uprising || cityUnderAttack(city.index) || time - (city.lastFortAssaultAt ?? -Infinity) < cityEconomyInterval) return;
   const job = city.aiFacilityWork;
+  if (job?.openSite) return 0;
   if ((job?.owner!=null) !== (paidDt!=null)) return 0;
   if (job && !(job.owner==null ? CITY_INFRASTRUCTURE_TYPES.includes(job.type) :
       Object.hasOwn(CITY_PRODUCTION_WORK,job.type))) {
@@ -12050,8 +12274,9 @@ function updateAiCityInfrastructure(city, paidDt = null) {
     if (!plan) return 0;
     const required = plan.cost + CITY_INFRASTRUCTURE_STOCK_FLOOR;
     if (city.stock < required) return plan.mandatory ? required : 0;
-    city.stock -= plan.cost;
     city.aiFacilityWork = plan.job;
+    if (plan.job.openSite) assignOpenCampCrew(plan.job,plan.job.builder);
+    else city.stock -= plan.cost;
     return 0;
   }
   const facility = Number.isInteger(job.slot) ? city.facilities[job.slot] : null;
@@ -12072,8 +12297,7 @@ function updateAiCityInfrastructure(city, paidDt = null) {
   const paidSite=job.owner!=null && job.type==="port" ? city.harborOutpost?.post : null;
   if (job.owner!=null && (!facility && city.facilities.length>=8 ||
       job.type==="port" && !cityNavalDeploymentPoint(city,"ship",false))) return;
-  if (job.openSite && (!openLandCampSiteLegal(city,job.openSite) || city.facilities.length>=8)) return;
-  const site=facility ? null : job.openSite ?? paidSite ?? findAiCityFacilitySite(city,job.owner!=null && job.type==="airfield",job.owner!=null);
+  const site=facility ? null : paidSite ?? findAiCityFacilitySite(city,job.owner!=null && job.type==="airfield",job.owner!=null);
   if(job.owner!=null && !facility && !site) return;
   job.remaining = Math.max(0, job.remaining - (paidDt ?? cityEconomyInterval));
   if (job.remaining > 0) return;
@@ -12123,7 +12347,9 @@ function cityTrainingFacility(city,type,site=null) {
   const detail=CITY_TRAINING[type];
   if (!detail) return null;
   const facilities=cityTrainingSites(city,detail.facility);
-  return (site ? facilities.find(f=>Math.hypot(site.x-f.x,site.z-f.z)<.05) : facilities[0]) ?? null;
+  if (site) return facilities.find(f=>Math.hypot(site.x-f.x,site.z-f.z)<.05) ?? null;
+  const remoteCamp = type === "infantry" && facilities.find(f=>isOpenLandCamp(city,f) && isRemoteCampSite(city,f));
+  return remoteCamp || facilities[0] || null;
 }
 function cityTrainingHasPower(city, facility) {
   // 本地基礎電力可維持小型訓練營，重型生產需要本地電源。
@@ -12150,7 +12376,7 @@ function queueCityTraining(city, type) {
       friendlyCount() + combatTrainingCount() + 1 > armyLimit() + 1e-6)) return false;
   const facility=cityTrainingFacility(city,type);
   city.stock -= detail.cost;
-  const site=specs[type].domain==="land" ? undefined : {x:facility.x,z:facility.z};
+  const site=specs[type].domain==="land" && !isOpenLandCamp(city,facility) ? undefined : {x:facility.x,z:facility.z};
   city.cityTraining = { type, remaining: detail.seconds, owner: cityTrainingOwner(city),...(site && {site}) };
   return true;
 }
@@ -12230,9 +12456,11 @@ function showCityGroundTraining(city) {
     }
   }
   if (city.owned && !city.autonomous && city.outpost) automation = " · 軍事據點不自動補充陸軍";
-  const campJob = city.aiFacilityWork?.openSite ? city.aiFacilityWork : null;
-  const work = !campJob ? "" : city.uprising || cityUnderAttack(city.index) ?
-    " · 外圍訓練營：施工暫停" : ` · 外圍訓練營：施工剩 ${campJob.remaining} 秒`;
+  const campWork = city.aiFacilityWork?.openSite ? openCampWorkDescription(city) : "";
+  const remoteCamp = city.facilities.find(f=>isOpenLandCamp(city,f) && isRemoteCampSite(city,f));
+  const claim = remoteCamp && !city.abandoned
+    ? ` · ${city.owned ? "我方" : ""}遠地領土：${remoteCamp.hp > 0 ? "營地可用" : "營地待重建"}` : "";
+  const work = (campWork ? ` · ${campWork}` : "") + claim;
   setText(status, `本城軍事生產：${directAuto && !job ? "無產製中訂單" : info}${automation}${work} · 庫存 ${Math.floor(city.stock)}`);
 }
 function orderCityTraining(type) {
@@ -12282,7 +12510,8 @@ function cityTrainingDeploymentPoint(city, facility) {
 }
 function updateCityGroundTraining(dt) {
   for (const city of cities) {
-    if (city.aiFacilityWork?.owner!=null) updateAiCityInfrastructure(city,dt);
+    if (city.aiFacilityWork?.openSite) updateOpenCampWork(city,dt);
+    else if (city.aiFacilityWork?.owner!=null) updateAiCityInfrastructure(city,dt);
     const job = city.cityTraining;
     if (!job) continue;
     if (job.owner !== cityTrainingOwner(city) || city.abandoned) {
@@ -12703,7 +12932,7 @@ function occupyForCity(target, attacker) {
   }
   city.owned = false;
   delete city.cityTraining;
-  if (city.aiFacilityWork?.openSite) city.aiFacilityWork = undefined;
+  stopOpenCampWork(city);
   won = false;
   city.elevatedAlly = false;
   city.demoteDefiance = false;
@@ -16427,7 +16656,7 @@ function simulation(dt) {
     }
   }
   for (const u of units) {
-    if (u.dead || u.ferry || u.ferryStage) continue;
+    if (u.dead || u.ferry || u.ferryStage || u.mode === "campWork") continue;
     const s = specs[u.type];
     if (aiIslandGuard(u) && cityIsland(u) === u.resourceTarget) {
       const island = u.resourceTarget;
@@ -17390,6 +17619,8 @@ function simulation(dt) {
         u.guardCity = undefined;
         u.mode = "idle";
       }
+    } else if (u.mode === "campWork") {
+      tx = u.x; tz = u.z;
     } else if (aiIslandGuard(u) && cityIsland(u) === u.resourceTarget) {
       // 攻打海盜岸防時上岸接近工事，其餘時間守住登陸點。
       const island = u.resourceTarget;
@@ -18794,6 +19025,7 @@ function transportCapacityMessage() {
   return "";
 }
 function transportStatus(unit) {
+  if (unit.mode === "campWork") return "執行城邦營地工程";
   if (unit.ferryStage) return unit.ferryStage.startsWith("return") ? "沿航線返回基地"
     : `${unit.ferryStage === "pickup" ? "接回陸軍" : "運輸目的地"}：${(resourceIslands[unit.ferryIsland] ?? cities[unit.ferryDestination])?.name ?? "未知"}`;
   if (!transportTypes.has(unit.type) || unit.enemy) return "";
@@ -19026,6 +19258,7 @@ function updateBars() {
     const resting = quiet && !travelingToStation && !showIdleUnits && !selectedIslandGuard;
     const visible = !u.dead && u.mode !== "aboard" && (
       selectedIslandGuard || islandConvoy ||
+      u.mode === "campWork" && (cities[u.guardCity]?.scouted || cities[u.guardCity]?.owned) ||
       !u.enemy ||
       inCombat ||
       (u.airOperation && (u.allyTroop || playerAllied(post))) ||
