@@ -131,3 +131,7 @@ jobs:
       - name: Verify a rescue truck approaches blocked urban pickups without teleporting
         if: matrix.shard == 'routing-rescue'
         run: node war-clash-recovery-pickup-browser-test.mjs
+
+      - name: Check at 1x that two rescue ships share a berth only in sequence and reload while queued
+        if: matrix.shard == 'routing-rescue'
+        run: node war-clash-dual-rescue-1x-probe.mjs

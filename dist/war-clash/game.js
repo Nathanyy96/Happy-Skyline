@@ -15527,6 +15527,7 @@ function settleRescueVehicleLoss(victim) {
   logBattle(`${location}${result}；救援運輸艦未沉沒，任務已停止。`, "warn", ship);
 }
 function releaseFerry(ship, cargo) {
+  ship.rescueBerthHold = null;
   const rescueSunk = ship.dead && ship.recoveryMission;
   const count = ship.ferryManifestSize ?? cargo.length;
   const aboard = cargo.filter((unit) => unit.mode === "aboard").length;
@@ -15721,6 +15722,45 @@ function updateFerries(dt) {
         truck.z = ship.z;
       }
       const destination = ship.ferryStage === "rescueToIsland" ? city.landingPosition : dock;
+      // 接運船先用固定泊位。下一艘先尋找偏離返航線的可停水面，
+      // 不能停在同一條進出水道正中央、讓返航船與等候船迎面相疊。
+      if (ship.ferryStage === "rescueToIsland") {
+        const dockDistance = Math.hypot(ship.x - destination.x, ship.z - destination.z);
+        const pendingHold = ship.rescueBerthHold?.destination === destination ? ship.rescueBerthHold : null;
+        const blocked = (pendingHold || dockDistance < 16) &&
+          units.some(other => other !== ship && !other.dead && other.recoveryMission &&
+            (other.ferryStage === "rescueWaiting" || other.ferryStage === "rescueBoarding" ||
+              other.ferryStage === "rescueReturn") &&
+            ferryMissionDestination(other) === city &&
+            Math.hypot(other.x - destination.x, other.z - destination.z) <
+              (other.ferryStage === "rescueReturn" ? 28 : 16));
+        if (blocked) {
+          if (!pendingHold) {
+            const span = Math.max(0.1, dockDistance);
+            const ux = (ship.x - destination.x) / span, uz = (ship.z - destination.z) / span;
+            const radius = shipHullRadius(ship.type);
+            const candidates = [-1, 1].map(side => ({
+              x: destination.x + ux * 17 - uz * 12 * side,
+              z: destination.z + uz * 17 + ux * 12 * side,
+            }));
+            const point = candidates.find(p => seaHullClear(p.x, p.z, radius) &&
+              waterRouteClear(ship, p) && waterRouteClear(p, destination) &&
+              !units.some(other => other !== ship && !other.dead && specs[other.type]?.domain === "sea" &&
+                Math.hypot(other.x - p.x, other.z - p.z) < radius + shipHullRadius(other.type) + 1));
+            ship.rescueBerthHold = {destination, point};
+          }
+          const hold = ship.rescueBerthHold.point;
+          if (hold && Math.hypot(ship.x - hold.x, ship.z - hold.z) > 1.4) {
+            moveFerryUnit(ship, hold.x, hold.z, dt);
+            truck.x = ship.x;
+            truck.z = ship.z;
+          }
+          // 有意等泊不計入航線停滯；覓不到安全停泊點時，留在進港圈外。
+          ship.progressWatch = null;
+          continue;
+        }
+      }
+      if (ship.rescueBerthHold) ship.rescueBerthHold = null;
       const waypoint = navalWaypoint(ship, destination);
       if (waypoint) moveFerryUnit(ship, waypoint.x, waypoint.z, dt);
       const leg = waypoint ?? destination;
