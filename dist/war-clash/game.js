@@ -17917,6 +17917,57 @@ function serviceStatus(unit) {
   return repair ? "正在維修" : "正在補給";
 }
 const unitModelBatches = new Map();
+// 全圖以陣營色標示同一批部隊，聚焦戰區時恢復原模型與血條。
+const overviewMarkGeometry = new THREE.PlaneGeometry(1, 1);
+const overviewMarkMaterial = new THREE.MeshBasicMaterial({
+  color: 0xffffff, depthWrite: false, side: THREE.DoubleSide,
+});
+const overviewMarkPose = new THREE.Object3D(), overviewMarkColor = new THREE.Color();
+const overviewHiddenMeshes = new WeakMap();
+let overviewUnitMarks;
+
+function restoreOverviewUnitMesh(mesh) {
+  const parts = overviewHiddenMeshes.get(mesh);
+  if (!parts) return;
+  for (const [part, visible] of parts) part.visible = visible;
+  overviewHiddenMeshes.delete(mesh);
+}
+
+function drawOverviewUnitMark(unit) {
+  const mesh = unit.mesh;
+  if (!overviewHiddenMeshes.has(mesh)) {
+    const parts = mesh.children.map((part) => [part, part.visible]);
+    overviewHiddenMeshes.set(mesh, parts);
+    for (const [part] of parts) part.visible = false;
+  }
+  if (!overviewUnitMarks) {
+    overviewUnitMarks = new THREE.InstancedMesh(overviewMarkGeometry, overviewMarkMaterial, 256);
+    overviewUnitMarks.count = 0;
+    overviewUnitMarks.frustumCulled = false;
+    overviewUnitMarks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    scene.add(overviewUnitMarks);
+  } else if (overviewUnitMarks.count === overviewUnitMarks.instanceMatrix.count) {
+    const colors = overviewUnitMarks.instanceColor;
+    overviewUnitMarks = growUnitBatch(overviewUnitMarks, overviewUnitMarks.count + 1);
+    overviewUnitMarks.instanceColor = new THREE.InstancedBufferAttribute(
+      new Float32Array(overviewUnitMarks.instanceMatrix.count * 3), 3);
+    overviewUnitMarks.instanceColor.array.set(colors.array);
+    overviewUnitMarks.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  }
+  const domain = specs[unit.type].domain;
+  overviewMarkPose.position.copy(mesh.position);
+  overviewMarkPose.position.y += 3;
+  overviewMarkPose.quaternion.copy(camera.quaternion);
+  overviewMarkPose.scale.set(domain === "sea" ? 11 : 8, domain === "air" ? 8 : 5, 1);
+  overviewMarkPose.updateMatrix();
+  overviewMarkColor.set(unit.disabled ? "#8b8279" :
+    isFriendlyAlly(unit) ? "#38d770" : unit.enemy ? "#d98e72" : "#bfda89");
+  const index = overviewUnitMarks.count++;
+  overviewUnitMarks.setMatrixAt(index, overviewMarkPose.matrix);
+  overviewUnitMarks.setColorAt(index, overviewMarkColor);
+  if (!index) overviewUnitMarks.instanceColor.setUsage(THREE.DynamicDrawUsage);
+}
+
 const lowUnitMaterials = new Map();
 const unitFrustum = new THREE.Frustum();
 const unitViewProjection = new THREE.Matrix4();
@@ -18096,6 +18147,8 @@ function updateBars() {
     if (units.length > batch.instanceMatrix.count) healthBatches[i] = growUnitBatch(batch, units.length);
   }
   [healthBackgrounds, friendlyHealth, enemyHealth, alliedHealth] = healthBatches;
+  const useOverviewMarks = overviewActive && zoom > 2200;
+  if (overviewUnitMarks) overviewUnitMarks.count = 0;
   for (const batch of unitModelBatches.values()) batch.count = 0;
   const batchModels = qualityMode === 1 || (qualityMode === 0 && (autoLow > 0 || busyBattlefield));
   if (batchModels || hideOffscreenBattle) {
@@ -18146,6 +18199,11 @@ function updateBars() {
     }
     if (drawBattleObject(mesh, draw)) u._matX = undefined;
     if (!draw) continue;
+    if (useOverviewMarks) {
+      drawOverviewUnitMark(u);
+      continue;
+    }
+    restoreOverviewUnitMesh(mesh);
     batchUnitModel(u, batchModels);
 
     barTransform.position.copy(u.mesh.position);
@@ -18161,6 +18219,13 @@ function updateBars() {
     barTransform.scale.x = 2 * ratio;
     barTransform.updateMatrix();
     fill.setMatrixAt(fill.count++, barTransform.matrix);
+  }
+  if (overviewUnitMarks?.count) {
+    uploadActiveInstanceMatrices(overviewUnitMarks);
+    const colors = overviewUnitMarks.instanceColor;
+    colors.clearUpdateRanges();
+    colors.addUpdateRange(0, overviewUnitMarks.count * 3);
+    colors.needsUpdate = true;
   }
   for (const batch of healthBatches) uploadActiveInstanceMatrices(batch);
   for (const batch of unitModelBatches.values()) uploadActiveInstanceMatrices(batch);
@@ -18275,7 +18340,8 @@ installCloud({
         "瀏覽器未允許本機儲存，請啟用網站儲存後再載入；目前戰役仍保留。",
       );
     }
-    resetting = false;
+    // 還原已落盤，重載離頁事件不能把舊戰役寫回。
+    resetting = true;
     onSuccess?.();
     location.reload();
   },

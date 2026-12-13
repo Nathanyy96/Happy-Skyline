@@ -62,3 +62,18 @@ jobs:
         run: node war-clash-autonomous-alert-browser-test.mjs
       - name: Check city rescue stations and available army counts
         run: node war-clash-recovery-roster-browser-test.mjs
+
+  overview-restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Chromium test runner
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Check overview controls, campaign import and reload
+        run: node war-clash-overview-unit-browser-test.mjs && node war-clash-backup-replacement-browser-test.mjs
