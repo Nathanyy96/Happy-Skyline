@@ -6583,8 +6583,10 @@ for (const withAlliedBerth of [false, true]) {
   });
 }
 
-for (const scenario of ["無盟港", "合法盟港", "玩家基地"]) {
-  test("跨海救援目標在岸上消失：保留船上拖車與存檔，" + scenario, () => {
+for (const [scenario, immediateLoad] of [["無盟港", false], ["合法盟港", false], ["玩家基地", false],
+  ["無盟港", true], ["合法盟港", true]]) {
+  test("跨海救援目標在岸上消失：保留船上拖車與存檔，" + scenario +
+    (immediateLoad ? "（佔領同一格自動存檔）" : ""), () => {
     const ai = scenario !== "玩家基地";
     let { wc, localStorageMock } = bootRealEngine(undefined, !ai);
     wc.setAutoMuster(false);
@@ -6643,11 +6645,32 @@ for (const scenario of ["無盟港", "合法盟港", "玩家基地"]) {
     }
     assert.ok(victim.dead, "岸上的失能車已不在救援地");
     const before = [ship.x, ship.z, ship.hp];
+    if (immediateLoad) {
+      // 直接讀 capture() 那一格的自動存檔；不可先呼叫 updateFerries 讓狀態變得完整。
+      const state = JSON.parse(localStorageMock.getItem("warclash-save"));
+      const vesselIndex = state.units.findIndex(u => u.recoveryMission);
+      const vessel = state.units[vesselIndex];
+      const truckRecord = state.units[vessel?.rescueTruckIndex];
+      assert.equal(vessel?.ferryStage, "rescueToIsland");
+      assert.equal(vessel.rescueVictimIndex, undefined, "傷車已不在自動存檔名冊");
+      assert.equal(truckRecord?.ferryIndex, vesselIndex);
+      const rawPosition = [vessel.x, vessel.z, truckRecord.x, truckRecord.z];
+      ({wc,localStorageMock}=bootRealEngine(campMod.readCampaignFile(JSON.stringify({
+        format:"war-clash-campaign",version:1,campaign:state
+      }))));
+      ship = wc.units.find(u=>u.recoveryMission);
+      assert.ok(ship, "異常發生當下的存檔不能丟掉完好的救援船及拖車");
+      truck = ship.rescueTruck;
+      assert.equal(ship.rescueVictim,null);
+      assert.equal(ship.ferryStage,"rescueReturn");
+      assert.ok(truck?.ferry===ship && truck.mode==="aboard");
+      assert.deepEqual([ship.x,ship.z,truck.x,truck.z],rawPosition);
+    }
     wc.updateFerries(.25);
     assert.ok(!ship.dead && !truck.dead, "事故地的傷車消失不能判成乘員隨船沉沒");
     assert.equal(ship.ferryStage,"rescueReturn");
     assert.equal(ship.rescueVictim,null);
-    assert.equal(victim.recoveryTransport,false);
+    if (!immediateLoad) assert.equal(victim.recoveryTransport,false);
     assert.ok(truck.ferry === ship, "拖車仍綁定同一艘救援艦");
     assert.equal(truck.mode,"aboard");
     assert.equal(ship.hp,before[2]);

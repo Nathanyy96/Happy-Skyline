@@ -10838,8 +10838,9 @@ function loadCampaignState(s) {
           unitRecords[cargoIndex]?.ferryIndex === index;
         const returningWithCargo = record.ferryStage === "rescueReturn" &&
           [record.rescueTruckIndex, record.rescueVictimIndex].every(aboardThisFerry);
-        // 傷車已從任務中移除時，只還原明確屬於此船的已登船拖車。
-        const returningWithTruckOnly = record.ferryStage === "rescueReturn" &&
+        // 佔領會在同一格立即自動存檔：傷車已不在名冊，返航狀態仍可能尚未更新。
+        // 只把明確綁在這艘船上的健康拖車讀成單車返航，不能接收任何無關載具。
+        const returningWithTruckOnly = ["rescueToIsland", "rescueReturn"].includes(record.ferryStage) &&
           record.rescueVictimIndex == null && !truck?.disabled && aboardThisFerry(record.rescueTruckIndex);
         // 已登船的拖車在原城失守後仍須讀回，不能因傷車尚未接運而消失。
         const holdingRescueTruck = unit.enemy && cities[unit.guardCity]?.owned &&
@@ -10868,14 +10869,15 @@ function loadCampaignState(s) {
       if (isFerry(unit) && ["boarding", "outbound", "crossing", "arrival", "pickup", "rescueDeparture", "rescueToIsland", "rescueWaiting", "rescueBoarding", "rescueReturn",
         "returnCoast", "returnSea", "returnDock", "aidStandby"].includes(record.ferryStage) &&
           (cities[record.ferryDestination] ||
-            (unit.recoveryMission && record.ferryStage === "rescueReturn" && !unit.rescueVictim) ||
+            (unit.recoveryMission && !unit.rescueVictim) ||
             (unit.enemy && record.ferryDestination === PLAYER_HQ_DEFENSE && record.raidGroup == null &&
               record.ferryJointOrderId == null && ["boarding","outbound","crossing","arrival","aidStandby","pickup",
                 "returnCoast","returnSea","returnDock"].includes(record.ferryStage)) ||
             (resourceIslands[record.ferryIsland] && (unit.recoveryMission ||
               (!unit.enemy || islandExpedition) && ["boarding", "outbound", "crossing", "arrival", "pickup", "returnDock", "returnCoast", "returnSea"].includes(record.ferryStage))))) {
         unit.aiIslandExpedition = islandExpedition || undefined;
-        unit.ferryStage = s.cities.length <= 20 && record.ferryDestination === watchtideIndex &&
+        unit.ferryStage = unit.recoveryMission && !unit.rescueVictim ? "rescueReturn" :
+          s.cities.length <= 20 && record.ferryDestination === watchtideIndex &&
           record.ferryStage === "arrival" ? "crossing" : record.ferryStage;
         unit.ferryDestination = record.ferryDestination;
         unit.ferrySupport = !unit.enemy && record.ferrySupport === true && Number.isInteger(record.ferryDestination);
