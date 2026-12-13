@@ -6880,3 +6880,76 @@ test("城際戰線規劃的單次守軍快照依照原本條件、城市與部�
   tank.mode = "rivalAttack";
   assert.ok(!wc.snapshotRivalPlanningGuards().get(a.index).includes(tank));
 });
+
+test("真正失守隔離原盟港：閉港等候及讀檔，重開後安全卸載", () => {
+  let {wc,localStorageMock}=bootRealEngine(undefined,true);
+  wc.setAutoMuster(false);
+  for(const u of wc.units)u.dead=true;
+  const home=wc.cities[13],refuge=wc.cities[31],accident=wc.cities[69],group=home.index;
+  for(const c of wc.cities) if(c.allianceId===group)c.allianceId=undefined;
+  home.owned=refuge.owned=false;
+  home.allianceId=refuge.allianceId=group;
+
+  const repair=home.facilities[0],dock=home.landingPosition;
+  repair.hp=repair.max;
+  let ship=Object.assign(wc.addUnit("carrier",true,dock.x,dock.z,true),{mode:"guard",guardCity:13});
+  let truck=Object.assign(wc.addUnit("recovery",true,repair.x,repair.z,true),{mode:"guard",guardCity:13});
+  let victim=Object.assign(wc.addUnit("tank",true,accident.x,accident.z,true),
+    {mode:"disabled",guardCity:13,disabled:true,hp:1});
+  wc.simulation(1/30);
+  assert.equal(ship.rescueTruck,truck);
+  assert.equal(ship.rescueVictim,victim);
+  // 建立合法海上返航存檔情境；既有題目另驗接運與登船。
+  const atSea=accident.landingPosition;
+  Object.assign(ship,{x:atSea.x,z:atSea.z,ferryStage:"rescueReturn",navalRoute:null});
+  for (const u of [truck,victim]) Object.assign(u,{x:atSea.x,z:atSea.z,mode:"aboard",ferry:ship,recoveryTransport:true});
+  assert.equal(truck.mode,"aboard");assert.equal(victim.mode,"aboard");
+  for(const u of wc.units) if(u!==ship&&u!==victim&&u!==truck&&u.enemy&&wc.specs[u.type].domain==="land"&&
+    Math.hypot(u.x-home.x,u.z-home.z)<13) u.dead=true;
+  // 備援城先退盟，已完成合法出航的任務回不了原港。
+  refuge.allianceId=undefined;
+  wc.capture(home);
+  assert.equal(home.owned,true);
+  const at=[ship.x,ship.z];
+  for(let i=0;i<5;i++)wc.updateFerries(.25);
+  assert.deepEqual([ship.x,ship.z],at);
+  assert.equal(ship.rescueRefuge?.alliance,group);
+  assert.equal(ship.rescueRefuge?.ports[0][0],refuge.index);
+  wc.save();
+  const envelope={format:"war-clash-campaign",version:1,campaign:JSON.parse(localStorageMock.getItem("warclash-save"))};
+  const port=campMod.readCampaignFile(JSON.stringify(envelope));
+  const record=port.units.find(u=>u.recoveryMission);
+  assert.deepEqual(record.rescueRefuge,{alliance:group,waiting:true,victimFollows:true,ports:[[refuge.index,refuge.nation]]});
+  const bad=structuredClone(envelope);
+  bad.campaign.units.find(u=>u.recoveryMission).rescueRefuge.ports.push([refuge.index,"重複"]);
+  assert.throws(()=>campMod.readCampaignFile(JSON.stringify(bad)),/部隊資料無效/);
+  ({wc}=bootRealEngine(port,true));
+  ship=wc.units.find(u=>u.recoveryMission);
+  assert.deepEqual([ship.x,ship.z],at);
+  ({rescueTruck:truck,rescueVictim:victim}=ship);
+  assert.equal(truck.ferry,ship);assert.equal(victim.ferry,ship);
+  const harbor=wc.cities[refuge.index],nation=harbor.nation;
+  harbor.allianceId=group;
+  harbor.nation="測試易主";
+  for(let k=0;k<70;k++) wc.simulation(1/30);
+  assert.deepEqual([ship.x,ship.z],at,"已易主的港口不能因代號相同而接船");
+  harbor.nation=nation;
+  for(let k=0;k<80&&ship.guardCity!==harbor.index;k++) wc.simulation(1/30);
+  assert.equal(ship.guardCity,harbor.index);
+  assert.equal(truck.guardCity,harbor.index);
+  assert.equal(victim.guardCity,harbor.index);
+  assert.equal(ship.rescueRefuge,undefined);
+  let steps=0;
+  for(;steps<2000&&ship.ferryStage==="rescueReturn";steps++){
+    const before=[ship.x,ship.z];
+    wc.updateFerries(.25);
+    assert.ok(Math.hypot(ship.x-before[0],ship.z-before[1])<15);
+  }
+  assert.ok(steps>1&&steps<2000);
+  assert.equal(ship.ferryStage,undefined);
+  assert.ok(!ship.dead&&!truck.dead&&!victim.dead);
+  assert.equal(truck.ferry,null);assert.equal(victim.ferry,null);
+  assert.equal(wc.cityIsland(truck),wc.cityIsland(harbor));
+  assert.equal(wc.cityIsland(victim),wc.cityIsland(harbor));
+  assert.equal(truck.tow,victim);
+});

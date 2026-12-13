@@ -1,5 +1,5 @@
 import { gameStorage, persistCampaignRestore } from "./storage.js";
-import { AIR_OPERATION_PHASE_LIMITS, ALLIED_DEFENSE_SECONDS, ALLY_INVITE_SECONDS, PLAYER_HQ_DEFENSE, HQ_DEFENSE_DAMAGE_SECONDS, CITY_INFRASTRUCTURE_TYPES, FORT_REPAIR_SECONDS, cleanFortRepairElapsed, RECOVERY_BUILD_SECONDS, cleanRescueBuild, FACILITY_REBUILD_SECONDS, isRebuildableFacility, cleanFacilityRebuild, MAX_TRAINING_SLOTS, CITY_GROUND_TRAINING, CITY_TRAINING, CITY_PRODUCTION_WORK, cleanCityTraining, cleanAllianceVoteRecords, cleanAllianceJointOrders, cleanAllianceDiplomacy, cleanPlayerVoyageReports, isFerryType, isAiIslandVoyage, restoreCityRecords } from "./campaign-file.js";
+import { AIR_OPERATION_PHASE_LIMITS, ALLIED_DEFENSE_SECONDS, ALLY_INVITE_SECONDS, PLAYER_HQ_DEFENSE, HQ_DEFENSE_DAMAGE_SECONDS, CITY_INFRASTRUCTURE_TYPES, FORT_REPAIR_SECONDS, cleanFortRepairElapsed, RECOVERY_BUILD_SECONDS, cleanRescueBuild, cleanRescueRefuge, FACILITY_REBUILD_SECONDS, isRebuildableFacility, cleanFacilityRebuild, MAX_TRAINING_SLOTS, CITY_GROUND_TRAINING, CITY_TRAINING, CITY_PRODUCTION_WORK, cleanCityTraining, cleanAllianceVoteRecords, cleanAllianceJointOrders, cleanAllianceDiplomacy, cleanPlayerVoyageReports, isFerryType, isAiIslandVoyage, restoreCityRecords } from "./campaign-file.js";
 import { WORLD_BASE, WORLD_LAYOUT, chooseCampaignLayout, savedCampaignLayout, createWorldLandmasses, placeWorldCities, worldContains, worldWaterClear, coastDistance, worldBerth, worldWaterWaypoints, worldLandClear, worldGroundRoute } from "./campaign-world.js";
 import * as THREE from "./vendor/three.module.js";
 import { createMilitaryModel, optimizeStatic } from "./models.js";
@@ -9408,6 +9408,10 @@ function relocateOccupiedGarrison(city, winner = null, attacker = null) {
   const candidates = city.owned ? [] : cities.filter((other) => !other.owned && !other.uprising &&
     other !== city && other !== winner && (!winner || !citiesAllied(other, winner)) &&
     (allianceId != null ? other.allianceId === allianceId : other.nation === nation));
+  // 即使盟港暫時關閉，也能保存原聯盟中當時確實存在的泊位。
+  const knownPorts = !city.owned && allianceId != null ? cities.filter(other =>
+    !other.owned && other !== city && other !== winner && other.landingPosition?.inland &&
+    other.allianceId === allianceId && (!winner || !citiesAllied(other, winner))) : [];
   const rescueRefuges = new Map();
   for (const ship of units) {
     if (ship.dead || !ship.enemy || !ship.recoveryMission || ship.guardCity !== index) continue;
@@ -9415,7 +9419,20 @@ function relocateOccupiedGarrison(city, winner = null, attacker = null) {
       Math.hypot(a.x-ship.x,a.z-ship.z) - Math.hypot(b.x-ship.x,b.z-ship.z))
       .find(other => navalRoute(ship, other.landingPosition).length);
     // 船、拖車和事故地的傷車共用返航身分。沒有安全港時，已登船的拖車原地待命。
-    const post = port?.index ?? (winner ? undefined : index);
+    const original = ship.rescueRefuge && ship.rescueRefuge.alliance === allianceId ? ship.rescueRefuge.ports : [];
+    // 原盟城可能先退出、稍後再回到同一聯盟；保留出航時已知道的泊位。
+    const recorded = new Map(original);
+    for (const c of knownPorts) recorded.set(c.index,c.nation);
+    if (winner) recorded.delete(winner.index);
+    const canWait = !port && recorded.size &&
+      ["rescueToIsland", "rescueReturn"].includes(ship.ferryStage) &&
+      ship.rescueTruck?.ferry === ship && ship.rescueTruck.mode === "aboard";
+    if (canWait) {
+      ship.rescueRefuge = { alliance:allianceId, waiting:true, victimFollows:ship.rescueVictim?.guardCity === index,
+        ports:Array.from(recorded) };
+      ship.rescueRefugeRetryAt = undefined;
+    }
+    const post = port?.index ?? (winner && !canWait ? undefined : index);
     rescueRefuges.set(ship, post);
     if (ship.rescueTruck?.guardCity === index) rescueRefuges.set(ship.rescueTruck, post);
     if (ship.rescueVictim?.guardCity === index) rescueRefuges.set(ship.rescueVictim, post);
@@ -10624,6 +10641,7 @@ function save() {
               recoveryStationKey,
               supplyStationId,
               recoveryMission,
+              rescueRefuge,
               alliedRepairCity,
               rescueTruck,
               rescueVictim,
@@ -10690,6 +10708,7 @@ function save() {
               recoveryStationKey: type === "recovery" ? recoveryStationKey : undefined,
               supplyStationId: type === "truck" ? supplyStationId : undefined,
               recoveryMission: recoveryMission || undefined,
+              rescueRefuge: recoveryMission && enemy ? rescueRefuge : undefined,
               alliedRepairCity: !enemy && Number.isInteger(alliedRepairCity) ? alliedRepairCity : undefined,
               rescueTruckIndex: savedUnitIndex.get(rescueTruck),
               rescueVictimIndex: savedUnitIndex.get(rescueVictim),
@@ -11084,7 +11103,8 @@ function loadCampaignState(s) {
           record.rescueVictimIndex == null && !truck?.disabled && aboardThisFerry(record.rescueTruckIndex);
         // 已登船的拖車在原城失守後仍須讀回，不能因傷車尚未接運而消失。
         const home = cities[unit.guardCity];
-        const holdingRescueTruck = unit.enemy && (!home || home.owned) &&
+        const rescueRefuge = cleanRescueRefuge(record, cities.length);
+        const holdingRescueTruck = unit.enemy && (rescueRefuge?.waiting || !home || home.owned) &&
           ["rescueToIsland", "rescueReturn"].includes(record.ferryStage) &&
           aboardThisFerry(record.rescueTruckIndex);
         const hasRescuePair = truck && victim?.disabled && truck !== victim && victim.recoveryTransport &&
@@ -11092,6 +11112,7 @@ function loadCampaignState(s) {
         if (isFerry(unit) && truck?.type === "recovery" &&
             truck.enemy === unit.enemy && truck.recoveryTransport && (returningWithTruckOnly || hasRescuePair)) {
           unit.recoveryMission = true;
+          unit.rescueRefuge = rescueRefuge;
           unit.rescueTruck = truck;
           unit.rescueVictim = returningWithTruckOnly ? null : victim;
           const destination = resourceIslands[record.ferryIsland] ?? cities[record.ferryDestination];
@@ -15053,9 +15074,12 @@ function dispatchCarrierRecovery(enemy) {
             Math.hypot(a.x-departure.dock.x,a.z-departure.dock.z) - Math.hypot(b.x-departure.dock.x,b.z-departure.dock.z));
           const ship = ranked.find((vessel) => navalRoute(vessel, departure.dock).length > 0);
           if (!ship) continue;
+          const allies = enemy && Number.isInteger(source?.allianceId) ? cities.filter(c =>
+            citiesAllied(source,c) && c.landingPosition?.inland).map(c => [c.index,c.nation]) : [];
           Object.assign(ship, { mode: "ferry", ferryStage: "rescueDeparture", ferryDestination: destination.cityIndex,
             ferryIsland: destination.resourceIndex, ferryOriginCity: departure.cityIndex,
-            recoveryMission: true, rescueTruck: truck, rescueVictim: victim });
+            recoveryMission: true, rescueTruck: truck, rescueVictim: victim,
+            rescueRefuge: allies.length ? { alliance:source.allianceId, waiting:false, victimFollows:false, ports:allies } : undefined });
           Object.assign(truck, { recoveryTransport: true,
             rescuePickup: destination.site.landingPosition.inland, ferry: ship, mode: "embarking" });
           victim.recoveryTransport = true;
@@ -15528,6 +15552,7 @@ function settleRescueVehicleLoss(victim) {
 }
 function releaseFerry(ship, cargo) {
   ship.rescueBerthHold = null;
+  ship.rescueRefuge = ship.rescueRefugeRetryAt = undefined;
   const rescueSunk = ship.dead && ship.recoveryMission;
   const count = ship.ferryManifestSize ?? cargo.length;
   const aboard = cargo.filter((unit) => unit.mode === "aboard").length;
@@ -15631,6 +15656,25 @@ function recallFerry(ship, reason = "航行條件已變更") {
     ship.ferryStage = "returnDock";
   }
 }
+function retryRescueRefuge(ship, truck, victim) {
+  const waiting = ship.rescueRefuge;
+  if (!waiting || time < (ship.rescueRefugeRetryAt ?? 0)) return false;
+  // 找港不應每格掃全圖。只核對原本記下的盟港，阻止易主或退出的港口接船。
+  ship.rescueRefugeRetryAt = time + 2;
+  const candidate = waiting.ports
+    .map(([index,nation]) => ({ port:cities[index], nation }))
+    .filter(({port,nation}) => port && !port.owned && !port.uprising && !port.abandoned &&
+      port.nation === nation && port.allianceId === waiting.alliance && !activePlayerAlly(port) &&
+      port.landingPosition?.inland)
+    .sort(({port:a},{port:b}) => Math.hypot(a.x-ship.x,a.z-ship.z)-Math.hypot(b.x-ship.x,b.z-ship.z))
+    .find(({port}) => navalRoute(ship,port.landingPosition).length)?.port;
+  if (!candidate) return false;
+  ship.guardCity = truck.guardCity = candidate.index;
+  if (waiting.victimFollows && victim) victim.guardCity = candidate.index;
+  ship.rescueRefuge = ship.rescueRefugeRetryAt = undefined;
+  ship.navalRoute = ship.progressWatch = null;
+  return true;
+}
 function updateFerries(dt) {
   for (const ship of units) {
     if (!ship.ferryStage) continue;
@@ -15652,8 +15696,8 @@ function updateFerries(dt) {
       const returningWithTruckOnly = ship.ferryStage === "rescueReturn" && truckAboard && !victim;
       const returningWithCargo = ship.ferryStage === "rescueReturn" && [truck, victim].every((unit) =>
         unit && unit.ferry === ship && unit.mode === "aboard");
-      const home = ship.enemy ? cities[ship.guardCity] : cities[ship.ferryOriginCity];
-      const holdingRescueTruck = ship.enemy && (!home || home.owned) &&
+      let home = ship.enemy ? cities[ship.guardCity] : cities[ship.ferryOriginCity];
+      const holdingRescueTruck = ship.enemy && (ship.rescueRefuge?.waiting || !home || home.owned) &&
         ["rescueToIsland", "rescueReturn"].includes(ship.ferryStage) &&
         truck?.ferry === ship && truck.mode === "aboard";
       if (!truck || truck.dead || truck.disabled ||
@@ -15661,6 +15705,10 @@ function updateFerries(dt) {
             (!returningWithCargo && !holdingRescueTruck && !canRecoverUnit(truck, victim))))) {
         releaseFerry(ship, cargo);
         continue;
+      }
+      if (ship.rescueRefuge?.waiting) {
+        if (ship.disabled || !retryRescueRefuge(ship, truck, victim)) continue;
+        home = cities[ship.guardCity];
       }
       if (ship.enemy ? !home || home.owned : home && (!home.owned || home.uprising || home.abandoned)) {
         // 失守後有合法盟城時，遷都會更新 guardCity，下一次照常往盟城靠岸。

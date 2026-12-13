@@ -141,3 +141,18 @@ jobs:
       - name: Check at 1x that two rescue ships share a berth only in sequence and reload while queued
         if: matrix.shard == 'routing-rescue'
         run: node war-clash-dual-rescue-1x-probe.mjs
+
+  rescue-refuge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Chromium test runner
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Check 1x rescue waits after hostile takeover and resumes when an allied berth reopens
+        run: node war-clash-reopened-rescue-port-1x.mjs && TOUCH=1 node war-clash-reopened-rescue-port-1x.mjs

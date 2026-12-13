@@ -48,6 +48,24 @@ export function cleanCityTraining(value) {
 const FERRY_TYPES = new Set(["landing", "troopship", "supplyship", "carrier"]);
 export const isFerryType = (type) => FERRY_TYPES.has(type);
 
+// 保存被迫滯留外海的救援任務可重新核對的原盟港名冊；舊存檔沒有此欄仍可載入。
+export function cleanRescueRefuge(unit, cityCount) {
+  const r = unit?.rescueRefuge;
+  const validCity = i => Number.isInteger(i) && i >= 0 && i < cityCount;
+  if (!r || unit.enemy !== true || unit.recoveryMission !== true || !isFerryType(unit.type) ||
+      !(r.waiting === true ? ["rescueToIsland", "rescueReturn"] :
+        ["rescueDeparture", "rescueToIsland", "rescueWaiting", "rescueBoarding", "rescueReturn"]).includes(unit.ferryStage) ||
+      !validCity(r.alliance) || typeof r.victimFollows !== "boolean" || typeof r.waiting !== "boolean" ||
+      !Array.isArray(r.ports) || !r.ports.length || r.ports.length > cityCount) return undefined;
+  const seen = new Set();
+  for (const p of r.ports) {
+    if (!Array.isArray(p) || p.length !== 2 || !validCity(p[0]) || seen.has(p[0]) ||
+        typeof p[1] !== "string" || !p[1] || p[1].length > 120) return undefined;
+    seen.add(p[0]);
+  }
+  return { alliance:r.alliance, waiting:r.waiting, victimFollows:r.victimFollows, ports:r.ports.map(([i,nation]) => [i,nation]) };
+}
+
 export function isAiIslandVoyage(unit, layout) {
   const current = unit.aiIslandExpedition === true && unit.ferryOriginCity === unit.guardCity;
   // islands.1 stored the mission implicitly as a city-owned ferry headed to an ordinary island.
@@ -312,6 +330,7 @@ function validate(state) {
       (u.recoveryStationKey != null && (u.type !== "recovery" || typeof u.recoveryStationKey !== "string" ||
         !/^(?:c:[0-9]{1,3}|b:-?[0-9]{1,5}\.[0-9]{2},-?[0-9]{1,5}\.[0-9]{2})$/.test(u.recoveryStationKey))) ||
       (u.recoveryMission != null && (typeof u.recoveryMission !== "boolean" || !isFerryType(u.type))) ||
+      (u.rescueRefuge != null && !cleanRescueRefuge(u, state.cities.length)) ||
       (u.rescueTruckIndex != null && (!Number.isInteger(u.rescueTruckIndex) || u.rescueTruckIndex < 0 || u.rescueTruckIndex >= state.units.length)) ||
       (u.rescueVictimIndex != null && (!Number.isInteger(u.rescueVictimIndex) || u.rescueVictimIndex < 0 || u.rescueVictimIndex >= state.units.length)) ||
       (u.rescuePickup != null && (!Number.isFinite(u.rescuePickup.x) || !Number.isFinite(u.rescuePickup.z) ||
@@ -673,6 +692,8 @@ export function readCampaignFile(json) {
         "reserveCity", "originCity", "autonomousHome", "releasedAutonomous",
         "sharedAlliedNukeSub", "originNation", "kills", "vetLevel",
         "alliedReserve", "alliedReserveLockedUntil", "allianceOrderLocked"]);
+      const refuge = cleanRescueRefuge(unit, state.cities.length);
+      if (refuge) result.rescueRefuge = refuge;
       const aircraftOperation = cleanAircraftOperation(unit, state);
       if (aircraftOperation) result.aircraftOperation = aircraftOperation;
       if (unit.type === "carrier" && Number.isFinite(unit.carrierYaw) &&
