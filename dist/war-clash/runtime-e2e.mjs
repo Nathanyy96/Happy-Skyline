@@ -6953,3 +6953,49 @@ test("真正失守隔離原盟港：閉港等候及讀檔，重開後安全卸�
   assert.equal(wc.cityIsland(victim),wc.cityIsland(harbor));
   assert.equal(truck.tow,victim);
 });
+
+for (const reload of [false, true]) test(`兩艘普通運輸艦在同一出航泊位依序登船（${reload ? "讀檔" : "不中斷"}）`, () => {
+  let ctx = bootRealEngine(undefined, true);
+  let { wc } = ctx;
+  for (const unit of wc.units) unit.dead = true;
+  const dock = wc.ferryDock;
+  // 這兩個資源島是固定世界的兩個獨立跨海目標。
+  const targets = ["近岸小島", "離岸大島"].map(name => wc.resourceIslands.find(o => o.name === name));
+  assert.ok(targets.every(x => x?.landingPosition?.inland && wc.cityIsland(x) !== wc.cityIsland(wc.base)));
+  const targetIDs = targets.map(t => wc.resourceIslands.indexOf(t));
+  let ships = [wc.addUnit("troopship", false, dock.x + 11, dock.z),
+    wc.addUnit("landing", false, dock.x + 19, dock.z)];
+  for (let i = 0; i < 7; i++) wc.addUnit(i < 4 ? "tank" : "apc", false, dock.inland.x, dock.inland.z);
+  for (const target of targets) {
+    wc.selectResourceIsland(target);
+    ctx.mockDoc.getElementById("squad-size").value = "4";
+    ctx.mockDoc.getElementById("attack").click();
+  }
+  assert.deepEqual(ships.map(s => s.ferryStage), ["boarding", "boarding"]);
+  let reloaded = !reload, sawWaiting = false;
+  for (let step = 0; step < 390; step++) {
+    wc.simulation(1/30);
+    const [first, second] = ships;
+    if (ships.some(s => s.ferryStage === "boarding") &&
+        Math.max(...ships.map(s => Math.hypot(s.x - wc.ferryDock.x, s.z - wc.ferryDock.z))) < 28)
+      assert.ok(Math.hypot(first.x - second.x, first.z - second.z) >= 6.35, JSON.stringify({t:wc.time,dock:{x:wc.ferryDock.x,z:wc.ferryDock.z},ships:ships.map(s=>[s.x,s.z,s.ferryStage,s.rescueBerthHold?.point])}));
+    if (ships.some(s => s.rescueBerthHold)) sawWaiting = true;
+    if (!reloaded && first.ferryStage === "outbound" && second.rescueBerthHold) {
+      wc.save();
+      const stored = JSON.parse(ctx.localStorageMock.getItem("warclash-save"));
+      const read = campMod.readCampaignFile(JSON.stringify({ format: "war-clash-campaign", version: 1, campaign: stored }));
+      ctx = bootRealEngine(read, true);
+      wc = ctx.wc;
+      ships = targetIDs.map((id) => wc.units.find(s => !s.enemy && !s.dead && s.ferryIsland === id));
+      assert.deepEqual(ships.map(s => s?.ferryStage), ["outbound", "boarding"]);
+      assert.deepEqual(ships.map(s => wc.units.filter(u => !u.dead && u.ferry === s).length), [4, 3]);
+      reloaded = true;
+    }
+    if (reloaded && ships.every(s => s.ferryStage === "outbound")) break;
+  }
+  assert.ok(reloaded && sawWaiting);
+  assert.deepEqual(ships.map(s => s.ferryStage), ["outbound", "outbound"]);
+  const cargo = ships.map(s => wc.units.filter(u => !u.dead && u.ferry === s && u.mode === "aboard"));
+  assert.deepEqual(cargo.map(row => row.length), [4, 3]);
+  assert.ok(cargo[0].every(u => u.type === "tank") && cargo[1].every(u => u.type === "apc"));
+});

@@ -15690,12 +15690,20 @@ function returningFerryDock(ship) {
   const home = cities[ship.enemy ? ship.guardCity : ship.ferryOriginCity];
   return (ship.enemy || home?.owned && !home.uprising ? home?.landingPosition : null) ?? ferryDock;
 }
+function nearbyOrdinaryDepartureDock(ship) {
+  if (!ordinaryPlayerFerry(ship) || !["outbound", "crossing"].includes(ship.ferryStage)) return null;
+  const origin = cities[ship.ferryOriginCity];
+  if (origin && (!origin.owned || origin.uprising)) return null;
+  const dock = origin?.landingPosition ?? ferryDock;
+  // 只鎖真正仍在起航泊位附近的船；重讀存檔也可用船的位置重建。
+  return Math.hypot(ship.x - dock.x, ship.z - dock.z) < (ship.disabled ? 7 : 30) ? dock : null;
+}
 function clearBerthAfterReturn(ship, dock) {
   if (units.some(other => other !== ship && !other.dead && returningFerryDock(other) === dock)) {
     ship.rescueBerthExit = {destination:dock, point:null, retryAt:time};
   }
 }
-function distinctRescueAnchorage(ship, dock, clearing = false) {
+function distinctRescueAnchorage(ship, dock, clearing = false, departure = null) {
   const radius = shipHullRadius(ship.type);
   const dx = ship.x - dock.x, dz = ship.z - dock.z;
   const distance = Math.hypot(dx, dz);
@@ -15748,7 +15756,26 @@ function distinctRescueAnchorage(ship, dock, clearing = false) {
     }
     return true;
   };
-  return candidates.find(p => seaHullClear(p.x, p.z, radius) &&
+  const departureTarget = departure && ferryMissionDestination(departure)?.landingPosition;
+  const departureLeg = departureTarget && navalRoute(dock, departureTarget)
+    .find(waypoint => Math.hypot(waypoint.x - dock.x, waypoint.z - dock.z) > 2);
+  const clearDepartureLane = point => {
+    if (!departureLeg) return true;
+    const dx = departureLeg.x - dock.x, dz = departureLeg.z - dock.z;
+    const length = Math.hypot(dx, dz), margin = radius + shipHullRadius(departure.type) + 1;
+    const side = p => ((p.x - dock.x) * dz - (p.z - dock.z) * dx) / length;
+    const along = p => ((p.x - dock.x) * dx + (p.z - dock.z) * dz) / length;
+    const current = side(ship), goal = side(point);
+    if (Math.abs(goal) < margin && along(point) >= -margin && along(point) < Math.min(45, length) + margin)
+      return false;
+    if (current * goal < 0) {
+      const fraction = current / (current - goal);
+      const crossing = along(ship) + fraction * (along(point) - along(ship));
+      if (crossing >= -margin && crossing < Math.min(45, length) + margin) return false;
+    }
+    return true;
+  };
+  return candidates.find(p => clearDepartureLane(p) && seaHullClear(p.x, p.z, radius) &&
     waterRouteClear(ship, p) && (clearing || waterRouteClear(p, dock)) && hullPassage(p) &&
     occupied.every(other => !tooClose(p, other, other) && safePath(p, other) &&
       !tooClose(p, other, other.rescueBerthHold?.point) && !reservesBerthLane(p, other)));
@@ -15783,7 +15810,7 @@ function occupyRescueBerth(ship, destination, city, cargo, dt) {
   const dockDistance = Math.hypot(ship.x - destination.x, ship.z - destination.z);
   const pendingHold = ship.rescueBerthHold?.destination === destination ? ship.rescueBerthHold : null;
   const inBerthQueue = !!pendingHold || dockDistance < 26 || ship.rescueBerthApproach === destination;
-  let blocked = false, clearingLock = false;
+  let blocked = false, clearingLock = false, departure = null;
   if (inBerthQueue) {
     for (const other of units) {
       if (other === ship || other.dead) continue;
@@ -15791,6 +15818,14 @@ function occupyRescueBerth(ship, destination, city, cargo, dt) {
           (other.rescueBerthApproach === destination || other.rescueBerthExit?.destination === destination)) {
         blocked = true;
         clearingLock = other.rescueBerthExit?.destination === destination;
+        if (ship.ferryStage === "boarding" && other.ferryStage === "boarding" &&
+            ordinaryPlayerFerry(ship) && ordinaryPlayerFerry(other)) departure = other;
+        break;
+      }
+      if (nearbyOrdinaryDepartureDock(other) === destination) {
+        blocked = true;
+        clearingLock = true;
+        if (ship.ferryStage === "boarding" && ordinaryPlayerFerry(ship)) departure = other;
         break;
       }
       if (inbound && other.recoveryMission && ferryMissionDestination(other) === city &&
@@ -15814,7 +15849,7 @@ function occupyRescueBerth(ship, destination, city, cargo, dt) {
   if (blocked) {
     ship.rescueBerthApproach = null;
     if (!pendingHold || !pendingHold.point && time >= pendingHold.retryAt) {
-      ship.rescueBerthHold = {destination, point:distinctRescueAnchorage(ship, destination), retryAt:time + 2};
+      ship.rescueBerthHold = {destination, point:distinctRescueAnchorage(ship, destination, false, departure), retryAt:time + 2};
     }
     const hold = ship.rescueBerthHold.point;
     // 前船正在清泊時保留等候位置，但不讓後船橫穿移動中的出港路徑。
@@ -16095,7 +16130,8 @@ function updateFerries(dt) {
     const homeInland = dock.inland;
     const destination = returning || stage === "boarding" ? dock : city.landingPosition;
     // 一般返航與拖救共用同一個實際泊位；保留排隊中船載的陸軍，等待不算航路失效。
-    if (returning && !occupyRescueBerth(ship, destination, city, cargo, dt)) {
+    const boardingAtOrigin = stage === "boarding" && ordinaryPlayerFerry(ship);
+    if ((returning || boardingAtOrigin) && !occupyRescueBerth(ship, destination, city, cargo, dt)) {
       ship.ferryProgress = null;
       continue;
     }
@@ -16186,6 +16222,7 @@ function updateFerries(dt) {
         }
       }
       if (ship.ferryStage === stage && cargo.every((unit) => unit.mode === "aboard")) {
+        if (boardingAtOrigin) ship.rescueBerthApproach = null;
         ship.ferryStage = stage === "pickup" ? "returnDock" : "outbound";
         if (ordinaryPlayerFerry(ship) && stage === "boarding")
           logBattle(`${city.name}：${cargo.length} 支部隊完成登船，運輸艦已啟航。`, "info", city);
