@@ -162,3 +162,6 @@ jobs:
 
       - name: Check three homebound rescue ships and both sides’ reload-safe clearance
         run: node war-clash-three-rescue-return-1x.mjs && TOUCH=1 node war-clash-three-rescue-return-1x.mjs && AI=1 node war-clash-three-rescue-return-1x.mjs
+
+      - name: Check three ordinary homebound ships on both sides and mixed recovery traffic
+        run: node war-clash-ordinary-ferry-return-1x.mjs && TOUCH=1 MIX_INDEX=1 node war-clash-ordinary-ferry-return-1x.mjs && AI=1 node war-clash-ordinary-ferry-return-1x.mjs
