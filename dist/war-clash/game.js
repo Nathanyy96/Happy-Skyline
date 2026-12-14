@@ -14835,11 +14835,22 @@ function ferryStagingOptions(destination, minimum = 3, options = null) {
   }).sort((a, b) => Math.hypot(a.dock.x - destination.landingPosition.x, a.dock.z - destination.landingPosition.z) -
     Math.hypot(b.dock.x - destination.landingPosition.x, b.dock.z - destination.landingPosition.z));
 }
+// 只有實際坐落於專屬泊位的已建造設施失能才封港；沒有船廠的天然靠岸點仍可使用。
+function defensiveFerryPortDestroyed(city) {
+  let destroyed = false;
+  for (const facility of city.facilities ?? []) {
+    if (facility.type !== "port" || !isCityShipyardSite(city, facility)) continue;
+    if (facility.hp > 0) return false;
+    destroyed = true;
+  }
+  return destroyed;
+}
 function sendFerry(index, automatic = false, limit = 6, toIsland = false, forDefense = false, options = null) {
   const destination = toIsland ? resourceIslands[index] : cities[index];
   if (!destination?.landingPosition || (forDefense ? toIsland || !playerAllied(destination) :
       !toIsland && playerAllied(destination))) return false;
   if (campaignDefeated()) return showDefeat();
+  if (forDefense && defensiveFerryPortDestroyed(destination)) return false;
   const minimum = toIsland || forDefense || options ? 1 : 3;
   const ships = units.filter((unit) => !unit.enemy && !unit.dead && !unit.disabled && !unit.allyTroop &&
     !unit.allianceOrderLocked && !unit.ferryStage && !unit.rescueBerthExit && isFerry(unit) && unit.mode === "idle" &&
@@ -16107,9 +16118,12 @@ function updateFerries(dt) {
       recallFerry(ship);
       continue;
     }
-    if (ship.ferrySupport && ["boarding", "outbound"].includes(ship.ferryStage) && !playerAllied(city)) {
-      recallFerry(ship);
-      continue;
+    if (ship.ferrySupport && ["boarding", "outbound", "crossing", "arrival"].includes(ship.ferryStage)) {
+      if (!playerAllied(city)) { recallFerry(ship); continue; }
+      if (defensiveFerryPortDestroyed(city)) {
+        recallFerry(ship, "盟城港口已摧毀");
+        continue;
+      }
     }
     const home = ship.enemy ? cities[ship.guardCity] : null;
     if (ship.aiIslandExpedition && !aiIslandOriginEligible(home)) {
