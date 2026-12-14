@@ -5639,3 +5639,33 @@ test("空海軍地方產線：新舊地圖各 84 城可用真正的本地工位�
     assert.deepEqual(missing,[],`${wc.campaignLayout}：${JSON.stringify(missing)}`);
   }
 });
+
+test("下城跳過佔領與盟城、跨尾首循環，沒有其他敵城時留在原地", () => {
+  const { wc, mockDoc } = bootRealEngine(undefined, true);
+  const [first, owned, ally, other] = wc.cities;
+  Object.assign(ally, { owned: false, allianceId: null });
+  assert.equal(wc.joinPlayerAlliance(ally, true), true);
+  assert.equal(ally.allianceId, wc.playerAlliance);
+  Object.assign(first, { owned: false, allianceId: null });
+  Object.assign(owned, { owned: true });
+  Object.assign(other, { owned: false, allianceId: null });
+  wc.cities.slice(4).forEach(city => { city.owned = true; });
+  const next = mockDoc.getElementById("nextcity").onclick;
+  const target = mockDoc.getElementById("targetcity");
+  wc.selectCity(first.index);
+  next();
+  assert.equal(target.value, String(other.index), "跳過我方佔領及結盟城市，而非選回自己");
+  next();
+  assert.equal(target.value, String(first.index), "捲回第一座");
+  wc.selectResourceIsland(wc.resourceIslands[0]);
+  next();
+  assert.equal(target.value, String(first.index), "資源島不沿用上次選城");
+  other.owned = true;
+  next();
+  assert.equal(target.value, String(first.index));
+  assert.match(mockDoc.getElementById("toast").textContent, /沒有其他未佔領的敵城/);
+  first.owned = true;
+  next();
+  assert.equal(target.value, String(first.index));
+  assert.match(mockDoc.getElementById("toast").textContent, /所有敵方城鎮皆已控制或結盟/);
+});

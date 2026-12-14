@@ -5959,21 +5959,17 @@ targetCity.onchange = () => {
 };
 $("#focuscity").onclick = focusSelectedCity;
 function selectNextEnemyCity() {
-  let nearest = -1, bestDist = Infinity;
-  const origin = cities[selected] ?? base;
-  for (let i = 0; i < cities.length; i++) {
-    const idx = (selected + 1 + i) % cities.length;
-    const city = cities[idx];
-    if (city.owned || playerAllied(city)) continue;
-    const d = Math.hypot(city.x - origin.x, city.z - origin.z);
-    if (d < bestDist) { bestDist = d; nearest = idx; }
-  }
-  if (nearest >= 0) {
-    selectCity(nearest);
+  const origin = selectedResourceIsland ? -1 : selected;
+  const isEnemy = (city) => city && !city.owned && !playerAllied(city);
+  // 依城鎮清單循環；排除當前城，避免原地停留或在兩座鄰城間往返。
+  for (let step = 1; step <= cities.length; step++) {
+    const idx = (origin + step) % cities.length;
+    if (idx === origin || !isEnemy(cities[idx])) continue;
+    selectCity(idx);
     focusSelectedCity();
-  } else {
-    notify("所有敵方城鎮皆已控制或結盟。");
+    return;
   }
+  notify(isEnemy(cities[origin]) ? "沒有其他未佔領的敵城。" : "所有敵方城鎮皆已控制或結盟。");
 }
 let resourceFocusIdx = -1;
 function focusNextResourceIsland() {
