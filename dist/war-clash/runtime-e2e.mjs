@@ -319,6 +319,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   ALLIED_RESERVE_MAX_RATIO, ALLIED_RESERVE_WEIGHT, UPRISING_CAPTURE_SECONDS, simulation, addBuilding, base, updateSmallIslandLabel, animateSmallIslandInhabitants, updateSmallIslandInhabitantActions, bribePirateStronghold, isPirateBribeActive, salvageDrops, shots, get pirateBribedByPlayer() { return pirateBribedByPlayer; }, set pirateBribedByPlayer(v) { pirateBribedByPlayer = v; }, get pirateBribeUntil() { return pirateBribeUntil; }, set pirateBribeUntil(v) { pirateBribeUntil = v; }, PIRATE_BRIBE_DURATION, isLandPointBlocked, syncCityUpgradeVisuals, buildSpecs,
 };`;
 
+  const keydownHandlers = [];
   const sandbox = {
     THREE: PatchedTHREE,
     ...modelsMod, ...navMod, ...cloudMod, ...audioMod, ...campMod, ...worldMod,
@@ -329,7 +330,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
     localStorage: localStorageMock,
     innerWidth: 1440, innerHeight: 900, devicePixelRatio: 1,
     performance: { now: () => Date.now() },
-    addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }), confirm: confirmAction, alert() {}, prompt: () => "", requestAnimationFrame: () => 1, cancelAnimationFrame: () => {},
+    addEventListener(type, handler) { if (type === "keydown") keydownHandlers.push(handler); }, removeEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }), confirm: confirmAction, alert() {}, prompt: () => "", requestAnimationFrame: () => 1, cancelAnimationFrame: () => {},
     setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {},
     URL, URLSearchParams, Blob,
     Event: class Event { constructor(t) { this.type = t; } },
@@ -357,7 +358,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
     if (previousLocation) Object.defineProperty(globalThis, "location", previousLocation);
     else delete globalThis.location;
   }
-  return { wc: sandbox.__WC__, mockDoc, asideTarget, localStorageMock };
+  return { wc: sandbox.__WC__, mockDoc, asideTarget, localStorageMock, keydownHandlers };
 }
 
 test("E2E-G1. 真實引擎啟動、84城初始化、無啟動期崩潰與右側戰術欄收合展開", () => {
@@ -5638,4 +5639,28 @@ test("空海軍地方產線：新舊地圖各 84 城可用真正的本地工位�
     }
     assert.deepEqual(missing,[],`${wc.campaignLayout}：${JSON.stringify(missing)}`);
   }
+});
+
+test("M 只切換天光，輸入、按住與全圖操作互不干擾", () => {
+  const { mockDoc, keydownHandlers } = bootRealEngine();
+  mockDoc.getElementById("overlay").hidden = true;
+  mockDoc.getElementById("action-confirm-dialog").open = false;
+  const lighting = mockDoc.getElementById("lightingtoggle");
+  const overview = mockDoc.getElementById("overview");
+  let overviewClicks = 0;
+  overview.click = () => { overviewClicks++; };
+  const press = (overrides = {}) => keydownHandlers.forEach(fn=>fn({
+    code:"KeyM",key:"m",target:{closest:()=>null},preventDefault(){},...overrides,
+  }));
+  const initial=lighting.textContent;
+  press();
+  const next=lighting.textContent;
+  assert.notEqual(next,initial);
+  assert.equal(overviewClicks,0);
+  press({repeat:true});
+  press({target:{closest:()=>({tagName:"INPUT"})}});
+  assert.equal(lighting.textContent,next);
+  lighting.click();
+  assert.notEqual(lighting.textContent,next);
+  assert.equal(overviewClicks,0);
 });

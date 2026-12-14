@@ -9408,7 +9408,6 @@ addEventListener("keydown", (e) => {
   if ($("#action-confirm-dialog").open) return;
   if (!$("#overlay")?.hidden) return;
   if (e.key === "Escape") cancel();
-  if (e.code === "KeyM" && !e.ctrlKey && !e.metaKey && !e.altKey) applyAtmosphere(atmosphereIdx + 1, true);
   if (e.defaultPrevented || e.target.closest?.(
     "button, a[href], input, select, textarea, [contenteditable]",
   )) return;
@@ -9436,8 +9435,8 @@ addEventListener("keydown", (e) => {
     togglePause();
   } else if (e.code === "KeyH" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     $("#homeview")?.click();
-  } else if (e.code === "KeyM" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    $("#overview")?.click();
+  } else if (e.code === "KeyM" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    applyAtmosphere(atmosphereIdx + 1, true);
   } else if (e.code === "KeyN" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     selectNextEnemyCity();
   } else if (e.code === "KeyG" && !e.ctrlKey && !e.metaKey && !e.altKey) {
