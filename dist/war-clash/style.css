@@ -2900,3 +2900,9 @@ aside.target.collapsed .target-title {
     white-space: normal;
   }
 }
+
+/* 世界全圖的面板不重複模糊變動中的戰場；近景與圖鑑保留原樣。 */
+#app.world-campaign.overview-active:not(.gallerymode) :is(header,.mission,.target,.dock,.worldnav button,.worldnav a,.city-label,#toast,#unitpanel,.map-label,.battlelog) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
