@@ -92,6 +92,9 @@ jobs:
       - name: Check offscreen rendering without affecting combat
         if: matrix.shard == 'core'
         run: node war-clash-offscreen-performance-browser-test.mjs
+      - name: Check switching the lightweight strategic overview and restoring near detail
+        if: matrix.shard == 'core'
+        run: node war-clash-strategic-overview-browser-test.mjs
       - name: Check the headquarters panel on desktop and touch
         if: matrix.shard == 'core'
         run: node war-clash-hq-panel-browser-test.mjs

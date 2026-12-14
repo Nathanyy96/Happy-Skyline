@@ -64,6 +64,8 @@ const overviewZoom = () => worldCampaign
   : Math.max(5100, 5600 / Math.min(1, camera.aspect));
 const maxCameraZoom = () => Math.max(650, overviewZoom() * 1.15);
 let overviewActive = false;
+let strategicCityPins = null;
+const strategicCityPinColors = [];
 function cameraUpdate(keepOverview = false) {
   overviewActive = keepOverview;
   $("#app").classList.toggle("overview-active", keepOverview);
@@ -18981,6 +18983,40 @@ function setCityRenderAttachment(parent, group, visible) {
     parent.remove(group);
   }
 }
+function updateStrategicCityPins() {
+  if (!strategicCityPins?.visible) return;
+  const color = new THREE.Color();
+  let dirty = false;
+  for (let i = 0; i < cities.length; i++) {
+    const c = cities[i];
+    const next = i === selected && !selectedResourceIsland ? 0x93d2f5
+      : c.owned ? 0xd9ee91 : playerAllied(c) ? 0x7ed9b3 : 0xf2cbb1;
+    if (strategicCityPinColors[i] === next) continue;
+    strategicCityPinColors[i] = next;
+    strategicCityPins.setColorAt(i, color.setHex(next));
+    dirty = true;
+  }
+  if (dirty) strategicCityPins.instanceColor.needsUpdate = true;
+}
+function showStrategicCityPins(active) {
+  if (active && !strategicCityPins) {
+    strategicCityPins = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), cities.length);
+    strategicCityPins.name = "strategic-city-pins";
+    const matrix = new THREE.Matrix4();
+    for (let i = 0; i < cities.length; i++) {
+      const c = cities[i], size = c.name.includes("首") ? 12 : 9;
+      matrix.makeScale(size, 2, size);
+      matrix.setPosition(c.x, 3, c.z);
+      strategicCityPins.setMatrixAt(i, matrix);
+    }
+    strategicCityPins.instanceMatrix.needsUpdate = true;
+    strategicCityPins.computeBoundingSphere();
+    scene.add(strategicCityPins);
+  }
+  if (strategicCityPins) strategicCityPins.visible = active;
+  if (active) updateStrategicCityPins();
+}
 function positionCityLabels() {
   cityLabelsDirty = false;
   camera.updateMatrixWorld();
@@ -18990,7 +19026,11 @@ function positionCityLabels() {
   const bottom = fullOverview ? innerHeight - 48 : dock.offsetTop - 15;
   const width = innerWidth, height = innerHeight;
   const lowDetail = qualityMode === 1 || (qualityMode === 0 && autoLow);
-  for (const batch of vegetationBatches) batch.visible = !lowDetail || zoom <= 260;
+  // 全圖只略過遠距離看不清的樹群。地形、城鎮、部隊標記與戰局照常；
+  // 拉回近景後同一幀恢復原畫質設定，不改渲染解析度或任何模擬步進。
+  const strategicOverview = worldCampaign && overviewActive && zoom > 2200;
+  showStrategicCityPins(strategicOverview);
+  for (const batch of vegetationBatches) batch.visible = !strategicOverview && (!lowDetail || zoom <= 260);
   for (const { mesh, detailed, economical } of terrainSurfaceMaterials) {
     mesh.material = lowDetail ? economical : detailed;
   }
@@ -19020,8 +19060,9 @@ function positionCityLabels() {
   for (let i = 0; i < cities.length; i++) {
     const c = cities[i];
     const inView = cityFrustum.intersectsSphere(c.bounds);
-    setCityRenderAttachment(scene, c.mesh, inView);
-    setCityRenderAttachment(c.mesh, c.streetDetails, inView && zoom <= (lowDetail ? 140 : 260) &&
+    // 全圖用合批城標代替縮成幾個像素的立體街廓；原城名與點選仍用原資料。
+    setCityRenderAttachment(scene, c.mesh, inView && !strategicOverview);
+    setCityRenderAttachment(c.mesh, c.streetDetails, inView && !strategicOverview && zoom <= (lowDetail ? 140 : 260) &&
       (c.x - focus.x) ** 2 + (c.z - focus.z) ** 2 <= zoom ** 2);
     const p = labelProjection.set(c.x, 7, c.z).project(camera);
     const x = (p.x * 0.5 + 0.5) * width;
@@ -19258,6 +19299,7 @@ function frame(now) {
   }
   if (battlePaused && !viewChanged && now - lastBattleRender < 80) return;
   updateBars();
+  updateStrategicCityPins();
   if (!battlePaused) {
     seaTex.offset.x = (seaTex.offset.x + dt * 0.014) % 1;
     seaTex.offset.y = (seaTex.offset.y + dt * 0.005) % 1;
