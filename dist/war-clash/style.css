@@ -2855,3 +2855,13 @@ aside.target.collapsed .target-title {
 .facility-hit-label i { height:3px; background:#4a3531; overflow:hidden; margin-top:3px; }
 .facility-hit-label i span { display:block; height:100%; background:#ffba74; }
 .facility-hit-label.destroyed { border-color:#fb9379; color:#ffd0c9; }
+
+/* 手機雙欄不得重疊；保留基地／存檔與右側戰術欄的獨立操作區。 */
+@media (max-width: 560px) {
+  #app .target {
+    max-width: calc(100% - var(--mission-right, 168px) - 18px);
+    min-width: 0;
+  }
+  .target #targetname { overflow-wrap: anywhere; }
+  .target #targetcity { min-width: 0; max-width: 100%; }
+}

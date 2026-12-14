@@ -33,6 +33,8 @@ jobs:
         run: |
           npm install --no-save --no-package-lock playwright@1.56.1
           npx playwright install --with-deps chromium
+      - name: Check mobile save controls with the tactical panel open
+        run: node war-clash-mobile-save-ui-browser-test.mjs
       - name: Run the game regression suite in Chromium
         run: node war-clash-browser-test.mjs
 
