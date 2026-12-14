@@ -18275,7 +18275,8 @@ installCloud({
         "瀏覽器未允許本機儲存，請啟用網站儲存後再載入；目前戰役仍保留。",
       );
     }
-    resetting = false;
+    // 還原已寫入，禁止舊頁面的卸載及自動存檔覆寫新戰役。
+    resetting = true;
     onSuccess?.();
     location.reload();
   },

@@ -18,7 +18,7 @@ const storageScript = new vm.Script(fs.readFileSync(path.join(dir, "storage.js")
   .replace(/^export /gm, ""), { filename: "storage.js" });
 const htmlIds = new Set([...indexHtml.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 
-function bootRealEngine(initialCampaign, world = false, confirmAction = () => { throw Error("遊戲不得開啟瀏覽器確認框"); }) {
+function bootRealEngine(initialCampaign, world = false, confirmAction = () => { throw Error("遊戲不得開啟瀏覽器確認框"); }, restoreHooks = null) {
   class MockClassList {
     constructor(el) { this.el = el; this.set = new Set(); }
     add(...cs) { cs.forEach((c) => c && this.set.add(c)); }
@@ -322,10 +322,14 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   const sandbox = {
     THREE: PatchedTHREE,
     ...modelsMod, ...navMod, ...cloudMod, ...audioMod, ...campMod, ...worldMod,
+    ...(restoreHooks ? { installCloud: (options) => {
+      restoreHooks.options = options;
+      return cloudMod.installCloud(options);
+    } } : {}),
     Option: MockOption, ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
     document: mockDoc, window: null, globalThis: null,
     navigator: { userAgent: "NodeE2E", clipboard: { writeText: async () => {} } },
-    location: { search: "", href: "http://localhost/", protocol: "http:" },
+    location: { search: "", href: "http://localhost/", protocol: "http:", reload: () => restoreHooks?.onReload?.() },
     localStorage: localStorageMock,
     innerWidth: 1440, innerHeight: 900, devicePixelRatio: 1,
     performance: { now: () => Date.now() },
@@ -5637,5 +5641,55 @@ test("空海軍地方產線：新舊地圖各 84 城可用真正的本地工位�
       }
     }
     assert.deepEqual(missing,[],`${wc.campaignLayout}：${JSON.stringify(missing)}`);
+  }
+});
+
+
+test("備份還原成功後，舊畫面存檔不覆寫匯入戰役", () => {
+  const hooks = { reloads: 0 };
+  const { wc, localStorageMock } = bootRealEngine(undefined, false, undefined, hooks);
+  const activeKey = "warclash-save", backupKey = "warclash-local-before-cloud";
+  wc.money = 2400;
+  wc.save();
+  const original = JSON.parse(localStorageMock.getItem(activeKey));
+  const imported = { ...original, money: 1510, time: original.time + 15 };
+  hooks.onReload = () => { hooks.reloads++; hooks.options.save(); };
+  let notified = 0;
+  hooks.options.replaceState(imported, () => { notified++; hooks.options.save(); });
+  assert.equal(notified, 1);
+  assert.equal(hooks.reloads, 1);
+  assert.equal(JSON.parse(localStorageMock.getItem(activeKey)).money, imported.money);
+  assert.equal(JSON.parse(localStorageMock.getItem(activeKey)).time, imported.time);
+  assert.deepEqual(JSON.parse(localStorageMock.getItem(backupKey)), original);
+  wc.money = 1000;
+  hooks.options.save();
+  assert.equal(JSON.parse(localStorageMock.getItem(activeKey)).money, imported.money);
+});
+
+test("備份還原遇到瀏覽器儲存失敗時，保留目前戰役且仍可正常存檔", () => {
+  for (const failedStage of ["backup", "active"]) {
+    const hooks = {};
+    const { wc, localStorageMock } = bootRealEngine(undefined, false, undefined, hooks);
+    const activeKey = "warclash-save", backupKey = "warclash-local-before-cloud";
+    wc.money = 2800;
+    wc.save();
+    const original = JSON.parse(localStorageMock.getItem(activeKey));
+    const imported = { ...original, money: 1100 };
+    const originalSet = localStorageMock.setItem;
+    localStorageMock.setItem = (key, value) => {
+      if (failedStage === "backup" ? key === backupKey : key === activeKey && JSON.parse(value).money === imported.money) {
+        throw new Error("在測試環境模擬瀏覽器拒絕儲存");
+      }
+      originalSet(key, value);
+    };
+    hooks.onReload = () => { assert.fail("寫入失敗不得重整"); };
+    hooks.options.replaceState(imported, () => { assert.fail("寫入失敗不得回報成功"); });
+    assert.deepEqual(JSON.parse(localStorageMock.getItem(activeKey)), original);
+    if (failedStage === "active") assert.deepEqual(JSON.parse(localStorageMock.getItem(backupKey)), original);
+    else assert.equal(localStorageMock.getItem(backupKey), null);
+    localStorageMock.setItem = originalSet;
+    wc.money = 2925;
+    hooks.options.save();
+    assert.equal(JSON.parse(localStorageMock.getItem(activeKey)).money, 2925);
   }
 });
