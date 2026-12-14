@@ -7122,3 +7122,60 @@ for (const reload of [false, true]) test(`盟城港口航行中摧毀時保留�
   assert.ok(cargo.every(u=>!u.dead && !u.ferry && wc.cityIsland(u)===wc.cityIsland(wc.base)));
   assert.match(wc.playerVoyageStatus(id),/返航完成.*3 支已安全卸載/);
 });
+
+for (const reload of [false, true]) test(`協防目的港與出發港均損毀時轉返總部（${reload ? "讀檔" : "不中斷"}）`, () => {
+  let ctx = bootRealEngine(undefined, true);
+  let { wc } = ctx;
+  wc.setAutoMuster(false);
+  for (const unit of wc.units) unit.dead = true;
+  let origin = wc.cities.find(c=>c.name==="琥珀外港");
+  let target = wc.cities.find(c=>c.name==="南熔首府");
+  const id = target.index, originId = origin.index;
+  wc.capture(origin);
+  assert.ok(origin.owned && wc.joinPlayerAlliance(target, true));
+  assert.notEqual(wc.cityIsland(target), wc.cityIsland(origin));
+  const addPort = (city) => wc.addCityFacility(city, "port", null, city.harborOutpost.post);
+  const port = (c) => c.facilities.find(f=>f.type==="port" &&
+    Math.hypot(f.x-c.harborOutpost.post.x,f.z-c.harborOutpost.post.z)<1);
+  assert.ok(addPort(origin) && addPort(target));
+  const dock = origin.landingPosition;
+  const ramp = wc.ferryBoardingPoint(dock.inland);
+  let ship = wc.addUnit("troopship",false,dock.x,dock.z,true);
+  let cargo = ["tank","apc","recon"].map(type=>wc.addUnit(type,false,ramp.x,ramp.z,true));
+  assert.equal(wc.dispatchPlayerSupportToAlly(id),3);
+  assert.equal(ship.ferryOriginCity,originId);
+  for (let i=0;i<120&&ship.ferryStage==="boarding";i++) wc.simulation(1/30);
+  assert.equal(ship.ferryStage,"outbound");
+  assert.ok(cargo.every(u=>u.ferry===ship && u.mode==="aboard"));
+  const stage={x:dock.x+16,z:dock.z};
+  assert.ok(wc.waterRouteClear(dock,stage)&&wc.seaHullClear(stage.x,stage.z,3.2));
+  for (const unit of [ship,...cargo]) Object.assign(unit,stage);
+  for (const c of [origin,target]) assert.ok(wc.applyFacilityCombatDamage(port(c),port(c).hp));
+  if (reload) {
+    wc.save();
+    const stored=JSON.parse(ctx.localStorageMock.getItem("warclash-save"));
+    ctx=bootRealEngine(campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:stored})),true);
+    wc=ctx.wc; origin=wc.cities[originId];target=wc.cities[id];
+    ship=wc.units.find(u=>!u.dead&&u.ferrySupport&&u.ferryDestination===id);
+    cargo=wc.units.filter(u=>!u.dead&&u.ferry===ship);
+    assert.equal(ship.ferryStage,"outbound");
+    assert.equal(ship.ferryOriginCity,originId);
+    assert.equal(cargo.length,3);
+    for (const unit of [ship,...cargo]) assert.deepEqual([unit.x,unit.z],[stage.x,stage.z]);
+    assert.equal(port(origin).hp,0);assert.equal(port(target).hp,0);
+  }
+  wc.simulation(1/30);
+  assert.equal(ship.ferryStage,"returnDock");
+  wc.simulation(1/30);
+  assert.equal(ship.ferryOriginCity,undefined,"不得用已摧毀的出發港卸載");
+  for(let i=0;i<3600&&ship.ferryStage;i++){
+    const previous=[ship.x,ship.z];
+    wc.simulation(1/30);
+    assert.ok(Math.hypot(ship.x-previous[0],ship.z-previous[1])<3.6);
+    if(ship.ferryStage) assert.ok(cargo.every(u=>!u.dead&&u.ferry===ship&&u.mode==="aboard"));
+  }
+  assert.equal(ship.ferryStage,undefined);
+  assert.deepEqual(Array.from(cargo,u=>u.type).sort(),["apc","recon","tank"]);
+  assert.ok(cargo.every(u=>!u.dead&&!u.ferry&&wc.cityIsland(u)===wc.cityIsland(wc.base)));
+  assert.match(wc.playerVoyageStatus(id),/返航完成.*3 支已安全卸載/);
+});

@@ -15600,6 +15600,7 @@ function releaseFerry(ship, cargo) {
   ship.ferryManifestSize = undefined;
   ship.ferryLeftAshore = undefined;
   ship.ferryProgress = null;
+  ship.defenseReturnRetryAt = undefined;
   if (ship.recoveryMission) {
     const truck = ship.rescueTruck;
     const victim = ship.rescueVictim;
@@ -16176,6 +16177,25 @@ function updateFerries(dt) {
     if (!ship.enemy && originCity && (!originCity.owned || originCity.uprising)) {
       if (stage === "boarding") { recallFerry(ship); continue; }
       ship.ferryOriginCity = undefined;
+      originCity = null;
+    }
+    // 已登船的協防部隊不得在損毀的出發港卸載。只採用仍可達的原始總部泊位；
+    // 若總部或水路暫不可用，保留整艘船與載員，待原港恢復或總部可用再重試。
+    if (returning && ordinaryPlayerFerry(ship) && ship.ferrySupport && originCity &&
+        defensiveFerryPortDestroyed(originCity)) {
+      if (time < (ship.defenseReturnRetryAt ?? 0)) continue;
+      const hq = headquartersDefenseSite();
+      if (hq?.landingPosition !== ferryDock || !connectedRecoveryBerths(ship, ferryDock)) {
+        if (ship.defenseReturnRetryAt == null)
+          logBattle(`${originCity.name}：出發港已摧毀，沒有可達的總部泊位；運輸艦保留載員等待。`, "warn", originCity);
+        ship.defenseReturnRetryAt = time + 3;
+        continue;
+      }
+      logBattle(`${originCity.name}：出發港已摧毀，運輸艦改返指揮總部。`, "warn", originCity);
+      ship.ferryOriginCity = undefined;
+      ship.defenseReturnRetryAt = undefined;
+      ship.rescueBerthHold = ship.rescueBerthApproach = null;
+      ship.navalRoute = ship.ferryProgress = null;
       originCity = null;
     }
     const dock = originCity?.landingPosition ?? ferryDock;
