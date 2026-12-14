@@ -301,6 +301,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   get playerAlliance() { return playerAlliance; },
   get playerCityName() { return playerCityName; }, get won() { return won; },
   triggerCityUprising, landAvoidanceWaypoint, warningZoneIntersects, cityPatrolScanRadius, advanceUnit, specs,
+  dispatchAiIslandExpedition, ferryBoardingPoint,
   campaignLayout, islands, cities, units, buildings, navalRoute, updateFerries, dispatchArmyEvacuations, placementIssue, developedIncome, cityStockCap, resourceIslands, waterRouteClear, ferryDock, groundCanMove, isSolidIslandLand, cityIsland, navalWaypoint, seaHullClear, retreatDestination,
   allianceGovernance, activeAllianceVotes, allianceJointTargets, attackOrders, updateAttackOrders, updatePlayerWarAttrition, showAllyInvite, rivalMissions, updateResourceIslandsAndAlliedOffensives,
   battleLogEntries, updateCityAlliances, alliedDefenseCalls, PLAYER_HQ_DEFENSE, headquartersDefenseSite, playerHQThreatened, cityUnderAttack, updateAllianceDefense, needsAlliedSupport, dispatchPlayerSupportToAlly,
@@ -6998,4 +6999,79 @@ for (const reload of [false, true]) test(`兩艘普通運輸艦在同一出航�
   const cargo = ships.map(s => wc.units.filter(u => !u.dead && u.ferry === s && u.mode === "aboard"));
   assert.deepEqual(cargo.map(row => row.length), [4, 3]);
   assert.ok(cargo[0].every(u => u.type === "tank") && cargo[1].every(u => u.type === "apc"));
+});
+
+for (const reload of [false, true]) test(`玩家和 AI 運輸艦依序共用同一外島登陸入口（${reload ? "讀檔" : "不中斷"}）`, () => {
+  let ctx = bootRealEngine(undefined, true);
+  let { wc } = ctx;
+  for (const u of wc.units) u.dead = true;
+  wc.setDefenseRaids(true);
+  const home = wc.cities.find(city => city.name === "南河港");
+  const origin = home.landingPosition;
+  let ai = wc.addUnit("landing", true, origin.x, origin.z, true);
+  Object.assign(ai, { guardCity: home.index, mode: "guard" });
+  const ramp = wc.ferryBoardingPoint(origin.inland);
+  for (let i = 0; i < 4; i++) Object.assign(wc.addUnit("apc", true, ramp.x, ramp.z, true),
+    { guardCity: home.index, mode: "guard" });
+  assert.ok(wc.dispatchAiIslandExpedition());
+  const id = ai.ferryIsland;
+  let island = wc.resourceIslands[id];
+  assert.ok(island?.landingPosition?.inland && island.controller === "neutral");
+  let dock = island.landingPosition;
+  const hq = wc.ferryDock, playerRamp = wc.ferryBoardingPoint(hq.inland);
+  let player = wc.addUnit("troopship", false, hq.x, hq.z, true);
+  for (let i = 0; i < 4; i++) wc.addUnit("tank", false, playerRamp.x, playerRamp.z, true);
+  wc.selectResourceIsland(island);
+  ctx.mockDoc.getElementById("squad-size").value = "4";
+  ctx.mockDoc.getElementById("attack").click();
+  assert.equal(player.ferryIsland, id);
+  assert.equal(player.ferryStage, "boarding");
+  assert.equal(ai.ferryStage, "boarding");
+  let active = [player, ai];
+  let cargo = active.map(ship => wc.units.filter(u => !u.dead && u.ferry === ship));
+  assert.deepEqual(cargo.map(row => row.length), [4, 2]);
+  for (let step = 0; step < 120 && active.some(s => s.ferryStage === "boarding"); step++) wc.simulation(1/30);
+  assert.ok(active.every(s => s.ferryStage === "outbound") && cargo.flat().every(u => u.mode === "aboard"));
+  // 只在隔離測試中把兩個有效航次擺在水域；驗收開始後不再搬移船或乘員。
+  for (let i = 0; i < 2; i++) {
+    const start = { x: dock.x + (i ? 19 : 11), z: dock.z };
+    assert.ok(wc.waterRouteClear(start, dock));
+    Object.assign(active[i], start, { navalRoute:null, ferryProgress:null, progressWatch:null });
+    for (const u of cargo[i]) Object.assign(u, start);
+  }
+  let resumed = !reload, sawWaiting = false;
+  const landed = new Set();
+  for (let step = 0; step < 930 && landed.size < 2; step++) {
+    const prior = active.map(u => ({x:u.x,z:u.z,stage:u.ferryStage}));
+    wc.simulation(1/30);
+    if (Math.max(...active.map(u => Math.hypot(u.x - dock.x, u.z - dock.z))) < 29)
+      assert.ok(Math.hypot(player.x - ai.x, player.z - ai.z) >= 6.35, "同一外島入口不能重疊");
+    for (let i = 0; i < 2; i++) {
+      const ship = active[i];
+      assert.ok(Math.hypot(ship.x - prior[i].x, ship.z - prior[i].z) <= 3.6, "靠岸不應跳過等待水域");
+      if (prior[i].stage === "outbound" && ship.ferryStage === "returnCoast") {
+        assert.ok(cargo[i].every(u => !u.dead && !u.ferry && wc.cityIsland(u) === island && u.resourceTarget === island));
+        landed.add(i);
+      }
+    }
+    if (active.some(s => s.rescueBerthHold?.destination === dock)) sawWaiting = true;
+    if (!resumed && landed.size === 1 && sawWaiting) {
+      wc.save();
+      const stored = JSON.parse(ctx.localStorageMock.getItem("warclash-save"));
+      ctx = bootRealEngine(campMod.readCampaignFile(JSON.stringify({
+        format:"war-clash-campaign", version:1, campaign:stored
+      })), true);
+      wc = ctx.wc;
+      island = wc.resourceIslands[id]; dock = island.landingPosition;
+      player = wc.units.find(s => !s.dead && !s.enemy && s.type === "troopship");
+      ai = wc.units.find(s => !s.dead && s.enemy && s.type === "landing");
+      active = [player, ai];
+      cargo = active.map((ship, i) => wc.units.filter(u => !u.dead &&
+        (u.ferry === ship || landed.has(i) && u.type === (i ? "apc" : "tank") && u.resourceTarget === island)));
+      assert.deepEqual(cargo.map(row => row.length), [4, 2]);
+      resumed = true;
+    }
+  }
+  assert.deepEqual([...landed].sort(), [0, 1]);
+  assert.ok(sawWaiting && resumed);
 });

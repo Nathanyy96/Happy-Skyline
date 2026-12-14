@@ -15698,12 +15698,28 @@ function nearbyOrdinaryDepartureDock(ship) {
   // 只鎖真正仍在起航泊位附近的船；重讀存檔也可用船的位置重建。
   return Math.hypot(ship.x - dock.x, ship.z - dock.z) < (ship.disabled ? 7 : 30) ? dock : null;
 }
+function resourceArrivalDock(ship) {
+  return (ordinaryPlayerFerry(ship) || ship.aiIslandExpedition) &&
+    resourceIslands[ship.ferryIsland]?.landingPosition || null;
+}
+function isResourceBerthInbound(ship, dock) {
+  return ["outbound", "crossing", "arrival"].includes(ship.ferryStage) &&
+    resourceArrivalDock(ship) === dock;
+}
+function nearbyResourceExitDock(ship) {
+  const dock = ship.ferryStage?.startsWith("return") && resourceArrivalDock(ship);
+  return dock && Math.hypot(ship.x - dock.x, ship.z - dock.z) < (ship.disabled ? 7 : 30) ? dock : null;
+}
+function resourceLaunchHome(ship) {
+  const home = cities[ship.enemy ? ship.guardCity : ship.ferryOriginCity];
+  return (ship.enemy || home?.owned && !home.uprising ? home?.landingPosition : null) ?? ferryDock;
+}
 function clearBerthAfterReturn(ship, dock) {
   if (units.some(other => other !== ship && !other.dead && returningFerryDock(other) === dock)) {
     ship.rescueBerthExit = {destination:dock, point:null, retryAt:time};
   }
 }
-function distinctRescueAnchorage(ship, dock, clearing = false, departure = null) {
+function distinctRescueAnchorage(ship, dock, clearing = false, departure = null, departureGoal = null) {
   const radius = shipHullRadius(ship.type);
   const dx = ship.x - dock.x, dz = ship.z - dock.z;
   const distance = Math.hypot(dx, dz);
@@ -15756,7 +15772,7 @@ function distinctRescueAnchorage(ship, dock, clearing = false, departure = null)
     }
     return true;
   };
-  const departureTarget = departure && ferryMissionDestination(departure)?.landingPosition;
+  const departureTarget = departureGoal ?? (departure && ferryMissionDestination(departure)?.landingPosition);
   const departureLeg = departureTarget && navalRoute(dock, departureTarget)
     .find(waypoint => Math.hypot(waypoint.x - dock.x, waypoint.z - dock.z) > 2);
   const clearDepartureLane = point => {
@@ -15810,7 +15826,7 @@ function occupyRescueBerth(ship, destination, city, cargo, dt) {
   const dockDistance = Math.hypot(ship.x - destination.x, ship.z - destination.z);
   const pendingHold = ship.rescueBerthHold?.destination === destination ? ship.rescueBerthHold : null;
   const inBerthQueue = !!pendingHold || dockDistance < 26 || ship.rescueBerthApproach === destination;
-  let blocked = false, clearingLock = false, departure = null;
+  let blocked = false, clearingLock = false, departure = null, departureGoal = null;
   if (inBerthQueue) {
     for (const other of units) {
       if (other === ship || other.dead) continue;
@@ -15820,12 +15836,34 @@ function occupyRescueBerth(ship, destination, city, cargo, dt) {
         clearingLock = other.rescueBerthExit?.destination === destination;
         if (ship.ferryStage === "boarding" && other.ferryStage === "boarding" &&
             ordinaryPlayerFerry(ship) && ordinaryPlayerFerry(other)) departure = other;
+        if (resourceArrivalDock(ship) === destination && resourceArrivalDock(other) === destination) {
+          departure = other;
+          departureGoal = resourceLaunchHome(other);
+        }
+        break;
+      }
+      if (ship.rescueBerthApproach !== destination && isResourceBerthInbound(ship, destination) &&
+          !other.disabled && other.rescueBerthHold?.destination !== destination &&
+          isResourceBerthInbound(other, destination) &&
+          Math.hypot(other.x - destination.x, other.z - destination.z) < dockDistance - 0.05) {
+        // 還沒人預約時先讓靠近者進泊，避免名單前面的遠船穿過已在港口前的船。
+        blocked = true;
+        departure = other;
+        departureGoal = resourceLaunchHome(other);
         break;
       }
       if (nearbyOrdinaryDepartureDock(other) === destination) {
         blocked = true;
         clearingLock = true;
         if (ship.ferryStage === "boarding" && ordinaryPlayerFerry(ship)) departure = other;
+        break;
+      }
+      if (nearbyResourceExitDock(other) === destination) {
+        blocked = clearingLock = true;
+        if (resourceArrivalDock(ship) === destination) {
+          departure = other;
+          departureGoal = resourceLaunchHome(other);
+        }
         break;
       }
       if (inbound && other.recoveryMission && ferryMissionDestination(other) === city &&
@@ -15849,7 +15887,7 @@ function occupyRescueBerth(ship, destination, city, cargo, dt) {
   if (blocked) {
     ship.rescueBerthApproach = null;
     if (!pendingHold || !pendingHold.point && time >= pendingHold.retryAt) {
-      ship.rescueBerthHold = {destination, point:distinctRescueAnchorage(ship, destination, false, departure), retryAt:time + 2};
+      ship.rescueBerthHold = {destination, point:distinctRescueAnchorage(ship, destination, false, departure, departureGoal), retryAt:time + 2};
     }
     const hold = ship.rescueBerthHold.point;
     // 前船正在清泊時保留等候位置，但不讓後船橫穿移動中的出港路徑。
@@ -16131,7 +16169,8 @@ function updateFerries(dt) {
     const destination = returning || stage === "boarding" ? dock : city.landingPosition;
     // 一般返航與拖救共用同一個實際泊位；保留排隊中船載的陸軍，等待不算航路失效。
     const boardingAtOrigin = stage === "boarding" && ordinaryPlayerFerry(ship);
-    if ((returning || boardingAtOrigin) && !occupyRescueBerth(ship, destination, city, cargo, dt)) {
+    const arrivingAtResource = isResourceBerthInbound(ship, destination);
+    if ((returning || boardingAtOrigin || arrivingAtResource) && !occupyRescueBerth(ship, destination, city, cargo, dt)) {
       ship.ferryProgress = null;
       continue;
     }
@@ -16249,6 +16288,7 @@ function updateFerries(dt) {
         if (island && (!ship.enemy || ship.aiIslandExpedition)) Object.assign(unit,
           { mode:"guard",target:null,resourceTarget:island,guardAnchor:null });
       });
+      if (arrivingAtResource) ship.rescueBerthApproach = null;
       ship.ferryStage = ship.enemy && !ship.aiIslandExpedition ? "aidStandby" : "returnCoast";
       recordFerryOutcome(ship, `已登陸 · ${cargo.length} 支已卸載${ship.ferryManifestSize > cargo.length
         ? `、途中損失 ${ship.ferryManifestSize - cargo.length} 支` : ""}`);
