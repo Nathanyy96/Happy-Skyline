@@ -88,6 +88,12 @@ try {
         const largeClose=await close.boundingBox(), logBox=await panel.boundingBox();
         assert.equal(await targetAt(largeClose),"closelog");
         assert(largeClose.height>=44&&largeClose.width>=44&&logBox.y+logBox.height<=height);
+        if (width===360&&height===780) {
+          // 手機直式另驗證觸控；先暫停，避免戰報更新覆寫純版面測試列。
+          const pause = page.locator("#pause");
+          if (await pause.getAttribute("aria-label") === "暫停遊戲") await pause.tap();
+          assert.equal(await pause.getAttribute("aria-label"),"繼續遊戲");
+        }
         // 只填測試列驗證大量清單的捲動，不計入戰役事件驗收。
         const list=page.locator("#battleloglist");
         await list.evaluate(el=>{
@@ -104,6 +110,22 @@ try {
         await page.waitForFunction(()=>document.querySelector("#battleloglist").scrollTop>0);
         const afterScroll=await close.boundingBox();
         assert.deepEqual(afterScroll,largeClose,"捲動清單不移動關閉按鈕");
+        if (width===360&&height===780) {
+          // 驗證手機真實滑動可捲動清單，保留原本的滾輪驗證。
+          await list.evaluate(el=>{el.scrollTop=0;}); // 從清單頂端另驗證觸控。
+          const touch = await page.context().newCDPSession(page);
+          const x = Math.round(listBox.x + listBox.width/2);
+          const bottom = Math.round(listBox.y + listBox.height*.8), top = Math.round(listBox.y + 4);
+          await touch.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y:bottom}]});
+          for(let step=1;step<=8;step++) {
+            await touch.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x,y:bottom+(top-bottom)*step/8}]});
+            await page.waitForTimeout(25);
+          }
+          await touch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+          await page.waitForFunction(()=>document.querySelector("#battleloglist").scrollTop>0);
+          await touch.detach();
+          assert.deepEqual(await close.boundingBox(),largeClose,"手機捲動也不移動關閉按鈕");
+        }
         await close.tap();
         await panel.waitFor({state:"hidden"});
       }
