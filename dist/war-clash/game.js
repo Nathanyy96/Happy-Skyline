@@ -14498,10 +14498,21 @@ function updateFerries(dt) {
       continue;
     }
     const cargo = [];
+    let disabledAshore = 0;
+    const playerPickup = ship.ferryStage === "pickup" && ordinaryPlayerFerry(ship);
     for (const unit of units) {
       if (unit.ferry !== ship) continue;
-      if (unit.disabled && unit.mode !== "aboard") unit.ferry = null;
-      else if (!unit.dead) cargo.push(unit);
+      if (unit.disabled && unit.mode !== "aboard") {
+        unit.ferry = null;
+        if (playerPickup && !unit.dead) disabledAshore++;
+      } else if (!unit.dead) cargo.push(unit);
+    }
+    if (disabledAshore) {
+      // 仍活著的失能部隊留在岸上待救；與登船後損失分開記錄。
+      const left = ship.ferryLeftAshore ?? 0;
+      ship.ferryManifestSize ??= cargo.length + left + disabledAshore;
+      ship.ferryLeftAshore = Math.min(ship.ferryManifestSize, left + disabledAshore);
+      if (!ship.dead && !cargo.length) ship.ferryStage = "returnDock";
     }
     if (ship.dead || (!cargo.length && ship.ferryStage !== "aidStandby" && !ship.ferryStage.startsWith("return"))) {
       const reportLoss = ordinaryPlayerFerry(ship) && (cargo.length || ship.ferryManifestSize);

@@ -5639,3 +5639,75 @@ test("空海軍地方產線：新舊地圖各 84 城可用真正的本地工位�
     assert.deepEqual(missing,[],`${wc.campaignLayout}：${JSON.stringify(missing)}`);
   }
 });
+
+test("玩家撤運：登船前失能仍存活，不得列為海運損失", () => {
+  let { wc, mockDoc, localStorageMock } = bootRealEngine();
+  const island = wc.resourceIslands.find(i => i.landingPosition);
+  const target = wc.resourceIslands.indexOf(island);
+  for (const u of wc.units) u.dead = true;
+  Object.assign(island, {controller:"neutral", outpost:false});
+  const shore = island.landingPosition.inland;
+  assert.notEqual(wc.cityIsland(shore), wc.cityIsland(wc.base), "確須跨海撤退");
+  const ship = wc.addUnit("landing", false, island.landingPosition.x, island.landingPosition.z, true);
+  const [wounded, returned] = Array.from({length:2}, () => Object.assign(
+    wc.addUnit("tank", false, shore.x, shore.z, true),
+    {mode:"guard", resourceTarget:island}));
+  wc.selectResourceIsland(island);
+  mockDoc.getElementById("retreatfront").click();
+  assert.deepEqual([wounded.mode, returned.mode], ["retreat","retreat"]);
+  wc.dispatchArmyEvacuations();
+  assert.ok(wounded.ferry === ship && returned.ferry === ship);
+  assert.equal(ship.ferryStage, "pickup");
+  const origin = [wounded.x, wounded.z];
+  Object.assign(wounded, {disabled:true, hp:1, mode:"disabled"});
+  wc.time += 0.25;
+  wc.updateFerries(0.25);
+  assert.equal(wounded.ferry, null);
+  assert.deepEqual([wounded.x,wounded.z], origin);
+  assert.equal(returned.mode, "aboard");
+  assert.equal(ship.ferryStage, "returnDock");
+  wc.save();
+  const campaign = JSON.parse(localStorageMock.getItem("warclash-save"));
+  const portable = campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign}));
+  ({wc,mockDoc} = bootRealEngine(portable));
+  const reloadedShip = wc.units.find(u => u.ferryStage === "returnDock");
+  const ashore = wc.units.find(u => !u.dead && !u.enemy && u.type === "tank" && u.disabled);
+  const aboard = wc.units.find(u => u.ferry === reloadedShip && u.mode === "aboard");
+  assert.ok(ashore && aboard);
+  for (let i=0; i<6000 && reloadedShip.ferryStage; i++) {
+    wc.time += 0.1;
+    wc.updateFerries(0.1);
+    assert.ok(!wc.isSolidIslandLand(reloadedShip.x,reloadedShip.z));
+  }
+  assert.equal(reloadedShip.ferryStage, undefined);
+  assert.ok(!ashore.dead && ashore.disabled && !ashore.ferry);
+  assert.deepEqual([ashore.x,ashore.z], origin);
+  assert.ok(!aboard.dead && !aboard.ferry && wc.cityIsland(aboard) === wc.cityIsland(wc.base));
+  assert.match(wc.playerVoyageStatus(target,true), /1 支已安全卸載、1 支未登船，留在外島/);
+  assert.doesNotMatch(wc.playerVoyageStatus(target,true), /損失/);
+});
+
+test("玩家撤運：全數在岸上失能時空船可返泊，不虛報損失", () => {
+  const { wc, mockDoc } = bootRealEngine();
+  const island = wc.resourceIslands.find(i => i.landingPosition);
+  const target = wc.resourceIslands.indexOf(island);
+  for (const u of wc.units) u.dead = true;
+  Object.assign(island,{controller:"neutral",outpost:false});
+  const ship = wc.addUnit("landing",false,wc.ferryDock.x,wc.ferryDock.z,true);
+  const shore = island.landingPosition.inland;
+  const wounded = Object.assign(wc.addUnit("tank",false,shore.x,shore.z,true),
+    {mode:"guard",resourceTarget:island});
+  wc.selectResourceIsland(island);
+  mockDoc.getElementById("retreatfront").click();
+  wc.dispatchArmyEvacuations();
+  assert.equal(wounded.ferry,ship);
+  assert.equal(ship.ferryStage,"pickup");
+  Object.assign(wounded,{mode:"disabled",disabled:true,hp:1});
+  wc.updateFerries(0.25);
+  assert.equal(ship.ferryStage,undefined);
+  assert.equal(wounded.ferry,null);
+  assert.ok(!wounded.dead);
+  assert.deepEqual([wounded.x,wounded.z],[shore.x,shore.z]);
+  assert.match(wc.playerVoyageStatus(target,true),/無部隊登船、1 支未登船，留在外島/);
+  assert.doesNotMatch(wc.playerVoyageStatus(target,true),/損失/);
+});
