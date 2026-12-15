@@ -275,9 +275,11 @@ test("15. 0.6.8 操作面板整頓、HUD 補給／預備役、鎖定兵種標示
   assert.ok(cssSrc.includes(".card.locked") && cssSrc.includes("grid-template-columns: 1fr 1fr;"), "樣式應具備鎖定卡片與雙欄整齊戰術按鈕網格");
 });
 
-test("16. 0.6.9 電腦版 Q/E 旋轉、Tab 巡檢重鎮、1/2/3x 三段倍速與即時戰線情勢條驗證", () => {
+test("16. 0.6.9 電腦版 Q/E 旋轉、J 巡檢重鎮與 Tab 焦點、1/2/3x 三段倍速與即時戰線情勢條驗證", () => {
   assert.ok(gameSrc.includes('"KeyQ"') && gameSrc.includes('"KeyE"') && gameSrc.includes('const rot = (keys.has("KeyE") ? 1 : 0) - (keys.has("KeyQ") ? 1 : 0);'), "應支援 Q/E 鍵平滑旋轉鏡頭");
-  assert.ok(gameSrc.includes("function focusNextOwnedStronghold()") && gameSrc.includes('e.code === "Tab"'), "應支援 Tab 鍵輪巡我方強城與軍事據點");
+  assert.ok(gameSrc.includes("function focusNextOwnedStronghold()") && /e\.code === "KeyJ"[^\n]+!e\.repeat[^\n]+!e\.ctrlKey[^\n]+!e\.metaKey[^\n]+!e\.altKey[^\n]+!e\.shiftKey[\s\S]{0,140}focusNextOwnedStronghold\(\);/.test(gameSrc), "J 巡檢重鎮不得受按住重複或組合鍵觸發");
+  assert.ok(!gameSrc.includes('e.code === "Tab"') && indexHtml.includes("J 巡檢我方重鎮") && indexHtml.includes("Tab／Shift+Tab 在介面控制之間移動焦點"), "戰場不得攔截原生 Tab；遊戲指南應分別標示巡檢與介面焦點");
+  assert.ok(gameSrc.includes('event.key === "Tab"'), "指南開啟時仍應保留原有對話框焦點限制");
   assert.ok(gameSrc.includes("simSpeed === 3 ? 11") && gameSrc.includes('e.code === "Digit3"'), "應支援 1x/2x/3x 固定步進戰場倍速");
   assert.ok(indexHtml.includes('id="warstatus"') && gameSrc.includes("活躍戰線 ${activeFronts} 條"), "左側面板應具備可點擊跳轉前線的即時戰線與持久戰情勢條");
 });

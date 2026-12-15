@@ -1,8 +1,8 @@
 {
   "landCount": 21,
-  "version": "1.1.57",
+  "version": "1.1.58-keyboard-focus.1",
   "cityCount": 84,
   "game": "War Clash",
-  "buildDate": "2026-12-12",
-  "status": "public-test"
+  "buildDate": "2026-12-15",
+  "status": "candidate"
 }

@@ -9458,7 +9458,7 @@ addEventListener("keydown", (e) => {
     simSpeed = 3; gameStorage.setItem("warclash-speed", "3"); applySimSpeed();
   } else if (e.code === "KeyV" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     $("#viewporttoggle")?.click();
-  } else if (e.code === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+  } else if (e.code === "KeyJ" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
     e.preventDefault();
     focusNextOwnedStronghold();
   } else if (e.code === "KeyC" && !e.ctrlKey && !e.metaKey && !e.altKey) {
