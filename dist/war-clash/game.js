@@ -9409,6 +9409,15 @@ addEventListener("keydown", (e) => {
   if (!$("#overlay")?.hidden) return;
   if (e.key === "Escape") cancel();
   if (e.code === "KeyM" && !e.ctrlKey && !e.metaKey && !e.altKey) applyAtmosphere(atmosphereIdx + 1, true);
+  if ((e.code === "KeyB" || e.code === "KeyU") &&
+      !e.defaultPrevented && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey &&
+      !e.target.closest?.("input, select, textarea, [contenteditable]") &&
+      !document.querySelector("dialog[open]")) {
+    // 建造／生產是分頁切換；一般按鈕保有焦點時仍可使用這兩個快捷鍵。
+    const tab = e.code === "KeyB" ? "build" : "units";
+    document.querySelector(`.tab[data-tab="${tab}"]`)?.click();
+    return;
+  }
   if (e.defaultPrevented || e.target.closest?.(
     "button, a[href], input, select, textarea, [contenteditable]",
   )) return;
@@ -9450,10 +9459,6 @@ addEventListener("keydown", (e) => {
     simSpeed = 1; applySimSpeed();
   } else if (e.code === "Digit2" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     simSpeed = 2; applySimSpeed();
-  } else if (e.code === "KeyB" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    document.querySelector('.tab[data-tab="build"]')?.click();
-  } else if (e.code === "KeyU" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    document.querySelector('.tab[data-tab="units"]')?.click();
   } else if (e.code === "Digit3" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     simSpeed = 3; gameStorage.setItem("warclash-speed", "3"); applySimSpeed();
   } else if (e.code === "KeyV" && !e.ctrlKey && !e.metaKey && !e.altKey) {
