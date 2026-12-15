@@ -1701,14 +1701,28 @@ await test("後期城市攔截空軍，戰鬥結束後消耗庫存重建工事",
   city.owned = false;
   city.fort = city.maxfort;
   city.scouted = true;
+  // 測試清場會把每座城的設施歸零；這個案例要驗可用維修站，不是重建維修站。
+  const station = city.facilities.find(facility => facility.type === "repair");
+  assert(station && station.hp === 0, "清場後須明確還原本案例唯一需要的維修站");
+  station.hp = station.max;
+  station.mesh.visible = true;
   const aircraft = g.addUnit("heli", false, city.x + 24, city.z);
   step(2);
   assert(aircraft.hp < aircraft.max, "defense fires at an aircraft outside the basic gun range");
   city.fort = 0;
   city.defMesh.visible = false;
+  const cityHp = city.hp;
+  Object.assign(aircraft, { mode: "attack", target: city.index });
   step(13);
   assert(city.fort === 0, "the defense stays down while under pressure");
+  assert(city.hp < cityHp && city.fortRepairPause === "交戰中" && city.rebuildDelay === 0,
+    "須真的受到本城攻擊，而不是由壞掉的維修站造成工事不動");
   aircraft.dead = true;
+  // 最近一擊有兩秒戰鬥判定，等到畫面所示的停火倒數才開始驗原本 12.2 秒窗口。
+  for (let frame = 0; frame < 61 && city.fortRepairPause === "交戰中"; frame++)
+    t.simulate(1 / 30);
+  assert(city.fortRepairPause.startsWith("停火等待") && city.fort === 0 && !city.defMesh.visible,
+    "戰鬥判定結束後才進停火等待，不能立刻恢復");
   const stock = city.stock;
   step(12.2);
   assert(city.fort > 0 && city.stock < stock && city.defMesh.visible,
