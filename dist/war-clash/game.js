@@ -3698,6 +3698,7 @@ let money = 4200,
   won = false,
   scoutTimers = [];
 let toastTime = 10;
+let buildPreviewToast = false;
 let recruits = 12, recruitTimer = 0, recoveryUntil = 0, raidActive = false;
 const recoveryDuration = 90;
 let allowRaids = false;
@@ -6153,13 +6154,28 @@ function logBattle(text, level = "info", loc = null) {
     toastEl.textContent = text;
     toastEl.style.opacity = 1;
     toastTime = 5;
+    buildPreviewToast = false;
   }
 }
 function notify(t, level = "info", loc = null) {
   $("#toast").textContent = t;
   $("#toast").style.opacity = 1;
   toastTime = 6;
+  buildPreviewToast = false;
   recordEvent(t, level, loc);
+}
+function notifyBuildPreview(text) {
+  notify(text);
+  buildPreviewToast = true;
+}
+function clearBuildPreviewToast() {
+  // 只清除目前仍屬於建造預覽的提示，不影響後來的戰況或其他通知。
+  if (!buildPreviewToast) return;
+  buildPreviewToast = false;
+  const toast = $("#toast");
+  toast.textContent = "";
+  toast.style.opacity = 0;
+  toastTime = 0;
 }
 // 有後果的操作在遊戲內確認；對話框開啟時暫停戰役，取消不執行任何改動。
 function confirmInGame(title, message, label, action) {
@@ -7383,6 +7399,7 @@ function renderCards() {
             return;
           }
           if (tab === "build") {
+            clearBuildPreviewToast();
             placement = key;
             touchBuildSite = null;
             $("#confirmbuild").hidden = true;
@@ -7398,7 +7415,7 @@ function renderCards() {
             $("#cancel").hidden = false;
             $("#dockhint").textContent = "點選基地周圍空地放置 · Esc 取消";
             renderCards();
-            notify(
+            notifyBuildPreview(
               (key === "port" || key === "subpen")
                 ? "海岸設施會建在目前選取的己方島嶼海岸。點選地圖確認。"
                 : "點選基地、已佔領城市或受控小島 62 格範圍內的陸地放置建築。",
@@ -7502,6 +7519,7 @@ function openDemolishForBuilding(building) {
   $("#demolish-dialog").showModal();
 }
 function cancel() {
+  clearBuildPreviewToast();
   demolishing = false;
   movingBuilding = null;
   closeBuildingPanel();
@@ -7616,12 +7634,12 @@ function buildAt(point) {
   if (campaignDefeated()) return showDefeat();
   if (placement === "port") {
     const berth = freeSpot("port", resolvePortAnchor(point));
-    if (!berth) return notify("這座島已有港口，或沒有空的泊位。");
+    if (!berth) return notifyBuildPreview("這座島已有港口，或沒有空的泊位。");
     point.set(berth.x, 0, berth.z);
   }
   const { x, z } = point;
   const issue = placementIssue(placement, x, z);
-  if (issue) return notify(issue);
+  if (issue) return notifyBuildPreview(issue);
   const spec = buildSpecs[placement];
   money -= spec.cost;
   addBuilding(placement, x, z);
@@ -9306,7 +9324,7 @@ function endMapPointer(e) {
       const confirm = $("#confirmbuild");
       confirm.hidden = false;
       confirm.disabled = !!issue;
-      notify(issue || "已選定空地，按「確認建造」施工。");
+      notifyBuildPreview(issue || "已選定空地，按「確認建造」施工。");
     } else {
       buildAt(p);
     }
