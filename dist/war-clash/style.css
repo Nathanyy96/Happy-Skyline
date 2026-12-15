@@ -1737,7 +1737,22 @@ article,
 @media (max-width: 560px) {
   .battlelog {
     left: 12px;
+    height: 165px;
     max-height: 165px;
+  }
+  /* 篩選或新增事件不應移動手機版關閉鍵；只讓清單捲動。 */
+  .battlelog-head, .battlelog-filters {
+    flex-shrink: 0;
+  }
+  .battlelog #battleloglist {
+    min-height: 0;
+    flex: 1 1 auto;
+  }
+  .battlelog #closelog {
+    flex: 0 0 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
   }
 }
 
@@ -2855,3 +2870,10 @@ aside.target.collapsed .target-title {
 .facility-hit-label i { height:3px; background:#4a3531; overflow:hidden; margin-top:3px; }
 .facility-hit-label i span { display:block; height:100%; background:#ffba74; }
 .facility-hit-label.destroyed { border-color:#fb9379; color:#ffd0c9; }
+
+@media (max-width: 360px) {
+  /* 留出左欄與事件入口的命中區域，不讓戰術欄蓋住它。 */
+  aside.target {
+    max-width: calc(100vw - 146px);
+  }
+}
