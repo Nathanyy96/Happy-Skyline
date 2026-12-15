@@ -9497,13 +9497,16 @@ if (cardsStrip) {
     }
   }, { passive: false });
 }
+function updatePauseIndicator() {
+  $("#pause").textContent = paused ? "▶" : "Ⅱ";
+  $("#pause").setAttribute("aria-label", paused ? "繼續遊戲" : "暫停遊戲");
+  $("#state").textContent = paused ? "作戰已暫停" : "作戰進行中";
+}
 function togglePause() {
   if (campaignDefeated()) return showDefeat();
   if (navigation?.isActive()) return;
   paused = !paused;
-  $("#pause").textContent = paused ? "▶" : "Ⅱ";
-  $("#pause").setAttribute("aria-label", paused ? "繼續遊戲" : "暫停遊戲");
-  $("#state").textContent = paused ? "作戰已暫停" : "作戰進行中";
+  updatePauseIndicator();
   updateUI();
 }
 $("#pause").onclick = togglePause;
@@ -9775,7 +9778,10 @@ function showHelp(victory = false, showGuide = !victory) {
   resetCameraInput();
   $("#help-nav").hidden = !showGuide;
   $("#help-content").hidden = !showGuide;
-  if (showGuide) setHelpSection("play");
+  if (showGuide) {
+    updatePauseIndicator();
+    setHelpSection("play");
+  }
   overlay.hidden = false;
   $("#closehelp").focus();
   if (victory) {
@@ -9787,6 +9793,7 @@ function showHelp(victory = false, showGuide = !victory) {
 function closeHelp() {
   $("#overlay").hidden = true;
   paused = helpWasPaused;
+  if (!$("#help-nav").hidden) updatePauseIndicator();
   gameStorage.setItem("warclash-seen", "1");
   if (helpReturnFocus?.isConnected && helpReturnFocus !== document.body)
     helpReturnFocus.focus();
