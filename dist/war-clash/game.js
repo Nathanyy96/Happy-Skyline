@@ -9447,15 +9447,15 @@ addEventListener("keydown", (e) => {
   } else if (e.code === "KeyL" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     setEventLogOpen(battleLogPanel ? battleLogPanel.hidden : false);
   } else if (e.code === "Digit1" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    simSpeed = 1; applySimSpeed();
+    setSimSpeed(1);
   } else if (e.code === "Digit2" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    simSpeed = 2; applySimSpeed();
+    setSimSpeed(2);
   } else if (e.code === "KeyB" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     document.querySelector('.tab[data-tab="build"]')?.click();
   } else if (e.code === "KeyU" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     document.querySelector('.tab[data-tab="units"]')?.click();
   } else if (e.code === "Digit3" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    simSpeed = 3; gameStorage.setItem("warclash-speed", "3"); applySimSpeed();
+    setSimSpeed(3);
   } else if (e.code === "KeyV" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     $("#viewporttoggle")?.click();
   } else if (e.code === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -9516,12 +9516,15 @@ function applySimSpeed() {
   speedButton.classList.toggle("fast", simSpeed > 1);
   speedButton.setAttribute("aria-pressed", String(simSpeed > 1));
 }
+function setSimSpeed(speed) {
+  simSpeed = speed;
+  gameStorage.setItem("warclash-speed", String(speed));
+  applySimSpeed();
+}
 if (speedButton) {
   applySimSpeed();
   speedButton.onclick = () => {
-    simSpeed = simSpeed === 1 ? 2 : simSpeed === 2 ? 3 : 1;
-    gameStorage.setItem("warclash-speed", String(simSpeed));
-    applySimSpeed();
+    setSimSpeed(simSpeed === 1 ? 2 : simSpeed === 2 ? 3 : 1);
     notify(simSpeed === 1 ? "已恢復 1x 標準速度。" : `已切換為 ${simSpeed}x 戰場加速。`);
   };
 }
