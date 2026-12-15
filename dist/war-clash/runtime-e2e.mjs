@@ -5639,3 +5639,22 @@ test("空海軍地方產線：新舊地圖各 84 城可用真正的本地工位�
     assert.deepEqual(missing,[],`${wc.campaignLayout}：${JSON.stringify(missing)}`);
   }
 });
+
+test("外島接運的地面判定：已摧毀設施不擋路，重建後恢復阻擋", () => {
+  const { wc } = bootRealEngine();
+  const city = wc.cities[19];
+  const ramp = city.landingPosition.inland;
+  const station = city.facilities.find((facility) => facility.type === "repair" &&
+    Math.hypot(facility.x - ramp.x, facility.z - ramp.z) < 3);
+  assert.ok(station, "白沙港舊地圖的陸側登船點緊鄰維修中心");
+  wc.simulation(1 / 30);
+  const approach = { x: ramp.x, z: ramp.z - 9 };
+  assert.equal(wc.isLandPointBlocked(approach, ramp.x, ramp.z, 0, 1), true,
+    "尚有耐久的設施仍具有碰撞");
+  station.hp = 0;
+  assert.equal(wc.isLandPointBlocked(approach, ramp.x, ramp.z, 0, 1), false,
+    "同一設施歸零後不可封鎖登船點");
+  station.hp = station.max;
+  assert.equal(wc.isLandPointBlocked(approach, ramp.x, ramp.z, 0, 1), true,
+    "補回耐久後恢復碰撞，不可穿越完成的建物");
+});
