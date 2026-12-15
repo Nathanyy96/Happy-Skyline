@@ -6032,6 +6032,7 @@ function renderBattleLog() {
   if (statsEl) statsEl.textContent = `擊毀 ${battleStats.defeated} · 佔領 ${battleStats.captured}`;
   const list = $("#battleloglist");
   if (!list || $("#battlelog")?.hidden) return;
+  const previousScroll = list.scrollTop;
   list.innerHTML = "";
   let shown = 0;
   for (let i = battleLogEntries.length - 1; i >= 0; i--) {
@@ -6061,13 +6062,15 @@ function renderBattleLog() {
     empty.textContent = "目前此分類尚無事件紀錄";
     list.append(empty);
   }
+  if (previousScroll > 0) list.scrollTop = previousScroll;
 }
 const logToggle = $("#logtoggle");
 const eventTabBtn = $("#eventtab");
 const battleLogPanel = $("#battlelog");
 let setEventLogOpen = () => {};
 if (battleLogPanel) {
-  setEventLogOpen = (open) => {
+  const closeLog = $("#closelog");
+  setEventLogOpen = (open, manageFocus = false) => {
     battleLogPanel.hidden = !open;
     if (logToggle) logToggle.setAttribute("aria-expanded", String(open));
     if (eventTabBtn) eventTabBtn.setAttribute("aria-expanded", String(open));
@@ -6075,12 +6078,20 @@ if (battleLogPanel) {
       unreadEventCount = 0;
       updateEventBadge();
       renderBattleLog();
+      if (manageFocus) closeLog?.focus({ preventScroll: true });
+    } else if (manageFocus) {
+      (eventTabBtn?.getClientRects?.().length ? eventTabBtn : logToggle)?.focus({ preventScroll: true });
     }
   };
-  if (logToggle) logToggle.onclick = () => setEventLogOpen(battleLogPanel.hidden);
-  if (eventTabBtn) eventTabBtn.onclick = () => setEventLogOpen(battleLogPanel.hidden);
-  const closeLog = $("#closelog");
-  if (closeLog) closeLog.onclick = () => setEventLogOpen(false);
+  if (logToggle) logToggle.onclick = () => setEventLogOpen(battleLogPanel.hidden, true);
+  if (eventTabBtn) eventTabBtn.onclick = () => setEventLogOpen(battleLogPanel.hidden, true);
+  if (closeLog) closeLog.onclick = () => setEventLogOpen(false, true);
+  battleLogPanel.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    setEventLogOpen(false, true);
+  });
   const clearLog = $("#clearlog");
   if (clearLog) {
     clearLog.onclick = () => {
@@ -6093,6 +6104,8 @@ if (battleLogPanel) {
   battleLogPanel.querySelectorAll("[data-logfilter]").forEach((btn) => {
     btn.onclick = () => {
       battleLogFilter = btn.dataset.logfilter || "all";
+      const list = $("#battleloglist");
+      if (list) list.scrollTop = 0;
       battleLogPanel.querySelectorAll("[data-logfilter]").forEach((b) =>
         b.classList.toggle("active", b === btn));
       renderBattleLog();
@@ -17282,6 +17295,8 @@ function updateDockClearance() {
   const panelRoom = Math.max(0, dockTop - missionTop - 8);
   $("#app").style.setProperty("--mission-right", (missionPanel.offsetLeft + missionPanel.offsetWidth + 10) + "px");
   missionPanel.style.setProperty("--mission-top", missionTop + "px");
+  $("#app").style.setProperty("--event-mission-top", missionTop + "px");
+  $("#app").style.setProperty("--event-mission-width", missionPanel.offsetWidth + "px");
   $("#app").style.setProperty("--dock-clearance", Math.max(0, innerHeight - dockTop) + "px");
   missionPanel.style.setProperty("--mission-room", panelRoom + "px");
   const tacticsRoom = Math.max(48, dockTop - tacticsPanel.offsetTop - 56);
@@ -18226,6 +18241,27 @@ dockControls.className = "battlefield-controls";
 dockControls.innerHTML = '<button id="docktoggle" aria-expanded="true" aria-controls="command-dock">收起建設列</button><button id="viewporttoggle" aria-pressed="false">全螢幕戰場</button>';
 dock.id = "command-dock";
 dock.append(dockControls);
+// 小螢幕事件入口脫離捲動欄與會重新排列的建設列，對齊左側任務欄的固定上緣。
+const compactEventLog = matchMedia("(max-width: 560px), (orientation: landscape) and (max-height: 540px) and (max-width: 1100px)");
+const appEventLauncher = $("#app");
+function sizeEventOpener() {
+  appEventLauncher.style.setProperty("--event-opener-height", Math.max(44, eventTabBtn?.offsetHeight || 0) + "px");
+}
+function placeEventLogToggle() {
+  if (!eventTabBtn) return;
+  const active = document.activeElement === eventTabBtn;
+  appEventLauncher.classList.toggle("has-event-launcher", compactEventLog.matches);
+  if (compactEventLog.matches) {
+    if (eventTabBtn.parentElement !== appEventLauncher) appEventLauncher.append(eventTabBtn);
+  } else if (eventTabBtn.parentElement !== missionPanel) {
+    missionPanel.insertBefore(eventTabBtn, $("#help")?.nextSibling ?? null);
+  }
+  if (active) eventTabBtn.focus({ preventScroll: true });
+  sizeEventOpener();
+}
+placeEventLogToggle();
+compactEventLog.addEventListener("change", placeEventLogToggle);
+if (eventTabBtn) new ResizeObserver(sizeEventOpener).observe(eventTabBtn);
 const dockButton = $("#docktoggle");
 function setDockCollapsed(collapsed) {
   dock.classList.toggle("collapsed", collapsed);

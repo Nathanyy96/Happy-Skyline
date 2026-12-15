@@ -2855,3 +2855,64 @@ aside.target.collapsed .target-title {
 .facility-hit-label i { height:3px; background:#4a3531; overflow:hidden; margin-top:3px; }
 .facility-hit-label i span { display:block; height:100%; background:#ffba74; }
 .facility-hit-label.destroyed { border-color:#fb9379; color:#ffd0c9; }
+
+/* 手機上的事件入口固定對齊左欄上緣，不隨小地圖或建設列跳動。 */
+@media (max-width: 560px), (orientation: landscape) and (max-height: 540px) and (max-width: 1100px) {
+  #app.has-event-launcher {
+    --event-panel-top: calc(var(--event-mission-top, 134px) + var(--event-opener-height, 44px) + 15px);
+  }
+  #app.has-event-launcher .mission {
+    padding-block-start: calc(var(--event-opener-height, 44px) + 18px);
+  }
+  #app.has-event-launcher > #eventtab {
+    position: absolute;
+    top: calc(var(--event-mission-top, 134px) + 7px);
+    left: max(16px, env(safe-area-inset-left));
+    max-width: max(44px, calc(var(--event-mission-width, 145px) - 24px));
+    min-width: 44px;
+    min-height: 44px;
+    margin: 0;
+    border-radius: 8px;
+    z-index: 8;
+    touch-action: manipulation;
+  }
+  #app:is(.battlefield-only, .gallerymode) > #eventtab {
+    display: none;
+  }
+  .battlelog {
+    left: max(8px, env(safe-area-inset-left));
+    top: var(--event-panel-top, 193px);
+    bottom: auto;
+    width: min(340px, calc(100vw - max(8px, env(safe-area-inset-left)) - max(8px, env(safe-area-inset-right))));
+    /* 橫向展開建設列時，紀錄可暫時蓋住上方卡片；不要把關閉鍵裁掉。 */
+    height: clamp(180px, calc(100dvh - var(--dock-clearance, 250px) - var(--event-panel-top, 193px) - 8px), 210px);
+    max-height: max(0px, calc(100dvh - var(--event-panel-top, 193px) - max(8px, env(safe-area-inset-bottom))));
+  }
+  .battlelog-head, .battlelog-filters {
+    flex-shrink: 0;
+  }
+  .battlelog-head span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .battlelog #closelog, .battlelog #clearlog {
+    flex: 0 0 auto;
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    padding: 2px 4px;
+  }
+  .battlelog-filters button {
+    min-width: 0;
+    min-height: 36px;
+    padding-inline: 2px;
+  }
+  .battlelog #battleloglist {
+    flex: 1 1 auto;
+    min-height: 0;
+    overscroll-behavior: contain;
+  }
+  .battlelog :is(button, [tabindex]):focus-visible, #eventtab:focus-visible {
+    outline: 2px solid #62eeff;
+    outline-offset: -2px;
+  }
+}
