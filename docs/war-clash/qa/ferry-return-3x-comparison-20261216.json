@@ -1,0 +1,342 @@
+{
+  "baseline-3x": {
+    "time": 292.2333333333502,
+    "speed": 3,
+    "returns": [
+      {
+        "time": 153.2333333333272,
+        "i": 2,
+        "hp": 300,
+        "x": -1203.0547156750524,
+        "z": -32.12281602319811,
+        "gap": 0,
+        "cargo": 0
+      },
+      {
+        "time": 224.96666666665647,
+        "i": 0,
+        "hp": 300,
+        "x": -1203.0547156750524,
+        "z": -32.12281602319811,
+        "gap": 0,
+        "cargo": 0
+      },
+      {
+        "time": 291.93333333334994,
+        "i": 1,
+        "hp": 300,
+        "x": -1203.0547156750524,
+        "z": -32.12281602319811,
+        "gap": 0,
+        "cargo": 0
+      }
+    ],
+    "boats": [
+      {
+        "i": 0,
+        "x": -1197.3761807070323,
+        "z": -13.921387002521232,
+        "hp": 300,
+        "hold": false,
+        "manifest": [],
+        "attached": 0
+      },
+      {
+        "i": 1,
+        "x": -1203.0547156750524,
+        "z": -32.12281602319811,
+        "hp": 300,
+        "hold": false,
+        "manifest": [],
+        "attached": 0
+      },
+      {
+        "i": 2,
+        "x": -1184.0562686728526,
+        "z": -29.99509765155185,
+        "hp": 300,
+        "hold": false,
+        "manifest": [],
+        "attached": 0
+      }
+    ],
+    "hits": [],
+    "landed": 9,
+    "perf": null,
+    "trace": null,
+    "exit": 0
+  },
+  "pc-3": {
+    "time": 380.4666666667537,
+    "speed": 3,
+    "returns": [
+      {
+        "time": 153.2333333333272,
+        "i": 2,
+        "hp": 300,
+        "x": -1203.0547156750524,
+        "z": -32.12281602319811,
+        "gap": 0,
+        "cargo": 0
+      },
+      {
+        "time": 224.96666666665647,
+        "i": 0,
+        "hp": 300,
+        "x": -1203.0547156750524,
+        "z": -32.12281602319811,
+        "gap": 0,
+        "cargo": 0
+      }
+    ],
+    "boats": [
+      {
+        "i": 0,
+        "x": -1197.3761807070323,
+        "z": -13.921387002521232,
+        "hp": 300,
+        "hold": false,
+        "manifest": [],
+        "attached": 0
+      },
+      {
+        "i": 1,
+        "x": 889.1684547817638,
+        "z": 497.46974486297114,
+        "stage": "returnCoast",
+        "target": "海盜島",
+        "hp": 300,
+        "hold": false,
+        "manifest": [],
+        "attached": 0
+      },
+      {
+        "i": 2,
+        "x": -1184.0562686728526,
+        "z": -29.99509765155185,
+        "hp": 300,
+        "hold": false,
+        "manifest": [],
+        "attached": 0
+      }
+    ],
+    "hits": [],
+    "landed": 9,
+    "perf": {
+      "pendingSeen": {
+        "1": 180.63333333332565
+      },
+      "firstPlan": {
+        "1": 187.59999999999192
+      },
+      "slices": 322,
+      "maxSliceMs": 2.800000000046566,
+      "p95SliceMs": 2,
+      "maxOps": 512,
+      "rafSamples": 1042,
+      "rafP95Ms": 366.70000000001164
+    },
+    "trace": null,
+    "exit": 1
+  },
+  "grace-3x": {
+    "time": 380.2333333334202,
+    "speed": 3,
+    "returns": [
+      {
+        "time": 153.2333333333272,
+        "i": 2,
+        "hp": 300,
+        "x": -1203.0547156750524,
+        "z": -32.12281602319811,
+        "gap": 0,
+        "cargo": 0
+      },
+      {
+        "time": 224.96666666665647,
+        "i": 0,
+        "hp": 300,
+        "x": -1203.0547156750524,
+        "z": -32.12281602319811,
+        "gap": 0,
+        "cargo": 0
+      }
+    ],
+    "boats": [
+      {
+        "i": 0,
+        "x": -1197.3761807070323,
+        "z": -13.921387002521232,
+        "hp": 300,
+        "hold": false,
+        "manifest": [],
+        "attached": 0
+      },
+      {
+        "i": 1,
+        "x": 889.1684547817638,
+        "z": 497.46974486297114,
+        "stage": "returnCoast",
+        "target": "海盜島",
+        "hp": 300,
+        "hold": false,
+        "manifest": [],
+        "attached": 0
+      },
+      {
+        "i": 2,
+        "x": -1184.0562686728526,
+        "z": -29.99509765155185,
+        "hp": 300,
+        "hold": false,
+        "manifest": [],
+        "attached": 0
+      }
+    ],
+    "hits": [],
+    "landed": 9,
+    "perf": {
+      "pendingSeen": {
+        "1": 180.39999999999233
+      },
+      "firstPlan": {
+        "1": 188.0999999999919
+      },
+      "slices": 340,
+      "maxSliceMs": 6.7000000001862645,
+      "p95SliceMs": 2,
+      "maxOps": 512,
+      "rafSamples": 1039,
+      "rafP95Ms": 600
+    },
+    "trace": null,
+    "exit": 1
+  },
+  "grace-trace3": {
+    "time": 240.43333333332225,
+    "speed": 3,
+    "returns": [
+      {
+        "time": 153.2333333333272,
+        "i": 2,
+        "hp": 300,
+        "x": -1203.0547156750524,
+        "z": -32.12281602319811,
+        "gap": 0,
+        "cargo": 0
+      },
+      {
+        "time": 224.96666666665647,
+        "i": 0,
+        "hp": 300,
+        "x": -1203.0547156750524,
+        "z": -32.12281602319811,
+        "gap": 0,
+        "cargo": 0
+      }
+    ],
+    "boats": [
+      {
+        "i": 0,
+        "x": -1197.3761807070323,
+        "z": -13.921387002521232,
+        "hp": 300,
+        "hold": false,
+        "manifest": [],
+        "attached": 0
+      },
+      {
+        "i": 1,
+        "x": -4.63100325049801,
+        "z": 660.8584626506514,
+        "stage": "returnCoast",
+        "target": "海盜島",
+        "hp": 300,
+        "hold": false,
+        "manifest": [],
+        "attached": 0
+      },
+      {
+        "i": 2,
+        "x": -1184.0562686728526,
+        "z": -29.99509765155185,
+        "hp": 300,
+        "hold": false,
+        "manifest": [],
+        "attached": 0
+      }
+    ],
+    "hits": [],
+    "landed": 9,
+    "perf": {
+      "pendingSeen": {
+        "1": 180.66666666665898
+      },
+      "firstPlan": {
+        "1": 192.033333333325
+      },
+      "slices": 50,
+      "maxSliceMs": 2.4000000001396984,
+      "p95SliceMs": 2.1000000000931323,
+      "maxOps": 512,
+      "rafSamples": 658,
+      "rafP95Ms": 416.59999999999127
+    },
+    "trace": [
+      {
+        "event": "done",
+        "t": 192.033333333325,
+        "n": 5,
+        "x": 889.1684547817638,
+        "z": 497.46974486297114
+      },
+      {
+        "event": "check",
+        "t": 192.06666666665834,
+        "openWater": true,
+        "crossesLive": false,
+        "first": [
+          656.4839602653061,
+          505.83280323624933
+        ],
+        "x": 889.1684547817638,
+        "z": 497.46974486297114,
+        "blocking": []
+      },
+      {
+        "event": "done",
+        "t": 238.59999999998902,
+        "n": 4,
+        "x": 20.567512960493104,
+        "z": 629.3654069312984
+      },
+      {
+        "event": "check",
+        "t": 238.63333333332235,
+        "openWater": true,
+        "crossesLive": false,
+        "first": [
+          -62.25723677771293,
+          732.8796153317509
+        ],
+        "x": 20.567512960493104,
+        "z": 629.3654069312984,
+        "blocking": []
+      }
+    ],
+    "exit": 1
+  },
+  "commits": {
+    "baseline": "725eb554940948b0494c1cc8935afe933ef432c5",
+    "sliced1": "14b76b34d4987f07013eb1b71edd374ad3a97e78",
+    "sliced2": "07c00632dc780352eb71b32757310d84706de0a0"
+  },
+  "watchdogRegression": {
+    "sliced1": "fails: new bypass erased by aged progress window",
+    "sliced2": "passes: reset ETA comparison; preserve last real movement evidence",
+    "focusedTests": 5,
+    "core": 8,
+    "static": 53
+  },
+  "diagnosticLimit": "Trace-only run deliberately stops shortly after 240 game seconds. Movement during a separate trace run does not count as three boats docking or disprove the uninstrumented 3x stall."
+}
