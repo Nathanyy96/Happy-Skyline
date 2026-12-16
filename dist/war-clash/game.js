@@ -8258,6 +8258,7 @@ $("#scout").onclick = () => {
   if (scoutTimers.some((mission) => mission.index === selected)) return;
   if (money < 100) return notify("偵查需要 100 資金。");
   money -= 100;
+  setText($("#money"), Math.floor(money).toLocaleString());
   scoutTimers.push({ index: selected, t: 4 });
   notify(`偵查小隊前往${c.name}，4 秒後回報。`);
   updateTarget();
