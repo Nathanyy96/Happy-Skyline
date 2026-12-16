@@ -301,7 +301,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   get playerAlliance() { return playerAlliance; },
   get playerCityName() { return playerCityName; }, get won() { return won; },
   triggerCityUprising, landAvoidanceWaypoint, warningZoneIntersects, cityPatrolScanRadius, advanceUnit, specs,
-  campaignLayout, islands, cities, units, buildings, cityAvoidanceWaypoint, navalRoute, updateFerries, dispatchArmyEvacuations, placementIssue, developedIncome, cityStockCap, resourceIslands, waterRouteClear, ferryDock, groundCanMove, isSolidIslandLand, cityIsland, navalWaypoint, seaHullClear, retreatDestination,
+  campaignLayout, islands, cities, units, buildings, cityAvoidanceWaypoint, navalRoute, updateFerries, dispatchArmyEvacuations, placementIssue, developedIncome, cityStockCap, resourceIslands, waterRouteClear, ferryDock, groundCanMove, isSolidIslandLand, cityIsland, navalWaypoint, seaHullClear, retreatDestination, advanceWideReturnPatrols, currentWideReturnPatrol, wideReturnPatrolQueue, enqueueWideReturnPatrol,
   allianceGovernance, activeAllianceVotes, allianceJointTargets, attackOrders, updateAttackOrders, updatePlayerWarAttrition, showAllyInvite, rivalMissions, updateResourceIslandsAndAlliedOffensives,
   battleLogEntries, updateCityAlliances, alliedDefenseCalls, PLAYER_HQ_DEFENSE, headquartersDefenseSite, playerHQThreatened, cityUnderAttack, updateAllianceDefense, needsAlliedSupport, dispatchPlayerSupportToAlly,
   setDefenseRaids: (value) => { allowRaids = value; },
@@ -7061,10 +7061,20 @@ test("雙港警戒重疊時，卡住的返航艇改走更寬的合法水路",()=
  const guard=wc.addUnit("destroyer",true,b.x+18,b.z,true);
  Object.assign(guard,{guardCity:c.index,mode:"guard"});
  wc.populateCombatGrids();
- const started=Date.now();
+ const initial=wc.navalWaypoint(boat,wc.ferryDock);
+ assert.deepEqual([initial.x,initial.z],[st.x,st.z],"等待時不得跳過尚未檢查的航段");
+ assert.ok(wc.currentWideReturnPatrol(boat)?.work);
+ const costs=[];
+ let n=0;
+ while (wc.currentWideReturnPatrol(boat)?.work && n++ < 320) {
+  const at=performance.now();
+  const ops=wc.advanceWideReturnPatrols();
+  assert.ok(ops<=512,"整幀工作量有共同上限");
+  costs.push(performance.now()-at);
+ }
  const next=wc.navalWaypoint(boat,wc.ferryDock);
- const elapsed=Date.now()-started;
- console.log("寬域避讓專項",JSON.stringify({elapsed,st,next,routeLength:boat.navalRoute?.patrolBypass?.route.length||0}));
+ console.log("寬域分段避讓專項",JSON.stringify({slices:n,maxMs:Math.max(...costs),st,next,routeLength:boat.navalRoute?.patrolBypass?.route.length||0}));
+ assert.ok(n>1 && n<320,"大型規劃跨幀完成而非永遠拖延");
  assert.ok(next&&Math.hypot(next.x-st.x,next.z-st.z)>5,"不得一直把原位置當成下一個航點");
  const bypass=boat.navalRoute.patrolBypass;
  assert.ok(bypass?.route.length>=2);
@@ -7076,3 +7086,59 @@ test("雙港警戒重疊時，卡住的返航艇改走更寬的合法水路",()=
  }
 });
 
+
+
+test("多艘返航艇共享搜尋上限，舊航程取消不串到新航程",()=>{
+ const {wc}=bootRealEngine(undefined,true);
+ const c=wc.cities.find(x=>x.name==="蒼洋新都"),b=c.navalPosition;
+ const st={x:889.1684547817638,z:497.46974486297114};
+ const a=wc.addUnit("landing",false,st.x,st.z,true);
+ const bboat=wc.addUnit("landing",false,st.x,st.z,true);
+ const freed=wc.addUnit("landing",false,st.x,st.z,true);
+ for(const unit of [a,bboat,freed]) unit.ferryStage="returnCoast";
+ const guard=wc.addUnit("destroyer",true,b.x+18,b.z,true);
+ Object.assign(guard,{guardCity:c.index,mode:"guard"});
+ wc.populateCombatGrids();
+ for(const unit of [a,bboat,freed]) wc.navalWaypoint(unit,wc.ferryDock);
+ assert.equal(wc.wideReturnPatrolQueue.size,3);
+ const first=wc.currentWideReturnPatrol(a),second=wc.currentWideReturnPatrol(bboat);
+ // 固定假時間讓每次量額看得到輪轉，不受測試機負載影響。
+ let checks=0;
+ const n=wc.advanceWideReturnPatrols(()=>checks++/22);
+ assert.ok(n>32&&n<=44);
+ assert.equal(wc.wideReturnPatrolQueue.keys().next().value,freed,"第二艘後輪到第三艘，不重新從第一艘開始");
+ assert.equal(wc.currentWideReturnPatrol(a),first);
+ assert.equal(wc.currentWideReturnPatrol(bboat),second);
+ freed.navalRoute=null;
+ wc.advanceWideReturnPatrols(()=>0);
+ assert.equal(wc.currentWideReturnPatrol(freed),null,"改換航程後舊規劃被丟棄");
+ assert.equal(wc.wideReturnPatrolQueue.has(freed),false);
+ a.dead=true;
+ wc.advanceWideReturnPatrols(()=>0);
+ assert.equal(wc.wideReturnPatrolQueue.has(a),false);
+ bboat.x+=1;
+ assert.equal(wc.currentWideReturnPatrol(bboat),null,"船實際位置改變後，舊規劃不能生效");
+});
+
+test("等待規劃時新增港口威脅，套用前用目前守軍阻擋過期航段",()=>{
+ const {wc}=bootRealEngine(undefined,true);
+ const c=wc.cities.find(x=>x.name==="蒼洋新都"),b=c.navalPosition;
+ const st={x:b.x+135,z:b.z}, first={x:b.x+60,z:b.z};
+ const boat=wc.addUnit("landing",false,st.x,st.z,true);
+ const voyage={target:wc.ferryDock,route:[b],step:0};
+ boat.ferryStage="returnCoast";
+ boat.navalRoute=voyage;
+ wc.enqueueWideReturnPatrol(boat,voyage,[]);
+ const job=wc.currentWideReturnPatrol(boat);
+ job.work=null;
+ job.result={route:[first],step:0,resume:1};
+ wc.wideReturnPatrolQueue.delete(boat);
+ const guard=wc.addUnit("destroyer",true,b.x+18,b.z,true);
+ Object.assign(guard,{guardCity:c.index,mode:"guard"});
+ wc.populateCombatGrids();
+ const live=wc.cityAvoidanceWaypoint(boat,first.x,first.z,null,wc.ferryDock,[first]);
+ assert.ok(live.some(h=>wc.warningZoneIntersects(boat,first,h)),"測試的首段確實撞進新警戒");
+ assert.notEqual(wc.navalWaypoint(boat,wc.ferryDock),first);
+ assert.notEqual(voyage.patrolBypass,job.result);
+ assert.deepEqual([boat.x,boat.z],[st.x,st.z],"檢查本身不移動船舶");
+});

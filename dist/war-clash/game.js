@@ -531,7 +531,7 @@ function navalDepartureClear(unit, to) {
   return false;
 }
 // 用有限的本地航點圖繞過警戒圈；中途航點在圈內時可改接後方航點。
-function navalPatrolBypass(unit, voyage, hazards, wider = false) {
+function* navalPatrolSearch(unit, voyage, hazards, wider = false) {
   const from = { x: unit.x, z: unit.z };
   const ends = voyage.route.slice(voyage.step, voyage.step + 12);
   const near = (a, b, pad) => Math.hypot(a.x - b.x, a.z - b.z) < pad;
@@ -547,9 +547,12 @@ function navalPatrolBypass(unit, voyage, hazards, wider = false) {
   const landSafe = (a) => !hazards.some(h => near(a, h, h.radius + 1.4)) && waterRouteClear(a, a);
   const points = [from];
   const goals = new Map();
-  for (const [i, goal] of ends.entries()) if (landSafe(goal)) {
-    goals.set(points.length, voyage.step + i);
-    points.push(goal);
+  for (const [i, goal] of ends.entries()) {
+    if (wider) yield;
+    if (landSafe(goal)) {
+      goals.set(points.length, voyage.step + i);
+      points.push(goal);
+    }
   }
   if (!goals.size) return null;
   const distanceToLeg = (p, q) => {
@@ -559,12 +562,14 @@ function navalPatrolBypass(unit, voyage, hazards, wider = false) {
   };
   const proximity = (h) => wider ? Math.min(...ends.map(goal => distanceToLeg(h, goal))) - h.radius :
     Math.min(Math.hypot(h.x - from.x, h.z - from.z), ...ends.map(goal => Math.hypot(h.x - goal.x, h.z - goal.z))) - h.radius;
-  const ringHazards = hazards.filter(h => proximity(h) <= (wider ? 400 : 180))
-    .sort((a, b) => proximity(a) - proximity(b)).slice(0, wider ? 16 : 10);
-  for (const h of ringHazards) {
+  const ringHazards = hazards.map(h => ({ h, gap: proximity(h) }))
+    .filter(({ gap }) => gap <= (wider ? 400 : 180))
+    .sort((a, b) => a.gap - b.gap).slice(0, wider ? 16 : 10);
+  for (const { h } of ringHazards) {
     // 固定 24 個角度，加寬於警戒圈外；以原海岸碰撞檢查剔除無法通過的切線。
     const radius = h.radius + 6;
     for (let i = 0; i < 24; i++) {
+      if (wider) yield;
       const angle = i * Math.PI / 12;
       const p = { x: h.x + radius * Math.cos(angle), z: h.z + radius * Math.sin(angle) };
       if (landSafe(p)) points.push(p);
@@ -573,9 +578,17 @@ function navalPatrolBypass(unit, voyage, hazards, wider = false) {
   // 岸邊的警戒圈外緣可能落在陸地。把附近既有海岸航點也接入，
   // 讓船舶可以先貼安全水道離岸，再繞行警戒圈。
   if (wider) {
-    const coast = seaWaypoints.map(point => ({ point, distance: Math.min(...ends.map(goal => distanceToLeg(point, goal))) }))
-      .filter(({distance}) => distance <= 440).sort((a,b) => a.distance - b.distance).slice(0,100);
-    for (const {point} of coast) if (landSafe(point)) points.push(point);
+    const coast = [];
+    for (let i = 0; i < seaWaypoints.length; i++) {
+      if (i % 16 === 0) yield;
+      const point = seaWaypoints[i], distance = Math.min(...ends.map(goal => distanceToLeg(point, goal)));
+      if (distance <= 440) coast.push({ point, distance });
+    }
+    coast.sort((a, b) => a.distance - b.distance);
+    for (const { point } of coast.slice(0, 100)) {
+      yield;
+      if (landSafe(point)) points.push(point);
+    }
   } else {
     for (const point of seaWaypoints) {
       if ((near(point, from, 180) || ends.some(goal => near(point, goal, 95))) && landSafe(point))
@@ -598,17 +611,88 @@ function navalPatrolBypass(unit, voyage, hazards, wider = false) {
     }
     visited[current] = true;
     for (let i = 1; i < points.length; i++) {
+      if (wider && i % 32 === 1) yield;
       if (visited[i]) continue;
       const d = distance[current] + Math.hypot(points[current].x - points[i].x, points[current].z - points[i].z);
-      if (d < distance[i] && navigable(points[current], points[i])) { distance[i] = d; via[i] = current; }
+      if (!(d < distance[i])) continue;
+      // 一個航點可以檢查數百條邊，必須在驗證每一條昂貴水路前讓出時間。
+      if (wider) yield;
+      if (navigable(points[current], points[i])) { distance[i] = d; via[i] = current; }
     }
   }
 }
+function navalPatrolBypass(unit, voyage, hazards) {
+  // 原本的小範圍搜尋仍即時回覆；只有寬域返航升級為跨幀工作。
+  return navalPatrolSearch(unit, voyage, hazards).next().value;
+}
+const WIDE_RETURN_SLICE_MS = 2, WIDE_RETURN_SLICE_OPS = 512, WIDE_RETURN_QUANTUM = 32;
+const wideReturnPatrolQueue = new Map(), wideReturnPatrolJobs = new WeakMap();
+
+function currentWideReturnPatrol(unit) {
+  const job = wideReturnPatrolJobs.get(unit);
+  if (!job) return null;
+  if (!unit.dead && !unit.disabled && unit.navalRoute === job.voyage &&
+      job.voyage.step === job.step && !job.voyage.patrolBypass && unit.ferryStage === job.stage &&
+      unit.ferryIsland === job.island && unit.mode === job.mode && unit.target === job.target &&
+      Math.hypot(unit.x - job.start.x, unit.z - job.start.z) < 0.75 &&
+      time < job.expiresAt) return job;
+  wideReturnPatrolJobs.delete(unit);
+  wideReturnPatrolQueue.delete(unit);
+  return null;
+}
+function dropWideReturnPatrol(unit) {
+  wideReturnPatrolJobs.delete(unit);
+  wideReturnPatrolQueue.delete(unit);
+}
+function enqueueWideReturnPatrol(unit, voyage, hazards) {
+  const start = { x: unit.x, z: unit.z, type: unit.type };
+  const job = {
+    start, voyage, step: voyage.step, stage: unit.ferryStage, island: unit.ferryIsland,
+    mode: unit.mode, target: unit.target, expiresAt: time + 45,
+    work: navalPatrolSearch(start, { route: voyage.route, step: voyage.step }, hazards, true),
+    result: null,
+  };
+  wideReturnPatrolJobs.set(unit, job);
+  wideReturnPatrolQueue.set(unit, job);
+}
+function wideReturnPatrolPending(unit) {
+  return !!currentWideReturnPatrol(unit)?.work;
+}
+function advanceWideReturnPatrols(now = () => performance.now()) {
+  if (!wideReturnPatrolQueue.size) return 0;
+  const deadline = now() + WIDE_RETURN_SLICE_MS;
+  let visited = 0, operations = 0;
+  while (wideReturnPatrolQueue.size && visited < WIDE_RETURN_SLICE_OPS &&
+      operations < WIDE_RETURN_SLICE_OPS && now() < deadline) {
+    const [unit, job] = wideReturnPatrolQueue.entries().next().value;
+    // 每個量額都從佇列尾端重排，三倍速的數次模擬不會增加本幀預算。
+    wideReturnPatrolQueue.delete(unit);
+    visited++;
+    if (currentWideReturnPatrol(unit) !== job || !units.includes(unit)) {
+      dropWideReturnPatrol(unit);
+      continue;
+    }
+    for (let i = 0; i < WIDE_RETURN_QUANTUM &&
+        operations < WIDE_RETURN_SLICE_OPS && now() < deadline; i++) {
+      const step = job.work.next();
+      operations++;
+      if (step.done) {
+        job.work = null;
+        job.result = step.value;
+        break;
+      }
+    }
+    if (job.work) wideReturnPatrolQueue.set(unit, job);
+  }
+  return operations;
+}
+
 function regularSeaFerryTravel(unit) {
   return unit.ferryStage === "outbound" || !!unit.ferryStage?.startsWith("return");
 }
 function navalWaypoint(unit, target) {
   if (unit.navalRoute?.target !== target) {
+    dropWideReturnPatrol(unit);
     // 舊存檔的船艦可能已落在陸地，先移到最近的安全海面再重算航線。
     const radius = isShipNearAssignedStation(unit) ? 1.35 : shipHullRadius(unit.type);
     if (!seaHullClear(unit.x, unit.z, radius)) {
@@ -649,19 +733,41 @@ function navalWaypoint(unit, target) {
   if (point) {
     // 常規航線先讓船避開陸地，再避讓非目的港的警戒圈；海運、拖救也共用這條路徑。
     const detour = cityAvoidanceWaypoint(unit, point.x, point.z, null, target);
+    const wideJob = currentWideReturnPatrol(unit);
+    if (wideJob) {
+      if (!unit.cityAvoidance?.navalBlocked) {
+        dropWideReturnPatrol(unit);
+      } else if (wideJob.work) {
+        // 保持船的實際位置，不把等待當成已抵達，也不硬闖。
+        return { x: unit.x, z: unit.z };
+      } else {
+        dropWideReturnPatrol(unit);
+        const route = wideJob.result, first = route?.route[0];
+        if (first) {
+          // 等候期間港口或守軍可能換人；目前段用即時狀態驗證，後續段依原規則重查。
+          const liveHazards = cityAvoidanceWaypoint(unit, first.x, first.z, null, target, [first]);
+          if (navalDepartureClear(unit, first) && !liveHazards.some(h => warningZoneIntersects(unit, first, h))) {
+            voyage.patrolBypass = route;
+            return first;
+          }
+          voyage.patrolRetryAt = 0;
+        }
+      }
+    }
     if (unit.cityAvoidance?.navalBlocked &&
         (voyage.patrolRetryStep !== voyage.step || time >= voyage.patrolRetryAt)) {
       voyage.patrolRetryStep = voyage.step;
       voyage.patrolRetryAt = time + 4;
       const lookahead = voyage.route.slice(voyage.step, voyage.step + 12);
       const hazards = cityAvoidanceWaypoint(unit, point.x, point.z, null, target, lookahead);
-      let route = navalPatrolBypass(unit, voyage, hazards);
+      const route = navalPatrolBypass(unit, voyage, hazards);
       if (!route && unit.ferryStage?.startsWith("return") && time >= (unit.nextWideReturnSearch ?? 0)) {
         // 狹灣出口被兩個港口的警戒範圍夾住時，才嘗試較大但有限的海岸航點網。
         unit.nextWideReturnSearch = time + 12;
         const wide = [...lookahead, {x:unit.x-240,z:unit.z-240}, {x:unit.x+240,z:unit.z+240}];
         const wideHazards = cityAvoidanceWaypoint(unit, point.x, point.z, null, target, wide);
-        route = navalPatrolBypass(unit, voyage, wideHazards, true);
+        enqueueWideReturnPatrol(unit, voyage, wideHazards);
+        return { x: unit.x, z: unit.z };
       }
       if (route?.route.length) {
         voyage.patrolBypass = route;
@@ -16207,7 +16313,7 @@ function updateFerries(dt) {
         else if (remaining < progress.remaining - 1.5) {
           Object.assign(progress, { remaining, lastStep: time, blocked: false });
         }
-        const waiting = !docked && time - progress.lastStep >= 12;
+        const waiting = !docked && !wideReturnPatrolPending(ship) && time - progress.lastStep >= 12;
         if (waiting && !progress.blocked) {
           ship.navalRoute = null;
           progress.blocked = true;
@@ -16225,7 +16331,8 @@ function updateFerries(dt) {
           }
         }
       }
-    } else if (!docked && observeProgress(ship, leg, Math.hypot(ship.x - leg.x, ship.z - leg.z), 12)) {
+    } else if (!docked && !wideReturnPatrolPending(ship) &&
+        observeProgress(ship, leg, Math.hypot(ship.x - leg.x, ship.z - leg.z), 12)) {
       ship.navalRoute = null;
       if (!returning) recallFerry(ship);
       continue;
@@ -19339,6 +19446,7 @@ function frame(now) {
       acc -= tick;
       steps++;
     }
+    advanceWideReturnPatrols();
     toastTime -= dt;
     if (toastTime <= 0) $("#toast").style.opacity = 0;
   }
