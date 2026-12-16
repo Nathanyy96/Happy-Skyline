@@ -748,6 +748,12 @@ function navalWaypoint(unit, target) {
           const liveHazards = cityAvoidanceWaypoint(unit, first.x, first.z, null, target, [first]);
           if (navalDepartureClear(unit, first) && !liveHazards.some(h => warningZoneIntersects(unit, first, h))) {
             voyage.patrolBypass = route;
+            if (unit.ferryProgress?.stage === unit.ferryStage) {
+              // 新航線比原先直走估算長；須給實際行駛至少一個量測窗口，不能在第一步刪掉它。
+              unit.ferryProgress.rerouteAcceptedAt = time;
+              unit.ferryProgress.remaining = Infinity;
+              unit.ferryProgress.blocked = false;
+            }
             return first;
           }
           voyage.patrolRetryAt = 0;
@@ -16313,13 +16319,14 @@ function updateFerries(dt) {
         else if (remaining < progress.remaining - 1.5) {
           Object.assign(progress, { remaining, lastStep: time, blocked: false });
         }
-        const waiting = !docked && !wideReturnPatrolPending(ship) && time - progress.lastStep >= 12;
+        const stalledFor = time - Math.max(progress.lastStep, progress.rerouteAcceptedAt ?? -Infinity);
+        const waiting = !docked && !wideReturnPatrolPending(ship) && stalledFor >= 12;
         if (waiting && !progress.blocked) {
           ship.navalRoute = null;
           progress.blocked = true;
           progress.remaining = Infinity;
         }
-        if (waiting && time - progress.lastStep >= 25) {
+        if (waiting && stalledFor >= 25) {
           if (!returning) { recallFerry(ship, "航線受阻，重新尋路仍無進展"); continue; }
           if (!progress.notified) {
             progress.notified = true;

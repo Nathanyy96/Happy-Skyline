@@ -7142,3 +7142,30 @@ test("等待規劃時新增港口威脅，套用前用目前守軍阻擋過期�
  assert.notEqual(voyage.patrolBypass,job.result);
  assert.deepEqual([boat.x,boat.z],[st.x,st.z],"檢查本身不移動船舶");
 });
+
+test("三倍速延後取得較長航線，進度偵測不能在首次航行時就清除新路",()=>{
+ const {wc}=bootRealEngine(undefined,true);
+ const c=wc.cities.find(x=>x.name==="蒼洋新都"),p=c.navalPosition;
+ const origin={x:889.1684547817638,z:497.46974486297114};
+ const ship=wc.addUnit("landing",false,origin.x,origin.z,true);
+ Object.assign(ship,{ferryStage:"returnCoast",ferryIsland:wc.resourceIslands.findIndex(x=>x.name==="海盜島"),ferryManifestSize:3});
+ const guard=wc.addUnit("destroyer",true,p.x+18,p.z,true);
+ Object.assign(guard,{guardCity:c.index,mode:"guard"});
+ wc.populateCombatGrids();
+ wc.time=181;
+ wc.navalWaypoint(ship,wc.ferryDock);
+ const job=wc.currentWideReturnPatrol(ship);
+ assert.ok(job?.work);
+ for(let i=0;i<400&&job.work;i++)wc.advanceWideReturnPatrols(()=>0);
+ assert.ok(job.result?.route.length>=2);
+ // 模擬較少畫面幀、每幀多次戰役步進後才採用結果，起初的較短 ETA 已過期。
+ wc.time=197;
+ ship.ferryProgress={stage:"returnCoast",sample:195,lastStep:166,remaining:100,blocked:false};
+ wc.updateFerries(1/30);
+ assert.equal(ship.navalRoute?.patrolBypass,job.result,"第一次用新 ETA 不能清除已驗證可通行的航路");
+ assert.equal(ship.ferryProgress.lastStep,166,"找到新路不等於船已實際移動足夠距離");
+ assert.ok(!ship.ferryProgress.blocked);
+ for(let i=0;i<70;i++){wc.time+=1/30;wc.updateFerries(1/30);}
+ assert.ok(Math.hypot(ship.x-origin.x,ship.z-origin.z)>25);
+ assert.equal(ship.ferryStage,"returnCoast");
+});
