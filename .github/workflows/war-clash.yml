@@ -148,6 +148,10 @@ jobs:
   rescue-refuge:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [rescue-only, ordinary-desktop, ordinary-touch, ordinary-ai, mixed-touch, mixed-ai]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -158,13 +162,33 @@ jobs:
           npm install --no-save --no-package-lock playwright@1.56.1
           npx playwright install --with-deps chromium
       - name: Check 1x rescue waits after hostile takeover and resumes when an allied berth reopens
+        if: matrix.shard == 'rescue-only'
         run: node war-clash-reopened-rescue-port-1x.mjs && TOUCH=1 node war-clash-reopened-rescue-port-1x.mjs
 
       - name: Check three simultaneous rescue ships reserve distinct holding spots and berth one at a time
+        if: matrix.shard == 'rescue-only'
         run: node war-clash-three-rescue-1x-probe.mjs && TOUCH=1 node war-clash-three-rescue-1x-probe.mjs
 
       - name: Check three homebound rescue ships and both sides’ reload-safe clearance
+        if: matrix.shard == 'rescue-only'
         run: node war-clash-three-rescue-return-1x.mjs && TOUCH=1 node war-clash-three-rescue-return-1x.mjs && AI=1 node war-clash-three-rescue-return-1x.mjs
 
-      - name: Check three ordinary homebound ships on both sides and mixed recovery traffic
-        run: node war-clash-ordinary-ferry-return-1x.mjs && TOUCH=1 MIX_INDEX=1 node war-clash-ordinary-ferry-return-1x.mjs && AI=1 node war-clash-ordinary-ferry-return-1x.mjs
+      - name: Check three player ferries' full 1x voyages in desktop Chromium
+        if: matrix.shard == 'ordinary-desktop'
+        run: node war-clash-ordinary-ferry-return-1x.mjs
+
+      - name: Check three player ferries' full 1x voyages in touch Chromium
+        if: matrix.shard == 'ordinary-touch'
+        run: TOUCH=1 node war-clash-ordinary-ferry-return-1x.mjs
+
+      - name: Check three ordinary AI ferries' homebound berth at 1x
+        if: matrix.shard == 'ordinary-ai'
+        run: AI=1 MIX_INDEX=-1 node war-clash-mixed-homebound-1x.mjs
+
+      - name: Check player ferry and rescue traffic sharing a berth in touch Chromium at 1x
+        if: matrix.shard == 'mixed-touch'
+        run: TOUCH=1 node war-clash-mixed-homebound-1x.mjs
+
+      - name: Check AI ferry and rescue traffic sharing a berth in desktop Chromium at 1x
+        if: matrix.shard == 'mixed-ai'
+        run: AI=1 node war-clash-mixed-homebound-1x.mjs
