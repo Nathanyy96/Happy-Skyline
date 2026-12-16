@@ -1812,6 +1812,22 @@ function airPatrolBypass(unit, goal, hazards) {
     }
   }
 }
+function portGuardAvoidanceRadius(transport, city, berth) {
+  // 只查附近格子的駐守水面部隊，不讓出航船為每個港口掃描世界全軍。
+  let radius = 15;
+  for (const grid of [enemyGrid, friendlyGrid]) {
+    const contacts = queryCombatGrid(grid, berth.x, berth.z, 26, _portGuardAvoidanceContacts);
+    for (const guard of contacts) {
+      const spec = specs[guard.type];
+      if (guard.dead || guard.disabled || guard.mode !== "guard" || unitBorderHome(guard) !== city ||
+          spec?.domain !== "sea" || spec.damage <= 0 || spec.antiAir ||
+          areUnitsAllied(transport, guard)) continue;
+      radius = Math.max(radius, spec.range + Math.hypot(guard.x - berth.x, guard.z - berth.z) + 5);
+    }
+  }
+  return radius;
+}
+const _portGuardAvoidanceContacts = [];
 function cityAvoidanceWaypoint(unit, x, z, refuge = null, routeDestination = null, navalLookahead = null) {
   if (specs[unit.type]?.domain === "land")
     return landAvoidanceWaypoint(unit, x, z, refuge, routeDestination);
@@ -1871,7 +1887,10 @@ function cityAvoidanceWaypoint(unit, x, z, refuge = null, routeDestination = nul
         addHazard(city, Math.max(cityDefenseRadius(city) + (dom === "sea" ? 12 : dom === "air" ? 10 : 6),
           dom === "land" ? 22 : 28));
       }
-      addHazard(dom === "land" ? harbor?.post : harbor?.berth, dom === "air" ? 13 : 15);
+      const berth = harbor?.berth ?? (dom === "sea" ? city.navalPosition : null);
+      const guardRadius = dom === "sea" && unit.ferryStage === "outbound" && nearLeg(berth, 180)
+        ? portGuardAvoidanceRadius(unit, city, berth) : 15;
+      addHazard(dom === "land" ? harbor?.post : berth, dom === "air" ? 13 : guardRadius);
     }
     for (const place of resourceIslands) {
       if (!place.outpost || place === unit.resourceTarget || place === refuge ||

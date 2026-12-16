@@ -1,8 +1,8 @@
 {
   "landCount": 21,
-  "version": "1.1.58-ferry-outbound.1",
+  "version": "1.1.58-ferry-port-guard.1",
   "cityCount": 84,
   "game": "War Clash",
-  "buildDate": "2026-12-14",
+  "buildDate": "2026-12-16",
   "status": "candidate"
 }
