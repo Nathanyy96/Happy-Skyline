@@ -1,0 +1,1247 @@
+{
+  "candidate": "14b76b34d4987f07013eb1b71edd374ad3a97e78",
+  "gameSHA256": "872ab8817b77f9c22e063795edabe7a2602826a3bc691e0fe8fc8c1329f214ed",
+  "baseline": "725eb554940948b0494c1cc8935afe933ef432c5",
+  "baselineGameSHA256": "93a61edfb13c9828065e98ed0bdd9eb60695dc52cf9f920e1caf8b6d76bd4d40",
+  "forced": [
+    {
+      "variant": "baseline",
+      "speed": 1,
+      "boats": 3,
+      "trials": 4,
+      "syntheticTickHz": 30,
+      "callP50": 711.691,
+      "callP95": 1179.692,
+      "allDriverP95": 1179.693,
+      "allDriverMax": 1179.693,
+      "wideSliceP95": null,
+      "wideSliceMax": null,
+      "lastPlanGameSec": [
+        0,
+        0
+      ],
+      "maxOps": 0,
+      "paths": [
+        [
+          [
+            656.484,
+            505.833
+          ],
+          [
+            606.402,
+            512.426
+          ],
+          [
+            19.577,
+            629.563
+          ],
+          [
+            -90.258,
+            622.437
+          ],
+          [
+            -212.418,
+            496.382
+          ],
+          [
+            -87.894,
+            299.724
+          ]
+        ],
+        [
+          [
+            656.484,
+            505.833
+          ],
+          [
+            606.402,
+            512.426
+          ],
+          [
+            19.577,
+            629.563
+          ],
+          [
+            -90.258,
+            622.437
+          ],
+          [
+            -212.418,
+            496.382
+          ],
+          [
+            -87.894,
+            299.724
+          ]
+        ],
+        [
+          [
+            656.484,
+            505.833
+          ],
+          [
+            606.402,
+            512.426
+          ],
+          [
+            19.577,
+            629.563
+          ],
+          [
+            -90.258,
+            622.437
+          ],
+          [
+            -212.418,
+            496.382
+          ],
+          [
+            -87.894,
+            299.724
+          ]
+        ]
+      ]
+    },
+    {
+      "variant": "baseline",
+      "speed": 3,
+      "boats": 3,
+      "trials": 4,
+      "syntheticTickHz": 30,
+      "callP50": 624.016,
+      "callP95": 709.487,
+      "allDriverP95": 709.497,
+      "allDriverMax": 709.497,
+      "wideSliceP95": null,
+      "wideSliceMax": null,
+      "lastPlanGameSec": [
+        0,
+        0
+      ],
+      "maxOps": 0,
+      "paths": [
+        [
+          [
+            656.484,
+            505.833
+          ],
+          [
+            606.402,
+            512.426
+          ],
+          [
+            19.577,
+            629.563
+          ],
+          [
+            -90.258,
+            622.437
+          ],
+          [
+            -212.418,
+            496.382
+          ],
+          [
+            -87.894,
+            299.724
+          ]
+        ],
+        [
+          [
+            656.484,
+            505.833
+          ],
+          [
+            606.402,
+            512.426
+          ],
+          [
+            19.577,
+            629.563
+          ],
+          [
+            -90.258,
+            622.437
+          ],
+          [
+            -212.418,
+            496.382
+          ],
+          [
+            -87.894,
+            299.724
+          ]
+        ],
+        [
+          [
+            656.484,
+            505.833
+          ],
+          [
+            606.402,
+            512.426
+          ],
+          [
+            19.577,
+            629.563
+          ],
+          [
+            -90.258,
+            622.437
+          ],
+          [
+            -212.418,
+            496.382
+          ],
+          [
+            -87.894,
+            299.724
+          ]
+        ]
+      ]
+    },
+    {
+      "variant": "candidate",
+      "speed": 1,
+      "boats": 3,
+      "trials": 4,
+      "syntheticTickHz": 30,
+      "callP50": 219.37,
+      "callP95": 321.762,
+      "allDriverP95": 14.451,
+      "allDriverMax": 325.008,
+      "wideSliceP95": 13.883,
+      "wideSliceMax": 74.944,
+      "lastPlanGameSec": [
+        9.967,
+        14.267
+      ],
+      "maxOps": 499,
+      "paths": [
+        [
+          [
+            656.484,
+            505.833
+          ],
+          [
+            606.402,
+            512.426
+          ],
+          [
+            19.577,
+            629.563
+          ],
+          [
+            -90.258,
+            622.437
+          ],
+          [
+            -212.418,
+            496.382
+          ],
+          [
+            -87.894,
+            299.724
+          ]
+        ],
+        [
+          [
+            656.484,
+            505.833
+          ],
+          [
+            606.402,
+            512.426
+          ],
+          [
+            19.577,
+            629.563
+          ],
+          [
+            -90.258,
+            622.437
+          ],
+          [
+            -212.418,
+            496.382
+          ],
+          [
+            -87.894,
+            299.724
+          ]
+        ],
+        [
+          [
+            656.484,
+            505.833
+          ],
+          [
+            606.402,
+            512.426
+          ],
+          [
+            19.577,
+            629.563
+          ],
+          [
+            -90.258,
+            622.437
+          ],
+          [
+            -212.418,
+            496.382
+          ],
+          [
+            -87.894,
+            299.724
+          ]
+        ]
+      ]
+    },
+    {
+      "variant": "candidate",
+      "speed": 3,
+      "boats": 3,
+      "trials": 4,
+      "syntheticTickHz": 30,
+      "callP50": 210.899,
+      "callP95": 310.024,
+      "allDriverP95": 16.849,
+      "allDriverMax": 312.052,
+      "wideSliceP95": 14.803,
+      "wideSliceMax": 40.745,
+      "lastPlanGameSec": [
+        24.9,
+        30.9
+      ],
+      "maxOps": 512,
+      "paths": [
+        [
+          [
+            656.484,
+            505.833
+          ],
+          [
+            606.402,
+            512.426
+          ],
+          [
+            19.577,
+            629.563
+          ],
+          [
+            -90.258,
+            622.437
+          ],
+          [
+            -212.418,
+            496.382
+          ],
+          [
+            -87.894,
+            299.724
+          ]
+        ],
+        [
+          [
+            656.484,
+            505.833
+          ],
+          [
+            606.402,
+            512.426
+          ],
+          [
+            19.577,
+            629.563
+          ],
+          [
+            -90.258,
+            622.437
+          ],
+          [
+            -212.418,
+            496.382
+          ],
+          [
+            -87.894,
+            299.724
+          ]
+        ],
+        [
+          [
+            656.484,
+            505.833
+          ],
+          [
+            606.402,
+            512.426
+          ],
+          [
+            19.577,
+            629.563
+          ],
+          [
+            -90.258,
+            622.437
+          ],
+          [
+            -212.418,
+            496.382
+          ],
+          [
+            -87.894,
+            299.724
+          ]
+        ]
+      ]
+    }
+  ],
+  "pathsEqual": true,
+  "normal": [
+    {
+      "verified": true,
+      "exit": 0,
+      "width": 1365,
+      "speed": 1,
+      "landed": 9,
+      "landTimes": {
+        "0": 112.7333333333295,
+        "1": 141.63333333332787,
+        "2": 79.2333333333314
+      },
+      "returns": [
+        {
+          "time": 153.2333333333272,
+          "i": 2,
+          "hp": 300,
+          "x": -1203.0547156750524,
+          "z": -32.12281602319811,
+          "gap": 0,
+          "cargo": 0
+        },
+        {
+          "time": 224.96666666665647,
+          "i": 0,
+          "hp": 300,
+          "x": -1203.0547156750524,
+          "z": -32.12281602319811,
+          "gap": 0,
+          "cargo": 0
+        },
+        {
+          "time": 297.80000000002127,
+          "i": 1,
+          "hp": 300,
+          "x": -1203.0547156750524,
+          "z": -32.12281602319811,
+          "gap": 0,
+          "cargo": 0
+        }
+      ],
+      "errors": [],
+      "hits": [],
+      "perf": {
+        "pendingSeen": {
+          "1": 224.6999999999898
+        },
+        "firstPlan": {
+          "1": 228.9333333333229
+        },
+        "slices": 47,
+        "maxSliceMs": 5.699999999953434,
+        "p95SliceMs": 3,
+        "maxOps": 512,
+        "rafSamples": 2122,
+        "rafP95Ms": 400
+      },
+      "finalTime": 298.0333333333548
+    },
+    {
+      "verified": true,
+      "exit": 0,
+      "width": 390,
+      "speed": 1,
+      "landed": 9,
+      "landTimes": {
+        "0": 112.7333333333295,
+        "1": 141.63333333332787,
+        "2": 79.2333333333314
+      },
+      "returns": [
+        {
+          "time": 153.2333333333272,
+          "i": 2,
+          "hp": 300,
+          "x": -1203.0547156750524,
+          "z": -32.12281602319811,
+          "gap": 0,
+          "cargo": 0
+        },
+        {
+          "time": 224.96666666665647,
+          "i": 0,
+          "hp": 300,
+          "x": -1203.0547156750524,
+          "z": -32.12281602319811,
+          "gap": 0,
+          "cargo": 0
+        },
+        {
+          "time": 296.8666666666872,
+          "i": 1,
+          "hp": 300,
+          "x": -1203.0547156750524,
+          "z": -32.12281602319811,
+          "gap": 0,
+          "cargo": 0
+        }
+      ],
+      "errors": [],
+      "hits": [],
+      "perf": {
+        "pendingSeen": {
+          "1": 224.63333333332315
+        },
+        "firstPlan": {
+          "1": 228.3999999999896
+        },
+        "slices": 49,
+        "maxSliceMs": 8.400000000023283,
+        "p95SliceMs": 4.199999999953434,
+        "maxOps": 512,
+        "rafSamples": 2564,
+        "rafP95Ms": 316.70000000001164
+      },
+      "finalTime": 297.2000000000208
+    }
+  ],
+  "normal3x": {
+    "verified": false,
+    "exit": 1,
+    "width": 1365,
+    "speed": 3,
+    "landed": 9,
+    "landTimes": {
+      "0": 112.7333333333295,
+      "1": 141.63333333332787,
+      "2": 79.2333333333314
+    },
+    "returns": [
+      {
+        "time": 153.2333333333272,
+        "i": 2,
+        "hp": 300,
+        "x": -1203.0547156750524,
+        "z": -32.12281602319811,
+        "gap": 0,
+        "cargo": 0
+      },
+      {
+        "time": 224.96666666665647,
+        "i": 0,
+        "hp": 300,
+        "x": -1203.0547156750524,
+        "z": -32.12281602319811,
+        "gap": 0,
+        "cargo": 0
+      }
+    ],
+    "errors": [],
+    "hits": [],
+    "perf": {
+      "pendingSeen": {
+        "1": 180.63333333332565
+      },
+      "firstPlan": {
+        "1": 187.59999999999192
+      },
+      "slices": 322,
+      "maxSliceMs": 2.800000000046566,
+      "p95SliceMs": 2,
+      "maxOps": 512,
+      "rafSamples": 1042,
+      "rafP95Ms": 366.70000000001164
+    },
+    "finalTime": 380.4666666667537
+  },
+  "portableRestore": [
+    {
+      "exit": 0,
+      "verified": true,
+      "width": 1365,
+      "sourceCity": 12,
+      "oldCity": 46,
+      "restoredQueued": 4
+    },
+    {
+      "exit": 0,
+      "verified": true,
+      "width": 390,
+      "sourceCity": 12,
+      "oldCity": 46,
+      "restoredQueued": 4
+    }
+  ],
+  "node": {
+    "core": {
+      "exit": 0,
+      "tail": [
+        "ℹ tests 8",
+        "ℹ suites 0",
+        "ℹ pass 8",
+        "ℹ fail 0",
+        "ℹ cancelled 0",
+        "ℹ skipped 0",
+        "ℹ todo 0",
+        "ℹ duration_ms 472.121309"
+      ]
+    },
+    "static": {
+      "exit": 0,
+      "tail": [
+        "ℹ tests 53",
+        "ℹ suites 0",
+        "ℹ pass 53",
+        "ℹ fail 0",
+        "ℹ cancelled 0",
+        "ℹ skipped 0",
+        "ℹ todo 0",
+        "ℹ duration_ms 661.223143"
+      ]
+    },
+    "full-engine": {
+      "exit": 0,
+      "tail": [
+        "ℹ tests 222",
+        "ℹ suites 0",
+        "ℹ pass 222",
+        "ℹ fail 0",
+        "ℹ cancelled 0",
+        "ℹ skipped 0",
+        "ℹ todo 0",
+        "ℹ duration_ms 879270.784036"
+      ]
+    },
+    "pending-restore": {
+      "exit": 0,
+      "tail": [
+        "ℹ tests 1",
+        "ℹ suites 0",
+        "ℹ pass 1",
+        "ℹ fail 0",
+        "ℹ cancelled 0",
+        "ℹ skipped 0",
+        "ℹ todo 0",
+        "ℹ duration_ms 8402.14974"
+      ]
+    }
+  },
+  "fourFront": {
+    "exit": 0,
+    "data": [
+      {
+        "phase": "fixture",
+        "fixtureSha256": "fb207075529c51ea646d4009789bb2521df131f8065a32bfd2dbf53dc0317493",
+        "fronts": [
+          [
+            1,
+            "橡木驛",
+            -1480.365,
+            -14.739999999999924
+          ],
+          [
+            6,
+            "松嶺鎮",
+            -340.36000000000007,
+            -346.38999999999993
+          ],
+          [
+            14,
+            "潮汐港",
+            395.3,
+            787.25
+          ],
+          [
+            32,
+            "銀礁軍港",
+            1028.45,
+            -954.75
+          ]
+        ],
+        "deployed": 100,
+        "baseline": "725eb554940948b0494c1cc8935afe933ef432c5",
+        "baseGameSha": "93a61edfb13c9828065e98ed0bdd9eb60695dc52cf9f920e1caf8b6d76bd4d40",
+        "candidateGameSha": "872ab8817b77f9c22e063795edabe7a2602826a3bc691e0fe8fc8c1329f214ed"
+      },
+      {
+        "variant": "baseline",
+        "phase": "battle",
+        "uncapped": false,
+        "software": true,
+        "browser": "131.0.6778.0",
+        "fixtureSha256": "fb207075529c51ea646d4009789bb2521df131f8065a32bfd2dbf53dc0317493",
+        "city": "橡木驛",
+        "cities": 84,
+        "units": 951,
+        "deployed": 100,
+        "view": [
+          -1480.365,
+          -14.739999999999924,
+          72,
+          0.26,
+          -1467.0379441899106,
+          64.8,
+          35.35765646649323
+        ],
+        "quality": "畫質：精細",
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "renderedFrames": 32,
+        "wallMs": 12132.8,
+        "fps": 2.637478570486615,
+        "medianMs": 383.2999999999993,
+        "p95Ms": 416.7000000000007,
+        "p99Ms": 433.3999999999978,
+        "maxMs": 433.3999999999978,
+        "firstGapMs": 333.3000000000011,
+        "longFrames": 32,
+        "maxShots": 21,
+        "simulationSeconds": 6.599999999999977,
+        "unitsAtEnd": 926,
+        "costs": {
+          "fleetSeparation": {
+            "calls": 198,
+            "totalMs": 27.40000000083819,
+            "maxMs": 1.8000000000465661
+          },
+          "aiFront": {
+            "calls": 198,
+            "totalMs": 24.099999999511056,
+            "maxMs": 8.199999999953434
+          },
+          "landAvoidance": {
+            "calls": 3498,
+            "totalMs": 19.20000000006985,
+            "maxMs": 3.699999999953434
+          },
+          "sim": {
+            "calls": 198,
+            "totalMs": 2764.999999999418,
+            "maxMs": 54.79999999993015
+          },
+          "bars": {
+            "calls": 33,
+            "totalMs": 42.5,
+            "maxMs": 5
+          },
+          "shadowSubmit": {
+            "calls": 33,
+            "totalMs": 50.70000000006985,
+            "maxMs": 9.099999999976717
+          },
+          "renderSubmit": {
+            "calls": 33,
+            "totalMs": 130.70000000018626,
+            "maxMs": 13.699999999953434
+          }
+        },
+        "shadowsEnabled": true,
+        "drawCalls": 92,
+        "triangles": 87996
+      },
+      {
+        "variant": "baseline",
+        "phase": "endurance",
+        "renderedFrames": 352,
+        "wallMs": 120095.2,
+        "fps": 2.931008066933566,
+        "medianMs": 333.40000000000873,
+        "p95Ms": 383.3999999999942,
+        "p99Ms": 450.09999999999127,
+        "maxMs": 500,
+        "firstGapMs": 349.8999999999978,
+        "longFrames": 352,
+        "maxShots": 22,
+        "simulationSeconds": 70.4999999999978,
+        "unitsAtEnd": 1015,
+        "costs": {
+          "fleetSeparation": {
+            "calls": 2115,
+            "totalMs": 319.2000000006519,
+            "maxMs": 5.299999999930151
+          },
+          "aiFront": {
+            "calls": 2115,
+            "totalMs": 1178.0999999978812,
+            "maxMs": 17.5
+          },
+          "landAvoidance": {
+            "calls": 130566,
+            "totalMs": 582.3999999986263,
+            "maxMs": 19.400000000023283
+          },
+          "sim": {
+            "calls": 2115,
+            "totalMs": 71507.29999999981,
+            "maxMs": 245.89999999990687
+          },
+          "bars": {
+            "calls": 353,
+            "totalMs": 390.8000000012107,
+            "maxMs": 7.399999999906868
+          },
+          "shadowSubmit": {
+            "calls": 353,
+            "totalMs": 300.6000000021886,
+            "maxMs": 12.300000000046566
+          },
+          "renderSubmit": {
+            "calls": 353,
+            "totalMs": 983.5999999992782,
+            "maxMs": 18.5
+          },
+          "navalPlanning": {
+            "calls": 1242,
+            "totalMs": 6.300000000046566,
+            "maxMs": 0.7000000000698492
+          }
+        },
+        "shadowsEnabled": true,
+        "drawCalls": 56,
+        "triangles": 58976
+      },
+      {
+        "variant": "baseline",
+        "phase": "overview",
+        "renderedFrames": 61,
+        "wallMs": 6116.399999999994,
+        "fps": 9.973186841933172,
+        "medianMs": 100,
+        "p95Ms": 200,
+        "p99Ms": 366.6000000000058,
+        "maxMs": 366.6000000000058,
+        "firstGapMs": 366.6000000000058,
+        "longFrames": 43,
+        "maxShots": 4,
+        "simulationSeconds": 5.9666666666663275,
+        "unitsAtEnd": 999,
+        "costs": {
+          "navalPlanning": {
+            "calls": 179,
+            "totalMs": 0.2999999999301508,
+            "maxMs": 0.09999999997671694
+          },
+          "fleetSeparation": {
+            "calls": 179,
+            "totalMs": 26.700000000419095,
+            "maxMs": 1.599999999976717
+          },
+          "aiFront": {
+            "calls": 179,
+            "totalMs": 45.19999999913853,
+            "maxMs": 3.199999999953434
+          },
+          "landAvoidance": {
+            "calls": 8058,
+            "totalMs": 57.00000000093132,
+            "maxMs": 4.299999999930151
+          },
+          "sim": {
+            "calls": 179,
+            "totalMs": 5072.899999999674,
+            "maxMs": 92.40000000002328
+          },
+          "bars": {
+            "calls": 62,
+            "totalMs": 68.10000000020955,
+            "maxMs": 2.800000000046566
+          },
+          "shadowSubmit": {
+            "calls": 62,
+            "totalMs": 92.30000000016298,
+            "maxMs": 69.5
+          },
+          "renderSubmit": {
+            "calls": 62,
+            "totalMs": 274.7999999989988,
+            "maxMs": 96.40000000002328
+          }
+        },
+        "shadowsEnabled": true,
+        "drawCalls": 198,
+        "triangles": 36424
+      },
+      {
+        "variant": "baseline",
+        "phase": "return",
+        "view": [
+          -1480.365,
+          -14.739999999999924,
+          72,
+          0.26,
+          -1467.0379441899106,
+          64.8,
+          35.35765646649323
+        ],
+        "firstBattleRenderSubmitMs": 76.20000000006985,
+        "renderedFrames": 36,
+        "wallMs": 12232.899999999994,
+        "fps": 2.9428835353840888,
+        "medianMs": 333.30000000001746,
+        "p95Ms": 400,
+        "p99Ms": 400,
+        "maxMs": 400,
+        "firstGapMs": 400,
+        "longFrames": 36,
+        "maxShots": 4,
+        "simulationSeconds": 7.299999999999585,
+        "unitsAtEnd": 1000,
+        "costs": {
+          "navalPlanning": {
+            "calls": 219,
+            "totalMs": 0.5,
+            "maxMs": 0.10000000009313226
+          },
+          "fleetSeparation": {
+            "calls": 219,
+            "totalMs": 35.10000000044238,
+            "maxMs": 5.300000000046566
+          },
+          "aiFront": {
+            "calls": 219,
+            "totalMs": 55.499999999883585,
+            "maxMs": 6.599999999976717
+          },
+          "landAvoidance": {
+            "calls": 9552,
+            "totalMs": 53.0000000015134,
+            "maxMs": 0.8000000000465661
+          },
+          "sim": {
+            "calls": 219,
+            "totalMs": 7044.300000000047,
+            "maxMs": 140.69999999995343
+          },
+          "bars": {
+            "calls": 37,
+            "totalMs": 36.19999999983702,
+            "maxMs": 1.6000000000931323
+          },
+          "shadowSubmit": {
+            "calls": 37,
+            "totalMs": 37.59999999997672,
+            "maxMs": 4.900000000023283
+          },
+          "renderSubmit": {
+            "calls": 37,
+            "totalMs": 133.2999999994645,
+            "maxMs": 17.900000000023283
+          }
+        },
+        "shadowsEnabled": true,
+        "drawCalls": 101,
+        "triangles": 86460
+      },
+      {
+        "variant": "candidate",
+        "phase": "battle",
+        "uncapped": false,
+        "software": true,
+        "browser": "131.0.6778.0",
+        "fixtureSha256": "fb207075529c51ea646d4009789bb2521df131f8065a32bfd2dbf53dc0317493",
+        "city": "橡木驛",
+        "cities": 84,
+        "units": 951,
+        "deployed": 100,
+        "view": [
+          -1480.365,
+          -14.739999999999924,
+          72,
+          0.26,
+          -1467.0379441899106,
+          64.8,
+          35.35765646649323
+        ],
+        "quality": "畫質：精細",
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "renderedFrames": 37,
+        "wallMs": 12016.2,
+        "fps": 3.079176445132404,
+        "medianMs": 316.7000000000007,
+        "p95Ms": 383.3000000000011,
+        "p99Ms": 399.8999999999978,
+        "maxMs": 399.8999999999978,
+        "firstGapMs": 300,
+        "longFrames": 37,
+        "maxShots": 21,
+        "simulationSeconds": 7.599999999999974,
+        "unitsAtEnd": 926,
+        "costs": {
+          "fleetSeparation": {
+            "calls": 228,
+            "totalMs": 23.699999999604188,
+            "maxMs": 2
+          },
+          "aiFront": {
+            "calls": 228,
+            "totalMs": 19.100000000442378,
+            "maxMs": 2.799999999930151
+          },
+          "landAvoidance": {
+            "calls": 3555,
+            "totalMs": 10.599999999743886,
+            "maxMs": 1.1999999999534339
+          },
+          "sim": {
+            "calls": 228,
+            "totalMs": 2508.799999999581,
+            "maxMs": 35.199999999953434
+          },
+          "wideFerrySlice": {
+            "calls": 38,
+            "totalMs": 0.19999999995343387,
+            "maxMs": 0.19999999995343387
+          },
+          "bars": {
+            "calls": 38,
+            "totalMs": 29.600000000209548,
+            "maxMs": 2.400000000023283
+          },
+          "shadowSubmit": {
+            "calls": 38,
+            "totalMs": 32.4000000001397,
+            "maxMs": 4.699999999953434
+          },
+          "renderSubmit": {
+            "calls": 38,
+            "totalMs": 99.80000000039581,
+            "maxMs": 6.300000000046566
+          }
+        },
+        "shadowsEnabled": true,
+        "drawCalls": 92,
+        "triangles": 87996
+      },
+      {
+        "variant": "candidate",
+        "phase": "endurance",
+        "renderedFrames": 383,
+        "wallMs": 120095.2,
+        "fps": 3.189136618282829,
+        "medianMs": 316.59999999999854,
+        "p95Ms": 366.6000000000058,
+        "p99Ms": 400.1000000000058,
+        "maxMs": 433.40000000000146,
+        "firstGapMs": 266.7000000000007,
+        "longFrames": 383,
+        "maxShots": 25,
+        "simulationSeconds": 76.79999999999737,
+        "unitsAtEnd": 1008,
+        "costs": {
+          "fleetSeparation": {
+            "calls": 2304,
+            "totalMs": 322.5999999997439,
+            "maxMs": 8.5
+          },
+          "aiFront": {
+            "calls": 2304,
+            "totalMs": 1100.0000000001164,
+            "maxMs": 14.600000000093132
+          },
+          "landAvoidance": {
+            "calls": 143380,
+            "totalMs": 570.1999999965774,
+            "maxMs": 9
+          },
+          "sim": {
+            "calls": 2304,
+            "totalMs": 70821.69999999949,
+            "maxMs": 154
+          },
+          "wideFerrySlice": {
+            "calls": 384,
+            "totalMs": 0.8999999999068677,
+            "maxMs": 0.10000000009313226
+          },
+          "bars": {
+            "calls": 384,
+            "totalMs": 380.300000000163,
+            "maxMs": 12.800000000046566
+          },
+          "shadowSubmit": {
+            "calls": 384,
+            "totalMs": 268.79999999993015,
+            "maxMs": 9.5
+          },
+          "renderSubmit": {
+            "calls": 384,
+            "totalMs": 864.6999999997206,
+            "maxMs": 13.099999999976717
+          },
+          "navalPlanning": {
+            "calls": 345,
+            "totalMs": 5.099999999743886,
+            "maxMs": 0.5
+          }
+        },
+        "shadowsEnabled": true,
+        "drawCalls": 82,
+        "triangles": 75108
+      },
+      {
+        "variant": "candidate",
+        "phase": "overview",
+        "renderedFrames": 59,
+        "wallMs": 6116.5,
+        "fps": 9.646039401618573,
+        "medianMs": 99.89999999999418,
+        "p95Ms": 333.29999999998836,
+        "p99Ms": 366.70000000001164,
+        "maxMs": 366.70000000001164,
+        "firstGapMs": 366.70000000001164,
+        "longFrames": 39,
+        "maxShots": 6,
+        "simulationSeconds": 5.6666666666663446,
+        "unitsAtEnd": 996,
+        "costs": {
+          "fleetSeparation": {
+            "calls": 170,
+            "totalMs": 34.70000000006985,
+            "maxMs": 4.599999999976717
+          },
+          "aiFront": {
+            "calls": 170,
+            "totalMs": 32.89999999979045,
+            "maxMs": 2.700000000069849
+          },
+          "landAvoidance": {
+            "calls": 8437,
+            "totalMs": 72.29999999993015,
+            "maxMs": 11.5
+          },
+          "sim": {
+            "calls": 170,
+            "totalMs": 4570.899999999441,
+            "maxMs": 118.90000000002328
+          },
+          "wideFerrySlice": {
+            "calls": 60,
+            "totalMs": 0.20000000018626451,
+            "maxMs": 0.10000000009313226
+          },
+          "bars": {
+            "calls": 60,
+            "totalMs": 53.39999999979045,
+            "maxMs": 2
+          },
+          "shadowSubmit": {
+            "calls": 60,
+            "totalMs": 89.79999999981374,
+            "maxMs": 63.90000000002328
+          },
+          "renderSubmit": {
+            "calls": 60,
+            "totalMs": 259.9000000000233,
+            "maxMs": 85.60000000009313
+          }
+        },
+        "shadowsEnabled": true,
+        "drawCalls": 189,
+        "triangles": 36254
+      },
+      {
+        "variant": "candidate",
+        "phase": "return",
+        "view": [
+          -1480.365,
+          -14.739999999999924,
+          72,
+          0.26,
+          -1467.0379441899106,
+          64.8,
+          35.35765646649323
+        ],
+        "firstBattleRenderSubmitMs": 85.19999999995343,
+        "renderedFrames": 38,
+        "wallMs": 12299.399999999994,
+        "fps": 3.089581605606779,
+        "medianMs": 316.70000000001164,
+        "p95Ms": 366.70000000001164,
+        "p99Ms": 399.8999999999942,
+        "maxMs": 399.8999999999942,
+        "firstGapMs": 399.8999999999942,
+        "longFrames": 38,
+        "maxShots": 2,
+        "simulationSeconds": 7.733333333332894,
+        "unitsAtEnd": 997,
+        "costs": {
+          "fleetSeparation": {
+            "calls": 232,
+            "totalMs": 29.599999999511056,
+            "maxMs": 2.599999999976717
+          },
+          "aiFront": {
+            "calls": 232,
+            "totalMs": 16.899999999906868,
+            "maxMs": 1.1999999999534339
+          },
+          "landAvoidance": {
+            "calls": 11433,
+            "totalMs": 64.30000000004657,
+            "maxMs": 8.199999999953434
+          },
+          "sim": {
+            "calls": 232,
+            "totalMs": 5973.999999999884,
+            "maxMs": 98.19999999995343
+          },
+          "wideFerrySlice": {
+            "calls": 39,
+            "totalMs": 0,
+            "maxMs": 0
+          },
+          "bars": {
+            "calls": 39,
+            "totalMs": 36.29999999969732,
+            "maxMs": 4.5
+          },
+          "shadowSubmit": {
+            "calls": 39,
+            "totalMs": 60.99999999976717,
+            "maxMs": 17.099999999976717
+          },
+          "renderSubmit": {
+            "calls": 39,
+            "totalMs": 144.4000000002561,
+            "maxMs": 19
+          }
+        },
+        "shadowsEnabled": true,
+        "drawCalls": 82,
+        "triangles": 76184
+      }
+    ]
+  },
+  "ci": {
+    "workflowRun": 49784890024,
+    "verify": "success",
+    "browserCore": "success",
+    "browserCities": "success",
+    "browserInterface": "success",
+    "browserRoutingRescue": "success",
+    "rescueRefuge": "cancelled",
+    "jobId": 153377262258,
+    "lastStep": "Check three ordinary homebound ships on both sides and mixed recovery traffic",
+    "lastBattleSec": 270.033,
+    "landed": 9,
+    "fullyDocked": 2,
+    "lastBoat": "300 HP and coordinates progressing; job ended at cumulative limit before first of three invocations finished",
+    "coverageGap": "Current browser script ignores AI and MIX_INDEX"
+  },
+  "formal": {
+    "version": "1.1.57",
+    "commit": "c55916f4b6abb9fac3f710acb32631a6fb630e75",
+    "assetsByteEqual": 7,
+    "renderAccess": "404 under available workspace context; no production write"
+  }
+}
