@@ -593,6 +593,9 @@ function navalPatrolBypass(unit, voyage, hazards) {
     }
   }
 }
+function regularSeaFerryTravel(unit) {
+  return unit.ferryStage === "outbound" || !!unit.ferryStage?.startsWith("return");
+}
 function navalWaypoint(unit, target) {
   if (unit.navalRoute?.target !== target) {
     // 舊存檔的船艦可能已落在陸地，先移到最近的安全海面再重算航線。
@@ -610,8 +613,22 @@ function navalWaypoint(unit, target) {
   if (bypass) {
     while (bypass.route[bypass.step] && Math.hypot(unit.x - bypass.route[bypass.step].x, unit.z - bypass.route[bypass.step].z) < 1.25)
       bypass.step++;
-    if (bypass.route[bypass.step]) return bypass.route[bypass.step];
-    voyage.step = bypass.resume;
+    const next = bypass.route[bypass.step];
+    if (next) {
+      // 航線繞過一座港口時，另一座港口仍可能造出或換上守軍。
+      // 只為正在繞行的普通運輸艦定期重查下一段，不每格掃全圖。
+      if (!regularSeaFerryTravel(unit) ||
+          (bypass.checkedStep === bypass.step && time < (bypass.recheckAt ?? 0))) return next;
+      bypass.checkedStep = bypass.step;
+      bypass.recheckAt = time + 0.32;
+      const hazards = cityAvoidanceWaypoint(unit, next.x, next.z, null, target, [next]);
+      if (!hazards.some(hazard => warningZoneIntersects(unit, next, hazard))) return next;
+      // 原接回點只在完整繞過後才成立。若新守軍擋住，從目前位置重新求路。
+      voyage.patrolRetryStep = null;
+      voyage.patrolRetryAt = 0;
+    } else {
+      voyage.step = bypass.resume;
+    }
     voyage.patrolBypass = null;
     unit.cityAvoidance = null;
   }
@@ -1888,7 +1905,8 @@ function cityAvoidanceWaypoint(unit, x, z, refuge = null, routeDestination = nul
           dom === "land" ? 22 : 28));
       }
       const berth = harbor?.berth ?? (dom === "sea" ? city.navalPosition : null);
-      const guardRadius = dom === "sea" && unit.ferryStage === "outbound" && nearLeg(berth, 180)
+      // 裝卸不會讓無關港口安全：同一艘運輸艦去程與返程都用附近水面守軍的實際射程。
+      const guardRadius = dom === "sea" && regularSeaFerryTravel(unit) && nearLeg(berth, 180)
         ? portGuardAvoidanceRadius(unit, city, berth) : 15;
       addHazard(dom === "land" ? harbor?.post : berth, dom === "air" ? 13 : guardRadius);
     }

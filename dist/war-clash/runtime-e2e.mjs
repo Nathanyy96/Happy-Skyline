@@ -301,7 +301,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   get playerAlliance() { return playerAlliance; },
   get playerCityName() { return playerCityName; }, get won() { return won; },
   triggerCityUprising, landAvoidanceWaypoint, warningZoneIntersects, cityPatrolScanRadius, advanceUnit, specs,
-  campaignLayout, islands, cities, units, buildings, navalRoute, updateFerries, dispatchArmyEvacuations, placementIssue, developedIncome, cityStockCap, resourceIslands, waterRouteClear, ferryDock, groundCanMove, isSolidIslandLand, cityIsland, navalWaypoint, seaHullClear, retreatDestination,
+  campaignLayout, islands, cities, units, buildings, cityAvoidanceWaypoint, navalRoute, updateFerries, dispatchArmyEvacuations, placementIssue, developedIncome, cityStockCap, resourceIslands, waterRouteClear, ferryDock, groundCanMove, isSolidIslandLand, cityIsland, navalWaypoint, seaHullClear, retreatDestination,
   allianceGovernance, activeAllianceVotes, allianceJointTargets, attackOrders, updateAttackOrders, updatePlayerWarAttrition, showAllyInvite, rivalMissions, updateResourceIslandsAndAlliedOffensives,
   battleLogEntries, updateCityAlliances, alliedDefenseCalls, PLAYER_HQ_DEFENSE, headquartersDefenseSite, playerHQThreatened, cityUnderAttack, updateAllianceDefense, needsAlliedSupport, dispatchPlayerSupportToAlly,
   setDefenseRaids: (value) => { allowRaids = value; },
@@ -6999,3 +6999,55 @@ for (const reload of [false, true]) test(`兩艘普通運輸艦在同一出航�
   assert.deepEqual(cargo.map(row => row.length), [4, 3]);
   assert.ok(cargo[0].every(u => u.type === "tank") && cargo[1].every(u => u.type === "apc"));
 });
+
+test("普通運輸艇返港沿用去程的非目的港口避讓；不攔自己的泊位", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  const city = wc.cities.find(c => c.name === "極北首府");
+  const berth = city?.harborOutpost?.berth ?? city?.navalPosition;
+  assert.ok(berth && city.landingPosition);
+  for (const unit of wc.units) unit.dead = true;
+  const guard = wc.addUnit("destroyer", true, berth.x + 8, berth.z, true);
+  Object.assign(guard, { mode: "guard", guardCity: city.index, guardAnchor: null });
+  assert.ok(!guard.dead);
+  const boat = wc.addUnit("landing", false, berth.x - 60, berth.z, true);
+  wc.populateCombatGrids();
+  const goal = { x: berth.x + 100, z: berth.z };
+  const getHarbor = (stage, destination=goal) => {
+    boat.ferryStage = stage;
+    return wc.cityAvoidanceWaypoint(boat, goal.x, goal.z, null, destination, [goal])
+      .find(h => h.x === berth.x && h.z === berth.z);
+  };
+  const outbound = getHarbor("outbound");
+  assert.ok(outbound?.radius > 15, "旁港有未停用的作戰守軍");
+  for (const stage of ["returnCoast","returnSea","returnDock"]) {
+    assert.equal(getHarbor(stage)?.radius, outbound.radius, "所有通常返航階段繼承同一個港口避讓");
+  }
+  assert.equal(getHarbor("returnDock",city.landingPosition), undefined, "真正要靠泊的港口不能被排除");
+  guard.disabled = true;
+  wc.populateCombatGrids();
+  assert.equal(getHarbor("returnDock")?.radius, 15, "守軍失能後不保留擴張圈");
+});
+
+
+test("返港繞行中新增另一港口守軍時，不再沿過期的繞行航點前進", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  const city = wc.cities.find(c => c.name === "蒼洋新都");
+  const berth = city?.navalPosition;
+  assert.ok(berth);
+  for(const unit of wc.units) unit.dead=true;
+  const start={ x:berth.x+120,z:berth.z }, unsafe={ x:berth.x+55,z:berth.z };
+  const boat=wc.addUnit("landing",false,start.x,start.z,true);
+  const dest=wc.ferryDock;
+  boat.ferryStage="returnCoast";
+  boat.navalRoute={target:dest,route:[dest],step:0,patrolBypass:{route:[unsafe],step:0,resume:1}};
+  wc.populateCombatGrids();
+  assert.equal(wc.navalWaypoint(boat,dest),unsafe,"未有守軍時，先前繞行點仍可使用");
+  const guard=wc.addUnit("destroyer",true,berth.x+18,berth.z,true);
+  Object.assign(guard,{mode:"guard",guardCity:city.index});
+  wc.populateCombatGrids();
+  wc.time+=0.34;
+  const next=wc.navalWaypoint(boat,dest);
+  assert.notEqual(next,unsafe,"新岸防成立後不再航向已進入射程的航點");
+  assert.equal(boat.ferryStage,"returnCoast","重新找路本身不代表任務完成或消失");
+});
+

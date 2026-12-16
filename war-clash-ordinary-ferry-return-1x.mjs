@@ -50,7 +50,7 @@ function sampleMargins(){
 const snapshot=(u,i)=>({i,type:u.type,x:u.x,z:u.z,hp:u.hp,dead:!!u.dead,mode:u.mode, distinctId:i});
 const nearIsland=(u,island)=>cityIsland(u)===island;
 const voyage=(i)=>playerVoyageReports.get(ferryMissionKey(resourceIslands.indexOf(destination[i]),true))??null;
-const state=()=>({time,speed:simSpeed,returns,returnStarts,returnClosest:returnClosest.map(row=>row?.["極北首府"]??null),dock:[ferryDock.x,ferryDock.z],record,minimum,departed,unloaded,losses,hits,closest:closest.map(row=>Object.values(row??{}).sort((a,b)=>a.minScan.gap-b.minScan.gap).slice(0,5)),voyages:destination.map((_,i)=>voyage(i)),boats:boats.map((s,i)=>({i,x:s.x,z:s.z,stage:s.ferryStage, target:resourceIslands[s.ferryIsland]?.name,hp:s.hp,hold:!!s.rescueBerthHold,manifest:units.filter(u=>u.ferry===s).map(u=>[u.type,u.mode]),attached:units.filter(u=>u.ferry===s).length}))});
+const state=()=>({time,speed:simSpeed,returns,returnStarts,returnClosest:returnClosest.map(row=>({north:row?.["極北首府"]??null,second:row?.["蒼洋新都"]??null})),dock:[ferryDock.x,ferryDock.z],record,minimum,departed,unloaded,losses,hits,closest:closest.map(row=>Object.values(row??{}).sort((a,b)=>a.minScan.gap-b.minScan.gap).slice(0,5)),voyages:destination.map((_,i)=>voyage(i)),boats:boats.map((s,i)=>({i,x:s.x,z:s.z,stage:s.ferryStage, target:resourceIslands[s.ferryIsland]?.name,hp:s.hp,hold:!!s.rescueBerthHold,manifest:units.filter(u=>u.ferry===s).map(u=>[u.type,u.mode]),attached:units.filter(u=>u.ferry===s).length}))});
 const raw=simulation;
 simulation=dt=>{const old=boats.map(s=>s.ferryStage);
 const prev=assigned.map(row=>row.map(u=>({dead:!!u.dead,ferry:u.ferry,mode:u.mode})));
@@ -137,4 +137,5 @@ try {
  assert.ok(endpoint.hits.every(h=>h.who&&h.after<h.rawHp),'Every damaging hit has a source and measurable reduction');
  assert.deepEqual(errors,[]);
 }finally{await b.close();await new Promise(r=>srv.close(r));}
+
 
