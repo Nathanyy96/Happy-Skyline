@@ -531,7 +531,7 @@ function navalDepartureClear(unit, to) {
   return false;
 }
 // 用有限的本地航點圖繞過警戒圈；中途航點在圈內時可改接後方航點。
-function navalPatrolBypass(unit, voyage, hazards) {
+function navalPatrolBypass(unit, voyage, hazards, wider = false) {
   const from = { x: unit.x, z: unit.z };
   const ends = voyage.route.slice(voyage.step, voyage.step + 12);
   const near = (a, b, pad) => Math.hypot(a.x - b.x, a.z - b.z) < pad;
@@ -552,10 +552,15 @@ function navalPatrolBypass(unit, voyage, hazards) {
     points.push(goal);
   }
   if (!goals.size) return null;
-  const proximity = (h) => Math.min(Math.hypot(h.x - from.x, h.z - from.z),
-    ...ends.map(goal => Math.hypot(h.x - goal.x, h.z - goal.z))) - h.radius;
-  const ringHazards = hazards.filter(h => proximity(h) <= 180)
-    .sort((a, b) => proximity(a) - proximity(b)).slice(0, 10);
+  const distanceToLeg = (p, q) => {
+    const dx = q.x - from.x, dz = q.z - from.z;
+    const a = clamp(((p.x - from.x) * dx + (p.z - from.z) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+    return Math.hypot(p.x - (from.x + dx * a), p.z - (from.z + dz * a));
+  };
+  const proximity = (h) => wider ? Math.min(...ends.map(goal => distanceToLeg(h, goal))) - h.radius :
+    Math.min(Math.hypot(h.x - from.x, h.z - from.z), ...ends.map(goal => Math.hypot(h.x - goal.x, h.z - goal.z))) - h.radius;
+  const ringHazards = hazards.filter(h => proximity(h) <= (wider ? 400 : 180))
+    .sort((a, b) => proximity(a) - proximity(b)).slice(0, wider ? 16 : 10);
   for (const h of ringHazards) {
     // 固定 24 個角度，加寬於警戒圈外；以原海岸碰撞檢查剔除無法通過的切線。
     const radius = h.radius + 6;
@@ -567,9 +572,15 @@ function navalPatrolBypass(unit, voyage, hazards) {
   }
   // 岸邊的警戒圈外緣可能落在陸地。把附近既有海岸航點也接入，
   // 讓船舶可以先貼安全水道離岸，再繞行警戒圈。
-  for (const point of seaWaypoints) {
-    if ((near(point, from, 180) || ends.some(goal => near(point, goal, 95))) && landSafe(point))
-      points.push(point);
+  if (wider) {
+    const coast = seaWaypoints.map(point => ({ point, distance: Math.min(...ends.map(goal => distanceToLeg(point, goal))) }))
+      .filter(({distance}) => distance <= 440).sort((a,b) => a.distance - b.distance).slice(0,100);
+    for (const {point} of coast) if (landSafe(point)) points.push(point);
+  } else {
+    for (const point of seaWaypoints) {
+      if ((near(point, from, 180) || ends.some(goal => near(point, goal, 95))) && landSafe(point))
+        points.push(point);
+    }
   }
   const distance = Array(points.length).fill(Infinity);
   const via = Array(points.length).fill(-1);
@@ -644,7 +655,14 @@ function navalWaypoint(unit, target) {
       voyage.patrolRetryAt = time + 4;
       const lookahead = voyage.route.slice(voyage.step, voyage.step + 12);
       const hazards = cityAvoidanceWaypoint(unit, point.x, point.z, null, target, lookahead);
-      const route = navalPatrolBypass(unit, voyage, hazards);
+      let route = navalPatrolBypass(unit, voyage, hazards);
+      if (!route && unit.ferryStage?.startsWith("return") && time >= (unit.nextWideReturnSearch ?? 0)) {
+        // 狹灣出口被兩個港口的警戒範圍夾住時，才嘗試較大但有限的海岸航點網。
+        unit.nextWideReturnSearch = time + 12;
+        const wide = [...lookahead, {x:unit.x-240,z:unit.z-240}, {x:unit.x+240,z:unit.z+240}];
+        const wideHazards = cityAvoidanceWaypoint(unit, point.x, point.z, null, target, wide);
+        route = navalPatrolBypass(unit, voyage, wideHazards, true);
+      }
       if (route?.route.length) {
         voyage.patrolBypass = route;
         return route.route[0];

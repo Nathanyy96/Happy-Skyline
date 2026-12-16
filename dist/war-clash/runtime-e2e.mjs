@@ -7051,3 +7051,28 @@ test("返港繞行中新增另一港口守軍時，不再沿過期的繞行航�
   assert.equal(boat.ferryStage,"returnCoast","重新找路本身不代表任務完成或消失");
 });
 
+
+test("雙港警戒重疊時，卡住的返航艇改走更寬的合法水路",()=>{
+ const {wc}=bootRealEngine(undefined,true);
+ const c=wc.cities.find(x=>x.name==="蒼洋新都"),b=c.navalPosition;
+ const st={x:889.1684547817638,z:497.46974486297114};
+ const boat=wc.addUnit("landing",false,st.x,st.z,true);
+ boat.ferryStage="returnCoast";
+ const guard=wc.addUnit("destroyer",true,b.x+18,b.z,true);
+ Object.assign(guard,{guardCity:c.index,mode:"guard"});
+ wc.populateCombatGrids();
+ const started=Date.now();
+ const next=wc.navalWaypoint(boat,wc.ferryDock);
+ const elapsed=Date.now()-started;
+ console.log("寬域避讓專項",JSON.stringify({elapsed,st,next,routeLength:boat.navalRoute?.patrolBypass?.route.length||0}));
+ assert.ok(next&&Math.hypot(next.x-st.x,next.z-st.z)>5,"不得一直把原位置當成下一個航點");
+ const bypass=boat.navalRoute.patrolBypass;
+ assert.ok(bypass?.route.length>=2);
+ const row=[st,...bypass.route];
+ const hazard={x:b.x,z:b.z,radius:wc.specs.destroyer.range+18+5};
+ for(let i=1;i<row.length;i++){
+  assert.ok(wc.waterRouteClear(row[i-1],row[i]),"每段必須使用合法海面，不能直接跨陸地");
+  assert.ok(!wc.warningZoneIntersects(row[i-1],row[i],hazard),"不能穿入另一個駐守港警戒區");
+ }
+});
+
