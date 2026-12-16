@@ -531,7 +531,7 @@ function navalDepartureClear(unit, to) {
   return false;
 }
 // 用有限的本地航點圖繞過警戒圈；中途航點在圈內時可改接後方航點。
-function* navalPatrolSearch(unit, voyage, hazards, wider = false) {
+function* navalPatrolSearch(unit, voyage, hazards, wider = false, coarseReturnFallback = false) {
   const from = { x: unit.x, z: unit.z };
   const ends = voyage.route.slice(voyage.step, voyage.step + 12);
   const near = (a, b, pad) => Math.hypot(a.x - b.x, a.z - b.z) < pad;
@@ -544,7 +544,16 @@ function* navalPatrolSearch(unit, voyage, hazards, wider = false) {
     return (ox + t * dx) ** 2 + (oz + t * dz) ** 2 < radius2;
   });
   const navigable = (a, b) => !blocked(a, b) && (a === from ? navalDepartureClear(unit, b) : waterRouteClear(a, b));
-  const landSafe = (a) => !hazards.some(h => near(a, h, h.radius + 1.4)) && waterRouteClear(a, a);
+  // 寬域警戒快照以船位左右各 240，再加一層 240；其他航點各加 240。
+  const scan = coarseReturnFallback ? {
+    lowX: Math.min(from.x - 480, ...ends.map(p => p.x - 240)),
+    highX: Math.max(from.x + 480, ...ends.map(p => p.x + 240)),
+    lowZ: Math.min(from.z - 480, ...ends.map(p => p.z - 240)),
+    highZ: Math.max(from.z + 480, ...ends.map(p => p.z + 240)),
+  } : null;
+  const landSafe = (a) => (!scan || (a.x >= scan.lowX && a.x <= scan.highX &&
+    a.z >= scan.lowZ && a.z <= scan.highZ)) && !hazards.some(h => near(a, h, h.radius + 1.4)) &&
+    waterRouteClear(a, a);
   const points = [from];
   const goals = new Map();
   for (const [i, goal] of ends.entries()) {
@@ -595,14 +604,35 @@ function* navalPatrolSearch(unit, voyage, hazards, wider = false) {
         points.push(point);
     }
   }
+  if (wider && coarseReturnFallback) {
+    // 首輪失敗才補較遠的水面候選。限制在現有警戒快照已覆蓋的範圍內，不縮減任何警戒圈。
+    const interval = 90, corridor = 560;
+    const {lowX, highX, lowZ, highZ} = scan;
+    for (let z = Math.ceil(lowZ / interval) * interval; z <= highZ; z += interval) {
+      for (let x = Math.ceil(lowX / interval) * interval; x <= highX; x += interval) {
+        yield;
+        const point = { x, z };
+        if (ends.some(goal => distanceToLeg(point, goal) <= corridor) && landSafe(point)) points.push(point);
+      }
+    }
+  }
   const distance = Array(points.length).fill(Infinity);
   const via = Array(points.length).fill(-1);
   const visited = Array(points.length).fill(false);
+  const estimate = [];
+  if (coarseReturnFallback) {
+    const routeGoals = [...goals.keys()].map(i => points[i]);
+    for (let i = 0; i < points.length; i++) {
+      if (i % 16 === 0) yield;
+      estimate[i] = Math.min(...routeGoals.map(p => Math.hypot(p.x - points[i].x, p.z - points[i].z)));
+    }
+  }
   distance[0] = 0;
   while (true) {
     let current = -1;
     for (let i = 0; i < points.length; i++)
-      if (!visited[i] && distance[i] < (current < 0 ? Infinity : distance[current])) current = i;
+      if (!visited[i] && distance[i] + (estimate[i] ?? 0) <
+          (current < 0 ? Infinity : distance[current] + (estimate[current] ?? 0))) current = i;
     if (current < 0) return null;
     if (goals.has(current)) {
       const route = [];
@@ -627,6 +657,11 @@ function navalPatrolBypass(unit, voyage, hazards) {
 }
 const WIDE_RETURN_SLICE_MS = 2, WIDE_RETURN_SLICE_OPS = 512, WIDE_RETURN_QUANTUM = 32;
 const wideReturnPatrolQueue = new Map(), wideReturnPatrolJobs = new WeakMap();
+function* wideReturnPatrolSearch(start, voyage, hazards) {
+  const ordinary = yield* navalPatrolSearch(start, voyage, hazards, true);
+  return ordinary ?? (yield* navalPatrolSearch(start, voyage, hazards, true, true));
+}
+
 
 function currentWideReturnPatrol(unit) {
   const job = wideReturnPatrolJobs.get(unit);
@@ -649,7 +684,7 @@ function enqueueWideReturnPatrol(unit, voyage, hazards) {
   const job = {
     start, voyage, step: voyage.step, stage: unit.ferryStage, island: unit.ferryIsland,
     mode: unit.mode, target: unit.target, expiresAt: time + 45,
-    work: navalPatrolSearch(start, { route: voyage.route, step: voyage.step }, hazards, true),
+    work: wideReturnPatrolSearch(start, { route: voyage.route, step: voyage.step }, hazards),
     result: null,
   };
   wideReturnPatrolJobs.set(unit, job);

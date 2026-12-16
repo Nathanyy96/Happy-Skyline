@@ -290,7 +290,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
 ;globalThis.__WC__ = {
   get time() { return time; }, set time(v) { time = v; },
   seedVoteRandom: (value) => { seed = value; },
-  mapBounds, nearestEnemyFacilityTarget,
+  mapBounds, nearestEnemyFacilityTarget,navalPatrolSearch, wideReturnPatrolSearch, navalDepartureClear,
   indexFacilitiesForTest(facilities) {
     worldFacilities = facilities;
     rebuildFacilitySpatialGrid(facilities);
@@ -7168,4 +7168,28 @@ test("三倍速延後取得較長航線，進度偵測不能在首次航行時�
  for(let i=0;i<70;i++){wc.time+=1/30;wc.updateFerries(1/30);}
  assert.ok(Math.hypot(ship.x-origin.x,ship.z-origin.z)>25);
  assert.equal(ship.ferryStage,"returnCoast");
+});
+
+test("跨海返航：重播實玩警戒快照，首輪失敗後仍能分段找回原港",()=>{
+ const {wc}=bootRealEngine(undefined,true);
+ const frozen=JSON.parse(fs.readFileSync(path.join(dir,"fixtures","ferry-return-frozen.json"),"utf8"));
+ const {origin,v,h}=frozen;
+ assert.ok(h.length===92);
+ function finish(g) {
+  let r,n=0;
+  do {r=g.next();n++;}while(!r.done&&n<90000);
+  assert.ok(r.done,"搜尋應有上限");
+  return {result:r.value,operations:n};
+ }
+ assert.equal(finish(wc.navalPatrolSearch(origin,v,h,true)).result,null,"保留未加備用路網時的失敗");
+ const {result,operations}=finish(wc.wideReturnPatrolSearch(origin,v,h));
+ assert.ok(result?.route.length>=2);
+ assert.ok(operations<55000,"備用嘗試也必須能在有限的幀內分段完成");
+ assert.equal(result.route.at(-1).x,wc.ferryDock.x);
+ assert.equal(result.route.at(-1).z,wc.ferryDock.z);
+ const row=[origin,...result.route];
+ for(let i=1;i<row.length;i++) {
+  assert.ok(i===1?wc.navalDepartureClear(row[i-1],row[i]):wc.waterRouteClear(row[i-1],row[i]),"所有航段依舊驗證岸線");
+  assert.ok(!h.some(r=>wc.warningZoneIntersects(row[i-1],row[i],r)),"所有航段仍避開原來的遊戲警戒圈");
+ }
 });
