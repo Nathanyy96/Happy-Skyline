@@ -151,7 +151,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [rescue-only, ordinary-desktop, ordinary-touch, ordinary-ai, mixed-touch, mixed-ai]
+        shard: [rescue-only, ordinary-desktop, ordinary-touch, ordinary-ai, mixed-touch, mixed-ai, return-passage]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -172,6 +172,10 @@ jobs:
       - name: Check three homebound rescue ships and both sides’ reload-safe clearance
         if: matrix.shard == 'rescue-only'
         run: node war-clash-three-rescue-return-1x.mjs && TOUCH=1 node war-clash-three-rescue-return-1x.mjs && AI=1 node war-clash-three-rescue-return-1x.mjs
+
+      - name: Replay an unrelated crossing and real return fire at 1x on desktop and touch
+        if: matrix.shard == 'return-passage'
+        run: node war-clash-return-passage-browser-test.mjs && TOUCH=1 node war-clash-return-passage-browser-test.mjs
 
       - name: Check three player ferries' full 1x voyages in desktop Chromium
         if: matrix.shard == 'ordinary-desktop'

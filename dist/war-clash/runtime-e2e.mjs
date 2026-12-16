@@ -288,6 +288,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   gameSrc = gameSrc.replace('localTest && campaignQuery.has("selftest") && !campaignQuery.has("world")', String(!world));
   gameSrc += `
 ;globalThis.__WC__ = {
+  offMissionReturnContact: typeof offMissionReturnContact === "function" ? offMissionReturnContact : () => false,
   get time() { return time; }, set time(v) { time = v; },
   seedVoteRandom: (value) => { seed = value; },
   mapBounds, nearestEnemyFacilityTarget,navalPatrolSearch, wideReturnPatrolSearch, navalDepartureClear,
@@ -7192,4 +7193,45 @@ test("跨海返航：重播實玩警戒快照，首輪失敗後仍能分段找�
   assert.ok(i===1?wc.navalDepartureClear(row[i-1],row[i]):wc.waterRouteClear(row[i-1],row[i]),"所有航段依舊驗證岸線");
   assert.ok(!h.some(r=>wc.warningZoneIntersects(row[i-1],row[i],r)),"所有航段仍避開原來的遊戲警戒圈");
  }
+});
+
+test("跨海返航：路過其他戰線的協防單位不交火，涉及守城、主動戰線及還擊照常", () => {
+ const {wc}=bootRealEngine(undefined,true);
+ const defended=wc.cities[83];
+ wc.time=167;
+ const ferry={type:"landing",mode:"ferry",ferryStage:"returnCoast",enemy:false,x:0.54,z:404.38};
+ const support={type:"attackheli",mode:"alliedSupport",target:83,guardCity:7,enemy:true};
+ assert.equal(wc.offMissionReturnContact(support,ferry),true,"返航時遠離另一支援目標，不因相遇開打");
+ assert.equal(wc.offMissionReturnContact({type:"landing",mode:"ferry",ferryStage:"outbound",ferryDestination:83,enemy:true,guardCity:14},ferry),true);
+ assert.equal(wc.offMissionReturnContact({...support,enemy:false},{...ferry,enemy:true}),true,"反方返港一樣");
+ assert.equal(wc.offMissionReturnContact(support,{...ferry,x:defended.x,z:defended.z}),false,"支援城本地戰鬥仍可發生");
+ assert.equal(wc.offMissionReturnContact({...support,lastAttacker:ferry,lastAttackedAt:166},ferry),false,"允許實際還擊");
+ assert.equal(wc.offMissionReturnContact({...support,mode:"rivalAttack"},ferry),false,"不是全域禁打");
+ assert.equal(wc.offMissionReturnContact({type:"landing",mode:"ferry",ferryStage:"outbound",ferryDestination:83,enemy:true,raidGroup:32},ferry),false,"主動進攻的運輸不誤判為協防");
+ assert.equal(wc.offMissionReturnContact(support,{...ferry,ferryStage:"outbound"}),false,"未放寬去程");
+});
+
+test("跨海返航：在回報座標開啟真實戰役步進，無關協防不打、還擊仍能命中", () => {
+ const fixture = (retaliate) => {
+   const {wc} = bootRealEngine(undefined,true);
+   for (const u of wc.units) u.dead=true;
+   const home=wc.cities[7], objective=wc.cities[83];
+   home.allianceId=objective.allianceId=30001;
+   objective.alliedDefenseDamageUntil=20;
+   const ship=wc.addUnit("landing",false,0.542,404.377,true);
+   Object.assign(ship,{mode:"ferry",ferryStage:"returnCoast",ferryIsland:0,ferryManifestSize:0});
+   const support=wc.addUnit("attackheli",true,6.542,404.377,true);
+   Object.assign(support,{mode:"alliedSupport",target:83,guardCity:7,flightState:"cruise",fuel:999});
+   if(retaliate){support.lastAttackedAt=wc.time; support.lastAttacker=ship;}
+   const ammo=support.ammo;
+   for(let i=0;i<45;i++)wc.simulation(1/30);
+   assert.equal(support.mode,"alliedSupport","仍有實際協防任務");
+   return {ship,support,ammo};
+ };
+ const passage=fixture(false);
+ assert.equal(passage.support.ammo,passage.ammo,"不得向無關返航艇發射");
+ assert.equal(passage.ship.hp,passage.ship.max);
+ const retaliating=fixture(true);
+ assert.ok(retaliating.support.ammo<retaliating.ammo,"有交火對象就可還擊");
+ assert.ok(retaliating.ship.hp<retaliating.ship.max,"還擊確實扣耐久");
 });

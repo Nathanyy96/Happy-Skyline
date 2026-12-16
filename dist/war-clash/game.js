@@ -9574,6 +9574,26 @@ function unrelatedCityContact(other, cityIndex) {
   return !defendingDestination;
 }
 
+// 協防部隊前往另一戰線時，不把路過的返航運輸船當成目標；本地應戰與還擊不受限。
+function offMissionReturnContact(support, ferry) {
+  if (!ferry.ferryStage?.startsWith("return") || !isFerry(ferry)) return false;
+  const supportShip = support.mode === "ferry" && support.ferryDestination != null &&
+    (support.enemy || support.ferrySupport) && support.raidGroup == null &&
+    support.inciteTarget == null && !support.recoveryMission && !activeJointUnitOrder(support);
+  const target = support.mode === "alliedSupport" ? support.target :
+    supportShip ? support.ferryDestination : null;
+  if (target == null) return false;
+  const city = alliedDefenseDestination(target);
+  if (!city) return false;
+  if (support.lastAttacker === ferry && time - (support.lastAttackedAt ?? -Infinity) <= 7 ||
+      ferry.lastAttacker === support && time - (ferry.lastAttackedAt ?? -Infinity) <= 7 ||
+      city.defenseTarget === ferry && (city.retaliationUntil ?? 0) > time) return false;
+  const radius = city === hqAidSite ? 72 : cityPatrolScanRadius(city);
+  if ((ferry.x - city.x) ** 2 + (ferry.z - city.z) ** 2 <= radius ** 2) return false;
+  const port = city.navalPosition ?? city.landingPosition;
+  if (port && (ferry.x - port.x) ** 2 + (ferry.z - port.z) ** 2 <= radius ** 2) return false;
+  return true;
+}
 function hostileCityDefender(unit, city) {
   const spec = specs[unit.type];
   return unit.enemy && !unit.dead && !unit.ferry && unit.mode !== "aboard" &&
@@ -18131,6 +18151,7 @@ function simulation(dt) {
                   (v.target !== watchtideIndex || !["attack", "suppress"].includes(v.mode))) continue;
               // 指定城戰線不因距離近就轉向別城守軍；仍可還擊，也要接戰目標城的增援。
               if (assignedCityAttack && v !== recentAttacker && unrelatedCityContact(v, u.target)) continue;
+              if (offMissionReturnContact(u, v) || offMissionReturnContact(v, u)) continue;
               if (!allowRaids && islandGuard && !islandBattle && v !== recentAttacker) continue;
               let score = distance;
               if (v.type === "recovery" && v.recoveryStationKey && !v.tow && !v.recoveryTransport) score += maxRangeSq;
