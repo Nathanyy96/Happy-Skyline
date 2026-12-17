@@ -1,0 +1,12 @@
+const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
+const s=fs.readFileSync('dist/war-clash/game.js','utf8');
+const f=s.slice(s.indexOf('function logBattle('),s.indexOf('// 有後果的操作'));
+const box={textContent:'',style:{}},events=[];
+const c=vm.createContext({$:()=>box,recordEvent:(...x)=>events.push(x),toastTime:0});
+const run=x=>vm.runInContext(x,c);
+run(f);run('notify("派船成功")');assert.equal(box.textContent,'派船成功');
+run('toastTime=3;notify("省效能","info",null,true)');assert.equal(box.textContent,'派船成功');assert.equal(c.toastTime,3);assert.deepEqual(events.at(-1),['省效能','info',null]);
+run('logBattle("迫切警告","warn")');assert.equal(box.textContent,'迫切警告');assert.equal(c.toastTime,5);
+run('notify("另一操作")');assert.equal(box.textContent,'另一操作');assert.equal(c.toastTime,6);
+run('toastTime=-0.02;notify("低優先通知","info",null,true)');assert.equal(box.textContent,'低優先通知');assert.equal(c.toastTime,6);
+console.log(JSON.stringify({passed:true,urgentNotBlocked:true,quietMessageRetained:true,displayWithNoActiveToast:true}));

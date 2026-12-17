@@ -6155,10 +6155,13 @@ function logBattle(text, level = "info", loc = null) {
     toastTime = 5;
   }
 }
-function notify(t, level = "info", loc = null) {
-  $("#toast").textContent = t;
-  $("#toast").style.opacity = 1;
-  toastTime = 6;
+function notify(t, level = "info", loc = null, preserveVisibleToast = false) {
+  // 背景效能提示仍寫入紀錄，但不遮掉玩家剛收到的操作回饋。
+  if (!preserveVisibleToast || toastTime <= 0 || level === "warn") {
+    $("#toast").textContent = t;
+    $("#toast").style.opacity = 1;
+    toastTime = 6;
+  }
   recordEvent(t, level, loc);
 }
 // 有後果的操作在遊戲內確認；對話框開啟時暫停戰役，取消不執行任何改動。
@@ -17562,7 +17565,7 @@ function frame(now) {
         applyQuality();
         notify(autoLow === 1
           ? "已自動降低解析度並停用陰影。"
-          : "幀率仍偏低，已進一步降低渲染解析度。");
+          : "幀率仍偏低，已進一步降低渲染解析度。", "info", null, true);
       }
       frames = 0;
       perf = 0;
