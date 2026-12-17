@@ -312,11 +312,22 @@ function createWarClashApi(store) {
         return true;
       }
       const old = store.db
-        .prepare("SELECT revision FROM war_clash_saves WHERE uid=?")
+        .prepare("SELECT revision,state FROM war_clash_saves WHERE uid=?")
         .get(user.id);
       if ((old?.revision ?? 0) !== body.revision) {
         send(409, { message: "其他裝置有較新存檔，請先載入雲端版本。" });
         return true;
+      }
+      if (old) {
+        try {
+          validate(JSON.parse(old.state));
+        } catch {
+          send(409, {
+            code: "INCOMPATIBLE_CLOUD_CAMPAIGN",
+            message: "此版本無法讀取雲端戰役，原檔未變更。請使用相容版本。",
+          });
+          return true;
+        }
       }
       const revision = (old?.revision ?? 0) + 1;
       store.db

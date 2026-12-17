@@ -108,9 +108,31 @@ export function installCloud({ save, notify, replaceState, pause, confirmInGame 
       });
     return data;
   }
+  const incompatibleMessage = "此版本無法讀取雲端戰役。雲端原檔與本機進度都已保留，請使用相容版本載入。";
+  let incompatible = false;
+  function inspectRemote(data) {
+    owner = data.owner;
+    remote = data.save;
+    revision = remote?.revision ?? 0;
+    ready = true;
+    incompatible = false;
+    if (!remote) return null;
+    try {
+      readCampaignFile(JSON.stringify({
+        format: "war-clash-campaign", version: 1, campaign: remote.state,
+      }));
+      // 僅驗證相容性；保留既有雲端還原的所有合法欄位。
+      return remote.state;
+    } catch {
+      incompatible = true;
+      enabled = false;
+      status.textContent = "雲端戰役與此版本不相容 · 已保留原檔";
+      return null;
+    }
+  }
   async function upload(manual = false) {
     if (busy || !ready) return;
-    if (!manual && !enabled) return;
+    if (incompatible || (!manual && !enabled)) return;
     busy = true;
     try {
       save();
@@ -136,14 +158,12 @@ export function installCloud({ save, notify, replaceState, pause, confirmInGame 
     if (!ready) {
       try {
         const d = await api();
-        remote = d.save;
-        owner = d.owner;
-        revision = remote?.revision ?? 0;
-        ready = true;
+        inspectRemote(d);
       } catch (e) {
         return notify(e.message);
       }
     }
+    if (incompatible) return notify(incompatibleMessage);
     if (remote && !enabled) {
       const old = pause(true),
         dialog = document.createElement("dialog");
@@ -179,8 +199,11 @@ export function installCloud({ save, notify, replaceState, pause, confirmInGame 
     busy = true;
     try {
       const d = await api();
-      if (!d.save) return notify("此帳號尚未上傳 War Clash 戰役。");
-      replaceState(d.save.state, () => gameStorage.setItem(
+      enabled = false;
+      const state = inspectRemote(d);
+      if (incompatible) return notify(incompatibleMessage);
+      if (!state) return notify("此帳號尚未上傳 War Clash 戰役。");
+      replaceState(state, () => gameStorage.setItem(
         "warclash-cloud-sync",
         JSON.stringify({ owner: d.owner, revision: d.save.revision }),
       ));
@@ -192,10 +215,8 @@ export function installCloud({ save, notify, replaceState, pause, confirmInGame 
   };
   api()
     .then((d) => {
-      owner = d.owner;
-      remote = d.save;
-      revision = remote?.revision ?? 0;
-      ready = true;
+      inspectRemote(d);
+      if (incompatible) return;
       let tag;
       try {
         tag = JSON.parse(gameStorage.getItem("warclash-cloud-sync"));
