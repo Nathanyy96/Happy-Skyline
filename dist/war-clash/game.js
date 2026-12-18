@@ -7445,6 +7445,9 @@ function openBuildingPanel(building) {
   $("#bp-demolish").title = isHQ ? "指揮總部無法拆除" : "拆除此建築設施";
   panel.hidden = false;
 }
+function movingBuildingNotice(building) {
+  return `已進入移動模式，點選新空地即可移動${buildSpecs[building.type].name}。`;
+}
 function startMoveBuilding(building) {
   if (!building || building.type === "hq") return notify("指揮總部無法移動。");
   cancel();
@@ -7457,7 +7460,7 @@ function startMoveBuilding(building) {
   ghost.position.set(building.x, 0.02, building.z);
   $("#cancel").hidden = false;
   $("#dockhint").textContent = `移動${buildSpecs[building.type].name}：點選新地點放置（右鍵或 Esc 取消）`;
-  notify(`已進入移動模式，點選新空地即可移動${buildSpecs[building.type].name}。`);
+  notify(movingBuildingNotice(building));
 }
 function finishMoveBuilding(point) {
   const b = movingBuilding;
@@ -7502,6 +7505,11 @@ function openDemolishForBuilding(building) {
   $("#demolish-dialog").showModal();
 }
 function cancel() {
+  const toastEl = $("#toast");
+  if (movingBuilding && toastEl?.textContent === movingBuildingNotice(movingBuilding)) {
+    toastEl.style.opacity = 0;
+    toastTime = 0;
+  }
   demolishing = false;
   movingBuilding = null;
   closeBuildingPanel();
