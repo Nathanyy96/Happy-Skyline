@@ -2855,3 +2855,11 @@ aside.target.collapsed .target-title {
 .facility-hit-label i { height:3px; background:#4a3531; overflow:hidden; margin-top:3px; }
 .facility-hit-label i span { display:block; height:100%; background:#ffba74; }
 .facility-hit-label.destroyed { border-color:#fb9379; color:#ffd0c9; }
+
+/* 手機聯盟摘要保持單列，沿原本的橫向捲動區閱讀，不蓋住戰術按鈕。 */
+@media (max-width: 560px) {
+  .dock-filters > .ally-summary-pill {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+}
