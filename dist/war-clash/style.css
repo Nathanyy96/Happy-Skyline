@@ -2855,3 +2855,25 @@ aside.target.collapsed .target-title {
 .facility-hit-label i { height:3px; background:#4a3531; overflow:hidden; margin-top:3px; }
 .facility-hit-label i span { display:block; height:100%; background:#ffba74; }
 .facility-hit-label.destroyed { border-color:#fb9379; color:#ffd0c9; }
+
+/* 窄橫幕維持單列：只讓資源區滑動，四個操作鍵固定在畫面內。 */
+@media (orientation: landscape) and (min-width: 561px) and (max-width: 1360px) {
+  header {
+    gap: 8px;
+    padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+  }
+  header > .brand,
+  header > button { flex: none; }
+  header > .square { min-width: 44px; min-height: 44px; }
+  header > .resources {
+    min-width: 0;
+    gap: 6px;
+    padding-block: 3px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  header > .resources > div {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+}
