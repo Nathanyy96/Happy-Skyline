@@ -474,6 +474,8 @@ export function installNavigation({
   const types = Object.keys(specs);
   const panel = document.createElement("section");
   panel.className = "catalogpanel";
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-labelledby", "modelname");
   panel.hidden = true;
   panel.innerHTML =
     '<div><h2 id="modelname"></h2><p id="modelstats"></p><p>拖曳轉動模型，捏合或滾動縮放</p></div><div class="catalogactions"><button id="prevmodel">← 上一型</button><select id="modelselect" aria-label="選擇裝備"></select><button id="nextmodel">下一型 →</button><button id="paint">切換陣營塗裝</button><button id="modelzoomout" aria-label="縮小模型">−</button><button id="modelzoomin" aria-label="放大模型">+</button><button id="closecatalog">返回戰場</button></div>';
@@ -590,9 +592,19 @@ export function installNavigation({
   }
   $("#closecatalog").onclick = closeCatalog;
   panel.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
-    event.stopPropagation();
-    closeCatalog();
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeCatalog();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const controls = [...panel.querySelectorAll("button:not([disabled]), select:not([disabled])")];
+    const start = controls[0], end = controls.at(-1);
+    if (event.shiftKey ? document.activeElement === start : document.activeElement === end) {
+      event.preventDefault();
+      (event.shiftKey ? end : start)?.focus();
+    }
   });
   $("#prevmodel").onclick = () => {
     index = (index + types.length - 1) % types.length;
