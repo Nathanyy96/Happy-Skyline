@@ -49,6 +49,8 @@ export function installCloud({ save, notify, replaceState, pause, confirmInGame 
         // Give the browser time to read the blob if the player closes immediately.
         setTimeout(() => objectUrls.forEach((url) => URL.revokeObjectURL(url)), 30000);
       }, { once: true });
+      // 匯出視窗內的按鍵保留瀏覽器原生操作，不傳給戰場快捷鍵。
+      dialog.addEventListener("keydown", (event) => event.stopPropagation());
       dialog.showModal();
     } catch {
       notify("目前的戰役無法匯出。");
