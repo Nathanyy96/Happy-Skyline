@@ -5960,11 +5960,12 @@ targetCity.onchange = () => {
 $("#focuscity").onclick = focusSelectedCity;
 function selectNextEnemyCity() {
   let nearest = -1, bestDist = Infinity;
-  const origin = cities[selected] ?? base;
+  const current = Number.isInteger(selected) && cities[selected] ? selected : -1;
+  const origin = cities[current] ?? base;
   for (let i = 0; i < cities.length; i++) {
-    const idx = (selected + 1 + i) % cities.length;
+    const idx = (current + 1 + i) % cities.length;
     const city = cities[idx];
-    if (city.owned || playerAllied(city)) continue;
+    if ((!selectedResourceIsland && idx === current) || city.owned || playerAllied(city)) continue;
     const d = Math.hypot(city.x - origin.x, city.z - origin.z);
     if (d < bestDist) { bestDist = d; nearest = idx; }
   }
@@ -5972,7 +5973,7 @@ function selectNextEnemyCity() {
     selectCity(nearest);
     focusSelectedCity();
   } else {
-    notify("所有敵方城鎮皆已控制或結盟。");
+    notify("目前沒有其他可切換的敵方城鎮。");
   }
 }
 let resourceFocusIdx = -1;

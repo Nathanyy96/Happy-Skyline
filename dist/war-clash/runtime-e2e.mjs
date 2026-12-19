@@ -289,6 +289,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   gameSrc += `
 ;globalThis.__WC__ = {
   get time() { return time; }, set time(v) { time = v; },
+  get selectedCityIndex() { return selected; }, set selectedCityIndex(v) { selected = v; },
   seedVoteRandom: (value) => { seed = value; },
   mapBounds,
   startAirportDeparture, nearestAirBase, carrierAirBase, guardPost, landingShore,
@@ -5665,4 +5666,34 @@ test("空海軍地方產線：新舊地圖各 84 城可用真正的本地工位�
     }
     assert.deepEqual(missing,[],`${wc.campaignLayout}：${JSON.stringify(missing)}`);
   }
+});
+
+
+test("下城選擇最近的其他敵城，略過己方與盟城，無可切換時保留現有選擇", () => {
+  const { wc, mockDoc } = bootRealEngine(undefined, true);
+  const current = wc.cities[0];
+  const byDistance = [...wc.cities].slice(1).sort((a, b) =>
+    Math.hypot(a.x-current.x, a.z-current.z) - Math.hypot(b.x-current.x, b.z-current.z));
+  const [owned, ally, next] = byDistance;
+  for (const city of wc.cities) city.owned = false;
+  wc.joinPlayerAlliance(ally);
+  assert.notEqual(wc.playerAlliance, null);
+  assert.equal(ally.allianceId, wc.playerAlliance);
+  owned.owned = true;
+  wc.selectCity(current.index);
+  const button = mockDoc.getElementById("nextcity");
+  button.click();
+  assert.equal(wc.selectedCityIndex, next.index);
+  wc.selectCity(current.index);
+  for (const city of byDistance) if (city !== ally) city.owned = true;
+  button.click();
+  assert.equal(wc.selectedCityIndex, current.index);
+  assert.match(mockDoc.getElementById("toast").textContent, /目前沒有其他可切換的敵方城鎮/);
+  wc.selectResourceIsland(wc.resourceIslands[0]);
+  button.click();
+  assert.equal(mockDoc.getElementById("targetname").textContent, current.name,
+    "從小島切回城鎮時，小島不算已選取該城");
+  wc.selectedCityIndex = -100;
+  button.click();
+  assert.equal(wc.selectedCityIndex, current.index, "失效索引以基地為起點復原");
 });
