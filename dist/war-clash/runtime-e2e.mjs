@@ -3671,21 +3671,48 @@ test("先遣隊排隊後顯示缺兵工廠或補給站，設施就緒才完成�
   const { x,z } = wc.base;
   wc.addBuilding("camp",x+12,z+5);
   const info=mockDoc.getElementById("traininginfo");
-  mockDoc.getElementById("quickarmy").click();
-  assert.match(info.textContent,/訓練 4.*暫停：需要兵工廠/);
-  for(let i=0;i<40;i++)wc.simulation(0.5);
-  const initial=wc.units.filter(u=>!u.dead&&!u.enemy).length;
-  wc.addBuilding("power",x+22,z-5);
-  wc.addBuilding("factory",x-15,z+8);
-  for(let i=0;i<86;i++)wc.simulation(0.5);
+  const originalUnits = new Set(wc.units);
+  const deployed = [];
+  const money = wc.money;
   wc.updateUI();
-  assert.match(info.textContent,/訓練 1.*暫停：需要前線補給站/);
-  assert.equal(wc.units.filter(u=>!u.dead&&!u.enemy).length,initial+3);
-  wc.addBuilding("supply",x+4,z-16);
-  for(let i=0;i<30;i++)wc.simulation(0.5);
-  wc.updateUI();
-  assert.equal(info.hidden,true,info.textContent);
-  assert.equal(wc.units.filter(u=>!u.dead&&!u.enemy).length,initial+4);
+  const reserve = () => Number(mockDoc.getElementById("hudrecruits").textContent.split("/")[0]);
+  const initialReserve = reserve();
+  // 記錄加入戰場當下的物件；交戰可能在訓練完成前後移除原有或新部署部隊。
+  const push = wc.units.push;
+  wc.units.push = function (...units) {
+    for (const unit of units) {
+      if (!unit.enemy) deployed.push({ unit, type: unit.type, at: wc.time, hp: unit.hp });
+    }
+    return push.apply(this, units);
+  };
+  try {
+    mockDoc.getElementById("quickarmy").click();
+    assert.equal(wc.money, money - 650, "先遣隊只扣除一次費用");
+    assert.equal(reserve(), initialReserve - 4, "先遣隊保留四個預備役名額");
+    assert.match(info.textContent, /訓練 4.*暫停：需要兵工廠/);
+    for (let i = 0; i < 40; i++) wc.simulation(0.5);
+    assert.equal(deployed.length, 0, "缺少兵工廠時不得部署");
+    wc.addBuilding("power", x+22, z-5);
+    wc.addBuilding("factory", x-15, z+8);
+    const factoryReadyAt = wc.time;
+    for (let i = 0; i < 86; i++) wc.simulation(0.5);
+    wc.updateUI();
+    assert.match(info.textContent, /訓練 1.*暫停：需要前線補給站/);
+    assert.deepEqual(deployed.map(({ type, at }) => [type, at - factoryReadyAt]),
+      [["tank", 12], ["tank", 24], ["apc", 36]], "兵工廠啟用後逐一部署，補給車仍須等待");
+    wc.addBuilding("supply", x+4, z-16);
+    const supplyReadyAt = wc.time;
+    for (let i = 0; i < 30; i++) wc.simulation(0.5);
+    wc.updateUI();
+    assert.equal(info.hidden, true, info.textContent);
+    assert.deepEqual(deployed.slice(3).map(({ type, at }) => [type, at - supplyReadyAt]),
+      [["truck", 12]], "補給站啟用滿 12 秒才部署一輛新的補給車");
+    assert.equal(new Set(deployed.map(({ unit }) => unit)).size, 4, "不可重複計入同一支部隊");
+    assert.ok(deployed.every(({ unit, hp }) => !originalUnits.has(unit) && hp > 0),
+      "四支部隊均為新建立且部署時存活");
+  } finally {
+    delete wc.units.push;
+  }
 });
 
 test("前線裝甲救援：失能車沒有攻城目標時仍能進入事發警戒區，拖回後連續接救第二輛", () => {
