@@ -747,3 +747,13 @@ test("53. 遊戲確認不呼叫瀏覽器視窗，還原備份須先取得遊戲�
   assert.match(indexHtml, /<dialog id="action-confirm-dialog" aria-labelledby="action-confirm-title"/);
   assert.match(cloud, /confirmInGame\("還原戰役備份"[\s\S]*?\(\) => replaceState/);
 });
+
+test("Test 54：全軍撤退確認下令，不保證每支部隊都返回總部", () => {
+  const handler = gameSrc.match(/\$\("#retreat"\)\.onclick = \(\) => \{([\s\S]*?)\n\};/)?.[1];
+  assert.ok(handler, "須保留全軍撤退操作");
+  assert.match(handler, /已下令全軍撤退。/);
+  assert.match(handler, /已下令可調部隊撤退；執行決議的共管軍不改派。/);
+  assert.doesNotMatch(handler, /撤退至基地/);
+  assert.match(handler, /recallFerry\(ship, "收到全軍撤退命令"\)/);
+  assert.match(handler, /\.forEach\(recallUnit\)/);
+});

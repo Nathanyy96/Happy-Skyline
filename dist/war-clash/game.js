@@ -8568,7 +8568,7 @@ $("#retreat").onclick = () => {
   units.filter((ship) => !ship.enemy && ship.ferryStage && !allianceJointTargets.has(ship.ferryJointOrderId))
     .forEach((ship) => recallFerry(ship, "收到全軍撤退命令"));
   units.filter((unit) => !unit.enemy).forEach(recallUnit);
-  notify(allianceJointTargets.has(playerAlliance) ? "可調部隊撤退至基地；執行決議的共管軍不改派。" : "全軍撤退至基地。");
+  notify(allianceJointTargets.has(playerAlliance) ? "已下令可調部隊撤退；執行決議的共管軍不改派。" : "已下令全軍撤退。");
   updateTarget();
   save();
 };
