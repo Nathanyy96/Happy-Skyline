@@ -1,5 +1,5 @@
 import { gameStorage, persistCampaignRestore } from "./storage.js";
-import { AIR_OPERATION_PHASE_LIMITS, ALLIED_DEFENSE_SECONDS, ALLY_INVITE_SECONDS, PLAYER_HQ_DEFENSE, HQ_DEFENSE_DAMAGE_SECONDS, CITY_INFRASTRUCTURE_TYPES, FORT_REPAIR_SECONDS, cleanFortRepairElapsed, MAX_TRAINING_SLOTS, CITY_GROUND_TRAINING, CITY_TRAINING, CITY_PRODUCTION_WORK, cleanCityTraining, cleanAllianceVoteRecords, cleanAllianceJointOrders, cleanAllianceDiplomacy, cleanPlayerVoyageReports, isFerryType, restoreCityRecords } from "./campaign-file.js";
+import { AIR_OPERATION_PHASE_LIMITS, ALLIED_DEFENSE_SECONDS, ALLY_INVITE_SECONDS, PLAYER_HQ_DEFENSE, HQ_DEFENSE_DAMAGE_SECONDS, CITY_INFRASTRUCTURE_TYPES, FORT_REPAIR_SECONDS, cleanFortRepairElapsed, MAX_TRAINING_SLOTS, CITY_GROUND_TRAINING, CITY_TRAINING, CITY_PRODUCTION_WORK, cleanCityTraining, cleanAllianceVoteRecords, cleanAllianceJointOrders, cleanAllianceDiplomacy, cleanPlayerGuardAid, cleanPlayerVoyageReports, isFerryType, restoreCityRecords } from "./campaign-file.js";
 import { WORLD_BASE, WORLD_LAYOUT, chooseCampaignLayout, savedCampaignLayout, createWorldLandmasses, placeWorldCities, worldContains, worldWaterClear, coastDistance, worldBerth, worldWaterWaypoints, worldLandClear, worldGroundRoute } from "./campaign-world.js";
 import * as THREE from "./vendor/three.module.js";
 import { createMilitaryModel, optimizeStatic } from "./models.js";
@@ -6714,6 +6714,18 @@ function renderDockFilters() {
 let allyFocusCycleIdx = -1;
 if ($("#requestdefense")) $("#requestdefense").onclick = () => requestPlayerAlliedDefense();
 if ($("#requesthqdefense")) $("#requesthqdefense").onclick = () => requestPlayerAlliedDefense(headquartersDefenseSite());
+function playerGuardAidFor(city, acceptedOnly = false) {
+  if (!activePlayerAlly(city) || !cityUnderAttack(city.index)) return undefined;
+  const until = alliedDefenseCalls.get(city.index);
+  if (!(until > time) || (acceptedOnly && defensePlayerReplies.get(city.index) !== until)) return undefined;
+  return { city: city.index, until };
+}
+function validPlayerGuardAid(unit, city) {
+  const aid = unit.guardAid;
+  return !!aid && !unit.enemy && unit.mode === "guard" && aid.city === unit.guardCity &&
+    city?.index === aid.city && activePlayerAlly(city) &&
+    aid.until > time && alliedDefenseCalls.get(aid.city) === aid.until && cityUnderAttack(aid.city);
+}
 function dispatchPlayerSupportToAlly(destinationIndex = null) {
   if (campaignDefeated()) return showDefeat();
   const allies = cities.filter(activePlayerAlly);
@@ -6736,6 +6748,10 @@ function dispatchPlayerSupportToAlly(destinationIndex = null) {
   const transportSent = candidates.length < 4 && !units.some((u) =>
     !u.dead && !u.enemy && u.ferrySupport && u.ferryDestination === dest.index)
     ? Number(sendFerry(dest.index, true, 4 - candidates.length, false, true)) || 0 : 0;
+  if (transportSent) {
+    const ship = units.find((u) => !u.dead && !u.enemy && u.ferrySupport && u.ferryDestination === dest.index);
+    if (ship) ship.ferryGuardAid = playerGuardAidFor(dest);
+  }
   const sent = candidates.length + transportSent;
   if (!sent) {
     notify(`目前沒有可派往 ${dest.name} 的部隊；跨海陸軍須有待命運輸艦。`);
@@ -6746,6 +6762,7 @@ function dispatchPlayerSupportToAlly(destinationIndex = null) {
     u.stationAnchor = null;
     u.mode = "guard";
     u.guardCity = dest.index;
+    u.guardAid = playerGuardAidFor(dest);
     u.target = null;
     u.rally = false;
   }
@@ -10233,6 +10250,7 @@ function save() {
               rescueVictim,
               rescuePickup,
               guardCity,
+              guardAid,
               guardAnchor,
               rally,
               rallyX,
@@ -10241,6 +10259,7 @@ function save() {
               ferry,
               ferryStage,
               ferrySupport,
+              ferryGuardAid,
               ferryJointOrderId,
               ferryDestination,
               ferryIsland,
@@ -10296,6 +10315,8 @@ function save() {
               rescueVictimIndex: savedUnitIndex.get(rescueVictim),
               rescuePickup,
               guardCity: guardCity >= 0 ? guardCity : undefined,
+              guardAid: cleanPlayerGuardAid({ guardAid, guardCity, mode, enemy }, time, cities.length),
+              ferryGuardAid: cleanPlayerGuardAid({ ferryGuardAid, ferryDestination, ferrySupport, ferryStage, enemy }, time, cities.length),
               guardPostX: guardAnchor?.home === cities[guardCity] ? guardAnchor?.x : undefined,
               guardPostZ: guardAnchor?.home === cities[guardCity] ? guardAnchor?.z : undefined,
               rally: !!rally,
@@ -10590,6 +10611,8 @@ function loadCampaignState(s) {
         vetLevel: Number.isFinite(u.vetLevel) ? u.vetLevel : 0,
         guardCity: Number.isInteger(u.guardCity) && cities[u.guardCity]
           ? u.guardCity : undefined,
+        guardAid: !u.ferrySupport ? cleanPlayerGuardAid(u, time, cities.length) : undefined,
+        ferryGuardAid: u.ferrySupport ? cleanPlayerGuardAid(u, time, cities.length) : undefined,
         guardAnchor: cities[u.guardCity] && Number.isFinite(u.guardPostX) && Number.isFinite(u.guardPostZ)
           ? { home: cities[u.guardCity], ...movedIslandPosition(u.guardPostX, u.guardPostZ,
             u.guardCity === watchtideIndex && specs[u.type].domain === "sea") } : null,
@@ -14325,6 +14348,7 @@ function releaseFerry(ship, cargo) {
   ship.ferryStage = undefined;
   ship.ferryDestination = undefined;
   ship.ferrySupport = undefined;
+  ship.ferryGuardAid = undefined;
   ship.ferryJointOrderId = undefined;
   ship.ferryIsland = undefined;
   ship.ferryOriginCity = undefined;
@@ -14693,6 +14717,8 @@ function updateFerries(dt) {
         if (ship.enemy) unit.target = ship.ferryDestination;
         if (ship.ferrySupport) Object.assign(unit, {
           mode: "guard", target: null, guardCity: ship.ferryDestination, guardAnchor: null,
+          guardAid: ship.ferryGuardAid?.city === city.index &&
+            ship.ferryGuardAid.until === playerGuardAidFor(city, true)?.until ? ship.ferryGuardAid : undefined,
         });
         unit.formation = jointValid || ship.enemy || ship.ferrySupport || city.owned || island ? null : formation;
         if (island && !ship.enemy) Object.assign(unit, { mode: "guard", resourceTarget: island });
@@ -16211,6 +16237,7 @@ function simulation(dt) {
   const cellSize = COMBAT_GRID_CELL;
   let enemyInfighting = populateCombatGrids();
   for (const u of units) {
+    if (u.guardAid && !validPlayerGuardAid(u, cities[u.guardCity])) u.guardAid = undefined;
     if (u.dead || u.mode === "aboard" || u.enemy && u.type === "recovery" && u.tow ||
         u.enemy && u.hp < u.max * 0.5 && specs[u.type].domain === "land" && enemyRepairFacility(u)) continue;
     const s = specs[u.type];
@@ -16459,7 +16486,7 @@ function simulation(dt) {
       }
     } else if (!u.enemy && u.mode === "guard") {
       const home = cities[u.guardCity];
-      if (home?.owned) {
+      if (home?.owned || validPlayerGuardAid(u, home)) {
         const harborZ = s.domain === "sea" ? landingShore(home) + 9 : home.z;
         const anchor = guardPost(u, home, harborZ);
         const threat = home.defenseTarget;

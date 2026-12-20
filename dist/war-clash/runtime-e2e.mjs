@@ -299,7 +299,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   triggerCityUprising, landAvoidanceWaypoint, warningZoneIntersects, cityPatrolScanRadius, advanceUnit, specs,
   campaignLayout, islands, cities, units, buildings, navalRoute, updateFerries, dispatchArmyEvacuations, placementIssue, developedIncome, cityStockCap, resourceIslands, waterRouteClear, ferryDock, groundCanMove, isSolidIslandLand, cityIsland, navalWaypoint, seaHullClear, retreatDestination,
   allianceGovernance, activeAllianceVotes, allianceJointTargets, attackOrders, updateAttackOrders, updatePlayerWarAttrition, showAllyInvite, rivalMissions, updateResourceIslandsAndAlliedOffensives,
-  battleLogEntries, updateCityAlliances, alliedDefenseCalls, PLAYER_HQ_DEFENSE, headquartersDefenseSite, playerHQThreatened, cityUnderAttack, updateAllianceDefense, needsAlliedSupport, dispatchPlayerSupportToAlly,
+  battleLogEntries, updateCityAlliances, alliedDefenseCalls, PLAYER_HQ_DEFENSE, headquartersDefenseSite, playerHQThreatened, cityUnderAttack, updateAllianceDefense, refreshPlayerDefenseInvite, needsAlliedSupport, dispatchPlayerSupportToAlly,
   setDefenseRaids: (value) => { allowRaids = value; },
   setRaidClock: (value) => { lastEnemy = value; },
   setAutoMuster: (value) => { autoMuster = value; },
@@ -5664,5 +5664,77 @@ test("空海軍地方產線：新舊地圖各 84 城可用真正的本地工位�
       }
     }
     assert.deepEqual(missing,[],`${wc.campaignLayout}：${JSON.stringify(missing)}`);
+  }
+});
+
+test("明確接受的同陸協防會行軍，原請求換期或撤銷時不再駐防", () => {
+  const {wc, mockDoc, localStorageMock} = bootRealEngine(undefined, true);
+  wc.setAutoMuster(false);
+  for (const u of wc.units) u.dead = true;
+  const city = wc.cities.find(c => !c.owned && wc.cityIsland(c) === wc.cityIsland(wc.base));
+  assert.ok(wc.joinPlayerAlliance(city));
+  const crew = wc.addUnit("infantry", false, wc.base.x+4, wc.base.z+8, true);
+  city.alliedDefenseDamageUntil = 80;
+  wc.alliedDefenseCalls.set(city.index, 80);
+  wc.refreshPlayerDefenseInvite();
+  mockDoc.getElementById("allydefense-accept").click();
+  assert.equal(crew.guardCity, city.index);
+  const unauthorized = wc.addUnit("infantry", false, wc.base.x+5, wc.base.z+8, true);
+  Object.assign(unauthorized, {mode:"guard", guardCity:city.index});
+  const original = [crew.x, crew.z];
+  for (let i=0;i<8;i++) wc.simulation(.125);
+  assert.equal(crew.mode, "guard"); assert.equal(crew.guardCity, city.index);
+  assert.notDeepEqual([crew.x, crew.z], original);
+  assert.equal(unauthorized.mode, "idle");
+  city.alliedDefenseDamageUntil = wc.time + 14;
+  wc.save();
+  const raw=JSON.parse(localStorageMock.getItem("warclash-save"));
+  const file=campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:raw}));
+  assert.deepEqual(file.units.find(u=>!u.enemy&&u.guardCity===city.index)?.guardAid,{city:city.index,until:80});
+  const {wc: restored}=bootRealEngine(file,true);
+  const restoredCrew=restored.units.find(u=>!u.enemy&&u.guardCity===city.index);
+  assert.ok(restoredCrew);
+  restored.simulation(.125);
+  assert.equal(restoredCrew.mode,"guard");
+  restored.cities[city.index].alliedDefenseDamageUntil = 0;
+  restored.simulation(.125);
+  assert.equal(restoredCrew.mode,"idle","威脅解除後不得保留協防駐軍");
+  wc.alliedDefenseCalls.set(city.index,100);
+  wc.simulation(.125);
+  assert.equal(crew.mode,"idle");
+  assert.equal(crew.guardAid,undefined);
+});
+
+test("跨海盟城求援只延續原已接受的協防，拒絕錯配或失效的新請求", () => {
+  for (const scenario of ["active", "renewed", "broken"]) {
+    const {wc, mockDoc} = bootRealEngine(undefined, true);
+    wc.setAutoMuster(false);
+    for (const u of wc.units) u.dead = true;
+    const dock=wc.ferryDock;
+    const city=wc.cities.filter(c=>c.port&&!c.owned&&c.landingPosition&&wc.cityIsland(c)!==wc.cityIsland(wc.base)&&wc.waterRouteClear(dock,c.landingPosition))
+      .sort((a,b)=>Math.hypot(a.landingPosition.x-dock.x,a.landingPosition.z-dock.z)-Math.hypot(b.landingPosition.x-dock.x,b.landingPosition.z-dock.z))[0];
+    assert.ok(city && wc.joinPlayerAlliance(city));
+    const ship=wc.addUnit("landing",false,dock.x,dock.z,true);
+    const crew=Array.from({length:3},()=>wc.addUnit("infantry",false,dock.inland.x,dock.inland.z,true));
+    city.alliedDefenseDamageUntil=120;
+    wc.alliedDefenseCalls.set(city.index,120);
+    wc.refreshPlayerDefenseInvite();
+    mockDoc.getElementById("allydefense-accept").click();
+    assert.equal(ship.ferrySupport,true);
+    let intercepted=false;
+    for (let i=0;i<640;i++) {
+      wc.simulation(.125);
+      if(!intercepted && ship.ferryStage==="outbound" && Math.hypot(ship.x-dock.x,ship.z-dock.z)>30){
+        intercepted=true;
+        assert.ok(crew.every(u=>u.ferry===ship&&u.mode==="aboard"));
+        if(scenario==="renewed") wc.alliedDefenseCalls.set(city.index,135);
+        if(scenario==="broken") city.allianceId=undefined;
+      }
+      if(intercepted && crew.every(u=>u.ferry!==ship)) break;
+    }
+    assert.ok(intercepted && crew.every(u=>!u.dead&&u.ferry!==ship));
+    const expected=scenario==="broken"?wc.base:city;
+    assert.ok(crew.every(u=>wc.cityIsland(u)===wc.cityIsland(expected) && wc.isSolidIslandLand(u.x,u.z)));
+    assert.ok(crew.every(u=>scenario==="active" ? u.mode==="guard"&&u.guardCity===city.index : u.mode==="idle"&&u.guardCity==null));
   }
 });

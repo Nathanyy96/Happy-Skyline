@@ -7,6 +7,17 @@ import { WORLD_LAYOUT, knownCampaignLayout } from "./campaign-world.js";
 
 export const ALLY_INVITE_SECONDS = 35;
 export const ALLIED_DEFENSE_SECONDS = 150;
+// 僅保留仍有效且與目前駐防指派相符的協防憑據。
+export function cleanPlayerGuardAid(unit, time, cityCount) {
+  const sailing = unit.ferrySupport === true && ["boarding", "outbound", "arrival", "crossing"].includes(unit.ferryStage);
+  const aid = sailing ? unit.ferryGuardAid : unit.guardAid;
+  const destination = sailing ? unit.ferryDestination : unit.guardCity;
+  if (!aid || unit.enemy || (!sailing && unit.mode !== "guard") || aid.city !== destination ||
+      !Number.isInteger(aid.city) || aid.city < 0 || aid.city >= cityCount ||
+      !Number.isFinite(aid.until) || aid.until <= time || aid.until > time + ALLIED_DEFENSE_SECONDS) return undefined;
+  return { city: aid.city, until: aid.until };
+}
+
 export const PLAYER_HQ_DEFENSE = "player-hq";
 export const HQ_DEFENSE_DAMAGE_SECONDS = 15;
 export const CITY_GROUND_TRAINING = Object.freeze({
@@ -599,6 +610,8 @@ export function readCampaignFile(json) {
         "reserveCity", "originCity", "autonomousHome",
         "sharedAlliedNukeSub", "originNation", "kills", "vetLevel",
         "alliedReserve", "alliedReserveLockedUntil", "allianceOrderLocked"]);
+      const guardAid = cleanPlayerGuardAid(unit, state.time, state.cities.length);
+      if (guardAid) result[unit.ferrySupport === true && isFerryType(unit.type) ? "ferryGuardAid" : "guardAid"] = guardAid;
       const aircraftOperation = cleanAircraftOperation(unit, state);
       if (aircraftOperation) result.aircraftOperation = aircraftOperation;
       if (unit.type === "carrier" && Number.isFinite(unit.carrierYaw) &&
