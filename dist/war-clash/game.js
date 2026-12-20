@@ -11789,7 +11789,36 @@ function queueCityTraining(city, type) {
 function queueCityGroundTraining(city,type) {
   return Object.hasOwn(CITY_GROUND_TRAINING,type) && queueCityTraining(city,type);
 }
+function showAutonomousCityProduction(city) {
+  const section = $("#cityautoairsea"), status = $("#cityautostatus");
+  if (!section || !status) return;
+  if (!section.dataset.ready) {
+    section.dataset.ready = "1";
+    section.addEventListener("toggle", () => {
+      delete section.dataset.checkedAt;
+      if (section.open && !section.hidden)
+        showAutonomousCityProduction(!selectedResourceIsland ? cities[selected] : null);
+    });
+  }
+  const canView = city?.owned && city.autonomous && !city.abandoned && !city.uprising;
+  const key = canView ? String(city.index) : "";
+  if (section.dataset.cityIndex !== key) {
+    section.dataset.cityIndex = key;
+    section.open = false;
+    setText(status, "");
+    delete section.dataset.checkedAt;
+  }
+  section.hidden = !canView;
+  if (!canView || !section.open) return;
+  const checkedAt = Number(section.dataset.checkedAt);
+  if (time >= checkedAt && time - checkedAt < 1) return;
+  section.dataset.checkedAt = String(time);
+  const air = cityTrainingBlock(city, "jet") || "工位可用";
+  const sea = cityTrainingBlock(city, "ship") || "工位可用";
+  setText(status, `空軍：${air}；海軍：${sea}。由本城自動安排；工位可用不代表已排程。`);
+}
 function showCityGroundTraining(city) {
+  showAutonomousCityProduction(city);
   const status = $("#citytrainingstatus");
   const section = $("#cityairsea");
   const canOrder = !!city?.owned && !city.autonomous && !city.abandoned && !city.uprising;

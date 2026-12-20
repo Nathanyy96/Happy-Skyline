@@ -5639,3 +5639,38 @@ test("空海軍地方產線：新舊地圖各 84 城可用真正的本地工位�
     assert.deepEqual(missing,[],`${wc.campaignLayout}：${JSON.stringify(missing)}`);
   }
 });
+
+test("自治城只在展開後顯示本城空海軍狀態，切城不保留缺電理由", () => {
+  const { wc, mockDoc } = bootRealEngine(null, true);
+  const home = wc.cities[0], away = wc.cities[1];
+  Object.assign(home, { owned:true, autonomous:false, scouted:true, outpost:false, uprising:false, abandoned:false });
+  Object.assign(away, { owned:false, autonomous:false, scouted:false, allianceId:null });
+  home.civicBuildings = (home.civicBuildings ?? []).filter(kind => kind !== "powergrid");
+  for (const f of home.facilities) if (f.type === "power") f.hp = 0;
+  if (!home.facilities.some(f => f.type === "airfield" && f.hp > 0)) assert.ok(wc.addCityFacility(home, "airfield"));
+  wc.selectCity(0);
+  wc.updateTarget();
+  const disclosure = mockDoc.querySelector("#cityautoairsea");
+  const status = mockDoc.querySelector("#cityautostatus");
+  const manual = mockDoc.querySelector("#cityairsea");
+  assert.equal(manual.hidden, false, "一般佔領城保留原排程控制");
+  mockDoc.querySelector("#autonomous").click();
+  assert.equal(home.autonomous, true);
+  assert.equal(manual.hidden, true);
+  assert.equal(disclosure.hidden, false);
+  assert.equal(disclosure.open, false);
+  assert.equal(status.textContent, "", "收合時不做設施工位查詢");
+  disclosure.open = true;
+  disclosure.dispatchEvent({ type:"toggle" });
+  assert.match(status.textContent, /空軍：本城空軍基地缺電/);
+  assert.match(status.textContent, /由本城自動安排/);
+  wc.selectCity(1);
+  wc.updateTarget();
+  assert.equal(disclosure.hidden, true);
+  assert.equal(disclosure.open, false);
+  assert.equal(status.textContent, "", "未偵查外城不洩漏上一城資料");
+  wc.selectCity(0);
+  wc.updateTarget();
+  assert.equal(disclosure.hidden, false);
+  assert.equal(disclosure.open, false, "回到自治城仍須主動展開");
+});
