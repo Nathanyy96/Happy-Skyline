@@ -13965,6 +13965,7 @@ const STEER_OFFSETS = [0, 0.56, -0.56, 1.12, -1.12, 1.68, -1.68, 2.3, -2.3];
 function buildCityBeautification(c) {
   if (!c || !c.mesh) return;
   if (c.beautificationGroup) c.mesh.remove(c.beautificationGroup);
+  if (c.beautificationBatchGroup) c.mesh.remove(c.beautificationBatchGroup);
   const bg = new THREE.Group();
   const isTundra = c.z < -340;
   const isDesert = c.x < -420 && !isTundra;
@@ -14001,6 +14002,32 @@ function buildCityBeautification(c) {
       box(bg, lx, 1.95, lz, 0.28, 0.24, 0.28, "#fef08a");
     }
   }
+
+  // 廣場裝飾不會各自動畫或受擊。相同幾何／材質共用一次繪製，保留原有位置、外觀和陰影。
+  const packed = new THREE.Group();
+  const buckets = new Map();
+  for (const mesh of bg.children) {
+    const key = mesh.geometry.id + ":" + mesh.material.id;
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(mesh);
+  }
+  for (const parts of buckets.values()) {
+    if (parts.length < 2) {
+      packed.add(parts[0].clone());
+      continue;
+    }
+    const first = parts[0];
+    const batch = new THREE.InstancedMesh(first.geometry, first.material, parts.length);
+    batch.castShadow = first.castShadow;
+    batch.receiveShadow = first.receiveShadow;
+    for (let i = 0; i < parts.length; i++) {
+      parts[i].updateMatrix();
+      batch.setMatrixAt(i, parts[i].matrix);
+    }
+    batch.computeBoundingSphere();
+    packed.add(batch);
+  }
+  c.beautificationBatchGroup = packed;
   c.beautificationGroup = bg;
   c.mesh.add(bg);
 }
@@ -17337,6 +17364,11 @@ function positionCityLabels() {
     const c = cities[i];
     const inView = cityFrustum.intersectsSphere(c.bounds);
     setCityRenderAttachment(scene, c.mesh, inView);
+    if (c.beautificationBatchGroup) {
+      // 全圖以外維持原本的逐件可見性與細節，切換時才更換繪圖群組。
+      setCityRenderAttachment(c.mesh, c.beautificationGroup, inView && !overviewActive);
+      setCityRenderAttachment(c.mesh, c.beautificationBatchGroup, inView && overviewActive);
+    }
     setCityRenderAttachment(c.mesh, c.streetDetails, inView && zoom <= (lowDetail ? 140 : 260) &&
       (c.x - focus.x) ** 2 + (c.z - focus.z) ** 2 <= zoom ** 2);
     const p = labelProjection.set(c.x, 7, c.z).project(camera);

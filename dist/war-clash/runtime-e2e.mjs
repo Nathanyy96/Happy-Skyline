@@ -698,6 +698,32 @@ test("E2E-G12. 拿掉自帶城牆不影響廣場與 Lv.2/3 要塞地標", () => 
   assert.equal(c0.wallGroup, undefined);
 });
 
+test("全圖廣場合批保留每件裝飾，近景維持原模型", () => {
+  const { wc } = bootRealEngine();
+  assert.equal(wc.cities.length, 84);
+  for (const c of wc.cities) {
+    const ornaments = c.beautificationBatchGroup.children;
+    const expected = c.index % 2 === 0 ? 23 : 22;
+    assert.equal(ornaments.reduce((n, mesh) => n + (mesh.isInstancedMesh ? mesh.count : 1), 0), expected);
+    assert.equal(ornaments.length, expected - 14);
+    assert.equal(c.beautificationGroup.children.length, expected);
+    assert.equal(c.beautificationGroup.parent, c.mesh);
+    assert.equal(c.beautificationBatchGroup.parent, null);
+    const mergedCounts = ornaments.filter(mesh => mesh.isInstancedMesh).map(mesh => mesh.count).sort((a,b) => a - b);
+    assert.deepEqual(mergedCounts, [3, 3, 6, 6]);
+    for (const mesh of ornaments) {
+      assert.equal(mesh.castShadow && mesh.receiveShadow, true);
+      if (!mesh.isInstancedMesh) continue;
+      assert.ok(mesh.boundingSphere.radius > 0);
+      const m = new THREE.Matrix4();
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, m);
+        assert.ok(m.elements.every(Number.isFinite));
+      }
+    }
+  }
+});
+
 test("E2E-G13. 舊自帶城牆資料可讀，城市等級與自建圍牆原樣保留", () => {
   const { wc, localStorageMock } = bootRealEngine();
   const city = wc.cities[0];
