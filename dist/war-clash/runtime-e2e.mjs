@@ -5639,3 +5639,27 @@ test("空海軍地方產線：新舊地圖各 84 城可用真正的本地工位�
     assert.deepEqual(missing,[],`${wc.campaignLayout}：${JSON.stringify(missing)}`);
   }
 });
+
+test("白沙港登船坡道不受已摧毀的維修站阻擋，重建後仍會碰撞", () => {
+  const { wc } = bootRealEngine(undefined, false);
+  const city = wc.cities[19], ramp = city.landingPosition.inland;
+  const station = city.facilities.find((facility) => facility.type === "repair" &&
+    Math.hypot(ramp.x - facility.x, ramp.z - facility.z) < Math.sqrt(13.5));
+  assert.ok(station, "舊戰役白沙港的維修站緊鄰固定登船坡道");
+  for (const unit of wc.units) unit.dead = true;
+  station.hp = 0;
+  const tank = wc.addUnit("tank", false, ramp.x, ramp.z - 9, true);
+  const distance = Math.hypot(ramp.x - tank.x, ramp.z - tank.z);
+  const vx = (ramp.x - tank.x) / distance, vz = (ramp.z - tank.z) / distance;
+  assert.ok(wc.cityIsland(tank) === wc.cityIsland(city) && wc.groundCanMove(tank, ramp.x, ramp.z));
+  assert.ok(wc.isSolidIslandLand(ramp.x, ramp.z));
+  wc.simulation(1 / 30);
+  const blocked = () => wc.isLandPointBlocked(tank, ramp.x, ramp.z, vx, vz);
+  assert.equal(blocked(), false, "歸零但仍保留地基與重建資料的設施不擋路");
+  assert.ok(wc.allWorldFacilities().includes(station), "維修站紀錄仍可供重建使用");
+  station.hp = station.max;
+  assert.ok(station.hp > 0);
+  assert.equal(blocked(), true, "重建恢復耐久後原本的建築碰撞恢復");
+  station.hp = 0;
+  assert.equal(blocked(), false, "耐久再次歸零後立即恢復通行");
+});

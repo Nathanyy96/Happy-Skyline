@@ -14138,6 +14138,8 @@ function isLandPointBlocked(u, x, z, vx, vz) {
       if (!bucket) continue;
       for (let i = 0; i < bucket.length; i++) {
         const b = bucket[i];
+        // 摧毀的設施仍保留地基與重建資料，但不再阻擋地面通行。
+        if (b.hp <= 0) continue;
         const rx = u.x - b.x, rz = u.z - b.z;
         if (rx * rx + rz * rz < 16 && rx * vx + rz * vz >= 0) continue;
         const dx = x - b.x, dz = z - b.z;
