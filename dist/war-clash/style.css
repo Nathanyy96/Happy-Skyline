@@ -2771,6 +2771,30 @@ aside.target.collapsed .target-title {
   .mission.expanded #help { display: block; min-height: 44px; }
 }
 
+/* 所有非直向格狀頂欄只捲動資源，避免操作鍵隨數字長度被擠出畫面。 */
+@media (min-width: 561px) {
+  header > :is(.brand, button) { flex: 0 0 auto; }
+  header > .resources {
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
+    touch-action: pan-x;
+  }
+  header > .resources > div { flex: 0 0 auto; white-space: nowrap; }
+}
+
+/* 短橫向視窗仍保留一列，暫停鍵加大到可直接點按。 */
+@media (min-width: 561px) and (max-height: 540px) and (orientation: landscape) {
+  header {
+    gap: 8px;
+    padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+  }
+  header > #pause { min-width: 44px; min-height: 44px; }
+  header > .resources { gap: 6px; }
+}
+
 /* 手機版操作鍵不能被資源列擠出畫面；資源可獨立橫向滑動。 */
 @media (max-width: 560px) {
   header {
