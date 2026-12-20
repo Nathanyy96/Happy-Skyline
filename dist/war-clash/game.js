@@ -10247,6 +10247,7 @@ function save() {
               ferryOriginCity,
               ferryManifestSize,
               ferryLeftAshore,
+              ferryDisabledAshore,
               resourceTarget,
               sharedAlliedNukeSub,
               originNation,
@@ -10312,6 +10313,7 @@ function save() {
               ferryOriginCity: Number.isInteger(ferryOriginCity) ? ferryOriginCity : undefined,
               ferryManifestSize,
               ferryLeftAshore,
+              ferryDisabledAshore,
               resourceGuardIsland: resourceTarget ? resourceIslands.indexOf(resourceTarget) : undefined,
             }),
           ),
@@ -10651,6 +10653,9 @@ function loadCampaignState(s) {
           unit.ferryManifestSize = record.ferryManifestSize;
         if (Number.isInteger(record.ferryLeftAshore) && record.ferryLeftAshore > 0 &&
             record.ferryLeftAshore <= unit.ferryManifestSize) unit.ferryLeftAshore = record.ferryLeftAshore;
+        if (ordinaryPlayerFerry(unit) && Number.isInteger(record.ferryDisabledAshore) &&
+            record.ferryDisabledAshore > 0 && record.ferryDisabledAshore + (unit.ferryLeftAshore ?? 0) <= unit.ferryManifestSize)
+          unit.ferryDisabledAshore = record.ferryDisabledAshore;
         if (Number.isInteger(record.ferryOriginCity) && cities[record.ferryOriginCity]?.owned) {
           unit.ferryOriginCity = record.ferryOriginCity;
         }
@@ -13667,7 +13672,7 @@ function sendFerry(index, automatic = false, limit = 6, toIsland = false, forDef
   Object.assign(ship, { ferryStage: "boarding", ferrySupport: forDefense || undefined,
     ferryDestination: toIsland ? undefined : index, ferryIsland: toIsland ? index : undefined,
     ferryOriginCity: staging.cityIndex, ferryJointOrderId: options?.jointOrderId ?? options?.allianceId,
-    ferryManifestSize: cargo.length, ferryLeftAshore: undefined, ferryVoyageReport: null, ferryProgress: null, mode: "ferry" });
+    ferryManifestSize: cargo.length, ferryLeftAshore: undefined, ferryDisabledAshore: undefined, ferryVoyageReport: null, ferryProgress: null, mode: "ferry" });
   for (const unit of cargo) Object.assign(unit, { mode: "embarking", ferry: ship, resourceTarget: null });
   notify(`${destination.name}：${cargo.length} 支陸軍自${staging.label}準備登上${specs[ship.type].name}。`, "info", destination);
   save();
@@ -13941,7 +13946,7 @@ function dispatchArmyEvacuations() {
     if (!ship) break;
     ferries.splice(ferries.indexOf(ship), 1);
     const cargo = army.slice(0, ferryCapacity(ship));
-    Object.assign(ship, { mode: "ferry", ferryStage: "pickup", ferryManifestSize: cargo.length, ferryLeftAshore: undefined,
+    Object.assign(ship, { mode: "ferry", ferryStage: "pickup", ferryManifestSize: cargo.length, ferryLeftAshore: undefined, ferryDisabledAshore: undefined,
       ferryVoyageReport: null, ferryProgress: null,
       ferryDestination: resourceIndex < 0 ? city.index : undefined,
       ferryIsland: resourceIndex >= 0 ? resourceIndex : undefined });
@@ -14257,8 +14262,8 @@ function playerVoyageStatus(index, resource = false) {
   const phase = phases[stage] ?? "執行海運";
   const eta = ship.ferryProgress?.eta;
   const waitingForTroops = ship.ferryProgress?.atBerth && (stage === "boarding" || stage === "pickup") && aboard < cargoCount;
-  const left = ship.ferryLeftAshore ?? 0;
-  return `${phase} · 已登船 ${aboard}/${ship.ferryManifestSize ?? cargoCount} 支${left ? ` · ${left} 支留在外島` : ""}${waitingForTroops
+  const left = ship.ferryLeftAshore ?? 0, disabledAshore = ship.ferryDisabledAshore ?? 0;
+  return `${phase} · 已登船 ${aboard}/${ship.ferryManifestSize ?? cargoCount} 支${left ? ` · ${left} 支留在外島` : ""}${disabledAshore ? ` · ${disabledAshore} 支失能留在岸上` : ""}${waitingForTroops
     ? " · 船已靠岸，等待陸軍抵達登船點"
     : ship.ferryProgress?.blocked ? " · 航線受阻，正在重新尋路"
     : Number.isFinite(eta) ? ` · 本段約 ${Math.ceil(eta)} 秒` : ""}`;
@@ -14288,17 +14293,31 @@ function releaseFerry(ship, cargo) {
     boardingInland = ferryMissionDestination(ship)?.landingPosition?.inland ?? null;
   }
   const sunk = boardingInland ? 0 : aboard;
-  const left = ship.ferryLeftAshore ?? 0;
-  const lost = Math.max(0, count - cargo.length - left) + sunk;
-  if (count && !ship.ferryVoyageReport && (ship.dead || !cargo.length) && ordinaryPlayerFerry(ship)) {
+  const left = ship.ferryLeftAshore ?? 0, disabledAshore = ship.ferryDisabledAshore ?? 0;
+  const beforeDeparture = ship.ferryStage === "boarding";
+  const lost = Math.max(0, count - cargo.length - left - disabledAshore);
+  const failed = ship.dead || !cargo.length;
+  if (count && !ship.ferryVoyageReport && failed && ordinaryPlayerFerry(ship)) {
     const request = attackOrders.get(ship.ferryDestination);
-    if (request) Object.assign(request, { status: "海運中止 · 可重新下令", voyageFailed: true });
+    if (request) Object.assign(request, {
+      status: beforeDeparture ? "未啟航 · 可重新下令" : "海運中止 · 可重新下令", voyageFailed: true,
+    });
   }
-  if (count) recordFerryOutcome(ship, ship.dead || !cargo.length
-    ? `船運中止 · ${sunk ? `隨艦損失 ${sunk} 支` : lost ? `途中損失 ${lost} 支` : "無部隊可繼續航行"}${cargo.length > aboard ? `、${cargo.length - aboard} 支未登船` : ""}${boardingInland ? `、${aboard} 支已安全離船` : ""}${sunk && lost > sunk ? `、先前損失 ${lost - sunk} 支` : ""}${left ? `、${left} 支未登船，留在外島` : ""}`
-    : `船運取消 · ${cargo.length - sunk} 支留在出發地${lost ? `、${lost} 支損失` : ""}`, "warn");
+  if (count) {
+    const parts = [];
+    if (sunk) parts.push(`隨艦損失 ${sunk} 支`);
+    if (lost) parts.push(`${beforeDeparture ? "登船前損失" : "途中損失"} ${lost} 支`);
+    if (disabledAshore) parts.push(`${disabledAshore} 支失能留在岸上`);
+    if (failed && cargo.length > aboard) parts.push(`${cargo.length - aboard} 支未登船`);
+    if (boardingInland) parts.push(`${aboard} 支已安全離船`);
+    if (left) parts.push(`${left} 支未登船，留在外島`);
+    if (!failed) parts.unshift(`${cargo.length - sunk} 支留在出發地`);
+    const heading = failed ? (beforeDeparture ? "未啟航" : "船運中止") : "船運取消";
+    recordFerryOutcome(ship, `${heading} · ${parts.join("、") || "無部隊可繼續航行"}`, "warn");
+  }
   ship.ferryManifestSize = undefined;
   ship.ferryLeftAshore = undefined;
+  ship.ferryDisabledAshore = undefined;
   ship.ferryProgress = null;
   if (ship.recoveryMission) {
     const truck = ship.rescueTruck;
@@ -14498,10 +14517,19 @@ function updateFerries(dt) {
       continue;
     }
     const cargo = [];
+    let disabledAshore = 0;
     for (const unit of units) {
-      if (unit.ferry !== ship) continue;
-      if (unit.disabled && unit.mode !== "aboard") unit.ferry = null;
-      else if (!unit.dead) cargo.push(unit);
+      if (unit.ferry !== ship || unit.dead) continue;
+      if (unit.disabled && unit.mode !== "aboard") {
+        unit.ferry = null;
+        if (ship.ferryStage === "boarding" || ship.ferryStage === "pickup") disabledAshore++;
+      } else cargo.push(unit);
+    }
+    // 失能未登船的車輛仍在陸上，不能用登船名單相減誤報為戰損。
+    if (disabledAshore && ordinaryPlayerFerry(ship)) {
+      ship.ferryManifestSize ??= cargo.length + disabledAshore;
+      const available = ship.ferryManifestSize - (ship.ferryLeftAshore ?? 0);
+      ship.ferryDisabledAshore = Math.min(available, (ship.ferryDisabledAshore ?? 0) + disabledAshore);
     }
     if (ship.dead || (!cargo.length && ship.ferryStage !== "aidStandby" && !ship.ferryStage.startsWith("return"))) {
       const reportLoss = ordinaryPlayerFerry(ship) && (cargo.length || ship.ferryManifestSize);
@@ -14645,10 +14673,12 @@ function updateFerries(dt) {
             ? (wasAboard ? "guard" : "alliedDefenseHold") : (wasAboard ? "idle" : "retreat");
         }
         const left = ship.ferryLeftAshore ?? 0;
-        const lost = Math.max(0, (ship.ferryManifestSize ?? cargo.length) - cargo.length - left);
-        if (cargo.length || left) {
+        const disabledAshore = ship.ferryDisabledAshore ?? 0;
+        const lost = Math.max(0, (ship.ferryManifestSize ?? cargo.length) - cargo.length - left - disabledAshore);
+        if (cargo.length || left || disabledAshore) {
           const parts = [cargo.length ? `${cargo.length} 支已安全卸載` : "無部隊登船"];
           if (left) parts.push(`${left} 支未登船，留在外島`);
+          if (disabledAshore) parts.push(`${disabledAshore} 支失能留在岸上`);
           if (lost) parts.push(`途中損失 ${lost} 支`);
           recordFerryOutcome(ship, `返航完成 · ${parts.join("、")}`);
         }
@@ -14698,9 +14728,11 @@ function updateFerries(dt) {
         if (island && !ship.enemy) Object.assign(unit, { mode: "guard", resourceTarget: island });
       });
       ship.ferryStage = ship.enemy ? "aidStandby" : "returnCoast";
-      recordFerryOutcome(ship, `已登陸 · ${cargo.length} 支已卸載${ship.ferryManifestSize > cargo.length
-        ? `、途中損失 ${ship.ferryManifestSize - cargo.length} 支` : ""}`);
+      const disabledAshore = ship.ferryDisabledAshore ?? 0;
+      const lost = Math.max(0, (ship.ferryManifestSize ?? cargo.length) - cargo.length - disabledAshore);
+      recordFerryOutcome(ship, `已登陸 · ${cargo.length} 支已卸載${lost ? `、途中損失 ${lost} 支` : ""}${disabledAshore ? `、${disabledAshore} 支失能留在岸上` : ""}`);
       ship.ferryManifestSize = undefined;
+      ship.ferryDisabledAshore = undefined;
       if (!ordinaryPlayerFerry(ship)) notify(`${cargo.length} 支陸軍已在${city.name}卸載。`);
       save();
     }

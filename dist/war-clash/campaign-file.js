@@ -233,6 +233,10 @@ function validate(state) {
         !["returnDock", "returnCoast", "returnSea"].includes(u.ferryStage) ||
         !Number.isInteger(u.ferryLeftAshore) || u.ferryLeftAshore < 1 ||
         !Number.isInteger(u.ferryManifestSize) || u.ferryLeftAshore > u.ferryManifestSize)) ||
+      (u.ferryDisabledAshore != null && (u.enemy || u.recoveryMission || u.ferryJointOrderId != null || !isFerryType(u.type) ||
+        !["boarding", "outbound", "crossing", "arrival", "pickup", "returnDock", "returnCoast", "returnSea"].includes(u.ferryStage) ||
+        !Number.isInteger(u.ferryDisabledAshore) || u.ferryDisabledAshore < 1 ||
+        !Number.isInteger(u.ferryManifestSize) || u.ferryDisabledAshore + (u.ferryLeftAshore ?? 0) > u.ferryManifestSize)) ||
       (u.resourceGuardIsland != null && (u.enemy || !Number.isInteger(u.resourceGuardIsland) ||
         u.resourceGuardIsland < 0 || u.resourceGuardIsland >= 7)) ||
       (u.reserveCity != null && (!u.enemy || !Number.isInteger(u.reserveCity) ||
@@ -595,7 +599,7 @@ export function readCampaignFile(json) {
       const result = fields(unit, ["type", "enemy", "x", "z", "hp", "ammo", "target", "mode",
         "disabled", "reserve", "unloaded", "formation", "resumeTarget", "raidGroup", "guardCity", "guardPostX", "guardPostZ",
         "allyTroop", "allyHome", "jointOccupation", "recoveryTransport", "recoveryStationKey", "recoveryMission", "alliedRepairCity", "rescueTruckIndex", "rescueVictimIndex", "rescuePickup", "rally", "rallyX", "rallyZ", "towIndex", "towAttached", "ferryIndex", "ferryStage", "ferrySupport", "fuel", "launchCarrierIndex",
-        "ferryDestination", "ferryIsland", "ferryOriginCity", "ferryManifestSize", "ferryLeftAshore", "resourceGuardIsland",
+        "ferryDestination", "ferryIsland", "ferryOriginCity", "ferryManifestSize", "ferryLeftAshore", "ferryDisabledAshore", "resourceGuardIsland",
         "reserveCity", "originCity", "autonomousHome",
         "sharedAlliedNukeSub", "originNation", "kills", "vetLevel",
         "alliedReserve", "alliedReserveLockedUntil", "allianceOrderLocked"]);

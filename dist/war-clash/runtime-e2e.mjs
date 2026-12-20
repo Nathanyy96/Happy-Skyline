@@ -5639,3 +5639,73 @@ test("空海軍地方產線：新舊地圖各 84 城可用真正的本地工位�
     assert.deepEqual(missing,[],`${wc.campaignLayout}：${JSON.stringify(missing)}`);
   }
 });
+
+test("海運傷亡區分：未登船就失能的部隊仍在原地，不算海上或登船前戰損", () => {
+  let {wc, mockDoc, localStorageMock} = bootRealEngine(undefined, true);
+  const target = wc.cities.find(c => !c.owned && c._island?.id === "east"), dock = wc.ferryDock;
+  assert.ok(target);
+  for (const unit of wc.units) if (!unit.enemy) unit.dead = true;
+  const ferry = wc.addUnit("landing", false, dock.x, dock.z, true);
+  const casualties = ["tank", "apc", "infantry"].map((type) =>
+    wc.addUnit(type, false, dock.inland.x, dock.inland.z, true));
+  wc.selectCity(target.index);
+  mockDoc.getElementById("attack").click();
+  assert.equal(ferry.ferryStage, "boarding");
+  assert.ok(casualties.every(unit => unit.ferry === ferry && unit.mode === "embarking"));
+  const [disabled, firstLoss, secondLoss] = casualties;
+  const oldPosition = [disabled.x, disabled.z];
+  Object.assign(disabled, {disabled: true, hp: 1, mode: "disabled"});
+  firstLoss.dead = secondLoss.dead = true;
+  wc.time += 0.25; wc.updateFerries(0.25);
+  wc.selectCity(target.index);
+  assert.equal(ferry.ferryStage, undefined);
+  assert.ok(!disabled.dead);
+  assert.equal(disabled.ferry, null);
+  assert.deepEqual([disabled.x, disabled.z], oldPosition);
+  assert.equal(wc.attackOrders.get(target.index)?.voyageFailed, true);
+  const summary = /未啟航 · 登船前損失 2 支、1 支失能留在岸上/;
+  assert.match(mockDoc.getElementById("attackhint").textContent, summary);
+  const stored = JSON.parse(localStorageMock.getItem("warclash-save"));
+  const imported = campMod.readCampaignFile(JSON.stringify({format:"war-clash-campaign",version:1,campaign:stored}));
+  const reopened = bootRealEngine(imported, true);
+  reopened.wc.selectCity(target.index);
+  assert.match(reopened.mockDoc.getElementById("attackhint").textContent, summary);
+  assert.ok(reopened.wc.units.some(unit => !unit.dead && unit.type === "tank" && unit.disabled &&
+    unit.x === oldPosition[0] && unit.z === oldPosition[1]));
+});
+
+test("海運傷亡區分：出航前失能名單可讀檔，後續沉船只計兩支真正載員", () => {
+  let ctx = bootRealEngine(undefined, true), {wc} = ctx;
+  const target = wc.cities.find(c => !c.owned && c._island?.id === "east"), dock = wc.ferryDock;
+  for (const unit of wc.units) if (!unit.enemy) unit.dead = true;
+  let ferry = wc.addUnit("landing", false, dock.x, dock.z, true);
+  const disabled = wc.addUnit("tank", false, dock.inland.x, dock.inland.z, true);
+  for (let i = 0; i < 2; i++) wc.addUnit("infantry", false, dock.inland.x, dock.inland.z, true);
+  wc.selectCity(target.index);
+  ctx.mockDoc.getElementById("attack").click();
+  assert.equal(ferry.ferryStage, "boarding");
+  Object.assign(disabled, {disabled:true, hp:1, mode:"disabled"});
+  wc.time += 0.25; wc.updateFerries(0.25);
+  assert.equal(ferry.ferryStage, "outbound");
+  assert.equal(ferry.ferryDisabledAshore, 1);
+  assert.equal(wc.units.filter(unit => unit.ferry === ferry && unit.mode === "aboard").length, 2);
+  wc.save();
+  const snapshot = JSON.parse(ctx.localStorageMock.getItem("warclash-save"));
+  const raw = JSON.stringify({format:"war-clash-campaign",version:1,campaign:snapshot});
+  const parsed = campMod.readCampaignFile(raw);
+  assert.equal(parsed.units.find(u => u.ferryStage === "outbound").ferryDisabledAshore, 1);
+  const invalid = JSON.parse(raw);
+  invalid.campaign.units.find(u => u.ferryStage === "outbound").ferryDisabledAshore = 4;
+  assert.throws(() => campMod.readCampaignFile(JSON.stringify(invalid)));
+  ctx = bootRealEngine(parsed, true); wc = ctx.wc;
+  ferry = wc.units.find(unit => unit.ferryStage === "outbound" && unit.ferryDestination === target.index);
+  assert.equal(ferry.ferryDisabledAshore, 1);
+  assert.equal(wc.units.filter(unit => unit.ferry === ferry && unit.mode === "aboard").length, 2);
+  ferry.dead = true;
+  wc.time += 0.25; wc.updateFerries(0.25);
+  wc.selectCity(target.index);
+  const hint = ctx.mockDoc.getElementById("attackhint").textContent;
+  assert.match(hint, /隨艦損失 2 支、1 支失能留在岸上/);
+  assert.doesNotMatch(hint, /途中損失 1 支/);
+  assert.ok(wc.units.some(u => !u.dead && u.type === "tank" && u.disabled && u.ferry == null));
+});
