@@ -10792,6 +10792,43 @@ function playerHQThreatened(hq = headquartersDefenseSite()) {
     (specs[unit.type].domain !== "land" || cityIsland(unit) === island) &&
     Math.hypot(unit.x - hq.x, unit.z - hq.z) <= 72);
 }
+// 協防進度只讀既有任務與航路結果，不為介面重跑尋路，也不寫入存檔。
+const defenseFerryWait = new WeakMap();
+const DEFENSE_NEEDS_SHIP = "暫未派兵，等待可用運輸艦";
+function defenseRequestStatus(index) {
+  let docking = 0, sailing = 0, waiting = 0, unloading = 0, returning = 0, ashore = 0;
+  let airAid = false, groundAid = false;
+  for (const unit of units) {
+    if (unit.dead || unit.disabled || !unit.enemy) continue;
+    if (unit.ferryDestination === index && unit.ferryStage && unit.raidGroup == null &&
+        unit.ferryJointOrderId == null && !unit.recoveryMission && activePlayerAlly(cities[unit.guardCity])) {
+      const stage = unit.ferryStage;
+      if (stage === "aidStandby") ashore++;
+      else if (stage === "pickup" || stage.startsWith("return")) returning++;
+      else if (defenseFerryWait.get(unit) === stage) waiting++;
+      else if (stage === "boarding") docking++;
+      else if (stage === "arrival") unloading++;
+      else if (stage === "outbound" || stage === "crossing") sailing++;
+    }
+    if (!unit.ferry && unit.mode === "alliedSupport" && unit.target === index &&
+        activePlayerAlly(cities[unit.guardCity])) {
+      if (specs[unit.type].domain === "air") airAid = true;
+      else if (specs[unit.type].domain === "land") groundAid = true;
+    }
+  }
+  const detail = [docking && `${docking} 艘集合登船`, sailing && `${sailing} 艘在途`,
+    waiting && `${waiting} 艘無可通行航線，等候通航`, unloading && `${unloading} 艘正在靠岸`,
+    ashore && `${ashore} 艘已卸載`, returning && `${returning} 艘接運或返航`,
+    airAid && "已派出空援", groundAid && "已派出陸援"].filter(Boolean).join("；");
+  const short = waiting ? (sailing || unloading ? "援船在途／等候" : "援船等候通航") :
+    unloading ? "援船靠岸中" : sailing ? "援船在途" : docking ? "援軍登船中" :
+    ashore ? "援軍已登陸" : airAid && groundAid ? "陸空援已派出" : airAid ? "空援已派出" :
+    groundAid ? "陸援已派出" : returning ? "援船返航中" : "";
+  if (short) return {short, detail};
+  const needsShip = [...(defenseAiReplies.get(index)?.values() ?? [])].includes(DEFENSE_NEEDS_SHIP);
+  return needsShip ? {short:"等待運輸艦", detail:"已有盟城可派陸軍，但目前沒有可用的運輸艦。"}
+    : {short:"等待盟友派兵", detail:"協防請求有效，尚無盟友部隊出動。"};
+}
 function updateDefenseRequestControls() {
   const allies = cities.some(activePlayerAlly);
   const city = selectedResourceIsland ? null : cities[selected];
@@ -10803,8 +10840,9 @@ function updateDefenseRequestControls() {
     const threatened = cityUnderAttack(dest.index);
     const active = threatened && alliedDefenseCallActive(dest.index);
     btn.disabled = !threatened || active;
-    btn.title = !threatened ? "目前未受威脅，不能請求協防" : active ? "協防已受理" : "";
-    setText(btn, active ? `${dest.name}協防中` : label);
+    const state = active ? defenseRequestStatus(dest.index) : null;
+    btn.title = !threatened ? "目前未受威脅，不能請求協防" : state?.detail ?? "";
+    setText(btn, state ? `${dest.name} · ${state.short}` : label);
   }
 }
 
@@ -11479,7 +11517,7 @@ function updateAllianceDefense(now = false, focusIndex = null) {
         Object.assign(u, { mode: "alliedSupport", target: index });
       }
       slots -= squad.length;
-      let embarked = 0;
+      let embarked = 0, needsShip = false;
       if (!sameLand && slots > 0 && city.landingPosition) {
         const ship = units.find((u) => u.enemy && !u.dead && !u.disabled && u.guardCity === source &&
           u.mode === "guard" && !u.ferryStage && isFerry(u));
@@ -11488,11 +11526,13 @@ function updateAllianceDefense(now = false, focusIndex = null) {
           const cargo = reserves.filter((u) => u.mode === "guard" && specs[u.type].domain === "land" &&
             cityIsland(u) === cityIsland(ally)).slice(0, Math.min(cap, slots));
           if (cargo.length) {
+            defenseFerryWait.delete(ship);
             Object.assign(ship, { mode: "ferry", ferryStage: "boarding", ferryDestination: index });
             for (const u of cargo) Object.assign(u, { mode: "embarking", ferry: ship, target: index });
             embarked = cargo.length;
           }
-        }
+        } else needsShip = reserves.some((u) => u.mode === "guard" && specs[u.type].domain === "land" &&
+          cityIsland(u) === cityIsland(ally));
       }
       const count = squad.length + embarked;
       committed += count;
@@ -11501,6 +11541,7 @@ function updateAllianceDefense(now = false, focusIndex = null) {
         recordDefensePrestige(ally, city, count);
         reply("接受協防，援軍已出發");
       }
+      else if (needsShip && !away) reply(DEFENSE_NEEDS_SHIP);
       else if (!away) reply("婉拒協防，目前無可走的陸路或運輸艦");
       if (count && (city.owned || playerAllied(city) || city.scouted))
         notify(`${ally.name} 派出 ${count} 支援軍前往 ${city.name}${embarked ? "（含海運）" : ""}。`);
@@ -14589,6 +14630,10 @@ function updateFerries(dt) {
     const waypoint = navalWaypoint(ship, destination);
     if (waypoint) moveFerryUnit(ship, waypoint.x, waypoint.z, dt);
     const docked = Math.hypot(ship.x - destination.x, ship.z - destination.z) < 1.5;
+    if (ship.enemy && !invading && !jointVoyage) {
+      if (!waypoint && !docked) defenseFerryWait.set(ship, stage);
+      else defenseFerryWait.delete(ship);
+    }
     const leg = waypoint ?? destination;
     if (ordinaryPlayerFerry(ship)) {
       const progress = ship.ferryProgress?.stage === stage ? ship.ferryProgress

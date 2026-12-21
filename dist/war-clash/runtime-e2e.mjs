@@ -5639,3 +5639,58 @@ test("空海軍地方產線：新舊地圖各 84 城可用真正的本地工位�
     assert.deepEqual(missing,[],`${wc.campaignLayout}：${JSON.stringify(missing)}`);
   }
 });
+
+test("協防按鈕區分無船、登船、在途、泊位受阻、已登陸和空援", () => {
+  const {wc, mockDoc}=bootRealEngine(undefined,true);
+  for (const unit of wc.units) unit.dead=true;
+  for (const city of wc.cities) city.allianceId=undefined;
+  const target=wc.cities[66], origin=wc.cities[64], enemy=wc.cities[72];
+  assert.notEqual(target._island, origin._island);
+  Object.assign(target,{owned:true,abandoned:false,uprising:false,alliedDefenseDamageUntil:200});
+  Object.assign(origin,{owned:false,abandoned:false,uprising:false,reserveRoster:[],stock:0});
+  assert.ok(wc.joinPlayerAlliance(origin,true));
+  const dock=origin.landingPosition;
+  const originals=Array.from({length:5},(_,i)=>Object.assign(
+    wc.addUnit("tank",true,dock.inland.x,dock.inland.z,true),
+    {guardCity:origin.index,mode:"guard",hp:101+i,ammo:3}));
+  const unrelated=wc.addUnit("landing",true,enemy.landingPosition.x,enemy.landingPosition.z,true);
+  Object.assign(unrelated,{guardCity:enemy.index,mode:"ferry",raidGroup:92,ferryStage:"outbound",ferryDestination:target.index});
+  wc.selectCity(target.index);
+  const control=mockDoc.getElementById("requestdefense");
+  assert.equal(control.disabled,false);
+  control.click();
+  assert.ok(control.disabled);
+  assert.match(control.textContent,/等待運輸艦/);
+  unrelated.dead=true;
+
+  const aircraft=Object.assign(wc.addUnit("attackheli",true,origin.x,origin.z,true),
+    {guardCity:origin.index,mode:"guard",ammo:3});
+  assert.ok(wc.updateAllianceDefense(true,target.index)>0);
+  assert.equal(aircraft.target,target.index);
+  assert.match(control.textContent,/空援已派出/);
+  aircraft.dead=true;
+
+  const transport=Object.assign(wc.addUnit("landing",true,dock.x,dock.z,true),{guardCity:origin.index,mode:"guard"});
+  assert.ok(wc.updateAllianceDefense(true,target.index)>0);
+  assert.match(control.textContent,/援軍登船中/);
+  wc.updateFerries(1/30);
+  assert.equal(transport.ferryStage,"outbound");
+  wc.selectCity(target.index);
+  assert.match(control.textContent,/援船在途/);
+
+  const berth=target.landingPosition;
+  target.landingPosition={...berth,x:target.x,z:target.z};
+  wc.updateFerries(1/30);
+  wc.selectCity(target.index);
+  assert.match(control.textContent,/援船等候通航/);
+  assert.equal(originals.filter(u=>u.ferry===transport&&u.mode==="aboard").length,3);
+  target.landingPosition=berth;
+  for (let tick=0; tick<1600 && transport.ferryStage!=="aidStandby"; tick++) {
+    wc.time+=.25; wc.updateFerries(.25);
+  }
+  assert.equal(transport.ferryStage,"aidStandby");
+  wc.selectCity(target.index);
+  assert.match(control.textContent,/援軍已登陸/);
+  assert.equal(originals.filter(u=>u.mode==="alliedSupport"&&!u.ferry&&wc.cityIsland(u)===target._island).length,3);
+});
+
