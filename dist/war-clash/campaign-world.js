@@ -5,6 +5,7 @@ export const LEGACY_LAYOUT = "legacy";
 const TAU = Math.PI * 2;
 const PLAN_SCALE = 3.35;
 const CELL = 24;
+const indexedCoast = new WeakMap();
 const toWorld = (x, z) => ({ x: (x - 665) * PLAN_SCALE, z: (z - 422) * PLAN_SCALE });
 export const WORLD_BASE = Object.freeze(toWorld(240, 384));
 
@@ -61,12 +62,14 @@ export function createWorldLandmasses() {
         edgeRows.get(row).push(edge);
       }
     }
-    return { id, name, kind, outline, edges, edgeRows, x, z, minX, maxX, minZ, maxZ,
+    const island = { id, name, kind, outline, edges, edgeRows, x, z, minX, maxX, minZ, maxZ,
       radiusX: (maxX - minX) / 2, radiusZ: (maxZ - minZ) / 2,
       contour: outline.map((p) => [(p.x - x) * 2 / (maxX - minX), (p.z - z) * 2 / (maxZ - minZ)]),
       resourceIsland: kind === "special", ...special[id],
       locations: locations.map(([px, pz, port]) => ({ ...toWorld(px, pz), port: port === 1 })),
     };
+    indexedCoast.set(island, { edges, edgeRows, edgeCount: edges.length });
+    return island;
   });
 }
 
@@ -101,19 +104,33 @@ function crossesCoast(island, a, b, pad) {
   const minX = Math.min(a.x, b.x) - pad, maxX = Math.max(a.x, b.x) + pad;
   const minZ = Math.min(a.z, b.z) - pad, maxZ = Math.max(a.z, b.z) + pad;
   if (minX > island.maxX || maxX < island.minX || minZ > island.maxZ || maxZ < island.minZ) return false;
-  for (const edge of island.edges) {
-    if (edge.maxX < minX || edge.minX > maxX || edge.maxZ < minZ || edge.minZ > maxZ) continue;
-    const { a: c, b: d } = edge;
-    const abC = side(a, b, c), abD = side(a, b, d);
-    if (abC * abD <= 0 && side(c, d, a) * side(c, d, b) <= 0) {
-      if (Math.max(a.x, b.x) >= edge.minX && Math.min(a.x, b.x) <= edge.maxX &&
-          Math.max(a.z, b.z) >= edge.minZ && Math.min(a.z, b.z) <= edge.maxZ) return true;
+  const intersects = (edges) => {
+    for (const edge of edges) {
+      if (edge.maxX < minX || edge.minX > maxX || edge.maxZ < minZ || edge.minZ > maxZ) continue;
+      const { a: c, b: d } = edge;
+      const abC = side(a, b, c), abD = side(a, b, d);
+      if (abC * abD <= 0 && side(c, d, a) * side(c, d, b) <= 0) {
+        if (Math.max(a.x, b.x) >= edge.minX && Math.min(a.x, b.x) <= edge.maxX &&
+            Math.max(a.z, b.z) >= edge.minZ && Math.min(a.z, b.z) <= edge.maxZ) return true;
+      }
+      const gap = pad * pad;
+      if (pad > 0 && (edgeDistanceSq(a, c, d) < gap || edgeDistanceSq(b, c, d) < gap ||
+          edgeDistanceSq(c, a, b) < gap || edgeDistanceSq(d, a, b) < gap)) return true;
     }
-    const gap = pad * pad;
-    if (pad > 0 && (edgeDistanceSq(a, c, d) < gap || edgeDistanceSq(b, c, d) < gap ||
-        edgeDistanceSq(c, a, b) < gap || edgeDistanceSq(d, a, b) < gap)) return true;
+    return false;
+  };
+  const first = Math.floor(minZ / CELL), last = Math.floor(maxZ / CELL);
+  // 短陸路只查線段覆蓋的海岸列；自訂地形或換過邊界的地形仍走原檢查。
+  const indexed = pad === 0 && last - first <= 2 ? indexedCoast.get(island) : null;
+  if (indexed?.edges === island.edges && indexed.edgeRows === island.edgeRows &&
+      indexed.edgeCount === island.edges.length) {
+    for (let row = first; row <= last; row++) {
+      const edges = island.edgeRows.get(row);
+      if (edges && intersects(edges)) return true;
+    }
+    return false;
   }
-  return false;
+  return intersects(island.edges);
 }
 
 export function worldWaterClear(islands, a, b, pad = 4) {

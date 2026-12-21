@@ -5639,3 +5639,49 @@ test("空海軍地方產線：新舊地圖各 84 城可用真正的本地工位�
     assert.deepEqual(missing,[],`${wc.campaignLayout}：${JSON.stringify(missing)}`);
   }
 });
+
+test("短陸段的海岸索引與原逐邊檢查一致，保留網格路線與自訂地形退回", () => {
+  const islands = worldMod.createWorldLandmasses();
+  let state = 0xc1a551;
+  const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
+  let valid = 0, blocked = 0, routes = 0;
+  for (const island of islands) {
+    const originalCheck = { ...island };
+    const near = [];
+    for (let i = 0; i < 420; i++) {
+      const x = island.minX + random() * (island.maxX - island.minX);
+      const z = island.minZ + random() * (island.maxZ - island.minZ);
+      if (worldMod.worldContains(island, x, z)) near.push({ x, z });
+    }
+    for (let i = 2; i < near.length; i++) {
+      const a = near[i - 2], b = near[i];
+      const short = { x: b.x, z: a.z + (random() - 0.5) * 70 };
+      const expected = worldMod.worldLandClear(originalCheck, a, short);
+      assert.equal(worldMod.worldLandClear(island, a, short), expected);
+      assert.equal(worldMod.worldLandClear(island, short, a), expected);
+      if (expected) valid++; else blocked++;
+      if (routes < 2 || i % 78 === 0) {
+        const from = near[i - 1], to = b, grid = i % 2 ? 12 : 32;
+        const permitted = (p, q) => Math.abs(p.x - q.x) + Math.abs(p.z - q.z) < 90;
+        const expectedRoute = worldMod.worldGroundRoute(originalCheck, from, to, permitted, grid);
+        assert.deepEqual(worldMod.worldGroundRoute(island, from, to, permitted, grid), expectedRoute);
+        let last = from;
+        for (const point of expectedRoute) {
+          assert.ok(permitted(last, point) && worldMod.worldLandClear(originalCheck, last, point));
+          last = point;
+        }
+        routes++;
+      }
+    }
+  }
+  assert.ok(valid > 300 && blocked > 200 && routes > 30);
+  const island = islands.find(entry => entry.id === "main");
+  // 邊界重新掛接時，即使保留舊索引也不能讓新加入的邊界失效。
+  const a = island.locations.find(p => worldMod.worldContains(island, p.x - 1, p.z) &&
+    worldMod.worldContains(island, p.x + 1, p.z) &&
+    worldMod.worldLandClear(island, { x:p.x - 1, z:p.z }, { x:p.x + 1, z:p.z }));
+  assert.ok(a);
+  const c = { x:a.x, z:a.z - 1 }, d = { x:a.x, z:a.z + 1 };
+  island.edges = [...island.edges, { a:c, b:d, minX:c.x, maxX:d.x, minZ:c.z, maxZ:d.z }];
+  assert.equal(worldMod.worldLandClear(island, { x:a.x - 1, z:a.z }, { x:a.x + 1, z:a.z }), false);
+});
