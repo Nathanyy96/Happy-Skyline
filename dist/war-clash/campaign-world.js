@@ -201,14 +201,28 @@ export function worldGroundRoute(island, from, to, mayTraverse = null, gridStep 
   const clear = (a, b) => (!mayTraverse || mayTraverse(a, b)) && worldLandClear(island, a, b);
   if (clear(from, to)) return [to];
   if (!worldContains(island, from.x, from.z) || !worldContains(island, to.x, to.z)) return [];
-  const nodes = new Map();
+  const minIx = Math.floor(island.minX / gridStep), minIz = Math.floor(island.minZ / gridStep);
+  const maxIx = Math.ceil(island.maxX / gridStep), maxIz = Math.ceil(island.maxZ / gridStep);
+  const width = maxIx - minIx + 1, cells = width * (maxIz - minIz + 1);
+  // 戰役的中、細網格使用有界陣列，保留自訂異常網格的舊查法。
+  const indexed = gridStep > 0 && Number.isSafeInteger(minIx) && Number.isSafeInteger(minIz) &&
+    Number.isSafeInteger(maxIx) && Number.isSafeInteger(maxIz) &&
+    Number.isSafeInteger(cells) && width > 0 && cells > 0 && cells <= 16384;
+  const nodes = indexed ? new Array(cells) : new Map();
   const get = (ix, iz) => {
-    const key = ix + ":" + iz;
-    if (!nodes.has(key)) {
+    if (indexed) {
+      if (ix < minIx || ix > maxIx || iz < minIz || iz > maxIz) return null;
+      const key = (iz - minIz) * width + (ix - minIx), known = nodes[key];
+      if (known !== undefined) return known;
       const x = ix * gridStep, z = iz * gridStep;
-      nodes.set(key, worldContains(island, x, z) ? { x, z, ix, iz, g: Infinity, done: false } : null);
+      return nodes[key] = worldContains(island, x, z) ? { x, z, ix, iz, g: Infinity, done: false } : null;
     }
-    return nodes.get(key);
+    const key = ix + ":" + iz, known = nodes.get(key);
+    if (known !== undefined) return known;
+    const x = ix * gridStep, z = iz * gridStep;
+    const value = worldContains(island, x, z) ? { x, z, ix, iz, g: Infinity, done: false } : null;
+    nodes.set(key, value);
+    return value;
   };
   const nearest = (p, departure) => {
     const ix = Math.round(p.x / gridStep), iz = Math.round(p.z / gridStep);

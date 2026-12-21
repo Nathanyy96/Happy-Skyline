@@ -1127,6 +1127,24 @@ test("新版與舊版存檔按標記開啟，不重定位既有部隊或城市",
   assert.equal(restored.base.x, -195);
 });
 
+test("地面網格快取保留負座標海灣、細網格和大網格退回的路線", () => {
+  const land = worldMod.createWorldLandmasses().find((island) => island.id === "main");
+  const origin = { x: -279.75, z: -213.45 }, goal = { x: -284.75, z: -23.45 };
+  assert.equal(worldMod.worldLandClear(land, origin, goal), false);
+  for (const [grid, x, z, calls] of [[32, -256, -64, 62], [12, -276, -108, 106], [4, -276, -104, 314]]) {
+    const checked = [];
+    const route = worldMod.worldGroundRoute(land, origin, goal, (a, b) => {
+      checked.push([a.x, a.z, b.x, b.z]);
+      return true;
+    }, grid);
+    assert.deepEqual(route, [{ x, z }, goal]);
+    assert.equal(checked.length, calls);
+    assert.deepEqual(checked[0], [origin.x, origin.z, goal.x, goal.z]);
+    assert.ok(route.every((p, i) => worldMod.worldLandClear(land, i ? route[i - 1] : origin, p)));
+  }
+  assert.deepEqual(worldMod.worldGroundRoute(land, origin, goal, () => false), []);
+});
+
 test("同一片主陸的部隊會繞過海灣，並保留跨半島的陸路", () => {
   const { wc } = bootRealEngine(undefined, true);
   const main = wc.islands.find((land) => land.id === "main");
