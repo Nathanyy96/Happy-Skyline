@@ -315,6 +315,14 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   updateAllianceJointReserves, updateAllianceGovernanceVotes, getPlayerAlliedReserveStats, getAllianceJointOrderStatus, updateRivalMission, syncAiAlliedReserves, scheduleReserveVisits, reserveVisitMovement, reserveFulfilsMinimum,
   updateFuelEconomy, triggerCityUprising, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab, updateRivalCityEconomy, queueCityGroundTraining, queueCityTraining, queueCityProductionWork, updateCityGroundTraining, cityTrainingFacility, cityTrainingHasPower, aiLocalInfrastructurePower, findAiCityFacilitySite,
   capture, occupyForCity, updateAutonomousSupport, addUnit, addCityFacility, order, save, loadCampaignState, playerVoyageStatus, selectCity, selectResourceIsland, damageUnit, queryCombatGrid, COMBAT_GRID_CELL,
+  recoveryRouteAvailable,
+  countRecoveryPickupLookups(action) {
+    const original = recoveryPickupSite;
+    let calls = 0;
+    recoveryPickupSite = (victim) => { calls++; return original(victim); };
+    try { const result = action(); return { result, calls }; }
+    finally { recoveryPickupSite = original; }
+  },
   populateCombatGrids, allWorldFacilities, facilityCombatMarks, positionFacilityCombatMarks, updateDefensiveFacilities, isBuildingPowered, updateEnemyPatrols, batchUnitModel, updateSpecialIslandsAndSalvage, get supplyStock() { return supplyStock; },
   ALLIED_RESERVE_MAX_RATIO, ALLIED_RESERVE_WEIGHT, UPRISING_CAPTURE_SECONDS, simulation, addBuilding, base, updateSmallIslandLabel, animateSmallIslandInhabitants, updateSmallIslandInhabitantActions, bribePirateStronghold, isPirateBribeActive, salvageDrops, shots, get pirateBribedByPlayer() { return pirateBribedByPlayer; }, set pirateBribedByPlayer(v) { pirateBribedByPlayer = v; }, get pirateBribeUntil() { return pirateBribeUntil; }, set pirateBribeUntil(v) { pirateBribeUntil = v; }, PIRATE_BRIBE_DURATION, isLandPointBlocked, syncCityUpgradeVisuals, buildSpecs,
 };`;
@@ -5638,4 +5646,31 @@ test("空海軍地方產線：新舊地圖各 84 城可用真正的本地工位�
     }
     assert.deepEqual(missing,[],`${wc.campaignLayout}：${JSON.stringify(missing)}`);
   }
+});
+
+test("陸地拖救配對先判斷是否可達，跨海與已在車旁不重掃事故城市", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  const home = wc.cityIsland(wc.base);
+  const target = wc.cities.find(c => wc.cityIsland(c) !== home && c.landingPosition?.inland);
+  const point = wc.ferryDock.inland;
+  assert.ok(target && point && wc.cityIsland(point) === home);
+  const truck = wc.addUnit("recovery", false, point.x, point.z, true);
+  const remote = wc.addUnit("tank", false, target.landingPosition.inland.x, target.landingPosition.inland.z, true);
+  const nearby = wc.addUnit("tank", false, truck.x+0.5, truck.z, true);
+  assert.equal(wc.cityIsland(nearby), home, "近距離對照須在同一陸塊");
+  const apart = wc.countRecoveryPickupLookups(() => wc.recoveryRouteAvailable(truck, remote));
+  assert.equal(apart.result, false);
+  assert.equal(apart.calls, 0, "陸地救援車不該替需跨海的配對重掃全部城市");
+  const close = wc.countRecoveryPickupLookups(() => wc.recoveryRouteAvailable(truck, nearby));
+  assert.equal(close.result, true);
+  assert.equal(close.calls, 0, "已到達事故旁邊，不需要重掃通行資格");
+  const farther = [7,-7,13,-13].map(dx=>({x:truck.x+dx,z:truck.z})).find(p=>wc.cityIsland(p)===home);
+  assert.ok(farther,"需要同陸塊且真的要查看通行資格的對照");
+  const onLand = wc.addUnit("tank", false, farther.x, farther.z, true);
+  wc.time += 4;
+  const reachable = wc.countRecoveryPickupLookups(() => wc.recoveryRouteAvailable(truck, onLand));
+  assert.equal(reachable.calls, 1, "需走陸路的配對仍向原規則查事故地");
+  wc.time += 4;
+  const explicit = wc.countRecoveryPickupLookups(() => wc.recoveryRouteAvailable(truck, onLand, onLand));
+  assert.equal(explicit.calls, 0, "已給定的事故地不重查");
 });

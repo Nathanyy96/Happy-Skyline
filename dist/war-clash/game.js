@@ -4534,10 +4534,12 @@ function delayRecoveryPair(truck, victim, seconds) {
 function recoveryPairDeferred(truck, victim) {
   return time < (recoveryRouteRetries.get(truck)?.get(victim) ?? -Infinity);
 }
-function recoveryRouteAvailable(truck, victim, incident = recoveryPickupSite(victim) ?? victim) {
+function recoveryRouteAvailable(truck, victim, incident) {
   if (recoveryCrewOnHold(truck) || recoveryPairDeferred(truck, victim) ||
       !canRecoverUnit(truck, victim) || cityIsland(truck) !== cityIsland(victim)) return false;
   if (Math.hypot(truck.x - victim.x, truck.z - victim.z) <= 2) return true;
+  // 先排除無法在同陸塊接近的配對，真正尋路時才找事故點的通行資格。
+  if (incident === undefined) incident = recoveryPickupSite(victim) ?? victim;
   if (landAvoidanceWaypoint(truck, victim.x, victim.z, null, incident) !== truck) return true;
   delayRecoveryPair(truck, victim, 3);
   return false;
