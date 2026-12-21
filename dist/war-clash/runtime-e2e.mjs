@@ -297,6 +297,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   get playerAlliance() { return playerAlliance; },
   get playerCityName() { return playerCityName; }, get won() { return won; },
   triggerCityUprising, landAvoidanceWaypoint, warningZoneIntersects, cityPatrolScanRadius, advanceUnit, specs,
+  nearestGuardRaidFacility, rebuildFacilitySpatialGrid, pointOnNeighborSide, protectsFacility,
   campaignLayout, islands, cities, units, buildings, navalRoute, updateFerries, dispatchArmyEvacuations, placementIssue, developedIncome, cityStockCap, resourceIslands, waterRouteClear, ferryDock, groundCanMove, isSolidIslandLand, cityIsland, navalWaypoint, seaHullClear, retreatDestination,
   allianceGovernance, activeAllianceVotes, allianceJointTargets, attackOrders, updateAttackOrders, updatePlayerWarAttrition, showAllyInvite, rivalMissions, updateResourceIslandsAndAlliedOffensives,
   battleLogEntries, updateCityAlliances, alliedDefenseCalls, PLAYER_HQ_DEFENSE, headquartersDefenseSite, playerHQThreatened, cityUnderAttack, updateAllianceDefense, needsAlliedSupport, dispatchPlayerSupportToAlly,
@@ -5637,5 +5638,71 @@ test("空海軍地方產線：新舊地圖各 84 城可用真正的本地工位�
       }
     }
     assert.deepEqual(missing,[],`${wc.campaignLayout}：${JSON.stringify(missing)}`);
+  }
+});
+
+test("設施索引讓守軍和突襲共用格子，但仍維持原射程、保護及同距順序", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  const home = wc.cities.filter(c=>!c.owned && Math.hypot(c.x-wc.base.x,c.z-wc.base.z)>250)[0];
+  assert.ok(home);
+  const { nearestGuardRaidFacility: indexed, rebuildFacilitySpatialGrid: rebuild,
+    pointOnNeighborSide, protectsFacility } = wc;
+  const legacy=(list,u,range,raid,defended)=>list.filter(f=>f.hp>0 &&
+    (f.cityIndex==null||wc.cities[f.cityIndex]?.owned) &&
+    Math.hypot(f.x-u.x,f.z-u.z)<range &&
+    (raid||(defended&&!defended.owned&&
+      !pointOnNeighborSide(defended,wc.cities[f.cityIndex],f.x,f.z)&&
+      Math.hypot(f.x-defended.x,f.z-defended.z)<34&&
+      Math.hypot(f.x-wc.base.x,f.z-wc.base.z)>26&&!protectsFacility(f))))
+    .sort((a,b)=>Math.hypot(a.x-u.x,a.z-u.z)-Math.hypot(b.x-u.x,b.z-u.z))[0]??null;
+  const cut=32*Math.floor(home.x/32), u={x:cut,z:home.z};
+  const a={x:cut+5,z:u.z,hp:100}, b={x:cut-5,z:u.z,hp:100};
+  const sameDistance=[a,b];
+  rebuild(sameDistance);
+  assert.equal(indexed(u,12,true,home),a,"跨格同距仍用全圖原順序");
+  assert.equal(indexed(u,5,true,home),null,"正好站在可視射程外，不得提前命中");
+  a.hp=0;
+  assert.equal(indexed(u,12,true,home),b,"當步耐久歸零不用重建索引也會略過");
+  b.cityIndex=home.index;
+  assert.equal(indexed(u,12,true,home),null,"不得選未被玩家控制的建築");
+  home.owned=true;
+  assert.equal(indexed(u,12,true,home),b,"當步歸屬變動即生效");
+  assert.equal(indexed(u,12,false,home),null,"已失去的駐地不能繼續作為巡邏前提");
+  home.owned=false;
+  const harbor = { x:home.x,z:home.z,hp:60,cityIndex:0 };
+  const near = {x:home.x+1,z:home.z,hp:60};
+  const outside = {x:home.x+34,z:home.z,hp:60};
+  const sender = {x:home.x+33,z:home.z};
+  wc.cities[0].owned = true;
+  rebuild([outside,near,harbor]);
+  assert.equal(indexed(sender,40,false,home),legacy([outside,near,harbor],sender,40,false,home),
+    "守軍使用原保護及同城邊界；不是無限制的攻城指令");
+  const shieldCity=wc.cities[0];
+  const oldShield=[shieldCity.x,shieldCity.z,shieldCity.owned];
+  shieldCity.x=home.x+2; shieldCity.z=home.z; shieldCity.owned=true;
+  const shield=wc.addUnit("infantry",false,home.x+3,home.z,true);
+  shield.mode="guard"; shield.guardCity=0;
+  const shielded={x:home.x+5,z:home.z,hp:60};
+  rebuild([shielded]); wc.populateCombatGrids();
+  assert.ok(protectsFacility(shielded));
+  assert.equal(indexed({x:home.x,z:home.z},30,false,home),null,"有守軍保護時不直接打民用地點");
+  assert.equal(indexed({x:home.x,z:home.z},30,true,home),shielded,"保留突襲模式既有判定");
+  shield.dead=true; wc.populateCombatGrids();
+  assert.equal(indexed({x:home.x,z:home.z},30,false,home),shielded,"失去守軍後立刻重新判定");
+  [shieldCity.x,shieldCity.z,shieldCity.owned]=oldShield;
+  let seed=882081;
+  const choose=(n)=>(seed=(Math.imul(seed,1664525)+1013904223)>>>0)%n;
+  const tests=[false,true];
+  wc.populateCombatGrids();
+  for(let t=0;t<50;t++){
+    const list=Array.from({length:80},(_,i)=>({
+      x:home.x+choose(181)-90,z:home.z+choose(181)-90,
+      hp:choose(4)?75:0,cityIndex:i%3===0?0:i%3===1?home.index:undefined,
+    }));
+    rebuild(list);
+    const agent={x:home.x+choose(81)-40,z:home.z+choose(81)-40};
+    const range=choose(70)+2;
+    for (const raid of tests) assert.equal(indexed(agent,range,raid,home),
+      legacy(list,agent,range,raid,home),`第 ${t} 組與原順序、距離及保護判定相同`);
   }
 });

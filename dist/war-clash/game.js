@@ -14042,6 +14042,7 @@ function syncCityUpgradeVisuals(c) {
 let worldFacilities = [];
 const facilitySpatialGrid = new Map();
 const facilityBucketPool = [];
+const facilityWorldOrder = new WeakMap();
 const facilityGridCell = 32;
 function rebuildFacilitySpatialGrid(list) {
   for (const bucket of facilitySpatialGrid.values()) {
@@ -14051,6 +14052,7 @@ function rebuildFacilitySpatialGrid(list) {
   facilitySpatialGrid.clear();
   for (let i = 0; i < list.length; i++) {
     const b = list[i];
+    facilityWorldOrder.set(b, i);
     const gx = Math.floor(b.x / facilityGridCell);
     const gz = Math.floor(b.z / facilityGridCell);
     const key = (gx + 512) * 1024 + (gz + 512);
@@ -14058,6 +14060,46 @@ function rebuildFacilitySpatialGrid(list) {
     if (!bucket) { bucket = facilityBucketPool.pop() ?? []; facilitySpatialGrid.set(key, bucket); }
     bucket.push(b);
   }
+}
+// 巡邏與突襲共用設施空間索引，僅檢查射程與原判定交集內的格子。
+function nearestGuardRaidFacility(unit, range, raid, defendedCity) {
+  if (!raid && (!defendedCity || defendedCity.owned)) return null;
+  let x0 = unit.x - range, x1 = unit.x + range;
+  let z0 = unit.z - range, z1 = unit.z + range;
+  if (!raid) {
+    x0 = Math.max(x0, defendedCity.x - 34);
+    x1 = Math.min(x1, defendedCity.x + 34);
+    z0 = Math.max(z0, defendedCity.z - 34);
+    z1 = Math.min(z1, defendedCity.z + 34);
+  }
+  if (x0 > x1 || z0 > z1) return null;
+  const gx0 = Math.floor(x0 / facilityGridCell), gx1 = Math.floor(x1 / facilityGridCell);
+  const gz0 = Math.floor(z0 / facilityGridCell), gz1 = Math.floor(z1 / facilityGridCell);
+  let nearest = null, best = range, bestOrder = Infinity;
+  for (let gx = gx0; gx <= gx1; gx++) {
+    const row = (gx + 512) * 1024;
+    for (let gz = gz0; gz <= gz1; gz++) {
+      const bucket = facilitySpatialGrid.get(row + gz + 512);
+      if (!bucket) continue;
+      for (const b of bucket) {
+        const city = cities[b.cityIndex];
+        if (!(b.hp > 0) || (b.cityIndex != null && !city?.owned)) continue;
+        const distance = Math.hypot(b.x - unit.x, b.z - unit.z);
+        if (!(distance < range) || distance > best) continue;
+        if (!raid && (pointOnNeighborSide(defendedCity, city, b.x, b.z) ||
+            !(Math.hypot(b.x - defendedCity.x, b.z - defendedCity.z) < 34) ||
+            !(Math.hypot(b.x - base.x, b.z - base.z) > 26) || protectsFacility(b))) continue;
+        const order = facilityWorldOrder.get(b);
+        // 不改原陣列穩定排序對同距兩個設施的選擇。
+        if (distance < best || (distance === best && order < bestOrder)) {
+          nearest = b;
+          best = distance;
+          bestOrder = order;
+        }
+      }
+    }
+  }
+  return nearest;
 }
 // 一般攻城只會順手打目前目標城的實體設施；不建立新的戰線、航點或攻城命令。
 function citySiegeFacilityOrderValid(unit, city, previousMission) {
@@ -17039,18 +17081,7 @@ function simulation(dt) {
           ((!assignedCityAttack && u.mode === "raid" && allowRaids && fighting) || u.mode === "guard")) {
         const raid = u.mode === "raid";
         const defendedCity = cities[u.guardCity];
-        const b = worldFacilities
-          .filter((b) => b.hp > 0 && (b.cityIndex == null || cities[b.cityIndex]?.owned) &&
-            Math.hypot(b.x - u.x, b.z - u.z) < s.range &&
-            (raid || (defendedCity && !defendedCity.owned &&
-              !pointOnNeighborSide(defendedCity, cities[b.cityIndex], b.x, b.z) &&
-              Math.hypot(b.x - defendedCity.x, b.z - defendedCity.z) < 34 &&
-              Math.hypot(b.x - base.x, b.z - base.z) > 26 && !protectsFacility(b))))
-          .sort(
-            (a, b) =>
-              Math.hypot(a.x - u.x, a.z - u.z) -
-              Math.hypot(b.x - u.x, b.z - u.z),
-          )[0];
+        const b = nearestGuardRaidFacility(u, s.range, raid, defendedCity);
         if (b) {
           u.lastCombatAt = time;
           u.ammo--;
