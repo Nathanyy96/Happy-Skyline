@@ -315,7 +315,7 @@ function bootRealEngine(initialCampaign, world = false, confirmAction = () => { 
   updateAllianceJointReserves, updateAllianceGovernanceVotes, getPlayerAlliedReserveStats, getAllianceJointOrderStatus, updateRivalMission, syncAiAlliedReserves, scheduleReserveVisits, reserveVisitMovement, reserveFulfilsMinimum,
   updateFuelEconomy, triggerCityUprising, updateOccupation, updateReserveGarrisons, updateTarget, renderAllianceTab, updateRivalCityEconomy, queueCityGroundTraining, queueCityTraining, queueCityProductionWork, updateCityGroundTraining, cityTrainingFacility, cityTrainingHasPower, aiLocalInfrastructurePower, findAiCityFacilitySite,
   capture, occupyForCity, updateAutonomousSupport, addUnit, addCityFacility, order, save, loadCampaignState, playerVoyageStatus, selectCity, selectResourceIsland, damageUnit, queryCombatGrid, COMBAT_GRID_CELL,
-  populateCombatGrids, allWorldFacilities, facilityCombatMarks, positionFacilityCombatMarks, updateDefensiveFacilities, isBuildingPowered, updateEnemyPatrols, batchUnitModel, updateSpecialIslandsAndSalvage, get supplyStock() { return supplyStock; },
+  populateCombatGrids, allWorldFacilities, nearestBaseRaidFacility, setRaidFacilityFixture(list) { worldFacilities = list; rebuildFacilitySpatialGrid(list); }, facilityCombatMarks, positionFacilityCombatMarks, updateDefensiveFacilities, isBuildingPowered, updateEnemyPatrols, batchUnitModel, updateSpecialIslandsAndSalvage, get supplyStock() { return supplyStock; },
   ALLIED_RESERVE_MAX_RATIO, ALLIED_RESERVE_WEIGHT, UPRISING_CAPTURE_SECONDS, simulation, addBuilding, base, updateSmallIslandLabel, animateSmallIslandInhabitants, updateSmallIslandInhabitantActions, bribePirateStronghold, isPirateBribeActive, salvageDrops, shots, get pirateBribedByPlayer() { return pirateBribedByPlayer; }, set pirateBribedByPlayer(v) { pirateBribedByPlayer = v; }, get pirateBribeUntil() { return pirateBribeUntil; }, set pirateBribeUntil(v) { pirateBribeUntil = v; }, PIRATE_BRIBE_DURATION, isLandPointBlocked, syncCityUpgradeVisuals, buildSpecs,
 };`;
 
@@ -5638,4 +5638,29 @@ test("空海軍地方產線：新舊地圖各 84 城可用真正的本地工位�
     }
     assert.deepEqual(missing,[],`${wc.campaignLayout}：${JSON.stringify(missing)}`);
   }
+});
+
+test("基地遇襲設施快查保留跨格、同距順序、22 邊界及失效設施舊行為", () => {
+  const {wc} = bootRealEngine();
+  const facilities = [{x: 34, z: -1, hp: 0}, {x: 28, z: -1, hp: 100},
+    {x: 31, z: 21, hp: 100}, {x: -33, z: -64, hp: 100}, {x: 300, z: 900, hp: 100}];
+  wc.setRaidFacilityFixture(facilities);
+  assert.equal(wc.nearestBaseRaidFacility(31, -1), facilities[0], "跨格平手按舊清單，不改變失效設施的舊行為");
+  assert.equal(wc.nearestBaseRaidFacility(-55, -64), null, "22 單位整距仍不納入");
+  const legacy = (x, z) => {
+    let nearest = null, best = 22 ** 2;
+    for (const facility of facilities) {
+      const squared = (facility.x - x) ** 2 + (facility.z - z) ** 2;
+      if (squared >= best) continue;
+      nearest = facility;
+      best = squared;
+    }
+    return nearest;
+  };
+  for (let x=-80; x<=64; x++) for (let z=-75; z<=48; z++) {
+    assert.equal(wc.nearestBaseRaidFacility(x,z), legacy(x,z), `(${x},${z})`);
+  }
+  facilities[0].x = 130;
+  wc.setRaidFacilityFixture(facilities);
+  assert.equal(wc.nearestBaseRaidFacility(31,-1), facilities[1], "重建網格後納入設施位置變更");
 });

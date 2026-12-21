@@ -14059,6 +14059,31 @@ function rebuildFacilitySpatialGrid(list) {
     bucket.push(b);
   }
 }
+// 只掃描和原本 22 單位搜索範圍相交的格子；平手沿用舊清單順序。
+function nearestBaseRaidFacility(x, z) {
+  const radius = 22;
+  const gx0 = Math.floor((x - radius) / facilityGridCell);
+  const gx1 = Math.floor((x + radius) / facilityGridCell);
+  const gz0 = Math.floor((z - radius) / facilityGridCell);
+  const gz1 = Math.floor((z + radius) / facilityGridCell);
+  let nearest = null, best = radius ** 2;
+  for (let gx = gx0; gx <= gx1; gx++) {
+    const row = (gx + 512) * 1024;
+    for (let gz = gz0; gz <= gz1; gz++) {
+      const bucket = facilitySpatialGrid.get(row + gz + 512);
+      if (!bucket) continue;
+      for (const facility of bucket) {
+        const squared = (facility.x - x) ** 2 + (facility.z - z) ** 2;
+        if (squared < best || (nearest && squared === best &&
+            worldFacilities.indexOf(facility) < worldFacilities.indexOf(nearest))) {
+          nearest = facility;
+          best = squared;
+        }
+      }
+    }
+  }
+  return nearest;
+}
 // 一般攻城只會順手打目前目標城的實體設施；不建立新的戰線、航點或攻城命令。
 function citySiegeFacilityOrderValid(unit, city, previousMission) {
   if (!city || cities[unit.target] !== city || city.hp <= 0 || city.abandoned || city.uprising ||
@@ -16566,13 +16591,7 @@ function simulation(dt) {
       tx = u.resourceTarget.x;
       tz = u.resourceTarget.z;
     } else if (u.enemy && u.mode !== "guard" && !u.ferry && !u.ferryStage && u.ammo >= 1) {
-      let b = null, distance = 22 ** 2;
-      for (const facility of worldFacilities) {
-        const squared = (facility.x - u.x) ** 2 + (facility.z - u.z) ** 2;
-        if (squared >= distance) continue;
-        b = facility;
-        distance = squared;
-      }
+      const b = nearestBaseRaidFacility(u.x, u.z);
       tx = b ? b.x : base.x + 12;
       tz = s.domain === "sea" ? 175 : b ? b.z : base.z + u.offsetZ;
     } else if (u.mode === "allyReturn") {
