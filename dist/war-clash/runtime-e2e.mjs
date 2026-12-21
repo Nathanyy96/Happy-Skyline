@@ -1718,6 +1718,61 @@ test("接受跨海盟城求援可登船，備份重讀抵達後駐防而不是�
   assert.equal(wc.cityIsland(unit),wc.cities[dest.index]._island);
 });
 
+test("跨海協防卸載後仍保留盟城關聯，退盟由原援船實際接回，不瞬移", () => {
+  const {wc,mockDoc,localStorageMock} = bootRealEngine(undefined,true);
+  wc.setAutoMuster(false);
+  wc.setDefenseRaids(false);
+  for (const u of wc.units) u.dead = true;
+  const dock = wc.ferryDock;
+  const dest = wc.cities.filter(c => c.port && !c.owned && c.landingPosition &&
+      wc.cityIsland(c) !== wc.cityIsland(wc.base) && wc.waterRouteClear(dock,c.landingPosition) &&
+      Math.hypot(dock.x-c.landingPosition.x,dock.z-c.landingPosition.z)>110)
+    .sort((a,b)=>Math.hypot(dock.x-a.landingPosition.x,dock.z-a.landingPosition.z)-
+      Math.hypot(dock.x-b.landingPosition.x,dock.z-b.landingPosition.z))[0];
+  assert.ok(dest,"隔離戰役須有實際跨海的合法泊位");
+  wc.joinPlayerAlliance(dest);
+  const ship=wc.addUnit("landing",false,dock.x,dock.z,true);
+  const crew=Array.from({length:3},()=>wc.addUnit("infantry",false,dock.inland.x,dock.inland.z,true));
+  assert.equal(wc.dispatchPlayerSupportToAlly(dest.index),3);
+  const tick=()=>{wc.time+=1/30;wc.updateFerries(1/30);};
+  for(let i=0;i<3600&&ship.ferryStage!=="returnCoast";i++)tick();
+  assert.equal(ship.ferryStage,"returnCoast");
+  assert.ok(crew.every(u=>u.ferry===null&&u.guardCity===dest.index&&u.mode==="guard"));
+  const ashore=crew.map(u=>[u.x,u.z,u.hp]);
+  for(let i=0;i<8;i++)wc.simulation(1/30);
+  assert.ok(crew.every(u=>u.guardCity===dest.index&&u.mode==="guard"&&wc.cityIsland(u)===wc.cityIsland(dest)),
+    "已下船的玩家援軍不能在下一個模擬步就被清空所屬盟城");
+  assert.deepEqual(crew.map(u=>[u.x,u.z,u.hp]),ashore);
+  const serialized=JSON.parse(localStorageMock.getItem("warclash-save"));
+  assert.equal(serialized.units.filter(u=>!u.enemy&&u.type==="infantry"&&u.guardCity===dest.index&&u.mode==="guard").length,3);
+  const shipAt=[ship.x,ship.z], before=wc.time;
+  mockDoc.getElementById("leavealliance").click();
+  assert.match(mockDoc.getElementById("action-confirm-description").textContent,/外島陸軍需等運輸接回/);
+  mockDoc.getElementById("action-confirm-yes").click();
+  assert.equal(wc.playerDiplomacy.exitAt,before+30);
+  assert.equal(ship.ferryStage,"pickup");
+  assert.deepEqual([ship.x,ship.z],shipAt,"改派不能移動原船座標");
+  assert.ok(crew.every(u=>u.mode==="embarking"&&u.ferry===ship&&u.safePassageUntil===before+30));
+  assert.deepEqual(crew.map(u=>[u.x,u.z,u.hp]),ashore,"岸上部隊不得在確認時瞬移登船");
+  wc.damageUnit(crew[0],90);
+  assert.equal(crew[0].hp,ashore[0][2],"停火窗口保護原部隊");
+  let boarded=false, maxStep=0;
+  for(let i=0;i<3600&&ship.ferryStage;i++){
+    const prev=[ship.x,ship.z];tick();
+    const atBerth = [dock,dest.landingPosition].find(berth=>ship.x===berth.x&&ship.z===berth.z);
+    if (atBerth) {
+      assert.ok(Math.hypot(atBerth.x-prev[0],atBerth.z-prev[1])<=wc.specs[ship.type].speed/30+1.502,
+        "只有航程終點的既有 1.5 格靠泊容差可以對齊");
+    } else maxStep=Math.max(maxStep,Math.hypot(ship.x-prev[0],ship.z-prev[1]));
+    boarded ||= crew.every(u=>u.mode==="aboard"&&u.ferry===ship);
+  }
+  assert.ok(boarded,"原班部隊須靠岸後真正登上原船");
+  assert.ok(maxStep<=wc.specs[ship.type].speed/30+.002,"逐步航行不能瞬移");
+  assert.equal(ship.ferryStage,undefined);
+  assert.ok(crew.every((u,i)=>!u.dead&&u.ferry===null&&wc.cityIsland(u)===wc.cityIsland(wc.base)&&u.hp===ashore[i][2]));
+  assert.match(wc.playerVoyageStatus(dest.index),/返航完成.*3 支已安全卸載/);
+});
+
 test("AI 新聯盟分批成立，世界外交冷卻可隨備份保留", () => {
   const {wc,localStorageMock}=bootRealEngine(undefined,true);
   for (const unit of wc.units) unit.dead=true;

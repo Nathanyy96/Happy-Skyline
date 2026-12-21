@@ -7273,8 +7273,8 @@ function renderAllianceTab() {
       id: "ally-leave",
       badge: "外交",
       title: "退出聯盟",
-      desc: "啟動停火護送安全撤回雙邊駐軍並解除當前同盟關係",
-      status: playerDiplomacy.exitAt ? `撤離中（約 ${Math.max(0, Math.ceil(playerDiplomacy.exitAt - time))} 秒）` :
+      desc: "啟動 30 秒停火撤離。外島陸軍須等運輸接回。",
+      status: playerDiplomacy.exitAt ? `撤離中（約 ${Math.max(0, Math.ceil(playerDiplomacy.exitAt - time - 1e-9))} 秒）` :
         (playerDiplomacy.rejoinUntil ?? 0) > time ? `入盟冷卻（約 ${Math.ceil(playerDiplomacy.rejoinUntil - time)} 秒）` :
           playerAlliance != null ? "退出目前所屬聯盟" : "目前無所屬聯盟",
       cls: "domain-alliance danger",
@@ -11035,6 +11035,7 @@ const alliedAgainstRaid = (unit, raider) => {
 };
 function stopOutgoingAllianceAssignments(departingCity = null) {
   const isAffectedCity = (city) => departingCity ? city === departingCity : playerAllied(city);
+  const shoreEvacuees = new Map();
   for (const u of units) {
     if (u.dead) continue;
     const ownedAlly = u.allyTroop && isAffectedCity(cities[u.allyHome]);
@@ -11054,13 +11055,33 @@ function stopOutgoingAllianceAssignments(departingCity = null) {
         if (ownedAlly || ourSupport) recallFerry(u.ferry);
       } else if (ownedAlly) returnAlliedTroop(u);
       else if (ourSupport) {
-        u.guardCity = undefined;
+        const shore = cities[u.guardCity];
         recallUnit(u);
+        if (!u.disabled && u.mode === "retreat" && specs[u.type].domain === "land" &&
+            shore.landingPosition && cityIsland(u) === cityIsland(shore) &&
+            isSolidIslandLand(u.x, u.z) && !retreatDestination(u)) {
+          if (!shoreEvacuees.has(shore)) shoreEvacuees.set(shore, []);
+          shoreEvacuees.get(shore).push(u);
+        }
       } else if (theirSupport && !units.some((ship) => !ship.dead && ship.enemy &&
           ship.guardCity === u.guardCity && ship.ferryDestination === u.target && ship.ferryStage === "aidStandby")) {
         Object.assign(u, {mode:"alliedDefenseReturn", target:null});
       }
     }
+  }
+  for (const [shore, evacuees] of shoreEvacuees) {
+    // 仍在原航線且空船可直達時，不必先繞回總部。登船仍需靠岸且陸軍走到登船點。
+    const ferry = units.find((u) => !u.enemy && !u.dead && !u.disabled && isFerry(u) &&
+      u.ferrySupport && u.ferryDestination === shore.index && u.ferryStage?.startsWith("return") &&
+      u.ferryJointOrderId == null && !u.allianceOrderLocked &&
+      !units.some((cargo) => cargo.ferry === u && !cargo.dead) && waterRouteClear(u, shore.landingPosition));
+    if (!ferry) continue; // 保留撤退命令，等原有的接運調度。
+    const cargo = evacuees.slice(0, ferryCapacity(ferry));
+    Object.assign(ferry, {mode:"ferry", ferryStage:"pickup", ferrySupport:undefined,
+      ferryManifestSize:cargo.length, ferryLeftAshore:undefined, ferryVoyageReport:null,
+      ferryProgress:null, navalRoute:null});
+    for (const unit of cargo) Object.assign(unit, {mode:"embarking", ferry});
+    logBattle(`${shore.name}：原援船改為接回 ${cargo.length} 支岸上部隊，尚未登船。`, "ally", shore);
   }
   for (const [target, front] of playerAlliedWarFronts) {
     if (departingCity) front.allies.delete(departingCity.index);
@@ -11071,7 +11092,7 @@ function stopOutgoingAllianceAssignments(departingCity = null) {
 function beginPlayerAllianceExit() {
   if (playerAlliance == null || playerDiplomacy.exitAt) return false;
   const alliance = playerAlliance;
-  return confirmInGame("退出聯盟", "退出後有 30 秒安全撤離；3 分鐘內不能加入聯盟，舊盟友信任也會降低。不收退盟費。",
+  return confirmInGame("退出聯盟", "確認後有 30 秒停火撤離。外島陸軍需等運輸接回，可能超過撤離期。3 分鐘內不能加入聯盟，舊盟友信任也會降低。不收退盟費。",
     "確認退出", () => commitPlayerAllianceExit(alliance));
 }
 function commitPlayerAllianceExit(alliance) {
@@ -16491,6 +16512,9 @@ function simulation(dt) {
           }
         }
         u.guardReturning = !canIntercept && (anchor.x - u.x) ** 2 + (anchor.z - u.z) ** 2 > 1;
+      } else if (activePlayerAlly(home)) {
+        // 玩家協防地面兵留下原盟城關聯；外交撤離時能辨識已卸載的同一批人。
+        u.guardReturning = false;
       } else if (u.resourceTarget) {
         const isl = u.resourceTarget;
         const anchor = guardPost(u, isl);
