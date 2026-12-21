@@ -5639,3 +5639,45 @@ test("空海軍地方產線：新舊地圖各 84 城可用真正的本地工位�
     assert.deepEqual(missing,[],`${wc.campaignLayout}：${JSON.stringify(missing)}`);
   }
 });
+
+test("海路重算會跳過已封閉的舊航點，沒有合法出口時保持原地", () => {
+  const { wc } = bootRealEngine(undefined, true);
+  const berth = wc.cities[64].landingPosition;
+  const home = wc.ferryDock;
+  const ship = { x: -804.7859082925023, z: -90.74174550742482 };
+  const start = { ...ship };
+  const box = (id, x, z, r) => {
+    const outline = [{ x: x - r, z: z - r }, { x: x + r, z: z - r },
+      { x: x + r, z: z + r }, { x: x - r, z: z + r }];
+    const edgeRows = new Map();
+    const edges = outline.map((a, i) => {
+      const b = outline[(i + 1) % outline.length];
+      const edge = { a, b, minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x),
+        minZ: Math.min(a.z, b.z), maxZ: Math.max(a.z, b.z) };
+      for (let row = Math.floor(edge.minZ / 24); row <= Math.floor(edge.maxZ / 24); row++) {
+        if (!edgeRows.has(row)) edgeRows.set(row, []);
+        edgeRows.get(row).push(edge);
+      }
+      return edge;
+    });
+    return { id, x, z, minX: x - r, maxX: x + r, minZ: z - r, maxZ: z + r, outline, edges, edgeRows };
+  };
+  assert.equal(wc.waterRouteClear(ship, ship), true, "原本可通過的航線");
+  assert.ok(wc.navalRoute(ship, home).length > 0);
+  wc.islands.push(box("測試泊位封閉", berth.x, berth.z, 9));
+  assert.equal(wc.waterRouteClear(berth, berth), false);
+  assert.equal(wc.waterRouteClear(ship, ship), false, "航行中船身進入新的岸線緩衝帶");
+  let route;
+  assert.doesNotThrow(() => { route = wc.navalRoute(ship, home); });
+  assert.ok(route.length >= 2, "仍有合法的相鄰海上出口與返航路線");
+  assert.equal(wc.waterRouteClear(route[0], route[0]), true, "不能選擇已封閉的舊航點");
+  assert.equal(route.at(-1), home);
+  for (let i = 1; i < route.length; i++) assert.equal(wc.waterRouteClear(route[i - 1], route[i]), true);
+  assert.deepEqual(ship, start, "查詢航線不會移動艦艇");
+  assert.equal(wc.navalRoute(ship, berth).length, 0, "封閉泊位不得回報可抵達");
+
+  // 把所有原水路標記蓋住，只測無合法出口時的邊界，不嘗試移動船身。
+  wc.islands.push(box("測試全域港道中斷", 0, 0, 10000));
+  assert.equal(wc.navalRoute(ship, home).length, 0);
+  assert.deepEqual(ship, start);
+});

@@ -403,9 +403,14 @@ function navalEndpointLinks(endpoint) {
 function navalRoute(from, destination, useApproaches = false) {
   // Legacy saves can contain ships stopped on the wrong side of the shoreline.
   if (!waterRouteClear(from, from)) {
-    const exit = seaWaypoints.reduce((closest, point) =>
-      Math.hypot(point.x - from.x, point.z - from.z) <
-      Math.hypot(closest.x - from.x, closest.z - from.z) ? point : closest, seaWaypoints[0]);
+    // 舊航點在岸線或泊位條件改變後可能已不可通航，不可用同一個無效航點反覆重算。
+    let exit = null, distance = Infinity;
+    for (const point of seaWaypoints) {
+      const next = Math.hypot(point.x - from.x, point.z - from.z);
+      if (next >= distance || !waterRouteClear(point, point)) continue;
+      exit = point;
+      distance = next;
+    }
     if (!exit) return [];
     const route = navalRoute(exit, destination, useApproaches);
     return route.length ? [exit, ...route] : [];
