@@ -5694,3 +5694,55 @@ test("空海軍地方產線：新舊地圖各 84 城可用真正的本地工位�
     assert.deepEqual(missing,[],`${wc.campaignLayout}：${JSON.stringify(missing)}`);
   }
 });
+
+test("協防船遇上原港失效：只改靠有陸路的友港，讀檔保留原目標與三支載員", () => {
+  const berthFixture = (friendly) => {
+    const { wc, localStorageMock } = bootRealEngine(undefined, true);
+    for (const unit of wc.units) unit.dead = true;
+    const home = wc.cities[64], city = wc.cities[66], port = wc.cities[33];
+    assert.equal(city.name, "永冬港");
+    assert.equal(port.name, "銀嶺首府");
+    assert.equal(wc.cityIsland(city), wc.cityIsland(port));
+    assert.ok(wc.joinPlayerAlliance(home, true));
+    city.owned = true;
+    city.alliedDefenseDamageUntil = wc.time + 180;
+    port.owned = friendly;
+    for (const c of wc.cities) {
+      if (c !== port && wc.cityIsland(c) === wc.cityIsland(city) && c.landingPosition) {
+        c.landingPosition = { ...c.landingPosition, x: c.x, z: c.z };
+      }
+    }
+    assert.ok(wc.waterRouteClear(port.landingPosition, port.landingPosition));
+    assert.ok(!wc.waterRouteClear(city.landingPosition, city.landingPosition));
+    const x = -361.892443237719, z = -0.2725631597217863;
+    const ship = Object.assign(wc.addUnit("landing", true, x, z, true), {
+      mode: "ferry", guardCity: home.index, ferryStage: "outbound", ferryDestination: city.index,
+    });
+    const crew = [106, 107, 108].map((hp) => Object.assign(wc.addUnit("infantry", true, x, z, true),
+      { hp, guardCity: home.index, mode: "aboard", ferry: ship, target: city.index }));
+    wc.updateFerries(1 / 30);
+    assert.ok(Math.hypot(ship.x-x, ship.z-z) < 3, "改港或返航不得瞬移");
+    assert.ok(crew.every((u) => u.ferry === ship && !u.dead && u.mode === "aboard"));
+    return { wc, localStorageMock, ship, crew, home, city, port };
+  };
+  const neutral = berthFixture(false);
+  assert.equal(neutral.ship.ferryStage, "returnDock");
+  assert.equal(neutral.ship.ferryAidBerth, undefined);
+  assert.ok(neutral.wc.battleLogEntries.some((e) => e.rawText?.includes("無可用的友方替代港，協防船返航")));
+  const { wc, localStorageMock, ship, city, port, home } = berthFixture(true);
+  assert.equal(ship.ferryStage, "outbound");
+  assert.equal(ship.ferryAidBerth, port.index);
+  assert.equal(ship.ferryDestination, city.index);
+  assert.ok(wc.battleLogEntries.some((e) => e.rawText?.includes("改靠 銀嶺首府")));
+  wc.save();
+  const state = JSON.parse(localStorageMock.getItem("warclash-save"));
+  const restored = bootRealEngine(state, true).wc;
+  const sailing = restored.units.find((u) => u.enemy && u.type === "landing" && u.guardCity === home.index &&
+    u.ferryDestination === city.index && u.ferryStage === "outbound");
+  assert.ok(sailing, "讀檔後仍有原航次的船");
+  assert.equal(sailing.ferryAidBerth, port.index);
+  assert.ok(Math.hypot(sailing.x - ship.x, sailing.z - ship.z) < 0.01);
+  const aboard = restored.units.filter((u) => u.ferry === sailing && u.mode === "aboard" && !u.dead);
+  assert.equal(aboard.length, 3);
+  assert.deepEqual(Array.from(aboard, (u) => u.hp).sort((a, b) => a - b), [106, 107, 108]);
+});

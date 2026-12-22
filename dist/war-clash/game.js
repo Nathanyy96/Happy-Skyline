@@ -10241,6 +10241,7 @@ function save() {
               ferry,
               ferryStage,
               ferrySupport,
+              ferryAidBerth,
               ferryJointOrderId,
               ferryDestination,
               ferryIsland,
@@ -10306,6 +10307,7 @@ function save() {
               ferryIndex: savedUnitIndex.get(ferry),
               ferryStage,
               ferrySupport: ferrySupport === true || undefined,
+              ferryAidBerth: Number.isInteger(ferryAidBerth) ? ferryAidBerth : undefined,
               ferryJointOrderId,
               ferryDestination,
               ferryIsland,
@@ -10647,6 +10649,10 @@ function loadCampaignState(s) {
         unit.ferryJointOrderId = Number.isInteger(record.ferryJointOrderId) && cities[record.ferryJointOrderId] &&
           Number.isInteger(record.ferryDestination) ? record.ferryJointOrderId : undefined;
         unit.ferryIsland = record.ferryIsland;
+        if (unit.enemy && unit.raidGroup == null && unit.ferryJointOrderId == null &&
+            Number.isInteger(record.ferryAidBerth) && cities[record.ferryAidBerth]) {
+          unit.ferryAidBerth = record.ferryAidBerth;
+        }
         if (Number.isInteger(record.ferryManifestSize) && record.ferryManifestSize >= 1 && record.ferryManifestSize <= 8)
           unit.ferryManifestSize = record.ferryManifestSize;
         if (Number.isInteger(record.ferryLeftAshore) && record.ferryLeftAshore > 0 &&
@@ -14346,6 +14352,7 @@ function releaseFerry(ship, cargo) {
   ship.ferryStage = undefined;
   ship.ferryDestination = undefined;
   ship.ferrySupport = undefined;
+  ship.ferryAidBerth = undefined;
   ship.ferryJointOrderId = undefined;
   ship.ferryIsland = undefined;
   ship.ferryOriginCity = undefined;
@@ -14387,6 +14394,63 @@ function recallFerry(ship, reason = "航行條件已變更") {
     }
     ship.ferryStage = "returnDock";
   }
+}
+const aidBerthGeometry = new WeakMap();
+function usableAidBerth(berth) {
+  if (!berth?.inland) return false;
+  let cached = aidBerthGeometry.get(berth);
+  if (!cached || cached.x !== berth.x || cached.z !== berth.z ||
+      cached.landX !== berth.inland.x || cached.landZ !== berth.inland.z) {
+    cached = { x: berth.x, z: berth.z, landX: berth.inland.x, landZ: berth.inland.z,
+      usable: waterRouteClear(berth, berth) && seaHullClear(berth.x, berth.z, 1.35) &&
+        isSolidIslandLand(berth.inland.x, berth.inland.z) };
+    aidBerthGeometry.set(berth, cached);
+  }
+  return cached.usable;
+}
+function findDefenseAlternateBerth(ship, city, home, excluded) {
+  const island = cityIsland(city);
+  const inlandGoal = city.landingPosition?.inland ?? city;
+  if (!island || cityIsland(inlandGoal) !== island) return null;
+  const possible = cities.filter((port) => {
+    const berth = port.landingPosition;
+    return port !== excluded && port !== city && cityIsland(port) === island && cityIsland(berth?.inland ?? port) === island &&
+      canSupportCity(port, home) && !port.uprising && !port.abandoned && usableAidBerth(berth);
+  }).sort((a, b) => Math.hypot(ship.x - a.landingPosition.x, ship.z - a.landingPosition.z) -
+                    Math.hypot(ship.x - b.landingPosition.x, ship.z - b.landingPosition.z));
+  for (const port of possible) {
+    if (cityUnderAttack(port.index)) continue;
+    const berth = port.landingPosition;
+    // 驗證海路和上岸後的陸路；不能改到中立港，也不改協防目的地。
+    const sea = navalRoute(ship, berth);
+    if (!sea.length || sea.at(-1) !== berth ||
+        !sea.every((point, i) => i ? waterRouteClear(sea[i - 1], point) : navalDepartureClear(ship, point))) continue;
+    const clearGround = (from, to) => {
+      const n = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / 1.5));
+      for (let i = 0; i <= n; i++) {
+        const x = from.x + (to.x - from.x) * i / n, z = from.z + (to.z - from.z) * i / n;
+        if (isLandPointBlocked(from, x, z, 0, 0)) return false;
+      }
+      return true;
+    };
+    const land = worldGroundRoute(island, berth.inland, inlandGoal, clearGround);
+    if (land.length && Math.hypot(land.at(-1).x - inlandGoal.x, land.at(-1).z - inlandGoal.z) < 1) return port;
+  }
+  return null;
+}
+function redirectDefenseFerry(ship, city, home, excluded) {
+  const port = findDefenseAlternateBerth(ship, city, home, excluded);
+  if (!port) return null;
+  ship.ferryAidBerth = port.index;
+  ship.navalRoute = null;
+  ship.progressWatch = null;
+  const next = ship.ferryStage === "pickup" ? "準備接回待撤部隊" : "陸軍仍前往原協防城市";
+  logBattle(`${city.name}：協防船改靠 ${port.name}，${next}。`, "ally", city);
+  return port;
+}
+function recallDefenseFerry(ship, city, reason) {
+  logBattle(`${city.name}：${reason}，協防船返航。`, "warn", city);
+  recallFerry(ship, reason);
 }
 function updateFerries(dt) {
   for (const ship of units) {
@@ -14606,7 +14670,19 @@ function updateFerries(dt) {
     }
     const dock = originCity?.landingPosition ?? ferryDock;
     const homeInland = dock.inland;
-    const destination = returning || stage === "boarding" ? dock : city.landingPosition;
+    const toBerth = !returning && stage !== "boarding";
+    const aidVoyage = toBerth && !!home && !invading && !jointVoyage && !hqVoyage && !island &&
+      canSupportCity(city, home);
+    let aidPort = aidVoyage && Number.isInteger(ship.ferryAidBerth) ? cities[ship.ferryAidBerth] : null;
+    let destination = toBerth ? aidPort?.landingPosition ?? city.landingPosition : dock;
+    if (aidVoyage && (!usableAidBerth(destination) || aidPort &&
+        (!canSupportCity(aidPort, home) || aidPort.abandoned || aidPort.uprising ||
+          cityIsland(aidPort) !== cityIsland(city)))) {
+      aidPort = redirectDefenseFerry(ship, city, home, aidPort);
+      if (!aidPort) { recallDefenseFerry(ship, city, "協防港失效，無可用的友方替代港"); continue; }
+      destination = aidPort.landingPosition;
+    }
+    if (!destination) { recallFerry(ship); continue; }
     const waypoint = navalWaypoint(ship, destination);
     if (waypoint) moveFerryUnit(ship, waypoint.x, waypoint.z, dt);
     const docked = Math.hypot(ship.x - destination.x, ship.z - destination.z) < 1.5;
@@ -14644,7 +14720,16 @@ function updateFerries(dt) {
       }
     } else if (!docked && observeProgress(ship, leg, Math.hypot(ship.x - leg.x, ship.z - leg.z), 12)) {
       ship.navalRoute = null;
-      if (!returning) recallFerry(ship);
+      if (!returning) {
+        if (!aidVoyage) recallFerry(ship);
+        else if (!redirectDefenseFerry(ship, city, home, aidPort))
+          recallDefenseFerry(ship, city, "航線受阻，無可用的友方替代港");
+      }
+      continue;
+    }
+    if (docked && aidPort && cityUnderAttack(aidPort.index)) {
+      if (!redirectDefenseFerry(ship, city, home, aidPort))
+        recallDefenseFerry(ship, city, "替代港受到威脅");
       continue;
     }
     if (docked) {
@@ -14722,7 +14807,9 @@ function updateFerries(dt) {
       recordFerryOutcome(ship, `已登陸 · ${cargo.length} 支已卸載${ship.ferryManifestSize > cargo.length
         ? `、途中損失 ${ship.ferryManifestSize - cargo.length} 支` : ""}`);
       ship.ferryManifestSize = undefined;
-      if (!ordinaryPlayerFerry(ship)) notify(`${cargo.length} 支陸軍已在${city.name}卸載。`);
+      if (!ordinaryPlayerFerry(ship)) notify(aidPort
+        ? `${cargo.length} 支陸軍已在${aidPort.name}卸載，正前往${city.name}協防。`
+        : `${cargo.length} 支陸軍已在${city.name}卸載。`);
       save();
     }
     for (const unit of cargo) {
